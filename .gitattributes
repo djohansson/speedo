@@ -1,3 +1,9 @@
+# cmd.exe misparses batch files with LF line endings, regardless of the cloning machine's core.autocrlf
+*.bat text eol=crlf
+
+# bash fails on CRLF line endings (e.g. running a Windows checkout from WSL)
+*.sh text eol=lf
+
 # the large files, Git LFS's (a commit holds a pointer, the bytes are an object in the binary cache's B2 bucket, see
 # scripts/lfs-b2.ps1; setup.ps1 makes the agent the clone's and fetches them): images (the visual checks' references and
 # captures, the docs' screenshots and charts), models, fonts and other binaries
