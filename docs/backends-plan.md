@@ -10,6 +10,7 @@ speedo's renderer (gfx and the client) talks to the graphics api only through rh
 - [Metal](#metal)
 - [D3D12](#d3d12)
 - [The plan (Metal)](#the-plan-metal)
+- [Metal 4](#metal-4)
 - [The plan (D3D12)](#the-plan-d3d12)
 
 ## The shaders on slang's Metal and HLSL targets
@@ -107,6 +108,39 @@ Notes:
 8. Done: the quick tier and the visual checks on Metal; frame times against KosmicKrisp (Metal faster).
 9. Done: both backends in one binary, chosen at run time; gfx and the client compiled once per api in inline namespaces (`gfx::vk`, `gfx::metal`), with header-only libraries' implementations in `gfx/libraries.cpp`.
 10. Leftovers. Done: crash breadcrumbs and reports, present wait, scaled blits, asynchronous shader library compiles, dedicated compute and transfer queues, `-Validate` on Metal (api validation), installs' MSL precompiled by `shaderprecompile`. Open: indirect command buffers (indirect draws and a count issued from the gpu in one call, which would also remove the `drawIndirectCountEmulated` exception); residency sets (`MTLResidencySet` on the queue in place of `useResource` at each draw and dispatch); the pipeline cache (`MTLBinaryArchive`); MTL4 command queues and barriers; Metal's shader validation in `-Validate`.
+
+## Metal 4
+
+The backend moves from Metal 3's command queues to Metal 4's (the user's call), so that it uses the hardware as Metal now means it to be used: explicit residency and barriers, argument tables, the asynchronous compiler, and binary archives built when an install is packaged. metal-cpp (27.0.1, `ports/metal-cpp`) wraps all of it (`MTL4*.hpp`).
+
+| rhi | Metal 3 now | Metal 4 |
+| --- | --- | --- |
+| queues, timelines | `MTLCommandQueue`; a submit's waits and signals encoded in command buffers of their own | `MTL4CommandQueue`, which waits on and signals `MTLSharedEvent`s itself (`wait`, `signalEvent`), and commits several command buffers at once |
+| command buffers | one-shot from the queue | `MTL4CommandBuffer`s recorded into an `MTL4CommandAllocator` per frame in flight, reset when the frame's timeline value is reached |
+| encoders | render, compute, blit and acceleration structure encoders | render and compute (`MTL4ComputeCommandEncoder` also copies and builds acceleration structures): fewer encoder changes |
+| residency | `useResource` for what each draw's and dispatch's sets reference | `MTLResidencySet`s on the queue: the allocator's memory added as it is allocated, committed when it changed; no per draw calls |
+| barriers | hazard tracking, and the compute encoder's `memoryBarrier` | none tracked: rhi's barriers (which the frame graph places for Vulkan already) become stage barriers (`barrierAfterQueueStages`, `barrierAfterEncoderStages`, within an encoder `barrierAfterStages`) |
+| descriptor sets, push constants | argument buffers bound with `setBuffer`; push constants and pushed sets with `setBytes` | `MTL4ArgumentTable`s holding gpu addresses: argument buffers as now; push constants and pushed sets from a per frame upload ring (Metal 4 has no `setBytes`) |
+| shaders, pipelines | `newLibrary` per entry point, asynchronous; pipelines made synchronously | `MTL4Compiler` tasks for libraries and pipelines, which look binary archives up first |
+| pipeline cache | none (Metal's own shader cache) | `MTL4Archive`s: a packaging step runs the client over its scenes with an `MTL4PipelineDataSetSerializer` recording every pipeline, serializes them into an archive installed beside the precompiled MSL, which the compiler looks up at run time |
+| timestamps | counter samples at encoder boundaries | `MTL4CounterHeap`s of timestamps, written where the passes begin and end |
+| swapchain | the drawable presented from the command buffer | the queue waits for the drawable and signals it (`wait`, `signalDrawable`) |
+
+Steps, each measured on the quick tier, visualtest and the benchmark poses' frame times against the step before:
+
+1. Explicit barriers on today's queues: resources made without hazard tracking, rhi's barriers mapped to fences and `memoryBarrier`s. What breaks shows where the backend leaned on tracking that the Metal 4 encoders won't do. First, because `useResource` does two things: it makes what an argument buffer references resident, and it is how Metal 3 tracks hazards through argument buffers at all.
+2. Residency sets on today's queues: what the sets reference made resident by the allocator's residency set (heaps, standalone buffers and textures, acceleration structures; added when made, removed when released after the gpu is done), not `useResource` (the open item of step 10). Measures the cpu's encoding time apart from the rest.
+3. The `MTL4Compiler` for libraries and pipelines, compiled asynchronously as the libraries are now, the pipelines too.
+4. The `MTL4CommandQueue`, allocators, command buffers, encoders and argument tables, with the push constant ring; Metal 3's queue path removed once this matches it.
+5. Timestamps from counter heaps.
+6. The binary archive as a packaging step: `scripts/release.ps1` runs the client over the research and benchmark scenes headless with the serializer on and installs the archive; the compiler looks it up. Measured: a cold install's first frames with and without it.
+7. Indirect command buffers (step 10's open item), which Metal 4's encoders keep.
+
+To decide or check before the steps that run on the gpu:
+
+- Apple's gpu restarts under Metal ray tracing (FB25381275; docs/notes/indirect-lighting.md, "Hardware ray queries"): the reproduction makes pipelines and dispatches them through an `MTL4CommandQueue`. Ray queries stay opt in, and no Metal 4 step runs ray tracing unattended until the reproduction (`rtrepro`) passes on the macOS of the day.
+- Whether pipelines from the `MTL4Compiler` serve Metal 3's encoders (step 3 before step 4), or the compiler moves with the queues.
+- Which scenes the archive is built from, and whether a pipeline missing from it compiles at run time (as now) or is a packaging failure.
 
 ## The plan (D3D12)
 
