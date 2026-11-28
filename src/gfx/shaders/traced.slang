@@ -27,6 +27,15 @@ static const uint kTracedFragmentRayCount = 5u;
 // how many transmissive surfaces a reflection's ray goes through (see TracedRadiance), the one it met first among them:
 // past them the caller keeps what it would have taken untraced
 static const uint kTracedReflectionGlassSurfaceCount = 2u;
+// how many smooth metals a reflection's ray is reflected off on its way (see TracedPath's mirror bounce): what a metal
+// shows is its own reflection, which the lookups along it gave as the voxels' blur of the room, and an enclosed metal's
+// as the room's light where it mirrors what is around it: the metal trays under the desks of the glTF research set's
+// classroom, whose floors at a grazing view mirror their back walls, which mirror the wood above, came out grey where
+// the reference's are the wood's orange (the user's report)
+static const uint kTracedReflectionMirrorCount = 1u;
+// the most roughness a metal is reflected off at (as the glossy reflections are traced up to, kTracedGlossyRoughnessFull):
+// rougher, its blur is the lookups' as well
+static const float kTracedMirrorRoughnessMost = 0.45;
 // the emitters' highlights at a traced hit (see TracedHitRadiance): sampled where the hit's specular takes at least this
 // share of the light (the split sum's terms, as luminance: a dielectric's 0.04 at normal incidence, a metal's most of
 // it), from this many candidates, one shadow ray
@@ -813,7 +822,32 @@ float3 TracedRadiance(float3 origin, float3 direction, TracedCone cone, float ro
 	path.inside = false;
 	path.attenuationColor = 1.0;
 	path.attenuationDistance = 0.0;
-	return TracedPath(path, cone, 0.0, roughness, 1u + kTracedReflectionGlassSurfaceCount, true, t, valid, moving);
+	return TracedPath(path, cone, 0.0, roughness, 1u + kTracedReflectionGlassSurfaceCount + kTracedReflectionMirrorCount, true, t, valid, moving);
+}
+
+// whether a reflection's path goes on off what it met (see TracedPath): an opaque smooth metal (its material's factors,
+// metallic at least a half and roughness up to kTracedMirrorRoughnessMost) met from its front; reflected about the
+// triangle's normal, its throughput by the metal's specular (its color by the vertex colors, Fresnel's to white toward
+// grazing)
+bool TracedMirror(inout GlassPath path, BvhHit hit)
+{
+	if (!BvhHitSomething(hit) || hit.capped || (!hit.frontFace && (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u))
+		return false;
+	MaterialData material = gMaterialData[hit.flags >> BVH_TRIANGLE_MATERIAL_SHIFT];
+	if (material.metallic < 0.5 || material.roughness > kTracedMirrorRoughnessMost || (material.flags & MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
+		return false;
+	float2 weights = hit.barycentrics;
+	float3 color = (gVertexBuffer[gIndexBuffer[hit.firstIndex]].color.rgb * (1.0 - weights.x - weights.y) +
+					gVertexBuffer[gIndexBuffer[hit.firstIndex + 1u]].color.rgb * weights.x +
+					gVertexBuffer[gIndexBuffer[hit.firstIndex + 2u]].color.rgb * weights.y) *
+				   material.color.rgb;
+	float3 position = path.origin + path.direction * hit.t;
+	float nDotV = max(dot(hit.normal, -path.direction), 1e-4);
+	float3 specular = EnvironmentBrdfApprox(lerp(float3(0.04), color, material.metallic), 1.0, material.roughness, nDotV);
+	path.throughput *= specular;
+	path.direction = reflect(path.direction, hit.normal);
+	path.origin = position + hit.normal * max(1e-4 * hit.t, 1e-4);
+	return true;
 }
 
 // the light along a path (see GlassPath) from where it is, through the transmissive surfaces (GlassPathStep), to what it
@@ -844,6 +878,7 @@ float3 TracedPath(
 	BvhHit hit = BvhNothing(kTracedFar);
 	gTracedHitEmission = 0.0;
 	gTracedHitEmitter = false;
+	uint mirrorsLeft = kTracedReflectionMirrorCount;
 	[loop]
 	for (uint queryIt = 0; queryIt < queryCount && going; queryIt++)
 	{
@@ -856,6 +891,16 @@ float3 TracedPath(
 			t = hit.t;
 		reached = !glass;
 		going = glass;
+		// (a reflection's ray reflected off a smooth metal it met goes on, kTracedReflectionMirrorCount times: TracedMirror)
+		if (!glass && reflection && mirrorsLeft > 0u && queryIt + 1u < queryCount && TracedMirror(path, hit))
+		{
+			mirrorsLeft--;
+			moving = moving || hit.moves;
+			traveled += hit.t;
+			reached = false;
+			going = true;
+			continue;
+		}
 		if (glass)
 		{
 			crossedGlass = true;
