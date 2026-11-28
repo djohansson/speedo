@@ -54,9 +54,17 @@ function Enter-GpuLock([string] $Name, [bool] $Alone)
 			Start-Sleep -Seconds 2
 		}
 	}
-	Remove-Item -LiteralPath $waiting -ErrorAction SilentlyContinue
+	Remove-GpuLockNote $waiting
 	$note = "$Name ($(if ($Alone) { 'alone' } else { 'shared' }), pid $PID, since $((Get-Date).ToString('HH:mm:ss')))"
 	Set-Content -LiteralPath (Join-Path $notes "$PID") -Value $note
+}
+
+# a note removed, if it is still there: another run may clean up the same stale note at the same time, and the
+# removal of one already gone fails even with -ErrorAction SilentlyContinue (the provider's error at the race), which
+# in a script whose $ErrorActionPreference is Stop ended it
+function Remove-GpuLockNote([string] $Path)
+{
+	try { Remove-Item -LiteralPath $Path -ErrorAction Stop } catch { }
 }
 
 # whether a run of a process still there waits to take the lock alone (its note waiting-<pid>; those of processes gone
@@ -68,7 +76,7 @@ function Test-GpuLockWaiter([string] $Notes)
 	{
 		$id = $file.Name.Substring('waiting-'.Length) -as [int]
 		if ($id -and (Get-Process -Id $id -ErrorAction SilentlyContinue)) { $any = $true }
-		else { Remove-Item -LiteralPath $file.FullName -ErrorAction SilentlyContinue }
+		else { Remove-GpuLockNote $file.FullName }
 	}
 	return $any
 }
@@ -86,7 +94,7 @@ function Get-GpuLockHolders([string] $Notes)
 		}
 		else
 		{
-			Remove-Item -LiteralPath $file.FullName -ErrorAction SilentlyContinue
+			Remove-GpuLockNote $file.FullName
 		}
 	}
 }
