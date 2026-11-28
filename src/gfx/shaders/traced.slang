@@ -538,7 +538,7 @@ TracedIndirectRequest TracedIndirectNone()
 
 // the indirect lighting at a hit at position (normal, met along direction, of a roughness), as Shade takes it: the probes'
 // diffuse where they cover it (none where a clip holds it but no probe sees it), else the environment's (indirect); and
-// the environment's specular as much as the probes see of it, their light along the reflection as it gets rough
+// their light along the reflection where they cover it, else the environment's prefiltered for the roughness
 // (specularRadiance). where the lookup barely sees its probes (GiLookupTrust), the light of near field rays of the hit's
 // own (TracedNearLight: from its surface, nearNormal toward the ray, off it by nearBias; 0 for none) stands in for its
 // second try, as the near field's does for the main pass's fragments (see GiNearIrradiance): the floor in front of
@@ -584,9 +584,12 @@ void TracedIndirect(
 	{
 		if (trust < 1.0)
 			indirect = lerp(TracedNearLight(gi, position, nearNormal, nearBias, voxel, indirect), indirect, trust);
-		float3 luminance = float3(0.2126, 0.7152, 0.0722);
-		float seen = saturate(dot(indirect, luminance) / max(dot(EnvironmentIrradiance(environment, normal), luminance), 1e-4));
-		specularRadiance = lerp(specularRadiance * seen, lerp(indirect, GiEvaluate(sample, reflected), trust), smoothstep(0.2, 0.9, roughness));
+		// (the probes' light along the reflection whatever the roughness: the environment's by how much of its irradiance
+		// the indirect light reaches, as Shade predicts a pixel's, was all of the sky wherever the light bounced indoors
+		// outweighed what the sky gives that side, which facing down it always does: the metal trays under the desks of
+		// the glTF research set's classroom reflect the desks' undersides, met at grazing angles, where the wood's Fresnel
+		// made them mirrors of the sky, blue grey where the reference's are the wood's orange)
+		specularRadiance = lerp(indirect, GiEvaluate(sample, reflected), trust);
 	}
 	else
 		indirect = EnvironmentIrradiance(environment, normal);
