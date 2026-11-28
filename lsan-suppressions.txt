@@ -1,0 +1,6 @@
+# LeakSanitizer's suppressions (LSAN_OPTIONS=suppressions=..., set by scripts/assettest.ps1 and visualtest.ps1 for a
+# sanitize preset): leaks that aren't ours, by a frame in their stacks. Slang's: the shader compiler's worker process
+# exits with Slang's objects held in cycles of its own (every report indirect, none direct, all allocated in Slang),
+# which LeakSanitizer turned into the worker's failure, and every client's shader compile with it (Linux, CI)
+leak:Slang::
+leak:/slang/source/

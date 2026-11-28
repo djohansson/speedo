@@ -345,6 +345,9 @@ if ($config -eq 'sanitize' -or $config -eq 'tsan')
 	$symbolizer = Get-ChildItem -Path (Join-Path $root 'install/*/tools/llvm/llvm-symbolizer*') -ErrorAction SilentlyContinue | Select-Object -First 1
 	if ($symbolizer -and -not $env:ASAN_SYMBOLIZER_PATH) { $env:ASAN_SYMBOLIZER_PATH = $symbolizer.FullName }
 	if (-not $env:UBSAN_OPTIONS) { $env:UBSAN_OPTIONS = 'print_stacktrace=1' }
+	# (and LeakSanitizer's less its suppressions: Slang's, see lsan-suppressions.txt)
+	$lsanSuppressions = Join-Path $root 'lsan-suppressions.txt'
+	if (-not $env:LSAN_OPTIONS -and (Test-Path $lsanSuppressions)) { $env:LSAN_OPTIONS = "suppressions=$lsanSuppressions" }
 	if (-not $env:TSAN_OPTIONS)
 	{
 		$env:TSAN_OPTIONS = (@(

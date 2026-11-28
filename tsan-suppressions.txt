@@ -1,3 +1,8 @@
-# tsan's suppressions (TSAN_OPTIONS=suppressions=..., set by scripts/assettest.ps1 for a tsan preset): reports that
-# aren't races, by a function in their stacks. None now: the function local statics' were (mio's page_size()) until our
-# binaries defined the guards themselves (src/core/tsanguard.cpp)
+# tsan's suppressions (TSAN_OPTIONS=suppressions=..., set by scripts/assettest.ps1 and visualtest.ps1 for a tsan
+# preset): reports that aren't our races, by a function or source file in their stacks. The function local statics'
+# were (mio's page_size()) until our binaries defined the guards themselves (src/core/tsanguard.cpp). Lavapipe's, the
+# cpu Vulkan driver the CI runs on: its rasterizer's scene queue, its texture sampling functions' cache and its glsl
+# types' table, inside the driver (mesa's code, not ours)
+race:lp_rast.c
+race:lp_texture_handle.c
+race:glsl_types.c
