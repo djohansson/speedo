@@ -660,6 +660,48 @@ float4 GiNearUpsample(int2 pixel, ShadowSurface surface, ViewData view, int stri
 	return weights > 0.0 ? total / weights : kGiNearUnknown;
 }
 
+// how many frames of rays of its own a pixel's history holds before the frame's light it takes is its traced pixels'
+// around alone (GiNearUpsample): younger, a wider mean stands in (GiNearWide), by what it lacks. at 1 a frame on a
+// smooth surface (GiNearUpsample's own), what came into view as the view panned was cloudy with the few rays it had
+// for its first frames, each traced pixel's ray spread over its stride by the filter
+static const float kGiNearWideFrameCount = 32.0;
+// and how far that mean reaches, in traced pixels each way
+static const int kGiNearWideReach = 6;
+// and every how many of them it reads each way
+static const int kGiNearWideStep = 2;
+
+// the frame's filtered near field at a pixel (its surface) as a mean of the traced pixels within kGiNearWideReach of it,
+// each by how much it is on the pixel's surface (as GiNearUpsample's) and by its distance; kGiNearUnknown where none is
+float4 GiNearWide(int2 pixel, ShadowSurface surface, ViewData view, int stride, int2 first)
+{
+	Texture2D light = gTextures[SHADER_TYPES_GI_NEAR_TEXTURE];
+	float2 low = view.viewport.xy;
+	float2 high = view.viewport.xy + view.viewport.zw;
+	float scale = max(0.01 * distance(surface.position, view.eyePosition.xyz), 1e-6);
+	int2 nearest = int2(round(float2(pixel - first) / float(stride)));
+	float4 total = 0.0;
+	float weights = 0.0;
+	for (int y = -kGiNearWideReach; y <= kGiNearWideReach; y += kGiNearWideStep)
+		for (int x = -kGiNearWideReach; x <= kGiNearWideReach; x += kGiNearWideStep)
+		{
+			int2 tap = (nearest + int2(x, y)) * stride + first;
+			if (any(float2(tap) < low) || any(float2(tap) >= high))
+				continue;
+			float4 value = light.Load(int3(tap, 0));
+			float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(tap, 0)).r;
+			if (value.a < 0.0 || depth <= 0.0)
+				continue;
+			float3 position = ShadowPosition(view, float2(tap), depth);
+			float3 normal = normalize(gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(tap, 0)).xyz * 2.0 - 1.0);
+			float2 d = float2(tap - pixel) / float(stride * (kGiNearWideReach + 1));
+			float w = exp(-abs(dot(position - surface.position, surface.normal)) / scale) * pow(saturate(dot(normal, surface.normal)), 8.0) *
+					  exp(-2.0 * dot(d, d));
+			total += w * value;
+			weights += w;
+		}
+	return weights > 1e-4 ? total / weights : kGiNearUnknown;
+}
+
 // a pixel's near field history as PixelHistory's (see there), but of the pixels whose surfaces' fourth channel was mark
 // alone (1 where the surface moves, so that what moves takes no history from what it passed in front of, nor the other way)
 float4 GiNearHistory(Texture2D last, Texture2D lastSurfaces, ViewData view, float2 at, float expected, float tolerance, float3 normal, float mark, out float weights, out float held)
@@ -752,6 +794,7 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	// the frames the history holds (the gather's: as much as this one is of the pixel's own surface, see below)
 	float count = gi.nearGather != 0u ? max(own, 0.02) : 1.0;
 	float4 result = now;
+	bool fresh = true;
 	bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
 	float4 clip = mul(view.previousViewProjection, float4(surface.position, 1.0));
 	if (now.a >= 0.0 && gi.nearBlend < 1.0 && view.previousEyePosition.w > 0.0 && clip.w > 0.0)
@@ -797,9 +840,25 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			// move over the pixels, GiNearOffset, so a pixel between surfaces, whose neighbours' light is another surface's,
 			// keeps what the frames with rays of its own gave it)
 			float sample = gi.nearGather != 0u ? max(own, 0.02) : 1.0;
-			count = min(max(held / weights, gi.nearGather != 0u ? 0.02 : 1.0) + sample, 1.0 / least);
+			// (a young history's frame the wider mean by what it lacks, kGiNearWideFrameCount)
+			float prior = held / weights;
+			if (gi.nearGather != 0u && prior < kGiNearWideFrameCount)
+			{
+				float4 wide = GiNearWide(pixel, surface, view, int(max(gi.nearStride, 1u)), GiNearOffset(gi));
+				if (wide.a >= 0.0)
+					now = lerp(wide, now, prior / kGiNearWideFrameCount);
+			}
+			fresh = false;
+			count = min(max(prior, gi.nearGather != 0u ? 0.02 : 1.0) + sample, 1.0 / least);
 			result = lerp(kept, float4(HistoryFireflyClamp(now.rgb, kept.rgb, view.exposure), now.a), max(sample / count, least * sample));
 		}
+	}
+	// (and a pixel without history the wider mean alone)
+	if (fresh && gi.nearGather != 0u && now.a >= 0.0)
+	{
+		float4 wide = GiNearWide(pixel, surface, view, int(max(gi.nearStride, 1u)), GiNearOffset(gi));
+		if (wide.a >= 0.0)
+			result = wide;
 	}
 	history[pixel] = result;
 	surfaces[pixel] = float4(length(toEye), EmitterPackNormal(surface.normal), count, moves ? 1.0 : 0.0);
