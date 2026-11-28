@@ -681,7 +681,9 @@ float4 GiNearWide(int2 pixel, ShadowSurface surface, ViewData view, int stride, 
 	int2 nearest = int2(round(float2(pixel - first) / float(stride)));
 	float4 total = 0.0;
 	float weights = 0.0;
+	[loop]
 	for (int y = -kGiNearWideReach; y <= kGiNearWideReach; y += kGiNearWideStep)
+		[loop]
 		for (int x = -kGiNearWideReach; x <= kGiNearWideReach; x += kGiNearWideStep)
 		{
 			int2 tap = (nearest + int2(x, y)) * stride + first;
@@ -795,6 +797,8 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float count = gi.nearGather != 0u ? max(own, 0.02) : 1.0;
 	float4 result = now;
 	bool fresh = true;
+	float4 kept = 0.0;
+	float prior = 0.0;
 	bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
 	float4 clip = mul(view.previousViewProjection, float4(surface.position, 1.0));
 	if (now.a >= 0.0 && gi.nearBlend < 1.0 && view.previousEyePosition.w > 0.0 && clip.w > 0.0)
@@ -833,32 +837,33 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		// same pose)
 		if (weights > 1e-3)
 		{
-			float4 kept = total / weights;
-			// (what moves never by the still blend: its light changes as it moves)
-			float least = EmitterViewStill(view) && !moves ? gi.nearStillBlend : gi.nearBlend;
-			// (the gather's frames count by how much of the frame is the pixel's own surface's, GiNearUpsample's own: its rays
-			// move over the pixels, GiNearOffset, so a pixel between surfaces, whose neighbours' light is another surface's,
-			// keeps what the frames with rays of its own gave it)
-			float sample = gi.nearGather != 0u ? max(own, 0.02) : 1.0;
-			// (a young history's frame the wider mean by what it lacks, kGiNearWideFrameCount)
-			float prior = held / weights;
-			if (gi.nearGather != 0u && prior < kGiNearWideFrameCount)
-			{
-				float4 wide = GiNearWide(pixel, surface, view, int(max(gi.nearStride, 1u)), GiNearOffset(gi));
-				if (wide.a >= 0.0)
-					now = lerp(wide, now, prior / kGiNearWideFrameCount);
-			}
+			kept = total / weights;
+			prior = held / weights;
 			fresh = false;
-			count = min(max(prior, gi.nearGather != 0u ? 0.02 : 1.0) + sample, 1.0 / least);
-			result = lerp(kept, float4(HistoryFireflyClamp(now.rgb, kept.rgb, view.exposure), now.a), max(sample / count, least * sample));
 		}
 	}
-	// (and a pixel without history the wider mean alone)
-	if (fresh && gi.nearGather != 0u && now.a >= 0.0)
+	// (while the view moves, a young history's frame the wider mean by what it lacks, kGiNearWideFrameCount: none
+	// still, where nothing comes into view, and the pixels whose history stays young, of thin geometry, would take it
+	// every frame. one call, as the kernel's code is costly by its size alone: inlined twice, the kernel took GI Near
+	// Temporal from 1.23 ms to 1.56 a frame in the glTF research set's bathroom at 2560x1440 balanced with the mean never
+	// taken, to 1.75 taken in the still view)
+	if (gi.nearGather != 0u && now.a >= 0.0 && !EmitterViewStill(view) && prior < kGiNearWideFrameCount)
 	{
 		float4 wide = GiNearWide(pixel, surface, view, int(max(gi.nearStride, 1u)), GiNearOffset(gi));
 		if (wide.a >= 0.0)
-			result = wide;
+			now = lerp(wide, now, prior / kGiNearWideFrameCount);
+	}
+	result = now;
+	if (!fresh)
+	{
+		// (what moves never by the still blend: its light changes as it moves)
+		float least = EmitterViewStill(view) && !moves ? gi.nearStillBlend : gi.nearBlend;
+		// (the gather's frames count by how much of the frame is the pixel's own surface's, GiNearUpsample's own: its rays
+		// move over the pixels, GiNearOffset, so a pixel between surfaces, whose neighbours' light is another surface's,
+		// keeps what the frames with rays of its own gave it)
+		float sample = gi.nearGather != 0u ? max(own, 0.02) : 1.0;
+		count = min(max(prior, gi.nearGather != 0u ? 0.02 : 1.0) + sample, 1.0 / least);
+		result = lerp(kept, float4(HistoryFireflyClamp(now.rgb, kept.rgb, view.exposure), now.a), max(sample / count, least * sample));
 	}
 	history[pixel] = result;
 	surfaces[pixel] = float4(length(toEye), EmitterPackNormal(surface.normal), count, moves ? 1.0 : 0.0);
