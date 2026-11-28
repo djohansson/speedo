@@ -262,7 +262,7 @@ namespace
 struct HitTestsSkippedByPass
 {
 	uint16_t gi = 0;
-	uint16_t near = 0;
+	uint16_t giNear = 0; // (not near: windows.h defines it away)
 	uint16_t reflection = 0;
 	uint16_t fragment = 0;
 };
@@ -271,7 +271,7 @@ struct HitTestsSkippedByPass
 {
 	return {
 		.gi = HitTestsSkipped("SPEEDO_GI_HIT_SKIP"),
-		.near = HitTestsSkipped("SPEEDO_GI_NEAR_HIT_SKIP"),
+		.giNear = HitTestsSkipped("SPEEDO_GI_NEAR_HIT_SKIP"),
 		.reflection = HitTestsSkipped("SPEEDO_REFLECTION_HIT_SKIP"),
 		.fragment = HitTestsSkipped("SPEEDO_FRAGMENT_HIT_SKIP")};
 }
@@ -307,9 +307,9 @@ std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t e
 					ComputePipelineVariant{.entryPoint = kGiResolveTracedEntryPoint, .specialization = static_cast<uint16_t>(skipped | hits.gi)});
 		}
 		// (GI Near's without what the final gather's rays do without too, kGatherHitSkipped)
-		variants.push_back(ComputePipelineVariant{.entryPoint = kGiNearEntryPoint, .specialization = static_cast<uint16_t>(hits.near | kGatherHitSkipped)});
-		if (hits.near != 0)
-			variants.push_back(ComputePipelineVariant{.entryPoint = kGiNearEntryPoint, .specialization = hits.near});
+		variants.push_back(ComputePipelineVariant{.entryPoint = kGiNearEntryPoint, .specialization = static_cast<uint16_t>(hits.giNear | kGatherHitSkipped)});
+		if (hits.giNear != 0)
+			variants.push_back(ComputePipelineVariant{.entryPoint = kGiNearEntryPoint, .specialization = hits.giNear});
 		if (hits.reflection != 0)
 			for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}})
 				variants.push_back(
@@ -2805,7 +2805,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	{
 		auto hits = HitTestsSkippedOfPasses();
 		myGiHitSkipped = hits.gi;
-		myGiNearHitSkipped = hits.near;
+		myGiNearHitSkipped = hits.giNear;
 		myReflectionHitSkipped = hits.reflection;
 		myFragmentHitSkipped = hits.fragment;
 	}
