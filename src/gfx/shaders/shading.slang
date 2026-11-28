@@ -188,10 +188,13 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	// whole, and the volumes are not looked up at all (their light reaches it through what the rays met, GiHitLitAt): no
 	// voxel around the point is read, so none of the rules about which of them a point may take light from apply (the
 	// lookups' sides, their masks, the GI Sides pass). the rough specular takes the same light (the trust 0)
-	// of the rays whose hits are known (near.a: their share, GiNearTrace): where most are, their light alone; where few
-	// are (a thing thinner than the voxels among its like, whose hits no voxel stands for), the lookup's by as much
+	// of the rays whose hits are known (near.a: their share, GiNearTrace): their light alone wherever a tenth of them are,
+	// and the lookup's only where next to none is (a point inside something, whose rays meet backs). the lookup has no
+	// sides here (GI Sides doesn't run), so it takes the light of what its point doesn't see: blended in from three
+	// quarters known down, it lit a patch on the beam under a ceiling lamp of the glTF research set's classroom (the
+	// user's report, 2026-11-28), where most rays met the lamp's thin metal, which no voxel stood for (known since)
 	bool gather = near.a >= 0.0 && gGi[gPushConstants.frameIndex][0].nearGather != 0u;
-	float gatherShare = gather ? smoothstep(0.25, 0.75, near.a) : 0.0;
+	float gatherShare = gather ? smoothstep(0.02, 0.1, near.a) : 0.0;
 	bool gathered = gatherShare >= 1.0;
 	bool giMoving = false;
 	GiSample gi = (GiSample)0;

@@ -97,7 +97,15 @@ float4 GiNearRay(int2 pixel)
 	// off the surface by a pixel and a half (more far from the eye), as the traced shadows' rays, against the depth's
 	// and the BVH's rounding
 	float bias = max(1.5 * surface.metersPerPixel, 1e-4 * distance(surface.position, view.eyePosition.xyz));
-	float4 ray = GiNearTrace<kGiHitThorough>(gi, surface.position, surface.normal, direction, bias, voxel, gather);
+	// (the gather's: the light the pixel's rays gathered the frame before, what its hits that no voxel can light take
+	// bounced, see GiNearTrace's around; none where there is no history, GiData::nearBlend 1, as after a reset)
+	float3 around = float3(-1.0);
+	if (gather && gi.nearBlend < 1.0)
+	{
+		float4 last = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE + ((gi.nearFrame & 1u) ^ 1u)].Load(int3(pixel, 0));
+		around = last.a > 0.0 ? last.rgb / last.a : float3(0.0);
+	}
+	float4 ray = GiNearTrace<kGiHitThorough>(gi, surface.position, surface.normal, direction, bias, voxel, gather, around);
 	if (ray.a > 0.0 && !gather)
 	{
 		bool moving;
@@ -112,10 +120,16 @@ float4 GiNearRay(int2 pixel)
 // them too, see TracedNearIrradiance). kTests: how the voxels its hits take light from are tested (GiHitVoxel's mask: the main
 // pass's, GiNearRay). gather (the final gather's, GiData::nearGather): as far as there is anything to meet, and where there
 // is nothing the environment along the ray, as the probes' and the cache's rays take it (prefiltered: a sharp sky's
-// bright spots are a few rays')
+// bright spots are a few rays'). around (the gather's): the light that reaches the surface the ray leaves, as its pixel
+// gathered it the frame before (none below 0), which a hit takes bounced where no voxel can give it its own (what no
+// voxel stands for, what faces the pixel across a gap thinner than the voxels): what is close in front of a surface,
+// or thin among its like, is lit about as the surface is. the walls of a slot between ceiling panels as each other,
+// dark; a desk's underside as the floor under it; a lamp's metal as the beam beside it. from the screen's own light
+// rather than the voxels', so that it holds whatever their size
 static const float kGiGatherReach = 60000.0;
 
-float4 GiNearTrace<let kTests : int>(GiData gi, float3 position, float3 normal, float3 direction, float bias, float voxel, bool gather = false)
+float4 GiNearTrace<let kTests : int>(
+	GiData gi, float3 position, float3 normal, float3 direction, float bias, float voxel, bool gather = false, float3 around = float3(-1.0))
 {
 	float reach = gather ? kGiGatherReach : gi.nearReach * voxel;
 	float3 origin = position + normal * bias;
@@ -186,12 +200,32 @@ float4 GiNearTrace<let kTests : int>(GiData gi, float3 position, float3 normal, 
 		// room saw the sun from behind the wall, white speckles a few voxels apart along the edge that never settled, the
 		// user's report, 2026-11-21)
 		float3 lit = GiHitLitAt<kTests>(gi, point, origin + direction * hit.t, hit, origin, float(seed & 0xFFFFFFu) / 16777216.0, emission, false, true, !gap);
+		// (and across a gap, what reaches the pixel's surface, bounced: see around)
+		if (gap && GiHitKnown(lit) && around.x >= 0.0)
+			lit += GiHitAlbedo(hit) * around;
 		// (what it met has no voxel to stand for it, kGiHitUnknown: nothing known of the pixel by this ray)
 		// (the gather's rays keep count of them: no light, and none known, so that what the filter and the frames make of
 		// the pixel's rays is their light with the share of them that is known beside it, which the shading divides by, and
 		// where few are known takes the volume's lookup instead, see Shade. left out, as the near field's, what a thing
 		// thinner than the voxels reflects onto itself went missing without a trace: the slats of the bathroom's blind,
 		// whose rays mostly meet the next slat, were lit by the few that pass between them into the room alone)
+		// the gather's, since: what no voxel stands for (the thin metal of the classroom's ceiling lamps in the glTF research
+		// set, the walls of the slots between its ceiling panels) reflects, by its own albedo (GiHitAlbedo, as the voxelizer
+		// takes a triangle's), what the lights give it at the hit and what reaches the pixel's surface (around), as a gap's
+		// facing surface does: it is known. not known, a pixel most of whose rays met such things (a lamp's reflector, a
+		// seam) took the volume's lookup at the pixel by as much, which has no sides while the gather is on (GI Sides
+		// doesn't run), and took the light of what the point doesn't see: a bright patch on the beam under a lamp where the
+		// reference has none, the user's report, 2026-11-28; and where the rest were few, their light alone, divided by
+		// their share, made the seams bright. with the lights' light alone, every interior of the research set lost light
+		// (classroom 0.07 stops, the bathroom 0.03), so many of their rays meet such things (chairs', desks' and lamps'
+		// metal), and the beam under the lamp came out dark; and the volume's lookup at the hit, for the bounced light, read
+		// the room's voxels from inside a seam too, and lit them again
+		if (!GiHitKnown(lit) && gather)
+		{
+			float3 hitAt = origin + direction * hit.t;
+			float3 irradiance = GiHitIrradiance(gi, hitAt, hit.normal, float(seed & 0xFFFFFFu) / 16777216.0, max(dot(origin - hitAt, hit.normal), 0.0));
+			return float4(GiHitAlbedo(hit) * (irradiance / 3.14159265 + max(around, 0.0)), 1.0);
+		}
 		if (!GiHitKnown(lit))
 			return gather ? float4(0.0, 0.0, 0.0, 0.0) : kGiNearUnknown;
 		return float4(max(lit - emission, 0.0), clear);

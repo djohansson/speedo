@@ -1746,6 +1746,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiNearRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			// (the final gather's: the frame before's light at each pixel, for what its rays meet that no voxel can light,
+			// see GiNearTrace's around; the history images alternate, the last frame's the one GI Near Temporal doesn't write)
+			for (auto image : myGiNearHistory)
+				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
