@@ -75,7 +75,9 @@ void* GetPNextChain(const VariantContainerType& objects)
 			}, const_cast<VariantType&>(objectVariant));
 		});
 
-	return const_cast<void*>(static_cast<const void*>(&(*objects.begin())));
+	// (none where there is nothing to chain: begin() of an empty container isn't an object, which the sanitize build's
+	// undefined behaviour check reported on a device without the extensions, lavapipe's on the CI)
+	return objects.empty() ? nullptr : const_cast<void*>(static_cast<const void*>(&(*objects.begin())));
 };
 
 void GetPhysicalDeviceInfo2(
