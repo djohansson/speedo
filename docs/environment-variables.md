@@ -260,7 +260,7 @@ Variables marked Scene are View settings; the rest is the renderer's tuning ([in
 | `SPEEDO_GI_NEAR_POWER` | 0 to 64. 2. | Weight of voxels against rays: the share of rays without contact to this power. |
 | `SPEEDO_GI_NEAR_STRIDE` | `2`, else 4. 4. | Scene. Near field from every 2nd or 4th pixel each way. |
 | `SPEEDO_GI_NEAR_TEMPORAL` | `0` off. On. | Scene. Accumulates near field rays over frames, reprojected. |
-| `SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT` | 1 to 1024. 16. | Frames the near field history holds. |
+| `SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT` | 1 to 1024. 64. | Frames the near field history holds while the view moves. |
 | `SPEEDO_GI_NEAR_STILL_FRAME_COUNT` | 1 to 2048. 256. | Longer history while view, model and lights are still. |
 | `SPEEDO_GI_GATHER` | `0` off. On. | Scene. Final gather: opaque surfaces' indirect light gathered by rays from each pixel instead of looked up in the voxels. Needs triangles. |
 | `SPEEDO_GI_GATHER_STRIDE` | `1`, `2`, `4`. Device's: 2 with ray queries, 4 through BVHs. | Scene (written where set). Final gather from every pixel, or every 2nd or 4th each way. |

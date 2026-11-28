@@ -965,7 +965,10 @@ private:
 	std::array<FrameGraph::ImageId, 2> myGiNearHistoryDistance{};
 	FrameGraph::PassId myGiNearTemporalPass;
 	FrameGraph::PassId myGiSidesPass;
-	float myGiNearBlend = 1.0F / 16.0F;
+	// 1 over SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT: the frames a moving view's history holds (64: a point's diffuse light
+	// doesn't change as the view turns, and at 16 a frame of the final gather's sparse rays weighed a sixteenth of it
+	// wherever the view moved, its light cloudy as it panned)
+	float myGiNearBlend = 1.0F / 64.0F;
 	float myGiNearStillBlend = 1.0F / 256.0F; // 1 over SPEEDO_GI_NEAR_STILL_FRAME_COUNT (see GiData::nearStillBlend)
 	float myGiNearFrameBlend = 1.0F; // this frame's (GiData::nearBlend)
 	bool myGiNearTemporalOn = false;
