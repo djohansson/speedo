@@ -493,8 +493,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myUiBlurSource = myGraph.CreateImage({.name = "UI Blur Source", .format = Format::kR16G16B16A16Sfloat, .outputSized = true});
 	myUiBlurRows = myGraph.CreateImage({.name = "UI Blur Rows", .format = Format::kR16G16B16A16Sfloat, .outputSized = true});
 	// temporal upscaling (FSR 3.1's, see upscale.slang): the frame's composite at the render size, the Upscale passes'
-	// images of the frame, and what they keep from frame to frame (see myUpscaleImages)
-	myComposite = myGraph.CreateImage({.name = "Composite", .format = Format::kR16G16B16A16Sfloat});
+	// images of the frame, and what they keep from frame to frame (see myUpscaleImages). the composite persists: GI Near,
+	// before the frame's is made, reads the last frame's, the light the scene's surfaces sent the eye (see GiData's
+	// GI_NEAR_GATHER_SCREEN)
+	myComposite = myGraph.CreateImage({.name = "Composite", .format = Format::kR16G16B16A16Sfloat, .persistent = true});
 	myUpscaleDilatedDepth = myGraph.CreateImage({.name = "Upscale Dilated Depth", .format = Format::kR32Sfloat});
 	myUpscaleDilatedMotion = myGraph.CreateImage({.name = "Upscale Dilated Motion", .format = Format::kR16G16Sfloat});
 	myUpscaleFarthestDepth = myGraph.CreateImage({.name = "Upscale Farthest Depth", .format = Format::kR16Sfloat});
@@ -1747,9 +1749,12 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiNearRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			// (the final gather's: the frame before's light at each pixel, for what its rays meet that no voxel can light,
-			// see GiNearTrace's around; the history images alternate, the last frame's the one GI Near Temporal doesn't write)
+			// see GiNearTrace's around; the history images alternate, the last frame's the one GI Near Temporal doesn't write.
+			// and the last frame's composite, what the surfaces sent the eye, with the motion to find a point in it)
 			for (auto image : myGiNearHistory)
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myComposite, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myPrepassMotion, ResourceUse::Sampled(PipelineStage::kComputeShader));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
@@ -6186,7 +6191,9 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		// (none kept across a reset or a cache made anew: the voxels' marks start over)
 		clip.sidesKeepFrameCount = myGiReset || myGiCacheInit ? 0U : myGiSidesKeptFrameCount;
 		clip.nearStride = myGiNearStride;
-		clip.nearGather = myGiGatherOn ? 1U : 0U;
+		// (and whether the composite holds the last frame's, GI_NEAR_GATHER_SCREEN: it does once a frame has made it since
+		// the graph (re)created it)
+		clip.nearGather = myGiGatherOn ? GI_NEAR_GATHER_ON | (myGraph.IsPersistentValid(myComposite) ? GI_NEAR_GATHER_SCREEN : 0U) : 0U;
 		if (myGiDump)
 		{
 			// the probe nearest the dump point: by its lattice (the offsets are small)

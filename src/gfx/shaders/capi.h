@@ -1561,6 +1561,12 @@ struct GiVoxel
 	alignas(4) UINT1(emissionB);
 };
 
+// GiData::nearGather's bits: the final gather on; and the main pass's composite holding the last frame's (the light the
+// scene's surfaces sent the eye, linear and before exposure), which what the gather's rays meet that no voxel can light
+// takes its light from (see GiNearTrace)
+#define GI_NEAR_GATHER_ON 1u
+#define GI_NEAR_GATHER_SCREEN 2u
+
 struct GiData
 {
 	// the volume: its corner (world space) and its voxels' size, and its voxels per axis (w unused); the stacked volumes'
@@ -1758,7 +1764,8 @@ struct GiData
 	// the final gather (View > Rendering Features > Global Illumination... > Final Gather, SPEEDO_GI_GATHER=1; see
 	// GiNearRay): the near field's rays go as far as there is anything to meet, and what they gather is all of the main
 	// pass's opaque fragments' indirect light, in place of the volumes' lookup (see Shade), which those fragments then
-	// make only where the rays know nothing; the stride is then the gather's (SPEEDO_GI_GATHER_STRIDE: 1, 2 or 4)
+	// make only where the rays know nothing; the stride is then the gather's (SPEEDO_GI_GATHER_STRIDE: 1, 2 or 4).
+	// GI_NEAR_GATHER_ON and GI_NEAR_GATHER_SCREEN bits: 0 off
 	alignas(4) UINT1(nearGather);
 	// the finest level the lookups take, + 1 (SPEEDO_GI_LOOKUP_LEVEL, to judge how the levels agree: the same frame shaded
 	// through each level's light, see GiClipWeight); 0: every level, as shaded

@@ -97,15 +97,25 @@ float4 GiNearRay(int2 pixel)
 	// off the surface by a pixel and a half (more far from the eye), as the traced shadows' rays, against the depth's
 	// and the BVH's rounding
 	float bias = max(1.5 * surface.metersPerPixel, 1e-4 * distance(surface.position, view.eyePosition.xyz));
-	// (the gather's: the light the pixel's rays gathered the frame before, what its hits that no voxel can light take
-	// bounced, see GiNearTrace's around; none where there is no history, GiData::nearBlend 1, as after a reset)
-	float3 around = float3(-1.0);
-	if (gather && gi.nearBlend < 1.0)
+	// (the gather's: what its rays meet that no voxel can light takes its light from the screen, see GiScreen)
+	GiScreen screen = GiScreenNone();
+	if (gather)
 	{
-		float4 last = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE + ((gi.nearFrame & 1u) ^ 1u)].Load(int3(pixel, 0));
-		around = last.a > 0.0 ? last.rgb / last.a : float3(0.0);
+		screen.valid = (gi.nearGather & GI_NEAR_GATHER_SCREEN) != 0u;
+		screen.view = view;
+		screen.pixel = pixel;
+		screen.position = surface.position;
+		screen.normal = surface.normal;
+		screen.metersPerPixel = surface.metersPerPixel;
+		screen.turn = gi.nearFrame;
+		// (none where there is no history, GiData::nearBlend 1, as after a reset)
+		if (gi.nearBlend < 1.0)
+		{
+			float4 last = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE + ((gi.nearFrame & 1u) ^ 1u)].Load(int3(pixel, 0));
+			screen.around = last.a > 0.0 ? last.rgb / last.a : float3(0.0);
+		}
 	}
-	float4 ray = GiNearTrace<kGiHitThorough>(gi, surface.position, surface.normal, direction, bias, voxel, gather, around);
+	float4 ray = GiNearTrace<kGiHitThorough>(gi, surface.position, surface.normal, direction, bias, voxel, gather, screen);
 	if (ray.a > 0.0 && !gather)
 	{
 		bool moving;
@@ -120,16 +130,128 @@ float4 GiNearRay(int2 pixel)
 // them too, see TracedNearIrradiance). kTests: how the voxels its hits take light from are tested (GiHitVoxel's mask: the main
 // pass's, GiNearRay). gather (the final gather's, GiData::nearGather): as far as there is anything to meet, and where there
 // is nothing the environment along the ray, as the probes' and the cache's rays take it (prefiltered: a sharp sky's
-// bright spots are a few rays'). around (the gather's): the light that reaches the surface the ray leaves, as its pixel
-// gathered it the frame before (none below 0), which a hit takes bounced where no voxel can give it its own (what no
-// voxel stands for, what faces the pixel across a gap thinner than the voxels): what is close in front of a surface,
-// or thin among its like, is lit about as the surface is. the walls of a slot between ceiling panels as each other,
-// dark; a desk's underside as the floor under it; a lamp's metal as the beam beside it. from the screen's own light
-// rather than the voxels', so that it holds whatever their size
+// bright spots are a few rays'). screen (the gather's, GiScreen): where what a hit takes its light from when no voxel
+// can give it its own (what no voxel stands for, what faces the pixel across a gap thinner than the voxels)
 static const float kGiGatherReach = 60000.0;
 
+// what the final gather's rays read of the screen, from the screen's own light rather than the voxels', so that it
+// holds whatever their size: the last frame's composite (what the scene's surfaces sent the eye, linear and before
+// exposure: GI_NEAR_GATHER_SCREEN where it holds it) and the light that reached the ray's own surface as its pixel
+// gathered it the frame before (around: its history; none below 0). a hit that no voxel can light, where the screen
+// shows it, sent what the composite holds there; where it doesn't (a desk's underside, a slot's wall), it is lit by
+// what leaves the ray's own surface around the pixel, as far as it faces that surface (a desk's underside the floor
+// under it, the sunlit patches beside it too), and by what reaches it for the rest (a slot's walls, which face each
+// other, as the ceiling the slot is in is lit)
+struct GiScreen
+{
+	bool valid;
+	ViewData view;
+	int2 pixel;
+	float3 position;
+	float3 normal;
+	float metersPerPixel;
+	uint turn; // the frame, for where around the pixel it looks (GiScreenAround)
+	float3 around;
+};
+
+GiScreen GiScreenNone()
+{
+	GiScreen screen = (GiScreen)0;
+	screen.valid = false;
+	screen.around = float3(-1.0);
+	return screen;
+}
+
+// what the last frame's composite holds where a pixel's point was then (its motion: the pre-pass's)
+float3 GiScreenLast(GiScreen screen, int2 pixel)
+{
+	float2 last = float2(pixel) + gTextures[SHADER_TYPES_PREPASS_MOTION_TEXTURE].Load(int3(pixel, 0)).xy;
+	int2 at = int2(clamp(last, screen.view.viewport.xy, screen.view.viewport.xy + screen.view.viewport.zw - 1.0));
+	return gTextures[SHADER_TYPES_COMPOSITE_TEXTURE].Load(int3(at, 0)).rgb;
+}
+
+// whether the screen shows a point (of a surface of normal facing), and the light it sent the eye the last frame
+bool GiScreenAt(GiScreen screen, float3 point, float3 facing, out float3 light)
+{
+	light = 0.0;
+	if (!screen.valid)
+		return false;
+	float4 clip = mul(screen.view.viewProjection, float4(point, 1.0));
+	if (clip.w <= 0.0)
+		return false;
+	float2 ndc = clip.xy / clip.w;
+	if (any(abs(ndc) >= 1.0))
+		return false;
+	int2 pixel = int2(screen.view.viewport.xy + (ndc * 0.5 + 0.5) * screen.view.viewport.zw);
+	ShadowSurface there;
+	if (!ShadowSurfaceAt(pixel, screen.view, there))
+		return false;
+	// (the same surface: within a few pixels of its plane, facing about the same way)
+	if (abs(dot(there.position - point, facing)) > 3.0 * there.metersPerPixel || dot(there.normal, facing) < 0.5)
+		return false;
+	light = GiScreenLast(screen, pixel);
+	return true;
+}
+
+// the light that leaves the ray's own surface around its pixel, within reach (in the scene's units) of it: the last
+// frame's composite at a few pixels of that surface (a disc turned by the frame), false where none is
+bool GiScreenAround(GiScreen screen, float reach, out float3 light)
+{
+	light = 0.0;
+	if (!screen.valid)
+		return false;
+	// (as far as a surface reach away sees most of it: within 60 degrees of facing, 1.7 times as far)
+	float radius = clamp(1.7 * reach / screen.metersPerPixel, 1.0, 256.0);
+	uint count = 0u;
+	for (uint tapIt = 0u; tapIt < 4u; tapIt++)
+	{
+		float angle = (float(tapIt) + frac(float(screen.turn) * 0.618034)) * 1.5707963;
+		float distance = radius * sqrt((float(tapIt) + 0.5) / 4.0);
+		int2 pixel = screen.pixel + int2(round(float2(cos(angle), sin(angle)) * distance));
+		if (any(float2(pixel) < screen.view.viewport.xy) || any(float2(pixel) >= screen.view.viewport.xy + screen.view.viewport.zw))
+			continue;
+		ShadowSurface there;
+		if (!ShadowSurfaceAt(pixel, screen.view, there))
+			continue;
+		if (abs(dot(there.position - screen.position, screen.normal)) > max(0.1 * reach, 3.0 * screen.metersPerPixel) ||
+			dot(there.normal, screen.normal) < 0.8)
+			continue;
+		light += GiScreenLast(screen, pixel);
+		count++;
+	}
+	if (count == 0u)
+		return false;
+	light /= float(count);
+	return true;
+}
+
+// what a hit that no voxel can light takes from the screen (see GiScreen): the composite where the screen shows it,
+// else bounced, by its albedo, what leaves the ray's surface around the pixel as far as it faces it and what reaches
+// that surface for the rest; the emission taken out (the emissive surfaces' light is the emitters' own, see
+// GiNearTrace's return). false where the screen has none of these (then: nothing bounced)
+bool GiScreenHit(GiScreen screen, BvhHit hit, float3 point, float3 albedo, float3 emission, out float3 radiance, out bool shown)
+{
+	radiance = 0.0;
+	shown = false;
+	float3 light;
+	if (GiScreenAt(screen, point, hit.normal, light))
+	{
+		radiance = max(light - emission, 0.0);
+		shown = true;
+		return true;
+	}
+	float faces = saturate(-dot(hit.normal, screen.normal));
+	float3 leaving;
+	bool left = faces > 0.0 && GiScreenAround(screen, hit.t, leaving);
+	if (!left && screen.around.x < 0.0)
+		return false;
+	float3 reaching = max(screen.around, 0.0);
+	radiance = albedo * (left ? lerp(reaching, leaving, faces) : reaching);
+	return true;
+}
+
 float4 GiNearTrace<let kTests : int>(
-	GiData gi, float3 position, float3 normal, float3 direction, float bias, float voxel, bool gather = false, float3 around = float3(-1.0))
+	GiData gi, float3 position, float3 normal, float3 direction, float bias, float voxel, bool gather, GiScreen screen)
 {
 	float reach = gather ? kGiGatherReach : gi.nearReach * voxel;
 	float3 origin = position + normal * bias;
@@ -200,9 +322,15 @@ float4 GiNearTrace<let kTests : int>(
 		// room saw the sun from behind the wall, white speckles a few voxels apart along the edge that never settled, the
 		// user's report, 2026-11-21)
 		float3 lit = GiHitLitAt<kTests>(gi, point, origin + direction * hit.t, hit, origin, float(seed & 0xFFFFFFu) / 16777216.0, emission, false, true, !gap);
-		// (and across a gap, what reaches the pixel's surface, bounced: see around)
-		if (gap && GiHitKnown(lit) && around.x >= 0.0)
-			lit += GiHitAlbedo(hit) * around;
+		// (and across a gap, from the screen, GiScreen: what the composite holds there whole, where it shows the hit, else
+		// what is bounced beside the lights' light)
+		if (gap && GiHitKnown(lit) && gather)
+		{
+			float3 fromScreen;
+			bool shown;
+			if (GiScreenHit(screen, hit, origin + direction * hit.t, GiHitAlbedo(hit), emission, fromScreen, shown))
+				lit = shown ? fromScreen + emission : lit + fromScreen;
+		}
 		// (what it met has no voxel to stand for it, kGiHitUnknown: nothing known of the pixel by this ray)
 		// (the gather's rays keep count of them: no light, and none known, so that what the filter and the frames make of
 		// the pixel's rays is their light with the share of them that is known beside it, which the shading divides by, and
@@ -210,21 +338,29 @@ float4 GiNearTrace<let kTests : int>(
 		// thinner than the voxels reflects onto itself went missing without a trace: the slats of the bathroom's blind,
 		// whose rays mostly meet the next slat, were lit by the few that pass between them into the room alone)
 		// the gather's, since: what no voxel stands for (the thin metal of the classroom's ceiling lamps in the glTF research
-		// set, the walls of the slots between its ceiling panels) reflects, by its own albedo (GiHitAlbedo, as the voxelizer
-		// takes a triangle's), what the lights give it at the hit and what reaches the pixel's surface (around), as a gap's
-		// facing surface does: it is known. not known, a pixel most of whose rays met such things (a lamp's reflector, a
+		// set, the walls of the slots between its ceiling panels) takes its light from the screen (GiScreen): what the last
+		// frame's composite holds there, where the screen shows it, else, by its own albedo (GiHitAlbedo, as the voxelizer
+		// takes a triangle's), what the lights give it at the hit and what is bounced from the screen, as a gap's facing
+		// surface does: it is known. not known, a pixel most of whose rays met such things (a lamp's reflector, a
 		// seam) took the volume's lookup at the pixel by as much, which has no sides while the gather is on (GI Sides
 		// doesn't run), and took the light of what the point doesn't see: a bright patch on the beam under a lamp where the
 		// reference has none, the user's report, 2026-11-28; and where the rest were few, their light alone, divided by
 		// their share, made the seams bright. with the lights' light alone, every interior of the research set lost light
 		// (classroom 0.07 stops, the bathroom 0.03), so many of their rays meet such things (chairs', desks' and lamps'
-		// metal), and the beam under the lamp came out dark; and the volume's lookup at the hit, for the bounced light, read
-		// the room's voxels from inside a seam too, and lit them again
+		// metal), and the beam under the lamp came out dark; the volume's lookup at the hit, for the bounced light, read the
+		// room's voxels from inside a seam too, and lit them again; and the light reaching the ray's own surface alone (no
+		// screen) left the floor under the classroom's desks darker, which the sunlit floor beside lights
 		if (!GiHitKnown(lit) && gather)
 		{
 			float3 hitAt = origin + direction * hit.t;
+			float3 albedo = GiHitAlbedo(hit);
+			float3 fromScreen;
+			bool shown;
+			bool bounced = GiScreenHit(screen, hit, hitAt, albedo, GiHitEmission(hit), fromScreen, shown);
+			if (shown)
+				return float4(fromScreen, 1.0);
 			float3 irradiance = GiHitIrradiance(gi, hitAt, hit.normal, float(seed & 0xFFFFFFu) / 16777216.0, max(dot(origin - hitAt, hit.normal), 0.0));
-			return float4(GiHitAlbedo(hit) * (irradiance / 3.14159265 + max(around, 0.0)), 1.0);
+			return float4(albedo * irradiance / 3.14159265 + (bounced ? fromScreen : float3(0.0)), 1.0);
 		}
 		if (!GiHitKnown(lit))
 			return gather ? float4(0.0, 0.0, 0.0, 0.0) : kGiNearUnknown;
