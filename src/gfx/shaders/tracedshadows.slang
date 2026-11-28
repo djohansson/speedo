@@ -152,6 +152,10 @@ bool ShadowPathMeetsCasters(LightData light, float3 position, float3 toLight)
 // they are (a surface sloping toward the light isn't its own blocker). 24 texels of the nearest cascade (about a
 // centimetre each near the eye) see a penumbra cast from up to 50 m away; a contact shadow finer than the atlas's bias
 // is lost, as it is without the rays
+// how far, in the atlas's texels at the pixel (divided by the cosine of the light's angle to the surface), a lit verdict
+// of the atlas is checked by a short ray toward the light (see ShadowMapClassify)
+static const float kShadowContactTexelCount = 4.0;
+
 float ShadowMapClassify(uint lightIndex, LightData light, ShadowSurface surface, float3 toLight, int2 pixel)
 {
 	ShadowMapPlace place;
@@ -235,6 +239,22 @@ float ShadowMapClassify(uint lightIndex, LightData light, ShadowSurface surface,
 				return -1.0;
 		}
 		if (filtered <= 0.0 && !blocks && reach <= ownReach + margin)
+			return -1.0;
+	}
+	// and lit only where nothing is in the way within what the atlas can't tell from the surface itself (its normal
+	// offset and slope bias: kShadowContactTexelCount texels, more as the light grazes): a short ray, cheaper than the
+	// whole way. a blocker that near is lost to the atlas (its texels hold the receiver's depth within the bias): the
+	// walls of the slot between two panels of the box behind the hatch in the glTF research set's classroom, a
+	// centimetre apart, came out lit and sure, a line of sunlight in a slot closed above, which the indirect lighting
+	// spread over the box around it (the user's report, 2026-11-28: the opening behind the hatch far brighter than the
+	// reference)
+	if (filtered >= 1.0)
+	{
+		float side = max(dot(surface.normal, toLight), 0.1);
+		float contact = kShadowContactTexelCount * texelSize / side;
+		float bias = max(1.5 * surface.metersPerPixel, 1e-4 * contact);
+		bool moving = gShadowTrace[gPushConstants.frameIndex][0].movingBvh != 0u;
+		if (ShadowOccluder(surface.position + surface.normal * bias, toLight, contact, moving) >= 0.0)
 			return -1.0;
 	}
 	return filtered >= 1.0 ? 1.0 : 0.0;
