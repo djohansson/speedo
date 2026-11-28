@@ -93,9 +93,9 @@ public:
 		// Rendering Features > Ray Traced Reflections and Ray Traced Refractions, SPEEDO_TRACED_REFLECTIONS=0 and
 		// SPEEDO_TRACED_REFRACTIONS=0 to start without)
 		std::atomic<bool> tracedReflections = true;
-		// (the refractions: 1, 0, or -1 for the device's, on with ray queries and off through the BVHs, for their cost
-		// there; Scene::GetTracedRefractions)
-		std::atomic<int32_t> tracedRefractions = -1;
+		// (the refractions on through the BVHs too, as with ray queries: without, what glass shows behind it is looked up in
+		// the frame drawn so far, which holds nothing out of view and bends nothing)
+		std::atomic<bool> tracedRefractions = true;
 		// how many transmissive surfaces a refraction's path and a caustic's photon go through at most, 1 to 8
 		// (FrameInputs::glassSurfaceCount; View > Ray Tracing..., SPEEDO_GLASS_SURFACE_COUNT), or 0 for the device's: 8
 		// with ray queries, 4 through the BVHs (Scene::GetGlassSurfaceCount)
@@ -122,8 +122,8 @@ public:
 		std::atomic<bool> solidTransmission = false;
 		// whether the transmissive surfaces refract the lights' light into caustics, traced as the refractions are
 		// (FrameInputs::caustics; View > Rendering Features > Caustics, SPEEDO_CAUSTICS=0 to start without: they tint it as it goes straight through)
-		// (1, 0, or -1 for the device's: on with ray queries, off through the BVHs; Scene::GetCaustics)
-		std::atomic<int32_t> caustics = -1;
+		// (on through the BVHs too, as with ray queries)
+		std::atomic<bool> caustics = true;
 		// whether emissive surfaces light the scene as lights do (FrameInputs::emissiveLights; View > Rendering Features > Global Illumination... > Emissive Lights,
 		// SPEEDO_EMISSIVE_LIGHTS=0 to start without: the indirect lighting's rays then take their emission as they meet them)
 		std::atomic<bool> emissiveLights = true;
@@ -502,7 +502,7 @@ public:
 	// and whether the fragments' sharp reflections are traced (Settings::fragmentReflections, or the device's where that
 	// is -1: with ray queries)
 	[[nodiscard]] bool GetFragmentReflections() const noexcept;
-	// the traced refractions and the caustics likewise (Settings::tracedRefractions and caustics)
+	// whether the refractions and the caustics are traced (Settings::tracedRefractions and caustics)
 	[[nodiscard]] bool GetTracedRefractions() const noexcept;
 	[[nodiscard]] bool GetCaustics() const noexcept;
 	// and the glass surfaces a path goes through at most (Settings::glassSurfaceCount, or the device's where that is 0)

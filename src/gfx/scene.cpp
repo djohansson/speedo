@@ -115,8 +115,8 @@ struct MaterialLayers
 #endif
 }
 
-// whether a ray traced feature whose default goes by the device is on (Scene::Settings::fragmentReflections,
-// tracedRefractions, caustics): the setting's (1 or 0), or with -1 the device's, on with ray queries and off through the
+// whether a ray traced feature whose default goes by the device is on (Scene::Settings::fragmentReflections): the
+// setting's (1 or 0), or with -1 the device's, on with ray queries and off through the
 // BVHs, where it can still be turned on
 [[nodiscard]] static bool RayTracedOn(int32_t setting, bool rayQueries)
 {
@@ -4120,14 +4120,13 @@ struct Scene::Impl
 			// the moving BVH only where rays trace it: the indirect lighting's, the traced shadows', the emitters', the traced
 			// reflections' and refractions', or the caustics' photons' (through the device's ray queries, whose structures hold
 			// the glass that moves too, or the BVHs: see BvhTraceInstances)
-			bool rayQueries = myHardwareRayQueries.load(std::memory_order_relaxed);
 			myMovingPlaced =
 				(mySettings.indirectLighting.load(std::memory_order_relaxed) && mySettings.traceTriangles.load(std::memory_order_relaxed)) ||
 				(mySettings.shadows.load(std::memory_order_relaxed) && mySettings.tracedShadows.load(std::memory_order_relaxed)) ||
 				(mySettings.emissiveLights.load(std::memory_order_relaxed) && myModel->GetEmitterCount() > 0) ||
 				mySettings.tracedReflections.load(std::memory_order_relaxed) ||
-				RayTracedOn(mySettings.tracedRefractions.load(std::memory_order_relaxed), rayQueries) ||
-				(mySettings.shadows.load(std::memory_order_relaxed) && RayTracedOn(mySettings.caustics.load(std::memory_order_relaxed), rayQueries));
+				mySettings.tracedRefractions.load(std::memory_order_relaxed) ||
+				(mySettings.shadows.load(std::memory_order_relaxed) && mySettings.caustics.load(std::memory_order_relaxed));
 			myModel->Animate(frameIndex, pose, from, weight, myMovingPlaced);
 			ApplyPointerValues(myRHI, graphics, *myModel);
 			// the pose decides all that moves (the nodes, skins and morph weights, and the animated materials, lights and
@@ -4242,12 +4241,12 @@ struct Scene::Impl
 				.tracedShadows = mySettings.tracedShadows.load(std::memory_order_relaxed),
 				.tracedShadowsEverywhere = mySettings.tracedShadowsEverywhere.load(std::memory_order_relaxed),
 				.tracedReflections = mySettings.tracedReflections.load(std::memory_order_relaxed),
-				.tracedRefractions = RayTracedOn(mySettings.tracedRefractions.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
+				.tracedRefractions = mySettings.tracedRefractions.load(std::memory_order_relaxed),
 				.reflectionStride = ReflectionStrideOf(mySettings.reflectionStride.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
 				.fragmentReflections = RayTracedOn(mySettings.fragmentReflections.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
 				.glassSurfaceCount = GlassSurfaceCountOf(mySettings.glassSurfaceCount.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
 				.solidTransmission = mySettings.solidTransmission.load(std::memory_order_relaxed),
-				.caustics = RayTracedOn(mySettings.caustics.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
+				.caustics = mySettings.caustics.load(std::memory_order_relaxed),
 				.exposure = exposures[0],
 				.emissiveLights = mySettings.emissiveLights.load(std::memory_order_relaxed),
 				.aerialPerspective = mySettings.aerialPerspective.load(std::memory_order_relaxed) && mySkyInstalled.load(std::memory_order_relaxed) && !SkyReplaced(),
@@ -4448,9 +4447,9 @@ bool Scene::GetFragmentReflections() const noexcept
 }
 bool Scene::GetTracedRefractions() const noexcept
 {
-	return RayTracedOn(myImpl->mySettings.tracedRefractions.load(std::memory_order_relaxed), HasRayQueries());
+	return myImpl->mySettings.tracedRefractions.load(std::memory_order_relaxed);
 }
-bool Scene::GetCaustics() const noexcept { return RayTracedOn(myImpl->mySettings.caustics.load(std::memory_order_relaxed), HasRayQueries()); }
+bool Scene::GetCaustics() const noexcept { return myImpl->mySettings.caustics.load(std::memory_order_relaxed); }
 uint32_t Scene::GetGlassSurfaceCount() const noexcept
 {
 	return GlassSurfaceCountOf(myImpl->mySettings.glassSurfaceCount.load(std::memory_order_relaxed), HasRayQueries());

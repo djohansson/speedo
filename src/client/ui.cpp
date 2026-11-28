@@ -266,8 +266,6 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			setting.store(fallback.load(std::memory_order_relaxed), std::memory_order_relaxed);
 	};
 	auto unless = [](std::string_view off) { return [off](const char* value) { return std::optional<bool>(std::string_view(value) != off); }; };
-	// a setting whose default goes by the device (-1: see gfx::Scene::Settings::tracedRefractions): 0 off, anything else on
-	auto onOrOff = [](const char* value) { return std::optional<int32_t>(std::string_view(value) == "0" ? 0 : 1); };
 	auto number = [](float low, float high)
 	{ return [low, high](const char* value) { return std::optional<float>(std::clamp(std::strtof(value, nullptr), low, high)); }; };
 	constexpr float kAny = std::numeric_limits<float>::max();
@@ -372,10 +370,9 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		kDefaults.tracedShadowsEverywhere,
 		"SPEEDO_TRACED_SHADOWS",
 		[](const char* value) { return std::optional<bool>(std::string_view(value) == "all"); });
-	// the traced reflections (SPEEDO_TRACED_REFLECTIONS=0 without) and refractions (SPEEDO_TRACED_REFRACTIONS=0 or 1;
-	// unset, the device's: on with ray queries)
+	// the traced reflections and refractions (SPEEDO_TRACED_REFLECTIONS=0 and SPEEDO_TRACED_REFRACTIONS=0 without)
 	apply(settings.tracedReflections, kDefaults.tracedReflections, "SPEEDO_TRACED_REFLECTIONS", unless("0"));
-	apply(settings.tracedRefractions, kDefaults.tracedRefractions, "SPEEDO_TRACED_REFRACTIONS", onOrOff);
+	apply(settings.tracedRefractions, kDefaults.tracedRefractions, "SPEEDO_TRACED_REFRACTIONS", unless("0"));
 	// the glossy reflections' ray budget (SPEEDO_REFLECTION_STRIDE=1, 2 or 4: a ray every n-th pixel each way; unset, the
 	// device's, see gfx::Scene::Settings::reflectionStride)
 	apply(
@@ -399,8 +396,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		});
 	// transmission without a volume as a solid (SPEEDO_SOLID_TRANSMISSION=1, see gfx::Scene::Settings)
 	apply(settings.solidTransmission, kDefaults.solidTransmission, "SPEEDO_SOLID_TRANSMISSION", unless("0"));
-	// the caustics (SPEEDO_CAUSTICS=0 or 1; unset, the device's: on with ray queries)
-	apply(settings.caustics, kDefaults.caustics, "SPEEDO_CAUSTICS", onOrOff);
+	// the caustics (SPEEDO_CAUSTICS=0 without)
+	apply(settings.caustics, kDefaults.caustics, "SPEEDO_CAUSTICS", unless("0"));
 	// and how many glass surfaces a refraction's path and a caustic's photon cross (SPEEDO_GLASS_SURFACE_COUNT=1 to 8)
 	apply(
 		settings.glassSurfaceCount,
@@ -1115,17 +1112,17 @@ void WindowedApplication::InternalCopyScene()
 		text += " SPEEDO_TRACED_SHADOWS=all";
 	if (!settings.tracedReflections.load(std::memory_order_relaxed))
 		text += " SPEEDO_TRACED_REFLECTIONS=0";
+	if (!settings.tracedRefractions.load(std::memory_order_relaxed))
+		text += " SPEEDO_TRACED_REFRACTIONS=0";
+	if (!settings.caustics.load(std::memory_order_relaxed))
+		text += " SPEEDO_CAUSTICS=0";
 	// (those whose default goes by the device, -1 or 0 for it: written where they were set, on or off)
 	if (auto stride = settings.reflectionStride.load(std::memory_order_relaxed); stride != 0)
 		text += std::format(" SPEEDO_REFLECTION_STRIDE={}", stride);
 	if (auto traced = settings.fragmentReflections.load(std::memory_order_relaxed); traced >= 0)
 		text += std::format(" SPEEDO_FRAGMENT_REFLECTIONS={}", traced);
-	if (auto traced = settings.tracedRefractions.load(std::memory_order_relaxed); traced >= 0)
-		text += std::format(" SPEEDO_TRACED_REFRACTIONS={}", traced);
 	if (settings.solidTransmission.load(std::memory_order_relaxed))
 		text += " SPEEDO_SOLID_TRANSMISSION=1";
-	if (auto traced = settings.caustics.load(std::memory_order_relaxed); traced >= 0)
-		text += std::format(" SPEEDO_CAUSTICS={}", traced);
 	if (auto count = settings.glassSurfaceCount.load(std::memory_order_relaxed); count != 0)
 		text += std::format(" SPEEDO_GLASS_SURFACE_COUNT={}", count);
 	text += settings.indirectLighting.load(std::memory_order_relaxed) ? " SPEEDO_GI=1" : " SPEEDO_GI=0";
@@ -2180,7 +2177,7 @@ void WindowedApplication::PrepareDraw()
 	// the ray traced features' options (View > Rendering Features > Ray Tracing...; the user's ask, 2026-11-24): each
 	// feature, and its ray budget where it has one. every one traces through the device's ray queries where it has them and
 	// through gfx's BVHs where it hasn't (a Mac by default), more slowly: the budgets' defaults go by which (the settings'
-	// "the device's"). through the BVHs the refractions and the caustics are off by default, for what their rays cost
+	// "the device's")
 	static bool gShowRayTracing = []
 	{
 		const char* show = std::getenv("SPEEDO_SHOW_RAY_TRACING");
@@ -2218,8 +2215,6 @@ void WindowedApplication::PrepareDraw()
 			PushItemWidth(GetFontSize() * 12.0F);
 			auto& settings = App().GetScene().GetSettings();
 			bool rayQueries = App().GetScene().HasRayQueries();
-			// (through the BVHs a glass of water with the refractions and the caustics on took 240 ms a frame at 720p, M4 Pro)
-			constexpr const char* kBvhGlass = "Off by default with software ray queries, where it is slow.";
 
 			{
 				// how the rays are traced: the device's ray tracing hardware (its ray queries, where it has them) or gfx's
@@ -2308,14 +2303,12 @@ void WindowedApplication::PrepareDraw()
 			}
 
 			SeparatorText("Refractions");
-			bool refractions = App().GetScene().GetTracedRefractions();
+			bool refractions = settings.tracedRefractions.load(std::memory_order_relaxed);
 			if (SmallCheckbox("Ray Traced Refractions", &refractions))
-				settings.tracedRefractions.store(refractions ? 1 : 0, std::memory_order_relaxed);
-			SetItemTooltip(
-				"What glass and water show behind them, bent by refraction, including what is out of view. %s",
-				rayQueries ? "" : kBvhGlass);
+				settings.tracedRefractions.store(refractions, std::memory_order_relaxed);
+			SetItemTooltip("What glass and water show behind them, bent by refraction, including what is out of view.");
 			bool shadows = settings.shadows.load(std::memory_order_relaxed);
-			bool caustics = App().GetScene().GetCaustics();
+			bool caustics = settings.caustics.load(std::memory_order_relaxed);
 			{
 				// how many glass surfaces a path goes through (see Scene::Settings::glassSurfaceCount; 0 the device's)
 				uint32_t setting = settings.glassSurfaceCount.load(std::memory_order_relaxed);
@@ -2345,10 +2338,8 @@ void WindowedApplication::PrepareDraw()
 				"nothing.");
 			// (traced from the lights' shadow views: none without the shadows)
 			if (SmallCheckbox("Caustics", &caustics, shadows))
-				settings.caustics.store(caustics ? 1 : 0, std::memory_order_relaxed);
-			SetItemTooltip(
-				"Light focused through glass and water onto what is behind them. Needs the shadows. %s",
-				rayQueries ? "" : kBvhGlass);
+				settings.caustics.store(caustics, std::memory_order_relaxed);
+			SetItemTooltip("Light focused through glass and water onto what is behind them. Needs the shadows.");
 
 			SeparatorText("Shadows");
 			bool tracedShadows = settings.tracedShadows.load(std::memory_order_relaxed);

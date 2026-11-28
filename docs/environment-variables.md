@@ -204,10 +204,10 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_TRACED_REFLECTIONS` | `0` off. On. | Scene. Traces reflections of smooth and glossy surfaces and clear coats. |
 | `SPEEDO_REFLECTION_STRIDE` | `1`, `2`, `4`. Device's: 1 with ray queries, 4 through BVHs. | Scene (written where set). One reflection ray per n-th pixel each way. |
 | `SPEEDO_FRAGMENT_REFLECTIONS` | `0` or `1`. Device's: on with ray queries. | Scene (written where set). Traces blended and transmissive surfaces' sharp reflections. |
-| `SPEEDO_TRACED_REFRACTIONS` | `0` off. Device's: on with ray queries, off through BVHs. | Scene (written where set). Traces what shows behind transmissive surfaces. |
+| `SPEEDO_TRACED_REFRACTIONS` | `0` off. On. | Scene. Traces what shows behind transmissive surfaces. |
 | `SPEEDO_GLASS_SURFACE_COUNT` | 1 to 8. Device's: 8 with ray queries, 4 through BVHs. | Scene (written where set). Most transmissive surfaces a refraction or caustic photon crosses. |
 | `SPEEDO_SOLID_TRANSMISSION` | Not `0` on. Off (on for research set models). | Scene. Transmissive materials without `KHR_materials_volume` refract as solids, not thin walls. |
-| `SPEEDO_CAUSTICS` | `0` off. Device's: on with ray queries. | Scene. Caustics from lights through still transmissive surfaces, and from emitters through solid glass. |
+| `SPEEDO_CAUSTICS` | `0` off. On. | Scene. Caustics from lights through still transmissive surfaces, and from emitters through solid glass. |
 | `SPEEDO_EMISSIVE_LIGHTS` | `0` off. On. | Scene. Emissive surfaces as area lights; off, only indirect lighting sees them. |
 | `SPEEDO_LIGHT_SIZES` | `<light>=<size>` pairs, comma separated: light index (`#n` in View > Lights...), degrees for directional, scene units for point and spot. Sun's size, else 0. | Softens the model's lights' shadows once a model is in. |
 | `SPEEDO_MERGE_LIGHTS` | `0` off. On. | Merges the environment's sun with a model's directional light within 5 degrees (the model's). |
