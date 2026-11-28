@@ -60,12 +60,19 @@ GetTimeStamp(const std::filesystem::path& filePath) noexcept
 	static constexpr size_t kBufferSize = 80;
 	std::array<char, kBufferSize> buffer;
 
-	auto* time = std::localtime(&timestamp);
+	// (into a struct of its own: std::localtime's is one static struct for every thread, which the asset loads' tasks,
+	// each reading its file's time, overwrote under each other, a data race tsan reported on the CI's tsan build)
+	std::tm local{};
+#if defined(_WIN32)
+	bool converted = localtime_s(&local, &timestamp) == 0;
+#else
+	bool converted = localtime_r(&timestamp, &local) != nullptr;
+#endif
 
-	if (time == nullptr)
+	if (!converted)
 		return std::unexpected(std::make_error_code(std::errc::invalid_argument));
 
-	auto timeStrSize = std::strftime(buffer.data(), buffer.size(), "%c", time);
+	auto timeStrSize = std::strftime(buffer.data(), buffer.size(), "%c", &local);
 
 	if (timeStrSize == 0)
 		return std::unexpected(std::make_error_code(std::errc::invalid_argument));
