@@ -1043,19 +1043,26 @@ bool GiHitKnown(float3 radiance)
 	return radiance.x >= 0.0;
 }
 
-// the diffuse albedo of the triangle a ray met, as the voxelizer computes a triangle's (ComputeGiVoxelize), with its
-// textures at the hit
+// the diffuse albedo of the triangle a ray met, as the voxelizer computes a triangle's (ComputeGiVoxelize): its vertex
+// colors and its textures at the hit. the vertex colors hold a glTF material's base color factor (the importer bakes
+// it in, unless it is animated): without them every glTF surface a ray met was as white as its texture, the factor's
+// colors and darkness lost (cornell-box's walls, all grey), and the final gather's hits that bounce by this albedo
+// (no voxel, gap and close hits: GiNearTrace) reflected as white surfaces
 float3 GiHitAlbedo(BvhHit hit)
 {
 	MaterialData material = gMaterialData[hit.flags >> BVH_TRIANGLE_MATERIAL_SHIFT];
-	float3 color = material.color.rgb;
+	float2 weights = hit.barycentrics;
+	VertexP3fN3fTa4fT014fC4f corners[3] = {
+		gVertexBuffer[gIndexBuffer[hit.firstIndex]],
+		gVertexBuffer[gIndexBuffer[hit.firstIndex + 1]],
+		gVertexBuffer[gIndexBuffer[hit.firstIndex + 2]],
+	};
+	float3 color = (corners[0].color.rgb * (1.0 - weights.x - weights.y) + corners[1].color.rgb * weights.x + corners[2].color.rgb * weights.y) *
+				   material.color.rgb;
 	float metallic = material.metallic;
 	if ((material.flags & (MATERIAL_FLAG_TEXTURE | MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE)) != 0u)
 	{
-		float2 weights = hit.barycentrics;
-		float4 texCoord01 = gVertexBuffer[gIndexBuffer[hit.firstIndex]].texCoord01 * (1.0 - weights.x - weights.y) +
-							gVertexBuffer[gIndexBuffer[hit.firstIndex + 1]].texCoord01 * weights.x +
-							gVertexBuffer[gIndexBuffer[hit.firstIndex + 2]].texCoord01 * weights.y;
+		float4 texCoord01 = corners[0].texCoord01 * (1.0 - weights.x - weights.y) + corners[1].texCoord01 * weights.x + corners[2].texCoord01 * weights.y;
 		if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u)
 		{
 			TextureView view = gTextureViews[material.baseColorView];

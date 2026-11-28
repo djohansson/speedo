@@ -166,7 +166,7 @@ Where rays trace triangles, an entry is the light arriving at the surface itself
 
 The lights' part of a hit voxel's radiance is replaced by the voxel's albedo times the lights' irradiance at the hit (`GiHitLitAt`): one light of the hit's cell chosen by its unshadowed contribution, with a shadow ray from the hit. The rest stays the voxel's (bounce, emitters, emission), as do a moving voxel and a single sided triangle's back. Otherwise a coarse voxel half in sun lit rays that met its shaded side.
 
-A voxel keeps the most albedo of what wrote it, so what a hit reflects is scaled by the hit triangle's own albedo over the voxel's, at most 1 (`GiHitShare`, the material's color and textures at the hit as the voxelizer takes them). Otherwise a dark surface sharing a voxel with a light one reflects as the light one, and light builds up between surfaces closer than a voxel.
+A voxel keeps the most albedo of what wrote it, so what a hit reflects is scaled by the hit triangle's own albedo over the voxel's, at most 1 (`GiHitShare`, the material's color, vertex colors and textures at the hit as the voxelizer takes them: `GiHitAlbedo`; the vertex colors hold a glTF material's base color factor, which the importer bakes into them). The final gather's hits that bounce by the hit's albedo (no voxel, gap and close hits) take the same albedo. Otherwise a dark surface sharing a voxel with a light one reflects as the light one, and light builds up between surfaces closer than a voxel.
 
 ### The emitters' light the voxels keep is their cache entries'
 
