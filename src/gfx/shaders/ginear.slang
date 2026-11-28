@@ -133,6 +133,9 @@ float4 GiNearRay(int2 pixel)
 // bright spots are a few rays'). screen (the gather's, GiScreen): where what a hit takes its light from when no voxel
 // can give it its own (what no voxel stands for, what faces the pixel across a gap thinner than the voxels)
 static const float kGiGatherReach = 60000.0;
+// how near, in the voxels at the pixel, a gather's hit takes its bounced light from the screen rather than its voxel
+// (see GiNearTrace's close)
+static const float kGiGatherCloseVoxelCount = 1.5;
 
 // what the final gather's rays read of the screen, from the screen's own light rather than the voxels', so that it
 // holds whatever their size: the last frame's composite (what the scene's surfaces sent the eye, linear and before
@@ -321,10 +324,16 @@ float4 GiNearTrace<let kTests : int>(
 		// a surface sloping into the corner can pass the other surface, the rays by the ceiling's edges of MovingInterior's
 		// room saw the sun from behind the wall, white speckles a few voxels apart along the edge that never settled, the
 		// user's report, 2026-11-21)
-		float3 lit = GiHitLitAt<kTests>(gi, point, origin + direction * hit.t, hit, origin, float(seed & 0xFFFFFFu) / 16777216.0, emission, false, true, !gap);
-		// (and across a gap, from the screen, GiScreen: what the composite holds there whole, where it shows the hit, else
-		// what is bounced beside the lights' light)
-		if (gap && GiHitKnown(lit) && gather)
+		// (the gather's hits nearer than a voxel and a half, kGiGatherCloseVoxelCount: the voxel standing for such a hit
+		// covers space the ray crossed, or the other side of something smaller than it, and holds that light: the inside
+		// of the box behind the open hatch in the beam of the glTF research set's classroom, about a voxel big, took the
+		// room's light from the voxels of its walls, bright where the reference has it dark, the user's report,
+		// 2026-11-28. its bounced light comes from the screen instead, as a gap's, beside the lights' light at the hit)
+		bool close = gather && hit.t < kGiGatherCloseVoxelCount * voxel;
+		float3 lit = GiHitLitAt<kTests>(gi, point, origin + direction * hit.t, hit, origin, float(seed & 0xFFFFFFu) / 16777216.0, emission, false, true, !(gap || close));
+		// (and across a gap, or close, from the screen, GiScreen: what the composite holds there whole, where it shows the
+		// hit, else what is bounced beside the lights' light)
+		if ((gap || close) && GiHitKnown(lit) && gather)
 		{
 			float3 fromScreen;
 			bool shown;
