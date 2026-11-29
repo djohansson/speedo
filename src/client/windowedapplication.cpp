@@ -157,7 +157,7 @@ bool WindowedApplication::Draw()
 		if (myAsyncCompute)
 		{
 			auto compute = device.GetQueue(kQueueTypeCompute).Write();
-			compute->queues.FetchAdd();
+			(void)compute->queues.FetchAdd();
 			auto& [computeQueue, computeSubmits] = compute->queues.Get();
 			for (auto& fence : computeSubmits.fences)
 				fence.Wait();
