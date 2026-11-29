@@ -1062,6 +1062,30 @@ bool GiHitKnown(float3 radiance)
 // or specular-glossiness' color). by the diffuse part alone, a metal reflected nothing: the sun on the glTF research
 // set's classroom's metal chair and window frames sent none of its light on, as Cycles' glossy bounces do, and the
 // room's light was 0.43 stops under Cycles' by paths through the triangles (GiPathReference) where it is 0.04 under now
+// the diffuse color a surface passes light on in, its base color (color) at texCoord01: but a scattering material's
+// (KHR_materials_volume_scatter) diffuse transmission's share comes back out in its multiscatter color, as the main
+// pass draws it (its scattered light, fragment.slang). by the base color alone, ScatteringSkull (white, its teal all
+// the multiscatter color's) sent the sun on white, the ground plane's patch under it lit apart from the ground beyond
+// (the user's report, 2026-11-29)
+float3 GiDiffuseColor(MaterialData material, float3 color, float4 texCoord01)
+{
+	if ((material.flags & MATERIAL_FLAG_VOLUME_SCATTER) == 0u || (material.flags & MATERIAL_FLAG_DIFFUSE_TRANSMISSION) == 0u)
+		return color;
+	float share = material.diffuseTransmission.a;
+	if ((material.flags & MATERIAL_FLAG_DIFFUSE_TRANSMISSION_TEXTURE) != 0u)
+	{
+		TextureView view = gTextureViews[material.diffuseTransmissionView];
+		share *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).r;
+	}
+	float3 multiscatter = material.multiscatterColor.rgb;
+	if ((material.flags & MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE) != 0u)
+	{
+		TextureView view = gTextureViews[material.multiscatterColorView];
+		multiscatter *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).rgb;
+	}
+	return lerp(color, multiscatter, saturate(share));
+}
+
 float3 GiReflectance(MaterialData material, float3 color, float metallic)
 {
 	float3 f0;
@@ -1102,9 +1126,9 @@ float3 GiHitAlbedo(BvhHit hit)
 	float3 color = (corners[0].color.rgb * (1.0 - weights.x - weights.y) + corners[1].color.rgb * weights.x + corners[2].color.rgb * weights.y) *
 				   material.color.rgb;
 	float metallic = material.metallic;
+	float4 texCoord01 = corners[0].texCoord01 * (1.0 - weights.x - weights.y) + corners[1].texCoord01 * weights.x + corners[2].texCoord01 * weights.y;
 	if ((material.flags & (MATERIAL_FLAG_TEXTURE | MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE)) != 0u)
 	{
-		float4 texCoord01 = corners[0].texCoord01 * (1.0 - weights.x - weights.y) + corners[1].texCoord01 * weights.x + corners[2].texCoord01 * weights.y;
 		if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u)
 		{
 			TextureView view = gTextureViews[material.baseColorView];
@@ -1116,7 +1140,7 @@ float3 GiHitAlbedo(BvhHit hit)
 			metallic *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).g;
 		}
 	}
-	return GiReflectance(material, color, metallic);
+	return GiReflectance(material, GiDiffuseColor(material, color, texCoord01), metallic);
 }
 
 // how much of what a voxel reflects the triangle a ray met in it reflects: the triangle's own albedo's share of the
@@ -1744,7 +1768,7 @@ void ComputeGiVoxelize(uint3 dispatchId: SV_DispatchThreadID)
 				TextureView view = gTextureViews[material.metallicRoughnessView];
 				metallic *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).g;
 			}
-			albedo = GiReflectance(material, color.rgb, metallic);
+			albedo = GiReflectance(material, GiDiffuseColor(material, color.rgb, texCoord01), metallic);
 			emission = material.emissive.rgb;
 			if ((material.flags & MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
 			{
