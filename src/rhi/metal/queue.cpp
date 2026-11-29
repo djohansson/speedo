@@ -79,6 +79,8 @@ Queue<kMetal>::Queue(CreateDescType&& desc, QueueHandle<kMetal>&& handle)
 {
 	// (the pools' command buffers take it as they are made: see CommandPool::InternalTake)
 	metal::RegisterQueueFence(myQueue);
+	// what the argument buffers reference made resident on it (see metal::ResidencySetOf)
+	myQueue->addResidencySet(metal::ResidencySetOf(myQueue->device()));
 #if (SPEEDO_PROFILING_LEVEL > 0)
 	// a ring of 4096 timestamps, as Vulkan's backend has (a frame writes about 40): two counter sample buffers of their
 	// samples (see QueryPool). no setup command buffer: the first timestamp is the device's (sampleTimestamps)
@@ -153,6 +155,8 @@ QueueHostSyncInfo<kMetal> Queue<kMetal>::Submit()
 	ZoneScopedN("Queue::Submit");
 
 	uint64_t maxTimelineValue = 0;
+	// what was made or released since the last submit, resident or not before the command buffers that use it run
+	metal::CommitResidency(myQueue->device());
 	NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
 	for (auto& submit : myPendingSubmits)
 	{

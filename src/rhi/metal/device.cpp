@@ -7,14 +7,18 @@
 #include <rhi/rhi.h>
 
 #include <core/application.h>
+#include <core/assert.h>
 #include <core/profiling.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <mutex>
 #include <print>
 #include <utility>
+#include <vector>
 
 namespace rhi
 {
@@ -32,6 +36,89 @@ namespace device
 
 } // namespace device
 
+namespace metal
+{
+
+namespace
+{
+
+// the live devices' residency sets (a device, its set: retained, and whether it changed since its last commit)
+struct DeviceResidency
+{
+	MTL::Device* device = nullptr;
+	MTL::ResidencySet* set = nullptr;
+	bool changed = false;
+};
+std::mutex gResidencyMutex;
+std::vector<DeviceResidency> gResidency;
+
+DeviceResidency& FindResidency(MTL::Device* device)
+{
+	auto found = std::ranges::find(gResidency, device, &DeviceResidency::device);
+	ENSUREF(found != gResidency.end(), "a Metal device without its residency set (Device's constructor registers it)");
+	return *found;
+}
+
+} // namespace
+
+void RegisterResidency(MTL::Device* device)
+{
+	auto* descriptor = MTL::ResidencySetDescriptor::alloc()->init();
+	descriptor->setLabel(NS::String::string("Resources", NS::UTF8StringEncoding));
+	NS::Error* error = nullptr;
+	MTL::ResidencySet* set = device->newResidencySet(descriptor, &error);
+	descriptor->release();
+	ENSUREF(set != nullptr, "Failed to create a Metal residency set: {}", error != nullptr ? error->localizedDescription()->utf8String() : "");
+	std::scoped_lock lock{gResidencyMutex};
+	gResidency.push_back({.device = device, .set = set, .changed = false});
+}
+
+void UnregisterResidency(MTL::Device* device) noexcept
+{
+	std::scoped_lock lock{gResidencyMutex};
+	if (auto found = std::ranges::find(gResidency, device, &DeviceResidency::device); found != gResidency.end())
+	{
+		found->set->release();
+		gResidency.erase(found);
+	}
+}
+
+void MakeResident(MTL::Device* device, const MTL::Allocation* allocation)
+{
+	std::scoped_lock lock{gResidencyMutex};
+	auto& residency = FindResidency(device);
+	residency.set->addAllocation(allocation);
+	residency.changed = true;
+}
+
+void EndResident(MTL::Device* device, const MTL::Allocation* allocation) noexcept
+{
+	std::scoped_lock lock{gResidencyMutex};
+	if (auto found = std::ranges::find(gResidency, device, &DeviceResidency::device); found != gResidency.end())
+	{
+		found->set->removeAllocation(allocation);
+		found->changed = true;
+	}
+}
+
+void CommitResidency(MTL::Device* device)
+{
+	std::scoped_lock lock{gResidencyMutex};
+	auto& residency = FindResidency(device);
+	if (!std::exchange(residency.changed, false))
+		return;
+	ZoneScopedN("metal::CommitResidency");
+	residency.set->commit();
+}
+
+MTL::ResidencySet* ResidencySetOf(MTL::Device* device)
+{
+	std::scoped_lock lock{gResidencyMutex};
+	return FindResidency(device).set;
+}
+
+} // namespace metal
+
 template <>
 Device<kMetal>::Device(CreateDescType&& desc, const Instance<kMetal>& /*instance*/)
 	: Object(std::forward<CreateDescType>(desc))
@@ -40,6 +127,7 @@ Device<kMetal>::Device(CreateDescType&& desc, const Instance<kMetal>& /*instance
 
 	myDevice = reinterpret_cast<MTL::Device*>(GetPhysicalDevice())->retain();
 	myAllocator = new metal::AllocatorObject{.device = myDevice};
+	metal::RegisterResidency(myDevice);
 	// timestamps where the device has the timestamp counter set and samples it where encoders begin and end (see
 	// QueryPool): 64 bits of nanoseconds
 	bool timestamps = false;
@@ -102,6 +190,7 @@ Device<kMetal>::~Device()
 	if (myAllocator->instancePipeline != nullptr)
 		myAllocator->instancePipeline->release();
 	delete myAllocator;
+	metal::UnregisterResidency(myDevice);
 	myDevice->release();
 }
 

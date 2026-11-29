@@ -33,36 +33,6 @@ IMPLEMENT_DEVICEOBJECT_GETDEVICE(AccelerationStructure<kMetal>);
 namespace metal
 {
 
-namespace
-{
-
-std::mutex gBottomLevelsMutex;
-std::vector<MTL::Resource*> gBottomLevels; // the live bottom level structures (not retained)
-
-} // namespace
-
-void UseBottomLevels(MTL::ComputeCommandEncoder* encoder)
-{
-	std::scoped_lock lock{gBottomLevelsMutex};
-	if (!gBottomLevels.empty())
-		encoder->useResources(gBottomLevels.data(), gBottomLevels.size(), MTL::ResourceUsageRead);
-}
-
-void UseBottomLevels(MTL::RenderCommandEncoder* encoder)
-{
-	std::scoped_lock lock{gBottomLevelsMutex};
-	if (!gBottomLevels.empty())
-		encoder->useResources(
-			gBottomLevels.data(), gBottomLevels.size(), MTL::ResourceUsageRead, MTL::RenderStageVertex | MTL::RenderStageFragment);
-}
-
-void UseBottomLevels(MTL::AccelerationStructureCommandEncoder* encoder)
-{
-	std::scoped_lock lock{gBottomLevelsMutex};
-	if (!gBottomLevels.empty())
-		encoder->useResources(gBottomLevels.data(), gBottomLevels.size(), MTL::ResourceUsageRead);
-}
-
 bool RayQueriesEnabled()
 {
 	static const bool kEnabled = []
@@ -271,13 +241,9 @@ AccelerationStructure<kMetal>::AccelerationStructure(CreateDescType&& desc)
 	ENSUREF(structureDesc.size > 0, "an acceleration structure of no size");
 	myHandle = structureDesc.device->newAccelerationStructure(structureDesc.size);
 	ENSUREF(myHandle != nullptr, "Failed to make a Metal acceleration structure of {} bytes", structureDesc.size);
+	metal::MakeResident(structureDesc.device, myHandle);
 	myHandle->setLabel(NS::String::string(structureDesc.name.c_str(), NS::UTF8StringEncoding));
 	myAddress = myHandle->gpuResourceID()._impl;
-	if (structureDesc.type == AccelerationStructureType::kBottomLevel)
-	{
-		std::scoped_lock lock{metal::gBottomLevelsMutex};
-		metal::gBottomLevels.push_back(myHandle);
-	}
 }
 
 template <>
@@ -300,11 +266,7 @@ AccelerationStructure<kMetal>::~AccelerationStructure()
 {
 	if (!IsValid() || myHandle == nullptr)
 		return;
-	{
-		std::scoped_lock lock{metal::gBottomLevelsMutex};
-		if (auto found = std::ranges::find(metal::gBottomLevels, myHandle); found != metal::gBottomLevels.end())
-			metal::gBottomLevels.erase(found);
-	}
+	metal::EndResident(myHandle->device(), myHandle);
 	myHandle->release();
 }
 
@@ -387,11 +349,9 @@ void CommandEncoder<kMetal>::BuildAccelerationStructure(
 	else
 		descriptor = NewBottomLevel(geometries, flags);
 
-	// Metal's encoder of its own: the queue's fence orders it after the conversion and the builds before it, and the bottom
-	// levels a top level's instances name declared used (see metal::UseBottomLevels)
+	// Metal's encoder of its own: the queue's fence orders it after the conversion and the builds before it (the bottom
+	// levels a top level's instances name resident by the device's set, see metal::ResidencySetOf)
 	auto* encoder = myCmd->AccelerationStructureEncoder();
-	if (topLevel)
-		metal::UseBottomLevels(encoder);
 	if (update)
 		encoder->refitAccelerationStructure(handle, descriptor, nullptr, scratch, scratchOffset);
 	else

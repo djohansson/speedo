@@ -76,8 +76,13 @@ Buffer<kMetal>::Buffer(CreateDescType&& desc, ValueType&& buffer)
 	: DeviceObject<Buffer<kMetal>>(std::forward<CreateDescType>(desc))
 	, myBuffer(std::forward<ValueType>(buffer))
 {
-	if (std::get<0>(myBuffer) != nullptr)
-		metal::RegisterBuffer(std::get<0>(myBuffer));
+	auto* object = std::get<0>(myBuffer);
+	if (object == nullptr)
+		return;
+	metal::RegisterBuffer(object);
+	// resident by the device's set, unless it is placed in a heap (the heap is: see MemoryBlock)
+	if (object->heap() == nullptr)
+		metal::MakeResident(object->device(), object);
 }
 
 template <>
@@ -123,8 +128,11 @@ Buffer<kMetal>::~Buffer()
 {
 	if (IsValid() && std::get<0>(myBuffer) != nullptr)
 	{
-		metal::UnregisterBuffer(std::get<0>(myBuffer));
-		std::get<0>(myBuffer)->release();
+		auto* object = std::get<0>(myBuffer);
+		metal::UnregisterBuffer(object);
+		if (object->heap() == nullptr)
+			metal::EndResident(object->device(), object);
+		object->release();
 	}
 }
 

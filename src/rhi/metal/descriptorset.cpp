@@ -119,7 +119,7 @@ DescriptorSetArray<kMetal>::DescriptorSetArray(CreateDescType&& desc, const Desc
 
 			ArrayType sets;
 			for (size_t setIt = 0; setIt < sets.size(); setIt++)
-				sets[setIt] = new metal::DescriptorSetObject{.argumentBuffer = buffer->retain(), .offset = setIt * setSize, .resources = {}};
+				sets[setIt] = new metal::DescriptorSetObject{.argumentBuffer = buffer->retain(), .offset = setIt * setSize};
 			buffer->release();
 
 			return sets;

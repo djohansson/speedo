@@ -261,7 +261,11 @@ template <>
 Image<kMetal>::Image(CreateDescType&& desc, ValueType&& data)
 	: DeviceObject<Image<kMetal>>(std::forward<CreateDescType>(desc))
 	, myImage(std::forward<ValueType>(data))
-{}
+{
+	// resident by the device's set, unless it is placed in a heap (the heap is: see MemoryBlock)
+	if (auto* texture = std::get<0>(myImage); texture != nullptr && texture->heap() == nullptr)
+		metal::MakeResident(texture->device(), texture);
+}
 
 template <>
 Image<kMetal>::Image(CreateDescType&& desc, const MemoryBlock<kMetal>& memory, uint64_t offset)
@@ -343,7 +347,12 @@ template <>
 Image<kMetal>::~Image()
 {
 	if (IsValid() && std::get<0>(myImage) != nullptr)
-		std::get<0>(myImage)->release();
+	{
+		auto* texture = std::get<0>(myImage);
+		if (texture->heap() == nullptr)
+			metal::EndResident(texture->device(), texture);
+		texture->release();
+	}
 }
 
 template <>

@@ -1,7 +1,8 @@
 // the Metal backend's commands: a dispatch on the command buffer's compute encoder, with what the pipeline bound for it
 // (the pipeline state, the push constants and each set's argument buffer at the slots its layout gives them, a pushed
-// set's by setBytes, and what the sets reference made resident), barriers within an encoder (the resources are untracked:
-// see metal::QueueFence and docs/backends-plan.md, Metal 4), and copies between buffers and images on its blit encoder
+// set's by setBytes; what the sets reference is resident by the device's set, see metal::ResidencySetOf), barriers
+// within an encoder (the resources are untracked: see metal::QueueFence and docs/backends-plan.md, Metal 4), and copies
+// between buffers and images on its blit encoder
 #include <rhi/metal/backend.h>
 
 #include <rhi/accelerationstructure.h>
@@ -41,19 +42,13 @@ static MTL::ComputeCommandEncoder* PrepareDispatch(metal::CommandBufferObject& c
 			encoder->setBuffer(binding.argumentBuffer, binding.offset, slot);
 		else if (!binding.pushed.empty())
 			encoder->setBytes(binding.pushed.data(), binding.pushed.size(), slot);
-		else
-			continue;
-		for (auto* resource : binding.resources)
-			encoder->useResource(resource, MTL::ResourceUsageRead | MTL::ResourceUsageWrite);
-		if (binding.accelerationStructures)
-			metal::UseBottomLevels(encoder);
 	}
 	return encoder;
 }
 
 // what the pipeline bound, set on the render encoder (the pass's, open) before a draw: the render pipeline and its depth
-// stencil state, and for both stages the push constants and each set's argument buffer at their slots, what the sets
-// reference made resident for both
+// stencil state, and for both stages the push constants and each set's argument buffer at their slots (what the sets
+// reference resident by the device's set: see metal::ResidencySetOf)
 static MTL::RenderCommandEncoder* PrepareDraw(metal::CommandBufferObject& cmd)
 {
 	ENSUREF(cmd.renderPipeline != nullptr, "a draw without a render pipeline bound (Pipeline::BindPipelineAuto)");
@@ -79,14 +74,6 @@ static MTL::RenderCommandEncoder* PrepareDraw(metal::CommandBufferObject& cmd)
 			encoder->setVertexBytes(binding.pushed.data(), binding.pushed.size(), slot);
 			encoder->setFragmentBytes(binding.pushed.data(), binding.pushed.size(), slot);
 		}
-		else
-		{
-			continue;
-		}
-		for (auto* resource : binding.resources)
-			encoder->useResource(resource, MTL::ResourceUsageRead | MTL::ResourceUsageWrite, MTL::RenderStageVertex | MTL::RenderStageFragment);
-		if (binding.accelerationStructures)
-			metal::UseBottomLevels(encoder);
 	}
 	return encoder;
 }

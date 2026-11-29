@@ -89,8 +89,6 @@ struct CommandBufferObject
 		MTL::Buffer* argumentBuffer = nullptr; // the set's (the pipeline's, not retained)
 		uint64_t offset = 0;
 		std::vector<uint8_t> pushed; // a pushed set's argument buffer (Pipeline::InternalPushDescriptorSet), set by setBytes
-		std::vector<MTL::Resource*> resources; // what it references, made resident at the dispatch
-		bool accelerationStructures = false; // it references a top level structure: the bottom levels made resident too
 	};
 	std::vector<SetBinding> sets; // by slot (the buffer index the layout gives the set, see PipelineLayoutObject)
 	// the render encoder's state as CommandEncoder set it, which a clear inside the pass (RenderTarget::ClearRect, a draw)
@@ -197,8 +195,6 @@ struct DescriptorSetObject
 {
 	MTL::Buffer* argumentBuffer = nullptr; // retained, shared storage
 	uint64_t offset = 0;
-	std::vector<MTL::Resource*> resources;
-	bool accelerationStructures = false; // see CommandBufferObject::SetBinding
 };
 
 // a pipeline layout: no object in Metal, but where its code takes each set and the push constants: their slots, the
@@ -268,11 +264,18 @@ void RegisterQueueFence(MTL::CommandQueue* queue);
 void UnregisterQueueFence(MTL::CommandQueue* queue) noexcept;
 [[nodiscard]] MTL::Fence* QueueFence(MTL::CommandQueue* queue);
 
-// the live bottom level structures declared used on an encoder (read): a top level structure references them by
-// resource id, which Metal neither makes resident nor tracks hazards through (accelerationstructure.cpp)
-void UseBottomLevels(MTL::ComputeCommandEncoder* encoder);
-void UseBottomLevels(MTL::RenderCommandEncoder* encoder);
-void UseBottomLevels(MTL::AccelerationStructureCommandEncoder* encoder);
+// each device's residency set (every Device<kMetal>'s while it lives), on each of its queues (Queue's constructor):
+// what the gpu reads and writes through the argument buffers resident by it, no per draw or dispatch useResource (Metal
+// 4 has none). standalone buffers and textures, heaps and acceleration structures join as they are made and leave as
+// they are released (MakeResident, EndResident: a resource placed in a heap is the heap's), and the set is committed
+// before a submit's command buffers when that changed it (CommitResidency, Queue::Submit). what a command binds
+// directly (a copy's staging buffer, an argument buffer, the drawable) Metal makes resident itself
+void RegisterResidency(MTL::Device* device);
+void UnregisterResidency(MTL::Device* device) noexcept;
+void MakeResident(MTL::Device* device, const MTL::Allocation* allocation);
+void EndResident(MTL::Device* device, const MTL::Allocation* allocation) noexcept;
+void CommitResidency(MTL::Device* device);
+[[nodiscard]] MTL::ResidencySet* ResidencySetOf(MTL::Device* device);
 
 // whether the application asks for ray queries: unless SPEEDO_RAY_QUERY=0, as Vulkan's backend's (rhi::vk::RayQueriesEnabled;
 // whether the shaders use them is the scene's choice, the BVHs by default on macOS: Apple's gpu restarts with ray tracing)

@@ -18,22 +18,18 @@ namespace rhi
 namespace pipeline
 {
 
-// a set's values written into its argument buffer, by the template's entries (see DescriptorSetLayoutObject), and what
-// they reference collected (buffers, textures, acceleration structures: samplers aren't resources)
+// a set's values written into its argument buffer, by the template's entries (see DescriptorSetLayoutObject). what they
+// reference is resident by the device's residency set (see metal::ResidencySetOf), nothing per set or command
 static void EncodeDescriptorSet(
 	const metal::DescriptorSetLayoutObject& layout,
 	const BindingsData<kMetal>& bindingsData,
 	const std::vector<DescriptorUpdateTemplateEntry<kMetal>>& entries,
-	uint8_t* argumentBuffer,
-	std::vector<MTL::Resource*>& resources,
-	bool& accelerationStructures)
+	uint8_t* argumentBuffer)
 {
 	ZoneScopedN("Pipeline::EncodeDescriptorSet");
 
 	static_assert(sizeof(MTL::ResourceID) == metal::DescriptorSetLayoutObject::kEntrySize);
 
-	resources.clear();
-	accelerationStructures = false;
 	std::memset(argumentBuffer, 0, layout.size);
 	for (const auto& entry : entries)
 	{
@@ -55,7 +51,6 @@ static void EncodeDescriptorSet(
 				ENSUREF(buffer->buffer != nullptr, "binding {} has no buffer", entry.dstBinding);
 				uint64_t address = buffer->buffer->gpuAddress() + buffer->offset;
 				std::memcpy(slot, &address, sizeof(address));
-				resources.push_back(buffer->buffer);
 			}
 			else if (const auto* image = std::get_if<DescriptorImageInfo<kMetal>>(&value))
 			{
@@ -69,7 +64,6 @@ static void EncodeDescriptorSet(
 				if (image->imageView != nullptr)
 				{
 					id = image->imageView->texture->gpuResourceID();
-					resources.push_back(image->imageView->texture);
 				}
 				else
 				{
@@ -83,8 +77,6 @@ static void EncodeDescriptorSet(
 				ENSUREF(*accelerationStructure != nullptr, "binding {} has no acceleration structure", entry.dstBinding);
 				MTL::ResourceID id = (*accelerationStructure)->gpuResourceID();
 				std::memcpy(slot, &id, sizeof(id));
-				resources.push_back(*accelerationStructure);
-				accelerationStructures = true;
 			}
 			else
 			{
@@ -176,9 +168,7 @@ void Pipeline<kMetal>::InternalUpdateDescriptorSet(
 		*static_cast<DescriptorSetLayoutHandle<kMetal>>(setLayout),
 		bindingsData,
 		setTemplate.GetEntries(),
-		static_cast<uint8_t*>(set->argumentBuffer->contents()) + set->offset,
-		set->resources,
-		set->accelerationStructures);
+		static_cast<uint8_t*>(set->argumentBuffer->contents()) + set->offset);
 }
 
 template <>
@@ -202,8 +192,7 @@ void Pipeline<kMetal>::InternalPushDescriptorSet(
 	binding.argumentBuffer = nullptr;
 	binding.offset = 0;
 	binding.pushed.resize(layout.size);
-	pipeline::EncodeDescriptorSet(
-		layout, bindingsData, setTemplate.GetEntries(), binding.pushed.data(), binding.resources, binding.accelerationStructures);
+	pipeline::EncodeDescriptorSet(layout, bindingsData, setTemplate.GetEntries(), binding.pushed.data());
 }
 
 template <>
@@ -255,8 +244,6 @@ void Pipeline<kMetal>::BindDescriptorSet(
 	binding.argumentBuffer = handle->argumentBuffer;
 	binding.offset = handle->offset;
 	binding.pushed.clear();
-	binding.resources = handle->resources;
-	binding.accelerationStructures = handle->accelerationStructures;
 }
 
 // (InvalidateDescriptorSets, TakeDescriptorSets and BindDescriptorSetAuto are every backend's, in pipeline.inl)

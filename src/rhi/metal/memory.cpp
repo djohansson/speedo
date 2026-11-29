@@ -26,6 +26,8 @@ MemoryBlock<kMetal>::MemoryBlock(AllocatorHandle<kMetal> allocator, const Memory
 	MTL::Heap* heap = allocator->device->newHeap(descriptor);
 	descriptor->release();
 	ENSUREF(heap != nullptr, "Failed to create a Metal heap of {} bytes", requirements.size);
+	// resident by the device's set, and so what is placed in it (see metal::ResidencySetOf)
+	metal::MakeResident(allocator->device, heap);
 	if (name != nullptr)
 		heap->setLabel(NS::String::string(name, NS::UTF8StringEncoding));
 	myAllocation = new metal::AllocationObject{.heap = heap};
@@ -36,6 +38,7 @@ MemoryBlock<kMetal>::~MemoryBlock()
 {
 	if (myAllocation == nullptr)
 		return;
+	metal::EndResident(myAllocation->heap->device(), myAllocation->heap);
 	myAllocation->heap->release();
 	delete myAllocation;
 }

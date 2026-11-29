@@ -287,7 +287,10 @@ void Swapchain<kMetal>::InternalDestroySwapchain(SwapchainHandle<kMetal> swapcha
 	if (swapchain == nullptr)
 		return;
 	for (auto* texture : swapchain->textures)
+	{
+		metal::EndResident(texture->device(), texture);
 		texture->release();
+	}
 	delete swapchain;
 }
 
@@ -329,6 +332,7 @@ bool Swapchain<kMetal>::CreateSwapchain()
 	{
 		MTL::Texture* texture = device->newTexture(descriptor);
 		ENSUREF(texture != nullptr, "{}: Failed to create a swapchain image", GetName());
+		metal::MakeResident(device, texture);
 		texture->setLabel(NS::String::string(std::format("{} Image {}", GetName(), imageIt).c_str(), NS::UTF8StringEncoding));
 		object->textures.push_back(texture);
 		InternalGetDesc().images[imageIt] = texture;
