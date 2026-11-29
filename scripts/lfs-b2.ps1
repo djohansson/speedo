@@ -67,12 +67,29 @@ function Test-LfsObject([string] $Oid)
 	}
 }
 
+# where a download is written: Git LFS's own temporary directory (git lfs env's TempDir: the clone's .git/lfs/tmp, or
+# lfs.storage's), on the drive of the objects it renames the file into. The system's temporary directory is on another
+# drive where the clone isn't on the system drive (Windows), and a rename can't move a file across drives
+$script:LfsTempDir = $null
+function Get-LfsTempDir
+{
+	if (!$script:LfsTempDir)
+	{
+		$Line = git lfs env 2>$null | Where-Object { $_ -like 'TempDir=*' } | Select-Object -First 1
+		if (!$Line) { throw "git lfs env names no TempDir (exit code $LASTEXITCODE)" }
+		$script:LfsTempDir = $Line.Substring('TempDir='.Length)
+		New-Item -ItemType Directory -Force -Path $script:LfsTempDir | Out-Null
+	}
+	return $script:LfsTempDir
+}
+
 function Receive-LfsObject($Request)
 {
 	$Oid = $Request.oid
-	$Path = Join-Path ([System.IO.Path]::GetTempPath()) "speedo-lfs-$Oid"
+	$Path = $null
 	try
 	{
+		$Path = Join-Path (Get-LfsTempDir) "speedo-lfs-$Oid"
 		Invoke-WebRequest -Uri (Get-LfsObjectUrl $Oid) -OutFile $Path -MaximumRetryCount 3 -RetryIntervalSec 2
 		$Hash = (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant()
 		if ($Hash -ne $Oid)
@@ -86,7 +103,7 @@ function Receive-LfsObject($Request)
 	}
 	catch
 	{
-		Remove-Item -Force -Path $Path -ErrorAction SilentlyContinue
+		if ($Path) { Remove-Item -Force -Path $Path -ErrorAction SilentlyContinue }
 		Write-Complete $Oid $null "downloading $(Get-LfsObjectUrl $Oid) failed: $($_.Exception.Message)"
 	}
 }
