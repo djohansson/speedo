@@ -516,8 +516,17 @@ void ComputeGiSides(uint3 dispatchThreadId : SV_DispatchThreadID)
 	}
 }
 
+// how far the near field's filter reaches each way, in pixels
+static const int kGiNearFilterReach = 16;
+// and with the final gather while the view moves: what comes into view, and what the history holds of the frames while
+// it moves (no more than SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT), was cloudy with the sparse rays' noise over the reach, the
+// dark ceilings most (the user's pose in the classroom, -0.3639,1.3453,-1.0646,-17.746,39.820, turning). a mean as wide
+// at every pixel, per pixel rather than at the traced pixels, took GI Near Temporal from 1.6 ms to 3.6 there while turning
+// (2560x1440 balanced, software BVHs)
+static const int kGiNearFilterMovingReach = 48;
+
 // a pass of the near field's filter: the rays' radiance and whether they met no contact (or the rows' result) averaged
-// along the row (or column) over the traced pixels within 16, by a tent of their distance (the same kernel whatever the
+// along the row (or column) over the traced pixels within the reach, by a tent of their distance (the same kernel whatever the
 // pixel's parity: a box of the 17 traced pixels around a traced one and the 16 around the others made neighbors' sums
 // differ, stripes a pixel wide, fixed to the screen, and drew a bright ray as a square), weighed by how much each is on
 // the pixel's surface (its distance off the pixel's tangent plane, against a pixel's width, and how its normal agrees, as the
@@ -534,13 +543,15 @@ float4 GiNearFilter(int2 pixel, int2 step, uint source)
 	float4 total = 0.0;
 	float weights = 0.0;
 	int axis = dot(pixel, step);
-	// the traced pixels along the axis within 16: every stride-th, so the first is the one at or past -16 congruent to the
-	// pixel's place
-	// (the frame's of each stride's square, GiNearOffset)
 	GiData gi = GiClip(0);
+	int reach = gi.nearGather != 0u && !EmitterViewStill(view) ? kGiNearFilterMovingReach : kGiNearFilterReach;
+	// the traced pixels along the axis within the reach: every stride-th, so the first is the one at or past -reach
+	// congruent to the pixel's place
+	// (the frame's of each stride's square, GiNearOffset)
 	int stride = int(max(gi.nearStride, 1u));
-	int first = -16 + ((16 - axis + dot(GiNearOffset(gi), step)) % stride + stride) % stride;
-	for (int offset = first; offset <= 16; offset += stride)
+	int first = -reach + ((reach - axis + dot(GiNearOffset(gi), step)) % stride + stride) % stride;
+	[loop]
+	for (int offset = first; offset <= reach; offset += stride)
 	{
 		int2 at = pixel + step * offset;
 		if (any(float2(at) < low) || any(float2(at) >= high))
@@ -555,7 +566,7 @@ float4 GiNearFilter(int2 pixel, int2 step, uint source)
 		float3 normal = gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(at, 0)).xyz * 2.0 - 1.0;
 		float plane = abs(dot(position - center.position, center.normal)) / (2.0 * center.metersPerPixel);
 		float facing = saturate(dot(normal, center.normal) * rsqrt(max(dot(normal, normal), 1e-8)));
-		float w = exp(-plane) * pow(facing, 8.0) * (17.0 - abs(float(offset)));
+		float w = exp(-plane) * pow(facing, 8.0) * (float(reach + 1) - abs(float(offset)));
 		total += w * value;
 		weights += w;
 	}
@@ -658,50 +669,6 @@ float4 GiNearUpsample(int2 pixel, ShadowSurface surface, ViewData view, int stri
 		}
 	}
 	return weights > 0.0 ? total / weights : kGiNearUnknown;
-}
-
-// how many frames of rays of its own a pixel's history holds before the frame's light it takes is its traced pixels'
-// around alone (GiNearUpsample): younger, a wider mean stands in (GiNearWide), by what it lacks. at 1 a frame on a
-// smooth surface (GiNearUpsample's own), what came into view as the view panned was cloudy with the few rays it had
-// for its first frames, each traced pixel's ray spread over its stride by the filter
-static const float kGiNearWideFrameCount = 32.0;
-// and how far that mean reaches, in traced pixels each way
-static const int kGiNearWideReach = 6;
-// and every how many of them it reads each way
-static const int kGiNearWideStep = 2;
-
-// the frame's filtered near field at a pixel (its surface) as a mean of the traced pixels within kGiNearWideReach of it,
-// each by how much it is on the pixel's surface (as GiNearUpsample's) and by its distance; kGiNearUnknown where none is
-float4 GiNearWide(int2 pixel, ShadowSurface surface, ViewData view, int stride, int2 first)
-{
-	Texture2D light = gTextures[SHADER_TYPES_GI_NEAR_TEXTURE];
-	float2 low = view.viewport.xy;
-	float2 high = view.viewport.xy + view.viewport.zw;
-	float scale = max(0.01 * distance(surface.position, view.eyePosition.xyz), 1e-6);
-	int2 nearest = int2(round(float2(pixel - first) / float(stride)));
-	float4 total = 0.0;
-	float weights = 0.0;
-	[loop]
-	for (int y = -kGiNearWideReach; y <= kGiNearWideReach; y += kGiNearWideStep)
-		[loop]
-		for (int x = -kGiNearWideReach; x <= kGiNearWideReach; x += kGiNearWideStep)
-		{
-			int2 tap = (nearest + int2(x, y)) * stride + first;
-			if (any(float2(tap) < low) || any(float2(tap) >= high))
-				continue;
-			float4 value = light.Load(int3(tap, 0));
-			float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(tap, 0)).r;
-			if (value.a < 0.0 || depth <= 0.0)
-				continue;
-			float3 position = ShadowPosition(view, float2(tap), depth);
-			float3 normal = normalize(gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(tap, 0)).xyz * 2.0 - 1.0);
-			float2 d = float2(tap - pixel) / float(stride * (kGiNearWideReach + 1));
-			float w = exp(-abs(dot(position - surface.position, surface.normal)) / scale) * pow(saturate(dot(normal, surface.normal)), 8.0) *
-					  exp(-2.0 * dot(d, d));
-			total += w * value;
-			weights += w;
-		}
-	return weights > 1e-4 ? total / weights : kGiNearUnknown;
 }
 
 // a pixel's near field history as PixelHistory's (see there), but of the pixels whose surfaces' fourth channel was mark
@@ -841,17 +808,6 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			prior = held / weights;
 			fresh = false;
 		}
-	}
-	// (while the view moves, a young history's frame the wider mean by what it lacks, kGiNearWideFrameCount: none
-	// still, where nothing comes into view, and the pixels whose history stays young, of thin geometry, would take it
-	// every frame. one call, as the kernel's code is costly by its size alone: inlined twice, the kernel took GI Near
-	// Temporal from 1.23 ms to 1.56 a frame in the glTF research set's bathroom at 2560x1440 balanced with the mean never
-	// taken, to 1.75 taken in the still view)
-	if (gi.nearGather != 0u && now.a >= 0.0 && !EmitterViewStill(view) && prior < kGiNearWideFrameCount)
-	{
-		float4 wide = GiNearWide(pixel, surface, view, int(max(gi.nearStride, 1u)), GiNearOffset(gi));
-		if (wide.a >= 0.0)
-			now = lerp(wide, now, prior / kGiNearWideFrameCount);
 	}
 	result = now;
 	if (!fresh)
