@@ -48,3 +48,7 @@ resources/test-models/gltf/CausticSpheres.gltf filter=lfs diff=lfs merge=lfs -te
 *.usd filter=lfs diff=lfs merge=lfs -text
 **/models/gallery.obj filter=lfs diff=lfs merge=lfs -text
 **/models/chalet.obj filter=lfs diff=lfs merge=lfs -text
+
+# but the docs' images in Git itself: GitHub's web view reads LFS files only from GitHub's own LFS storage, so the README's
+# screenshots and the docs' charts showed as broken there (binary still, by the rules above)
+docs/** !filter !diff !merge
