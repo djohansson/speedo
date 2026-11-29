@@ -216,6 +216,12 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	{
 		uint show = gGi[gPushConstants.frameIndex][0].nearShow;
 		float3 light = near.rgb / max(near.a, 1e-3);
+		// and the environment's as the clips let go of the point, as the lookup's (gi.held): the rays start only where a
+		// clip holds the point (GiNearVoxelSize), so past the last clip the environment's took over at once, the ground
+		// plane's patch under the model lit apart from its rings beyond, its edge in the blocks of the rays' stride and as
+		// wide as their filter (ScatteringSkull's halo, wider while moving: the user's report, 2026-11-29)
+		if (show == 0u)
+			light = lerp(EnvironmentIrradiance(environment, normal), light, gathered ? GiHeld(position) : gi.held);
 		// (SPEEDO_GI_NEAR_SHOW: 1 the rays' light alone, 2 the share of them that is known)
 		if (show == 2u)
 			indirect = float3(pow(saturate(near.a), 2.2));

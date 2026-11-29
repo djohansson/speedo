@@ -335,6 +335,18 @@ float GiClipWeight(GiClipView clip, float3 position)
 	return min(fade, saturate((clampedEdge - clip.probeSpacing) * clip.volumeOrigin.w / width));
 }
 
+// how much the clips together hold a point (each by its weight of what the finer ones leave, GiClipWeight, as
+// GiSampleSurface's GiSample::held): 1 well inside the last one, 0 past its margin, where the environment's light takes
+// over without a seam
+float GiHeld(float3 position)
+{
+	uint clipCount = gGi[gPushConstants.frameIndex][0].clipCount;
+	float unheld = 1.0;
+	for (uint clipIt = 0; clipIt < clipCount && unheld > 0.0; clipIt++)
+		unheld -= unheld * GiClipWeight(GiClipViewAt(clipIt), position);
+	return 1.0 - unheld;
+}
+
 // a clip's voxel (level 0)
 GiVoxel GiVoxelAt(GiData gi, uint3 voxel)
 {
