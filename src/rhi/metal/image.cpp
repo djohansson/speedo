@@ -1,10 +1,11 @@
 // the Metal backend's images: textures (2D, or 3D for a volume), in private storage unless the host sees them (shared),
 // filled by the compute encoder from a buffer, level by level; Metal has no layouts (an image's is kept for rhi's
-// bookkeeping: Transition records it), and views are texture views (a format, levels, a swizzle). Clears and scaled
-// blits come with the render passes (step 5), placement in a memory block with heaps
+// bookkeeping: Transition records it, with a barrier in the open encoder), and views are texture views (a format,
+// levels, a swizzle). Clears and scaled blits come with the render passes (step 5), placement in a memory block with heaps
 #include <rhi/metal/backend.h>
 
 #include <rhi/buffer.h>
+#include <rhi/commandencoder.h>
 #include <rhi/device.h>
 #include <rhi/image.h>
 #include <rhi/memory.h>
@@ -176,9 +177,13 @@ static MTL::Texture* CreateUploadedTexture(
 } // namespace image
 
 template <>
-void Image<kMetal>::Transition(CommandBufferHandle<kMetal> /*cmd*/, ImageLayout layout, ImageAspect aspectFlags)
+void Image<kMetal>::Transition(CommandBufferHandle<kMetal> cmd, ImageLayout layout, ImageAspect aspectFlags)
 {
-	// no layouts in Metal: kept for rhi's bookkeeping alone
+	// no layouts in Metal: kept for rhi's bookkeeping. a transition orders the image's uses in its new layout after those
+	// in its old, as Vulkan's image barrier does (the frame graph adds no barrier of its own beside one): a barrier in
+	// the open encoder (a new encoder begins after the queue's work, see CommandBufferObject::ComputeEncoder)
+	if (cmd != nullptr && layout != GetDesc().layout)
+		CommandEncoder<kMetal>(cmd).Barrier(PipelineStage::kAllCommands, Access::kNone, PipelineStage::kAllCommands, Access::kNone);
 	if (aspectFlags == ImageAspect::kNone)
 		aspectFlags = AspectOf(GetDesc().format);
 	InternalSetImageLayout(layout);
