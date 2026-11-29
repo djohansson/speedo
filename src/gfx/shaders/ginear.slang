@@ -671,6 +671,20 @@ float4 GiNearUpsample(int2 pixel, ShadowSurface surface, ViewData view, int stri
 	return weights > 0.0 ? total / weights : kGiNearUnknown;
 }
 
+// how far inside the last frame's edge a pixel that came into view past it takes its history from, in pixels (see
+// ComputeGiNearTemporal)
+static const float kGiNearEdgeInsetPixelCount = 2.0;
+// and the share of the frames that history held it holds for it, by the share of the pixels it is the mean of on the
+// pixel's surface: turning, a strip a frame, as 9 frames (0.9 of what the strip before it held a frame ago and that frame)
+static const float kGiNearEdgeHeldShare = 0.9;
+// and how many pixels along the edge it is the mean of, and how many pixels apart
+static const int kGiNearEdgeTapCount = 5;
+static const float kGiNearEdgeTapPixelCount = 4.0;
+// and how far off the pixel's plane they may be, in pixels' widths there: within a hundredth of the distance, a lamp's
+// underside a few centimetres below the ceiling passed, and its light went out over the ceiling beside it with the turn,
+// a fan of streaks from the lamp's edge (the user's pose in the classroom)
+static const float kGiNearEdgePlanePixelCount = 4.0;
+
 // a pixel's near field history as PixelHistory's (see there), but of the pixels whose surfaces' fourth channel was mark
 // alone (1 where the surface moves, so that what moves takes no history from what it passed in front of, nor the other way)
 float4 GiNearHistory(Texture2D last, Texture2D lastSurfaces, ViewData view, float2 at, float expected, float tolerance, float3 normal, float mark, out float weights, out float held)
@@ -807,6 +821,63 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			kept = total / weights;
 			prior = held / weights;
 			fresh = false;
+		}
+		// (what came into view past the last frame's edge: the history of the pixel as far inside as it is past, where that
+		// is on the same surface, holding kGiNearEdgeHeldShare of the frames it held by the share of the pixels that are,
+		// so that each frame's strip goes on from the one before it and its own rays take over. from its own frame alone,
+		// each strip started from another frame's noise, the filter's wide while the view moves, and the strips stood
+		// apart as bands along the edge, fading as their frames grew: the user's pose in the classroom,
+		// -0.3639,1.3453,-1.0646,-17.746,39.820, turning. holding at most 8 frames, what came into view after the turn
+		// began went to the frames' light 8 times as fast as what was in view before, which held 64, and the place the
+		// turn began stood as a line; and on thin geometry, the lamps, where one of the pixels along the edge was on its
+		// surface, that one's row went out with the turn, streaks along it)
+		float2 low = view.viewport.xy + kGiNearEdgeInsetPixelCount;
+		float2 high = view.viewport.xy + view.viewport.zw - 1.0 - kGiNearEdgeInsetPixelCount;
+		float2 inside = clamp(at, low, high);
+		if (fresh && !moves && any(inside != at))
+		{
+			// (the mean of kGiNearEdgeTapCount pixels along the edge, kGiNearEdgeTapPixelCount apart: the one pixel inward
+			// alone carried its row's light out with the turn, streaks along it)
+			float2 inward = inside - at;
+			float2 along = normalize(float2(-inward.y, inward.x));
+			float4 sum = 0.0;
+			float sumWeights = 0.0;
+			float sumHeld = 0.0;
+			[loop]
+			for (int tapIt = 0; tapIt < kGiNearEdgeTapCount; tapIt++)
+			{
+				float spread = (float(tapIt) - 0.5 * float(kGiNearEdgeTapCount - 1)) * kGiNearEdgeTapPixelCount;
+				int2 other = int2(round(float2(pixel) + inward + along * spread));
+				// (its point by the depth there, on the pixel's plane, and the last frame's history at the pixel nearest where it
+				// was, if that saw a point as far and facing the same way: GiNearHistory and ShadowSurfaceAt a second time,
+				// the kernel's code alone took GI Near Temporal from 1.12 ms to 1.29 a frame still there at 2560x1440 balanced)
+				if (any(float2(other) < low) || any(float2(other) > high))
+					continue;
+				float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(other, 0)).r;
+				if (depth <= 0.0)
+					continue;
+				float3 position = ShadowPosition(view, float2(other), depth);
+				float4 besideClip = mul(view.previousViewProjection, float4(position, 1.0));
+				if (abs(dot(position - surface.position, surface.normal)) >= kGiNearEdgePlanePixelCount * surface.metersPerPixel || besideClip.w <= 0.0)
+					continue;
+				int2 tap = int2(round(PixelHistoryAt(view, besideClip)));
+				if (any(float2(tap) < view.viewport.xy) || any(float2(tap) >= view.viewport.xy + view.viewport.zw))
+					continue;
+				float4 value = last.Load(int3(tap, 0));
+				float4 seen = lastSurfaces.Load(int3(tap, 0));
+				if (value.a < 0.0 || seen.x < 0.0 || seen.w != 0.0 || abs(seen.x - distance(position, view.previousEyePosition.xyz)) > tolerance ||
+					dot(EmitterUnpackNormal(seen.y), surface.normal) < 0.9)
+					continue;
+				sum += value;
+				sumWeights += 1.0;
+				sumHeld += seen.z;
+			}
+			if (sumWeights > 1e-3)
+			{
+				kept = sum / sumWeights;
+				prior = kGiNearEdgeHeldShare * (sumWeights / float(kGiNearEdgeTapCount)) * sumHeld / sumWeights;
+				fresh = false;
+			}
 		}
 	}
 	result = now;
