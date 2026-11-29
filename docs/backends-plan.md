@@ -136,11 +136,13 @@ Steps, each measured on the quick tier, visualtest and the benchmark poses' fram
 6. The binary archive as a packaging step: `scripts/release.ps1` runs the client over the research and benchmark scenes headless with the serializer on and installs the archive; the compiler looks it up. Measured: a cold install's first frames with and without it.
 7. Indirect command buffers (step 10's open item), which Metal 4's encoders keep.
 
-To decide or check before the steps that run on the gpu:
+Decided:
 
-- Apple's gpu restarts under Metal ray tracing (FB25381275; docs/notes/indirect-lighting.md, "Hardware ray queries"): the reproduction makes pipelines and dispatches them through an `MTL4CommandQueue`. Ray queries stay opt in, and no Metal 4 step runs ray tracing unattended until the reproduction (`rtrepro`) passes on the macOS of the day.
-- Whether pipelines from the `MTL4Compiler` serve Metal 3's encoders (step 3 before step 4), or the compiler moves with the queues.
-- Which scenes the archive is built from, and whether a pipeline missing from it compiles at run time (as now) or is a packaging failure.
+- The settings stay as they are through the steps (ray queries opt in on macOS, BVHs by default); the defaults are evaluated once every Metal 4 step is in. Apple's gpu restarts under Metal ray tracing (FB25381275; docs/notes/indirect-lighting.md, "Hardware ray queries") come from a reproduction that dispatches through an `MTL4CommandQueue`, so no Metal 4 step runs ray tracing unattended.
+- The backend compiles through the `MTL4Compiler`.
+- A pipeline missing from the archive compiles at run time, as now: allowed, but a miss to fix in the archive's scenes, so a build reports its misses. A miss that fails or crashes the client is a hard failure.
+
+To check before step 3: whether pipelines from the `MTL4Compiler` serve Metal 3's encoders (step 3 before step 4), or the compiler moves with the queues.
 
 ## The plan (D3D12)
 
