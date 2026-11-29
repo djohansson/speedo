@@ -129,8 +129,7 @@ float4 GiNearRay(int2 pixel)
 // in the clips whose voxels are voxel big there: as GiNearRay's (the traced reflections' and refractions' hits trace
 // them too, see TracedNearIrradiance). kTests: how the voxels its hits take light from are tested (GiHitVoxel's mask: the main
 // pass's, GiNearRay). gather (the final gather's, GiData::nearGather): as far as there is anything to meet, and where there
-// is nothing the environment along the ray, as the probes' and the cache's rays take it (prefiltered: a sharp sky's
-// bright spots are a few rays'). screen (the gather's, GiScreen): where what a hit takes its light from when no voxel
+// is nothing the environment along the ray (prefiltered a level: a sharp sky's bright spots are a few rays'). screen (the gather's, GiScreen): where what a hit takes its light from when no voxel
 // can give it its own (what no voxel stands for, what faces the pixel across a gap thinner than the voxels)
 static const float kGiGatherReach = 60000.0;
 // how near, in the voxels at the pixel, a gather's hit takes its bounced light from the screen rather than its voxel
@@ -379,8 +378,13 @@ float4 GiNearTrace<let kTests : int>(
 		return float4(0.0, 0.0, 0.0, 1.0);
 	if (hit.capped)
 		return float4(0.0, 0.0, 0.0, 0.0); // in something its traversal couldn't get through
+	// (the gather's: along the ray, its first prefiltered level, as wide as a fifth of the roughness, not the sky's own
+	// with the sun's disk the lights already give. prefiltered for 0.6, a ray near the horizon took in the panorama's
+	// bright haze below it: the ground plane's patch under a model, its rays meeting nothing but the sky, took a third more
+	// light than the environment's irradiance gives the ground beyond it, a square lit apart: ScatteringSkull's, the
+	// user's report, 2026-11-29)
 	if (gather)
-		return float4(EnvironmentRadiance(gEnvironment[0], direction, 0.6), 1.0);
+		return float4(EnvironmentRadiance(gEnvironment[0], direction, 1.0 / max(gEnvironment[0].levelCount - 1.0, 1.0)), 1.0);
 	// nothing near: the light the volume holds along the ray where it ends (the irradiance over pi of a surface facing
 	// back along it, see GiEvaluate), the environment's outside every clip
 	GiSample far = GiSampleAt(origin + direction * reach, direction, float3(0.0), GiSeenNone());
