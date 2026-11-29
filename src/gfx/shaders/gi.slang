@@ -1043,7 +1043,37 @@ bool GiHitKnown(float3 radiance)
 	return radiance.x >= 0.0;
 }
 
-// the diffuse albedo of the triangle a ray met, as the voxelizer computes a triangle's (ComputeGiVoxelize): its vertex
+// what a surface of a material, base color and metallic reflects of the light it receives, over its hemisphere, as the
+// indirect lighting passes it on (diffusely): the diffuse part less what its specular takes, and the specular's mean
+// over the hemisphere (Schlick's Fresnel's from F0 to F90, F0 + (F90 - F0) / 21), F0 and F90 as the shading takes them
+// (the ior, the specular color and strength: KHR_materials_specular's, none for a pbrt "diffuse" of the research set's;
+// or specular-glossiness' color). by the diffuse part alone, a metal reflected nothing: the sun on the glTF research
+// set's classroom's metal chair and window frames sent none of its light on, as Cycles' glossy bounces do, and the
+// room's light was 0.43 stops under Cycles' by paths through the triangles (GiPathReference) where it is 0.04 under now
+float3 GiReflectance(MaterialData material, float3 color, float metallic)
+{
+	float3 f0;
+	float3 f90;
+	float3 diffuse;
+	if ((material.flags & MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
+	{
+		f0 = material.specularColor.rgb;
+		f90 = 1.0;
+		diffuse = color * (1.0 - max(f0.r, max(f0.g, f0.b)));
+	}
+	else
+	{
+		float reflectance = (material.specularColor.a - 1.0) / (material.specularColor.a + 1.0);
+		float3 dielectricF0 = min(reflectance * reflectance * material.specularColor.rgb, 1.0) * material.specular;
+		f0 = lerp(dielectricF0, color, metallic);
+		f90 = lerp(material.specular, 1.0, metallic);
+		diffuse = color * (1.0 - metallic);
+	}
+	float3 specularMean = f0 + (f90 - f0) / 21.0;
+	return saturate(diffuse * (1.0 - specularMean) + specularMean);
+}
+
+// the albedo of the triangle a ray met, as the voxelizer computes a triangle's (ComputeGiVoxelize): its vertex
 // colors and its textures at the hit. the vertex colors hold a glTF material's base color factor (the importer bakes
 // it in, unless it is animated): without them every glTF surface a ray met was as white as its texture, the factor's
 // colors and darkness lost (cornell-box's walls, all grey), and the final gather's hits that bounce by this albedo
@@ -1074,7 +1104,7 @@ float3 GiHitAlbedo(BvhHit hit)
 			metallic *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).g;
 		}
 	}
-	return saturate(color * (1.0 - metallic));
+	return GiReflectance(material, color, metallic);
 }
 
 // how much of what a voxel reflects the triangle a ray met in it reflects: the triangle's own albedo's share of the
@@ -1702,7 +1732,7 @@ void ComputeGiVoxelize(uint3 dispatchId: SV_DispatchThreadID)
 				TextureView view = gTextureViews[material.metallicRoughnessView];
 				metallic *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).g;
 			}
-			albedo = color.rgb * (1.0 - metallic);
+			albedo = GiReflectance(material, color.rgb, metallic);
 			emission = material.emissive.rgb;
 			if ((material.flags & MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
 			{

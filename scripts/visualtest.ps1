@@ -257,13 +257,16 @@ $checks = @(
 		# with the histories that average long in 32 bit floats (at half precision the light sank as they grew)
 		# 2026-11-23: +0.930 on the gpu, from 64 frames on (+0.929) to 4000 (+0.931), since a cold start's cache takes none
 		# of the probes' light once its window is full, traces every block and bounces from the 4th frame
+		# 2026-11-29: +0.975 on the gpu, with the indirect lighting's albedo all a surface reflects (GiReflectance): the
+		# walls, a glTF dielectric of base color 0.5 with the default specular, reflect about 0.54 over the hemisphere,
+		# not 0.5, so their furnace is +1.13 stops, which this comes nearer to
 		Name = 'furnace'
 		Model = 'test-models/gltf/FurnaceInterior.gltf'
 		Frames = 256
 		Variables = @{ SPEEDO_CAMERA = '0,0,0,0,0'; SPEEDO_TONEMAPPER = 'linear'; SPEEDO_EXPOSURE = '-3'; SPEEDO_UPSCALING = 'off' }
 		Reference = @{ SPEEDO_GI = '0'; SPEEDO_EMISSIVE_LIGHTS = '0' }
 		Capture = @{}
-		Thresholds = @('--expect-ratio', '0.93', '--ratio', '0.03')
+		Thresholds = @('--expect-ratio', '0.975', '--ratio', '0.03')
 	}
 	[ordered]@{
 		# the hardware ray queries against the software BVH (every ray the BVHs answer: the traced shadows, the indirect
