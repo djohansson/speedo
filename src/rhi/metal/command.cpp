@@ -1,5 +1,6 @@
-// the Metal backend's command pools and command buffers: Metal's are one-shot, so a pool's Begin makes a new one from the
-// pool's queue, and its Reset (once the gpu is done with what it held, see Queue::SwapAndResetPool) frees those it gave
+// the Metal backend's command pools and command buffers: Metal 4's, each recorded into a command allocator of its own,
+// both the pool's and kept for the next ones once the gpu is done with them (Queue::SwapAndResetPool resets the pool),
+// with the argument tables they bind through and the upload chunks their bytes go in (Metal 4 has no setBytes)
 #include <rhi/metal/backend.h>
 
 #include <rhi/command.h>
@@ -12,19 +13,114 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
+#include <cstring>
 #include <format>
-#include <print>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace rhi
 {
 
 namespace metal
 {
+
+namespace
+{
+
+// an upload chunk's size: the most a command's bytes take (a pushed set's argument buffer, 4 KB at most) many times over
+constexpr uint64_t kUploadChunkByteCount = 256 * 1024;
+// the bytes' alignment in it (constant buffers')
+constexpr uint64_t kUploadAlignment = 16;
+
+// a new encoder after everything before it on the queue (the resources are untracked, and Metal 4 orders nothing
+// itself): of this command buffer, the ones committed before it, and the commands before them in their commit
+void AfterQueue(MTL4::CommandEncoder* encoder)
+{
+	encoder->barrierAfterQueueStages(MTL::StageAll, MTL::StageAll, MTL4::VisibilityOptionDevice);
+}
+
+} // namespace
+
+CommandPoolObject::~CommandPoolObject()
+{
+	// (the queue idle: whatever was retired is done)
+	for (auto& entry : retired)
+		entry.completion.reset();
+	Recycle();
+	for (auto* commandBuffer : commandBuffers)
+		commandBuffer->release();
+	for (auto* allocator : allocators)
+		allocator->release();
+	for (auto* table : tables)
+		table->release();
+	for (auto* upload : uploads)
+	{
+		EndResident(device, upload);
+		upload->release();
+	}
+}
+
+void CommandPoolObject::Recycle()
+{
+	std::erase_if(
+		retired,
+		[this](Retired& entry)
+		{
+			if (entry.completion != nullptr && !entry.completion->done.load(std::memory_order_acquire))
+				return false;
+			entry.allocator->reset();
+			allocators.push_back(entry.allocator);
+			commandBuffers.push_back(entry.commandBuffer);
+			tables.insert(tables.end(), entry.tables.begin(), entry.tables.end());
+			uploads.insert(uploads.end(), entry.uploads.begin(), entry.uploads.end());
+			for (auto* transient : entry.transients)
+			{
+				EndResident(device, transient);
+				transient->release();
+			}
+			return true;
+		});
+}
+
+MTL4::ArgumentTable* CommandPoolObject::TakeTable()
+{
+	if (!tables.empty())
+	{
+		auto* table = tables.back();
+		tables.pop_back();
+		return table;
+	}
+	auto* descriptor = MTL4::ArgumentTableDescriptor::alloc()->init();
+	descriptor->setMaxBufferBindCount(kArgumentTableBufferCount);
+	descriptor->setMaxTextureBindCount(kArgumentTableTextureCount);
+	descriptor->setMaxSamplerStateBindCount(kArgumentTableSamplerCount);
+	NS::Error* error = nullptr;
+	MTL4::ArgumentTable* table = device->newArgumentTable(descriptor, &error);
+	descriptor->release();
+	ENSUREF(
+		table != nullptr,
+		"Failed to make a Metal 4 argument table: {}",
+		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
+	return table;
+}
+
+MTL::Buffer* CommandPoolObject::TakeUpload()
+{
+	if (!uploads.empty())
+	{
+		auto* upload = uploads.back();
+		uploads.pop_back();
+		return upload;
+	}
+	MTL::Buffer* upload = device->newBuffer(kUploadChunkByteCount, MTL::ResourceStorageModeShared | MTL::ResourceHazardTrackingModeUntracked);
+	ENSUREF(upload != nullptr, "Failed to make a Metal upload chunk of {} bytes", kUploadChunkByteCount);
+	upload->setLabel(NS::String::string("Upload", NS::UTF8StringEncoding));
+	MakeResident(device, upload);
+	return upload;
+}
 
 void CommandBufferObject::EndEncoders()
 {
@@ -41,34 +137,19 @@ void CommandBufferObject::EndEncoders()
 			open->popDebugGroup();
 			breadcrumb.encoder = nullptr;
 		}
-	// the queue's fence updated once its work is done, which the next encoder waits for as it begins: the
-	// resources are untracked, so nothing else orders the encoders, of this command buffer or the next ones on the queue
-	if (renderEncoder != nullptr)
-		renderEncoder->updateFence(fence, MTL::RenderStageFragment);
-	else if (computeEncoder != nullptr)
-		computeEncoder->updateFence(fence);
-	else if (blitEncoder != nullptr)
-		blitEncoder->updateFence(fence);
-	else
-		accelerationStructureEncoder->updateFence(fence);
 	open->endEncoding();
-	open->release();
 	computeEncoder = nullptr;
-	blitEncoder = nullptr;
-	accelerationStructureEncoder = nullptr;
 	renderEncoder = nullptr;
-	lastSamples = std::exchange(openSamples, std::nullopt);
 }
 
-MTL::CommandEncoder* CommandBufferObject::OpenEncoder() const
+MTL4::CommandEncoder* CommandBufferObject::OpenEncoder() const
 {
-	// one at most is open
-	const std::array<MTL::CommandEncoder*, 4> encoders{computeEncoder, blitEncoder, accelerationStructureEncoder, renderEncoder};
-	const auto open = std::ranges::find_if(encoders, [](const MTL::CommandEncoder* encoder) { return encoder != nullptr; });
-	return open != encoders.end() ? *open : nullptr;
+	if (computeEncoder != nullptr)
+		return computeEncoder;
+	return renderEncoder;
 }
 
-void CommandBufferObject::LabelEncoder(MTL::CommandEncoder* encoder) const
+void CommandBufferObject::LabelEncoder(MTL4::CommandEncoder* encoder) const
 {
 	if (breadcrumbs.empty())
 		return;
@@ -89,6 +170,7 @@ void CommandBufferObject::BeginBreadcrumb(std::string_view name)
 	if (open != nullptr)
 		open->pushDebugGroup(NS::String::string(std::string(name).c_str(), NS::UTF8StringEncoding));
 	breadcrumbs.push_back({.name = std::string(name), .encoder = open});
+	passes += (passes.empty() ? "" : ", ") + std::string(name);
 }
 
 void CommandBufferObject::EndBreadcrumb()
@@ -104,14 +186,7 @@ void CommandBufferObject::EndBreadcrumb()
 	breadcrumbs.pop_back();
 }
 
-std::optional<TimestampSamples> CommandBufferObject::BeginSamples()
-{
-	lastSamples.reset();
-	openSamples = std::exchange(pendingSamples, std::nullopt);
-	return openSamples;
-}
-
-void CommandBufferObject::BeginRenderPass(MTL::RenderPassDescriptor* descriptor)
+void CommandBufferObject::BeginRenderPass(MTL4::RenderPassDescriptor* descriptor)
 {
 	EndEncoders();
 	pendingRenderPass = descriptor->retain();
@@ -122,29 +197,24 @@ void CommandBufferObject::BeginRenderPass(MTL::RenderPassDescriptor* descriptor)
 	stencilReference = 0;
 }
 
-MTL::RenderCommandEncoder* CommandBufferObject::RenderEncoder()
+MTL4::RenderCommandEncoder* CommandBufferObject::RenderEncoder()
 {
 	if (primary != nullptr)
 		return primary->RenderEncoder();
 	if (renderEncoder == nullptr && pendingRenderPass != nullptr)
 	{
-		// sampled where its vertex stage starts and its fragment stage ends: the pass's work (Apple's gpus sample its
-		// stages' boundaries)
-		if (auto samples = BeginSamples())
+		renderEncoder = commandBuffer->renderCommandEncoder(pendingRenderPass);
+		ENSUREF(renderEncoder != nullptr, "Failed to begin a Metal 4 render pass");
+		AfterQueue(renderEncoder);
+		WritePendingTimestamps(renderEncoder);
+		if (vertexTable == nullptr)
 		{
-			auto* attachment = pendingRenderPass->sampleBufferAttachments()->object(0);
-			attachment->setSampleBuffer(samples->buffer);
-			attachment->setStartOfVertexSampleIndex(samples->start);
-			attachment->setEndOfVertexSampleIndex(MTL::CounterDontSample);
-			attachment->setStartOfFragmentSampleIndex(MTL::CounterDontSample);
-			attachment->setEndOfFragmentSampleIndex(samples->start + 1);
+			vertexTable = pool->TakeTable();
+			fragmentTable = pool->TakeTable();
 		}
-		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
-		renderEncoder = commandBuffer->renderCommandEncoder(pendingRenderPass)->retain();
-		// after the encoders before it on the queue (see EndEncoders), from its first stage on
-		renderEncoder->waitForFence(fence, MTL::RenderStageVertex | MTL::RenderStageObject | MTL::RenderStageMesh);
+		renderEncoder->setArgumentTable(vertexTable, MTL::RenderStageVertex);
+		renderEncoder->setArgumentTable(fragmentTable, MTL::RenderStageFragment);
 		LabelEncoder(renderEncoder);
-		pool->release();
 		pendingRenderPass->release();
 		pendingRenderPass = nullptr;
 	}
@@ -152,99 +222,73 @@ MTL::RenderCommandEncoder* CommandBufferObject::RenderEncoder()
 	return renderEncoder;
 }
 
-MTL::ComputeCommandEncoder* CommandBufferObject::ComputeEncoder()
+MTL4::ComputeCommandEncoder* CommandBufferObject::ComputeEncoder()
 {
+	if (primary != nullptr)
+		return primary->ComputeEncoder();
 	if (computeEncoder == nullptr)
 	{
 		EndEncoders();
-		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
-		auto* descriptor = MTL::ComputePassDescriptor::alloc()->init();
-		if (auto samples = BeginSamples())
-		{
-			auto* attachment = descriptor->sampleBufferAttachments()->object(0);
-			attachment->setSampleBuffer(samples->buffer);
-			attachment->setStartOfEncoderSampleIndex(samples->start);
-			attachment->setEndOfEncoderSampleIndex(samples->start + 1);
-		}
-		computeEncoder = commandBuffer->computeCommandEncoder(descriptor)->retain();
-		computeEncoder->waitForFence(fence);
+		computeEncoder = commandBuffer->computeCommandEncoder();
+		ENSUREF(computeEncoder != nullptr, "Failed to begin a Metal 4 compute encoder");
+		AfterQueue(computeEncoder);
+		WritePendingTimestamps(computeEncoder);
+		if (computeTable == nullptr)
+			computeTable = pool->TakeTable();
+		computeEncoder->setArgumentTable(computeTable);
 		LabelEncoder(computeEncoder);
-		descriptor->release();
-		pool->release();
 	}
 	return computeEncoder;
 }
 
-MTL::BlitCommandEncoder* CommandBufferObject::BlitEncoder()
-{
-	if (blitEncoder == nullptr)
-	{
-		EndEncoders();
-		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
-		auto* descriptor = MTL::BlitPassDescriptor::alloc()->init();
-		if (auto samples = BeginSamples())
-		{
-			auto* attachment = descriptor->sampleBufferAttachments()->object(0);
-			attachment->setSampleBuffer(samples->buffer);
-			attachment->setStartOfEncoderSampleIndex(samples->start);
-			attachment->setEndOfEncoderSampleIndex(samples->start + 1);
-		}
-		blitEncoder = commandBuffer->blitCommandEncoder(descriptor)->retain();
-		blitEncoder->waitForFence(fence);
-		LabelEncoder(blitEncoder);
-		descriptor->release();
-		pool->release();
-	}
-	return blitEncoder;
-}
-
-MTL::AccelerationStructureCommandEncoder* CommandBufferObject::AccelerationStructureEncoder()
-{
-	if (accelerationStructureEncoder == nullptr)
-	{
-		EndEncoders();
-		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
-		auto* descriptor = MTL::AccelerationStructurePassDescriptor::alloc()->init();
-		if (auto samples = BeginSamples())
-		{
-			auto* attachment = descriptor->sampleBufferAttachments()->object(0);
-			attachment->setSampleBuffer(samples->buffer);
-			attachment->setStartOfEncoderSampleIndex(samples->start);
-			attachment->setEndOfEncoderSampleIndex(samples->start + 1);
-		}
-		accelerationStructureEncoder = commandBuffer->accelerationStructureCommandEncoder(descriptor)->retain();
-		accelerationStructureEncoder->waitForFence(fence);
-		LabelEncoder(accelerationStructureEncoder);
-		descriptor->release();
-		pool->release();
-	}
-	return accelerationStructureEncoder;
-}
-
-std::optional<TimestampSample> CommandBufferObject::Timestamp(QueryPoolObject& pool)
+std::pair<MTL::Buffer*, uint64_t> CommandBufferObject::Upload(const void* data, size_t size)
 {
 	if (primary != nullptr)
-		return primary->Timestamp(pool);
-	if (computeEncoder != nullptr || blitEncoder != nullptr || accelerationStructureEncoder != nullptr || renderEncoder != nullptr)
+		return primary->Upload(data, size);
+	ENSUREF(size <= kUploadChunkByteCount, "{} bytes bound at once, past an upload chunk's {}", size, kUploadChunkByteCount);
+	uint64_t offset = (uploadUsed + kUploadAlignment - 1) / kUploadAlignment * kUploadAlignment;
+	if (uploads.empty() || offset + size > kUploadChunkByteCount)
 	{
-		const bool render = renderEncoder != nullptr;
-		if (openSamples)
-		{
-			const TimestampSample end{.buffer = openSamples->buffer, .index = openSamples->start + 1};
-			if (!render)
-				EndEncoders();
-			return end;
-		}
-		if (render)
-			return std::nullopt;
-		EndEncoders();
+		uploads.push_back(pool->TakeUpload());
+		offset = 0;
 	}
-	if (!pendingSamples)
-		pendingSamples = pool.NewPair();
-	// the end of the encoder just ended (the next one sampled too, for the work after it)
-	if (pendingRenderPass == nullptr && lastSamples)
-		return TimestampSample{.buffer = lastSamples->buffer, .index = lastSamples->start + 1};
-	return TimestampSample{.buffer = pendingSamples->buffer, .index = pendingSamples->start};
+	auto* upload = uploads.back();
+	std::memcpy(static_cast<std::byte*>(upload->contents()) + offset, data, size);
+	uploadUsed = offset + size;
+	return {upload, offset};
+}
+
+void CommandBufferObject::WriteTimestamp(MTL4::CounterHeap* heap, NS::UInteger index)
+{
+	auto& root = Root();
+	// just inside a render pass begun: its encoder made, the timestamp where its work starts
+	if (root.pendingRenderPass != nullptr)
+		(void)root.RenderEncoder();
+	// in an encoder, precisely there (an encoder's relaxed timestamps fall at its boundaries, where its passes began and
+	// ended alike: 0 ms for the GI pass, its work in the next pass's). between encoders, where the next one begins, before
+	// its work and after what came before it (the queue barrier it begins with): the command buffer's timestamps there,
+	// beside the encoders' precise ones, came out of order, a pass's begin after its end in most frames, and an encoder
+	// of a timestamp alone read 0 (the frame's scope never plausible: see GpuProfiler::Collect)
+	if (root.renderEncoder != nullptr)
+		root.renderEncoder->writeTimestamp(MTL4::TimestampGranularityPrecise, MTL::RenderStageFragment, heap, index);
+	else if (root.computeEncoder != nullptr)
+		root.computeEncoder->writeTimestamp(MTL4::TimestampGranularityPrecise, heap, index);
+	else
+		root.pendingTimestamps.emplace_back(heap, index);
+}
+
+void CommandBufferObject::WritePendingTimestamps(MTL4::CommandEncoder* begun)
+{
+	for (const auto& [heap, index] : pendingTimestamps)
+	{
+		if (begun == nullptr)
+			commandBuffer->writeTimestampIntoHeap(heap, index);
+		else if (begun == renderEncoder)
+			renderEncoder->writeTimestamp(MTL4::TimestampGranularityPrecise, MTL::RenderStageFragment, heap, index);
+		else
+			computeEncoder->writeTimestamp(MTL4::TimestampGranularityPrecise, heap, index);
+	}
+	pendingTimestamps.clear();
 }
 
 } // namespace metal
@@ -256,6 +300,8 @@ namespace commandpool
 constexpr size_t kPrimary = 0;
 constexpr size_t kSecondary = 1;
 
+// a command buffer done with (its commands done, or never committed): what it recorded with back to its pool, its
+// transients released
 void Free(metal::CommandBufferObject* object)
 {
 	// a pass never ended (its command buffer dropped): no encoder made for it now
@@ -264,49 +310,26 @@ void Free(metal::CommandBufferObject* object)
 		object->pendingRenderPass->release();
 		object->pendingRenderPass = nullptr;
 	}
-	object->EndEncoders();
-	for (auto* transient : object->transients)
-		transient->release();
-	if (object->commandBuffer != nullptr)
-		object->commandBuffer->release();
-	delete object; //NOLINT(cppcoreguidelines-owning-memory): the handle is the pool's
-}
-
-// a command buffer that fails says so once it completes (on Metal's thread): its error, and each encoder that faulted
-// or was affected (its label, the error state, its breadcrumbs), printed and then the crash report's (rhi::CrashFatal: a
-// failed command buffer is Vulkan's lost device, its signals never run), which ends the process
-void ReportErrors(MTL::CommandBuffer* commandBuffer)
-{
-	commandBuffer->addCompletedHandler([](MTL::CommandBuffer* completed)
+	if (object->primary == nullptr && object->commandBuffer != nullptr)
 	{
-		if (completed->status() != MTL::CommandBufferStatusError)
-			return;
-		auto text = [](NS::String* string) { return string != nullptr ? string->utf8String() : "(none)"; };
-		NS::Error* error = completed->error();
-		const std::string result = error != nullptr ? std::format("{} (code {})", text(error->localizedDescription()), error->code()) : "(no error)";
-		std::string what = std::format("command buffer \"{}\" failed", text(completed->label()));
-		std::println(stderr, "Metal: {}: {}", what, result);
-		auto* infos = error != nullptr && error->userInfo() != nullptr ? error->userInfo()->object<NS::Array>(MTL::CommandBufferEncoderInfoErrorKey) : nullptr;
-		for (NS::UInteger infoIt = 0; infos != nullptr && infoIt < infos->count(); infoIt++)
-		{
-			auto* info = infos->object<MTL::CommandBufferEncoderInfo>(infoIt);
-			if (info->errorState() != MTL::CommandEncoderErrorStateFaulted && info->errorState() != MTL::CommandEncoderErrorStateAffected)
-				continue;
-			// its label (the passes it was begun in) and debug signposts (those begun while it was open): the breadcrumbs
-			std::string signposts;
-			for (NS::UInteger signpostIt = 0; info->debugSignposts() != nullptr && signpostIt < info->debugSignposts()->count(); signpostIt++)
-				signposts += std::format("{}{}", signposts.empty() ? "" : ", ", text(info->debugSignposts()->object<NS::String>(signpostIt)));
-			auto encoder = std::format(
-				"encoder \"{}\": {}{}",
-				text(info->label()),
-				info->errorState() == MTL::CommandEncoderErrorStateFaulted ? "faulted" : "affected",
-				signposts.empty() ? "" : std::format(" (in {})", signposts));
-			std::println(stderr, "Metal:   {}", encoder);
-			what += "; " + encoder;
-		}
-		std::fflush(stderr);
-		CrashFatal(result, what);
-	});
+		object->EndEncoders();
+		if (!object->ended)
+			object->commandBuffer->endCommandBuffer();
+		// retired until its commands are done (see CommandPoolObject)
+		metal::CommandPoolObject::Retired entry{
+			.completion = object->committed ? object->completion : nullptr,
+			.commandBuffer = object->commandBuffer,
+			.allocator = object->allocator,
+			.tables = {},
+			.uploads = std::move(object->uploads),
+			.transients = std::move(object->transients),
+		};
+		for (auto* table : {object->computeTable, object->vertexTable, object->fragmentTable})
+			if (table != nullptr)
+				entry.tables.push_back(table);
+		object->pool->retired.push_back(std::move(entry));
+	}
+	delete object; //NOLINT(cppcoreguidelines-owning-memory): the handle is the pool's
 }
 
 } // namespace commandpool
@@ -333,6 +356,12 @@ void CommandBuffer<kMetal>::End()
 	ENSURE(myRecording);
 	myRecording = false;
 	myHandle->EndEncoders();
+	if (myHandle->primary == nullptr && !myHandle->ended)
+	{
+		myHandle->WritePendingTimestamps(nullptr);
+		myHandle->commandBuffer->endCommandBuffer();
+		myHandle->ended = true;
+	}
 }
 
 template <>
@@ -359,7 +388,11 @@ template <>
 CommandPool<kMetal>::CommandPool(CreateDescType&& desc)
 	: CommandPool(
 		std::forward<CreateDescType>(desc),
-		new metal::CommandPoolObject{.queue = reinterpret_cast<MTL::CommandQueue*>(desc.queue)}) //NOLINT(cppcoreguidelines-owning-memory)
+		[&desc]
+		{
+			auto* queue = reinterpret_cast<MTL4::CommandQueue*>(desc.queue);
+			return new metal::CommandPoolObject{.queue = queue, .device = queue->device()}; //NOLINT(cppcoreguidelines-owning-memory)
+		}())
 {}
 
 template <>
@@ -418,16 +451,32 @@ void CommandPool<kMetal>::Reset()
 template <>
 CommandBufferHandle<kMetal> CommandPool<kMetal>::InternalTake(bool /*secondary*/)
 {
+	myPool->Recycle();
 	auto* object = new metal::CommandBufferObject(); //NOLINT(cppcoreguidelines-owning-memory): freed by Reset
+	object->pool = myPool;
+	if (!myPool->commandBuffers.empty())
+	{
+		object->commandBuffer = myPool->commandBuffers.back();
+		myPool->commandBuffers.pop_back();
+	}
+	else
+	{
+		object->commandBuffer = myPool->device->newCommandBuffer();
+		ENSUREF(object->commandBuffer != nullptr, "Failed to make a Metal 4 command buffer");
+	}
+	if (!myPool->allocators.empty())
+	{
+		object->allocator = myPool->allocators.back();
+		myPool->allocators.pop_back();
+	}
+	else
+	{
+		object->allocator = myPool->device->newCommandAllocator();
+		ENSUREF(object->allocator != nullptr, "Failed to make a Metal 4 command allocator");
+	}
 	NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
-	// with each encoder's execution status, for what a failed one says (commandpool::ReportErrors)
-	auto* descriptor = MTL::CommandBufferDescriptor::alloc()->init();
-	descriptor->setErrorOptions(MTL::CommandBufferErrorOptionEncoderExecutionStatus);
-	object->commandBuffer = myPool->queue->commandBuffer(descriptor)->retain();
-	descriptor->release();
-	object->fence = metal::QueueFence(myPool->queue);
+	object->commandBuffer->beginCommandBuffer(object->allocator);
 	object->commandBuffer->setLabel(NS::String::string(std::string(GetName()).c_str(), NS::UTF8StringEncoding));
-	commandpool::ReportErrors(object->commandBuffer);
 	pool->release();
 	myOutstanding++;
 	return object;

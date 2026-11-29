@@ -1,12 +1,14 @@
 // the Metal backend's acceleration structures (docs/backends-plan.md, step 7): MTL::AccelerationStructure objects, built,
-// refit, compacted and copied on the command buffer's acceleration structure encoder. rhi names a build's inputs by gpu
-// address, which Metal takes as a buffer and an offset (metal::FindBuffer). a bottom level structure's triangles are
+// refit, compacted and copied on the command buffer's compute encoder (Metal 4's). rhi names a build's inputs by gpu
+// address, as Metal 4's descriptors take them (to their buffer's end: metal::FindBuffer). a bottom level structure's triangles are
 // Vulkan's (float3 positions, 32 bit indices or none, a 3x4 row major transform); a top level structure's instances are
 // rhi's (Vulkan's 64 bytes, AccelerationStructureInstance), which a kernel converts into Metal's indirect instance
 // descriptors in the build's scratch memory before the build (they may be written on the gpu: compaction rewrites their
 // structure's id with a copy). a structure's address (GetDeviceAddress) is its resource id, what Metal's indirect
 // instances name it by
 #include <rhi/metal/backend.h>
+
+#include <Metal/MTL4AccelerationStructure.hpp>
 
 #include <rhi/accelerationstructure.h>
 #include <rhi/commandencoder.h>
@@ -84,8 +86,15 @@ struct TopLevelScratch
 	return usage;
 }
 
-// a bottom level structure's descriptor: its triangles, each geometry's buffers found by address
-[[nodiscard]] static MTL::AccelerationStructureDescriptor* NewBottomLevel(
+// what rhi names by address as Metal 4 takes it: the address, to the end of the buffer it's in
+[[nodiscard]] static MTL4::BufferRange RangeAt(uint64_t address)
+{
+	const auto [buffer, offset] = metal::FindBuffer(address);
+	return MTL4::BufferRange::Make(address, buffer->length() - offset);
+}
+
+// a bottom level structure's descriptor (Metal 4's): its triangles, each geometry's buffers by address
+[[nodiscard]] static MTL4::AccelerationStructureDescriptor* NewBottomLevel(
 	std::span<const AccelerationStructureGeometry> geometries, AccelerationStructureBuildFlags flags)
 {
 	std::vector<NS::Object*> triangles;
@@ -94,31 +103,25 @@ struct TopLevelScratch
 	{
 		const auto* input = std::get_if<AccelerationStructureTriangles>(&geometry);
 		ENSUREF(input != nullptr, "a bottom level structure of instances");
-		auto* descriptor = MTL::AccelerationStructureTriangleGeometryDescriptor::alloc()->init();
-		const auto [vertices, verticesOffset] = metal::FindBuffer(input->vertexAddress);
-		descriptor->setVertexBuffer(vertices);
-		descriptor->setVertexBufferOffset(verticesOffset);
+		auto* descriptor = MTL4::AccelerationStructureTriangleGeometryDescriptor::alloc()->init();
+		descriptor->setVertexBuffer(RangeAt(input->vertexAddress));
 		descriptor->setVertexStride(input->vertexStride);
 		descriptor->setVertexFormat(MTL::AttributeFormatFloat3);
 		if (input->indexAddress != 0)
 		{
-			const auto [indices, indicesOffset] = metal::FindBuffer(input->indexAddress);
-			descriptor->setIndexBuffer(indices);
-			descriptor->setIndexBufferOffset(indicesOffset);
+			descriptor->setIndexBuffer(RangeAt(input->indexAddress));
 			descriptor->setIndexType(MTL::IndexTypeUInt32);
 		}
 		if (input->transformAddress != 0)
 		{
-			const auto [transforms, transformsOffset] = metal::FindBuffer(input->transformAddress);
-			descriptor->setTransformationMatrixBuffer(transforms);
-			descriptor->setTransformationMatrixBufferOffset(transformsOffset);
+			descriptor->setTransformationMatrixBuffer(RangeAt(input->transformAddress));
 			descriptor->setTransformationMatrixLayout(MTL::MatrixLayoutRowMajor); // Vulkan's 3x4 rows
 		}
 		descriptor->setTriangleCount(input->triangleCount);
 		descriptor->setOpaque(input->opaque);
 		triangles.push_back(descriptor);
 	}
-	auto* descriptor = MTL::PrimitiveAccelerationStructureDescriptor::alloc()->init();
+	auto* descriptor = MTL4::PrimitiveAccelerationStructureDescriptor::alloc()->init();
 	descriptor->setGeometryDescriptors(NS::Array::array(triangles.data(), triangles.size()));
 	descriptor->setUsage(Usage(flags));
 	for (auto* triangle : triangles)
@@ -126,23 +129,22 @@ struct TopLevelScratch
 	return descriptor;
 }
 
-// a top level structure's descriptor: count instances at most, Metal's indirect ones (and their count) in scratch at
-// the layout's offsets (no buffer for a size's query)
-[[nodiscard]] static MTL::AccelerationStructureDescriptor* NewTopLevel(
-	uint32_t count, AccelerationStructureBuildFlags flags, MTL::Buffer* scratch = nullptr, uint64_t scratchOffset = 0)
+// a top level structure's descriptor (Metal 4's): count instances at most, Metal's indirect ones (and their count) in
+// scratch at the layout's offsets (none for a size's query)
+[[nodiscard]] static MTL4::AccelerationStructureDescriptor* NewTopLevel(
+	uint32_t count, AccelerationStructureBuildFlags flags, uint64_t scratchAddress = 0)
 {
-	auto* descriptor = MTL::IndirectInstanceAccelerationStructureDescriptor::alloc()->init();
+	auto* descriptor = MTL4::IndirectInstanceAccelerationStructureDescriptor::alloc()->init();
 	descriptor->setInstanceDescriptorType(MTL::AccelerationStructureInstanceDescriptorTypeIndirect);
 	descriptor->setInstanceDescriptorStride(sizeof(MTL::IndirectAccelerationStructureInstanceDescriptor));
 	descriptor->setMaxInstanceCount(count);
 	descriptor->setUsage(Usage(flags));
-	if (scratch != nullptr)
+	if (scratchAddress != 0)
 	{
 		const auto layout = TopLevelLayout(count);
-		descriptor->setInstanceDescriptorBuffer(scratch);
-		descriptor->setInstanceDescriptorBufferOffset(scratchOffset + layout.instances);
-		descriptor->setInstanceCountBuffer(scratch);
-		descriptor->setInstanceCountBufferOffset(scratchOffset + layout.count);
+		descriptor->setInstanceDescriptorBuffer(
+			MTL4::BufferRange::Make(scratchAddress + layout.instances, uint64_t{count} * sizeof(MTL::IndirectAccelerationStructureInstanceDescriptor)));
+		descriptor->setInstanceCountBuffer(MTL4::BufferRange::Make(scratchAddress + layout.count, sizeof(uint32_t)));
 	}
 	return descriptor;
 }
@@ -298,7 +300,7 @@ AccelerationStructureSizes AccelerationStructure<kMetal>::GetSizes(
 {
 	using namespace accelerationstructure;
 
-	MTL::AccelerationStructureDescriptor* descriptor = nullptr;
+	MTL4::AccelerationStructureDescriptor* descriptor = nullptr;
 	uint64_t scratchBefore = 0;
 	if (type == AccelerationStructureType::kTopLevel)
 	{
@@ -332,9 +334,9 @@ void CommandEncoder<kMetal>::BuildAccelerationStructure(
 	using namespace accelerationstructure;
 
 	AccelerationStructureHandle<kMetal> handle = structure;
-	auto [scratch, scratchOffset] = metal::FindBuffer(scratchAddress);
-	ENSUREF(scratchOffset % kScratchAlignment == 0, "an acceleration structure build's scratch at offset {} (256 bytes aligned)", scratchOffset);
-	MTL::AccelerationStructureDescriptor* descriptor = nullptr;
+	ENSUREF(scratchAddress % kScratchAlignment == 0, "an acceleration structure build's scratch at {:#x} (256 bytes aligned)", scratchAddress);
+	uint64_t metalScratch = scratchAddress;
+	MTL4::AccelerationStructureDescriptor* descriptor = nullptr;
 	const bool topLevel = structure.GetDesc().type == AccelerationStructureType::kTopLevel;
 	if (topLevel)
 	{
@@ -343,31 +345,34 @@ void CommandEncoder<kMetal>::BuildAccelerationStructure(
 		ENSUREF(instances != nullptr, "a top level structure of triangles");
 		const auto layout = TopLevelLayout(instances->count);
 
-		// the instances converted on the compute encoder (the next dispatch sets its own state again: PrepareDispatch)
+		// the instances converted on the compute encoder, bound through its argument table (the next dispatch sets its own
+		// state again: PrepareDispatch), the build after them
 		auto* pipeline = InstancePipeline(*structure.GetDevice().GetAllocator());
-		const auto [source, sourceOffset] = metal::FindBuffer(instances->address);
 		auto* compute = myCmd->ComputeEncoder();
+		auto& table = *myCmd->Root().computeTable;
 		compute->setComputePipelineState(pipeline);
-		compute->setBuffer(source, sourceOffset, 0);
-		compute->setBuffer(scratch, scratchOffset + layout.instances, 1);
-		compute->setBuffer(scratch, scratchOffset + layout.count, 2);
+		table.setAddress(instances->address, 0);
+		table.setAddress(scratchAddress + layout.instances, 1);
+		table.setAddress(scratchAddress + layout.count, 2);
 		const uint32_t count = instances->count;
-		compute->setBytes(&count, sizeof(count), 3);
+		table.setAddress(myCmd->UploadAddress(&count, sizeof(count)), 3);
 		compute->dispatchThreads(MTL::Size::Make(1, 1, 1), MTL::Size::Make(1, 1, 1));
+		compute->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageAccelerationStructure, MTL4::VisibilityOptionDevice);
 
-		descriptor = NewTopLevel(instances->count, flags, scratch, scratchOffset);
-		scratchOffset += layout.metal;
+		descriptor = NewTopLevel(instances->count, flags, scratchAddress);
+		metalScratch += layout.metal;
 	}
 	else
 		descriptor = NewBottomLevel(geometries, flags);
 
-	// Metal's encoder of its own: the queue's fence orders it after the conversion and the builds before it (the bottom
-	// levels a top level's instances name resident by the device's set, see metal::ResidencySetOf)
-	auto* encoder = myCmd->AccelerationStructureEncoder();
+	// on the compute encoder, after the builds before it by the frame graph's barriers (the bottom levels a top level's
+	// instances name resident by the device's set, see metal::ResidencySetOf)
+	auto* encoder = myCmd->ComputeEncoder();
+	const auto scratch = RangeAt(metalScratch);
 	if (update)
-		encoder->refitAccelerationStructure(handle, descriptor, nullptr, scratch, scratchOffset);
+		encoder->refitAccelerationStructure(handle, descriptor, nullptr, scratch);
 	else
-		encoder->buildAccelerationStructure(handle, descriptor, scratch, scratchOffset);
+		encoder->buildAccelerationStructure(handle, descriptor, scratch);
 	descriptor->release();
 }
 
@@ -377,7 +382,7 @@ void CommandEncoder<kMetal>::CopyAccelerationStructure(
 {
 	AccelerationStructureHandle<kMetal> from = source;
 	AccelerationStructureHandle<kMetal> to = destination;
-	auto* encoder = myCmd->AccelerationStructureEncoder();
+	auto* encoder = myCmd->ComputeEncoder();
 	if (compact)
 		encoder->copyAndCompactAccelerationStructure(from, to);
 	else

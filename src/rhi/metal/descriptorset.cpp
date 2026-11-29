@@ -116,6 +116,8 @@ DescriptorSetArray<kMetal>::DescriptorSetArray(CreateDescType&& desc, const Desc
 			MTL::Buffer* buffer = desc.device->newBuffer(setSize * kDescriptorSetCount, MTL::ResourceStorageModeShared);
 			ENSUREF(buffer != nullptr, "Failed to create a Metal argument buffer of {} bytes", setSize * kDescriptorSetCount);
 			buffer->setLabel(NS::String::string(desc.name.c_str(), NS::UTF8StringEncoding));
+			// bound by its gpu address through an argument table: resident by the device's set while the sets live
+			metal::MakeResident(desc.device, buffer);
 
 			ArrayType sets;
 			for (size_t setIt = 0; setIt < sets.size(); setIt++)
@@ -132,6 +134,9 @@ DescriptorSetArray<kMetal>::~DescriptorSetArray()
 	if (!IsValid())
 		return;
 
+	// (the sets' one buffer)
+	if (auto* first = myDescriptorSets.front(); first != nullptr)
+		metal::EndResident(first->argumentBuffer->device(), first->argumentBuffer);
 	for (auto* set : myDescriptorSets)
 	{
 		set->argumentBuffer->release();

@@ -42,98 +42,106 @@ namespace metal
 namespace
 {
 
-// the live devices' objects of the backend's own: the residency set (retained, and whether it changed since its last
-// commit) and the compiler (retained)
-struct DeviceObjects
-{
-	MTL::Device* device = nullptr;
-	MTL::ResidencySet* set = nullptr;
-	bool changed = false;
-	MTL4::Compiler* compiler = nullptr;
-};
-std::mutex gDevicesMutex;
-std::vector<DeviceObjects> gDevices;
-
-DeviceObjects& FindDevice(MTL::Device* device)
-{
-	auto found = std::ranges::find(gDevices, device, &DeviceObjects::device);
-	ENSUREF(found != gDevices.end(), "a Metal device without its residency set and compiler (Device's constructor registers them)");
-	return *found;
-}
-
 [[nodiscard]] const char* ErrorText(NS::Error* error)
 {
 	return error != nullptr ? error->localizedDescription()->utf8String() : "(no error)";
 }
 
+// the live devices' allocator objects (not owned: their Device<kMetal>'s)
+std::mutex gDevicesMutex;
+std::vector<AllocatorObject*> gDevices;
+
+AllocatorObject* FindDevice(MTL::Device* device) noexcept
+{
+	auto found = std::ranges::find(gDevices, device, &AllocatorObject::device);
+	return found != gDevices.end() ? *found : nullptr;
+}
+
+AllocatorObject& DeviceOf(MTL::Device* device)
+{
+	std::scoped_lock lock{gDevicesMutex};
+	auto* allocator = FindDevice(device);
+	ENSUREF(allocator != nullptr, "a Metal device without its allocator object (Device's constructor registers it)");
+	return *allocator;
+}
+
 } // namespace
 
-void RegisterDevice(MTL::Device* device)
+AllocatorObject::AllocatorObject(MTL::Device* metalDevice)
+	: device(metalDevice)
 {
 	auto* setDescriptor = MTL::ResidencySetDescriptor::alloc()->init();
 	setDescriptor->setLabel(NS::String::string("Resources", NS::UTF8StringEncoding));
 	NS::Error* error = nullptr;
-	MTL::ResidencySet* set = device->newResidencySet(setDescriptor, &error);
+	residencySet = device->newResidencySet(setDescriptor, &error);
 	setDescriptor->release();
-	ENSUREF(set != nullptr, "Failed to create a Metal residency set: {}", ErrorText(error));
+	ENSUREF(residencySet != nullptr, "Failed to create a Metal residency set: {}", ErrorText(error));
 	auto* compilerDescriptor = MTL4::CompilerDescriptor::alloc()->init();
 	compilerDescriptor->setLabel(NS::String::string("Compiler", NS::UTF8StringEncoding));
-	MTL4::Compiler* compiler = device->newCompiler(compilerDescriptor, &error);
+	compiler = device->newCompiler(compilerDescriptor, &error);
 	compilerDescriptor->release();
 	ENSUREF(compiler != nullptr, "Failed to create a Metal 4 compiler: {}", ErrorText(error));
+}
+
+AllocatorObject::~AllocatorObject()
+{
+	if (instancePipeline != nullptr)
+		instancePipeline->release();
+	compiler->release();
+	residencySet->release();
+}
+
+void RegisterDevice(AllocatorObject& allocator)
+{
 	std::scoped_lock lock{gDevicesMutex};
-	gDevices.push_back({.device = device, .set = set, .changed = false, .compiler = compiler});
+	gDevices.push_back(&allocator);
 }
 
 void UnregisterDevice(MTL::Device* device) noexcept
 {
 	std::scoped_lock lock{gDevicesMutex};
-	if (auto found = std::ranges::find(gDevices, device, &DeviceObjects::device); found != gDevices.end())
-	{
-		found->compiler->release();
-		found->set->release();
+	if (auto found = std::ranges::find(gDevices, device, &AllocatorObject::device); found != gDevices.end())
 		gDevices.erase(found);
-	}
 }
 
 void MakeResident(MTL::Device* device, const MTL::Allocation* allocation)
 {
-	std::scoped_lock lock{gDevicesMutex};
-	auto& objects = FindDevice(device);
-	objects.set->addAllocation(allocation);
-	objects.changed = true;
+	auto& allocator = DeviceOf(device);
+	std::scoped_lock lock{allocator.residencyMutex};
+	allocator.residencySet->addAllocation(allocation);
+	allocator.residencyChanged = true;
 }
 
 void EndResident(MTL::Device* device, const MTL::Allocation* allocation) noexcept
 {
-	std::scoped_lock lock{gDevicesMutex};
-	if (auto found = std::ranges::find(gDevices, device, &DeviceObjects::device); found != gDevices.end())
-	{
-		found->set->removeAllocation(allocation);
-		found->changed = true;
-	}
+	// (none once the device is unregistered: its residency set goes with it)
+	std::scoped_lock devicesLock{gDevicesMutex};
+	auto* allocator = FindDevice(device);
+	if (allocator == nullptr)
+		return;
+	std::scoped_lock lock{allocator->residencyMutex};
+	allocator->residencySet->removeAllocation(allocation);
+	allocator->residencyChanged = true;
 }
 
 void CommitResidency(MTL::Device* device)
 {
-	std::scoped_lock lock{gDevicesMutex};
-	auto& objects = FindDevice(device);
-	if (!std::exchange(objects.changed, false))
+	auto& allocator = DeviceOf(device);
+	std::scoped_lock lock{allocator.residencyMutex};
+	if (!std::exchange(allocator.residencyChanged, false))
 		return;
 	ZoneScopedN("metal::CommitResidency");
-	objects.set->commit();
+	allocator.residencySet->commit();
 }
 
 MTL::ResidencySet* ResidencySetOf(MTL::Device* device)
 {
-	std::scoped_lock lock{gDevicesMutex};
-	return FindDevice(device).set;
+	return DeviceOf(device).residencySet;
 }
 
 MTL4::Compiler* CompilerOf(MTL::Device* device)
 {
-	std::scoped_lock lock{gDevicesMutex};
-	return FindDevice(device).compiler;
+	return DeviceOf(device).compiler;
 }
 
 } // namespace metal
@@ -145,8 +153,8 @@ Device<kMetal>::Device(CreateDescType&& desc, const Instance<kMetal>& /*instance
 	ZoneScopedN("Device()");
 
 	myDevice = reinterpret_cast<MTL::Device*>(GetPhysicalDevice())->retain();
-	myAllocator = new metal::AllocatorObject{.device = myDevice};
-	metal::RegisterDevice(myDevice);
+	myAllocator = new metal::AllocatorObject(myDevice); //NOLINT(cppcoreguidelines-owning-memory): the device's handle
+	metal::RegisterDevice(*myAllocator);
 	// timestamps where the device has the timestamp counter set and samples it where encoders begin and end (see
 	// QueryPool): 64 bits of nanoseconds
 	bool timestamps = false;
@@ -206,10 +214,8 @@ Device<kMetal>::~Device()
 	myResources.clear();
 	myPipeline = Pipeline<kMetal>{};
 	myQueues.clear();
-	if (myAllocator->instancePipeline != nullptr)
-		myAllocator->instancePipeline->release();
-	delete myAllocator;
 	metal::UnregisterDevice(myDevice);
+	delete myAllocator;
 	myDevice->release();
 }
 
@@ -219,7 +225,7 @@ DeviceLimits Device<kMetal>::GetLimits() const
 	// Apple's gpus' (the Metal feature set tables, Apple7 and up): argument buffers of tier 2 hold up to 500000 textures;
 	// no draw count indirect in Metal (the renderer draws its commands' slots then, zeroed past the count, see
 	// DeviceLimits::drawIndirectCountEmulated), an indirect draw's commands issued one by one (CommandEncoder::
-	// DrawIndexedIndirect); timestamps in nanoseconds (counter sample buffers); ray queries where the device traces from
+	// DrawIndexedIndirect); timestamps in nanoseconds (Metal 4 counter heaps' ticks converted); ray queries where the device traces from
 	// every stage and they're asked for (opt in on macOS, metal::RayQueriesEnabled)
 	constexpr uint32_t kArgumentBufferTextureCount = 500000;
 	constexpr uint32_t kMaxDrawIndirectCount = 1U << 24U;
@@ -287,10 +293,10 @@ void Device<kMetal>::InternalCreateQueues()
 {
 	ZoneScopedN("Device::InternalCreateQueues");
 
-	// a queue of its own each queue type, in its family (see the constructor), with its own timeline: an MTLCommandQueue
-	// each (Metal makes any number, and Apple's gpus run independent queues' work concurrently; no copy engine is
-	// exposed, so the transfer queue's gain is uploads that don't wait behind the frames' work). the queues' fences
-	// (see metal::QueueFence) don't cross queues: their timelines' waits order them (Queue::Submit encodes a wait on
+	// a queue of its own each queue type, in its family (see the constructor), with its own timeline: a Metal 4 command
+	// queue each (Metal makes any number, and Apple's gpus run independent queues' work concurrently; no copy engine is
+	// exposed, so the transfer queue's gain is uploads that don't wait behind the frames' work). an encoder's barrier
+	// after its queue's work doesn't cross queues: their timelines' waits order them (Queue::Submit has the queue wait for
 	// another queue's)
 	constexpr std::array kQueueTypes{
 		std::pair{kQueueTypeGraphics, "Graphics"}, std::pair{kQueueTypeCompute, "Compute"}, std::pair{kQueueTypeTransfer, "Transfer"}};

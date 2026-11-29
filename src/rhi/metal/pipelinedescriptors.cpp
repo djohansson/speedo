@@ -1,5 +1,5 @@
 // the Metal backend's descriptor sets in the pipeline: their state per layout, written into a fresh set's argument buffer
-// when their values changed (or, for a pushed set, into the command buffer's own at each bind, set by setBytes), and
+// when their values changed (or, for a pushed set, into the command buffer's own at each bind, uploaded), and
 // bound for the next dispatch with what they reference (see commandencoder.cpp)
 #include <rhi/metal/backend.h>
 
@@ -180,10 +180,11 @@ void Pipeline<kMetal>::InternalPushDescriptorSet(
 {
 	ZoneScopedN("Pipeline::InternalPushDescriptorSet");
 
-	// the set's argument buffer in the command buffer's own memory: setBytes takes 4 KB at most
-	constexpr uint32_t kSetBytesCapacity = 4096;
+	// the set's argument buffer in the command buffer's own memory (uploaded at the dispatch or draw: CommandBufferObject::
+	// Upload), 4 KB at most, as Metal 3's setBytes took
+	constexpr uint32_t kPushedSetByteCount = 4096;
 	const auto& layout = *setTemplate.GetDesc().descriptorSetLayout;
-	ENSUREF(layout.size <= kSetBytesCapacity, "a pushed set's argument buffer of {} bytes is past setBytes' {}", layout.size, kSetBytesCapacity);
+	ENSUREF(layout.size <= kPushedSetByteCount, "a pushed set's argument buffer of {} bytes is past {}", layout.size, kPushedSetByteCount);
 
 	const uint32_t slot = layoutHandle->SetSlot(setTemplate.GetDesc().set);
 	if (cmd->sets.size() <= slot)

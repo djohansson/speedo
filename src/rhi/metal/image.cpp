@@ -1,5 +1,5 @@
 // the Metal backend's images: textures (2D, or 3D for a volume), in private storage unless the host sees them (shared),
-// filled by the blit encoder from a buffer, level by level; Metal has no layouts (an image's is kept for rhi's
+// filled by the compute encoder from a buffer, level by level; Metal has no layouts (an image's is kept for rhi's
 // bookkeeping: Transition records it), and views are texture views (a format, levels, a swizzle). Clears and scaled
 // blits come with the render passes (step 5), placement in a memory block with heaps
 #include <rhi/metal/backend.h>
@@ -115,7 +115,7 @@ static MTL::Texture* CreateTexture(const ImageCreateDesc<kMetal>& desc)
 }
 
 // a texture of desc whose levels are copied from buffer (byteCount bytes), where desc's levelOffsets have them (else
-// packed), by the command buffer's blit encoder
+// packed), by the command buffer's compute encoder
 static MTL::Texture* CreateUploadedTexture(
 	metal::CommandBufferObject& cmd, MTL::Buffer* buffer, uint64_t byteCount, const ImageCreateDesc<kMetal>& desc)
 {
@@ -134,7 +134,7 @@ static MTL::Texture* CreateUploadedTexture(
 		std::to_underlying(desc.format));
 
 	auto* texture = CreateTexture(desc);
-	auto* blit = cmd.BlitEncoder();
+	auto* blit = cmd.ComputeEncoder();
 	uint64_t packedOffset = 0;
 	for (uint32_t level = 0; level < desc.levelCount; level++)
 	{
@@ -198,7 +198,7 @@ void Image<kMetal>::GenerateMips(CommandBufferHandle<kMetal> cmd, ImageLayout la
 
 	ENSURE(GetDesc().layout == ImageLayout::kTransferDestination);
 	if (GetDesc().levelCount > 1)
-		cmd->BlitEncoder()->generateMipmaps(std::get<0>(myImage));
+		cmd->ComputeEncoder()->generateMipmaps(std::get<0>(myImage));
 	InternalSetImageLayout(layout);
 	InternalSetAspectFlags(ImageAspect::kColor);
 }
@@ -221,7 +221,7 @@ void Image<kMetal>::Clear(CommandBufferHandle<kMetal> cmd, const ClearValue& val
 		const auto depth = GetDesc().LevelExtent(level).depth;
 		for (uint32_t plane = 0; plane < depth; plane++)
 		{
-			auto* descriptor = MTL::RenderPassDescriptor::alloc()->init();
+			auto* descriptor = MTL4::RenderPassDescriptor::alloc()->init();
 			if (HasColorComponent(format))
 			{
 				auto* color = descriptor->colorAttachments()->object(0);
@@ -308,7 +308,12 @@ Image<kMetal>::Image(
 		ValueType{image::CreateUploadedTexture(*cmd, std::get<0>(initialData), byteCount, desc), nullptr})
 {
 	InternalSetImageLayout(ImageLayout::kTransferDestination); // as the upload leaves it
-	timlineCallbackOut = core::CreateTask([buffer = std::get<0>(initialData)] { buffer->release(); });
+	timlineCallbackOut = core::CreateTask(
+		[buffer = std::get<0>(initialData)]
+		{
+			metal::EndResident(buffer->device(), buffer);
+			buffer->release();
+		});
 }
 
 template <>
@@ -327,6 +332,7 @@ Image<kMetal>::Image(
 		{
 			MTL::Buffer* staging = desc.device->newBuffer(initialData, initialDataSize, MTL::ResourceStorageModeShared);
 			ENSUREF(staging != nullptr, "{}: Failed to create a Metal staging buffer of {} bytes", GetDebugName(desc), initialDataSize);
+			metal::MakeResident(desc.device, staging); // read by the copies (Metal 4 makes nothing resident by binding)
 			return std::tuple<BufferHandle<kMetal>, AllocationHandle<kMetal>>{staging, nullptr};
 		}(),
 		initialDataSize)

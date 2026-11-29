@@ -304,7 +304,7 @@ void Pipeline<kMetal>::PushConstants(CommandBufferHandle<kMetal> cmd, std::span<
 		"No push constant range in the current layout covers the pushed data.");
 
 	// set at the layout's slot for them at the next dispatch or draw (see commandencoder.cpp), padded with zeros to a
-	// multiple of 16 bytes: setBytes must cover the shader's whole struct, which MSL rounds up to its alignment (a float4's
+	// multiple of 16 bytes: the upload bound must cover the shader's whole struct, which MSL rounds up to its alignment (a float4's
 	// 16 at most), where Vulkan's push constants take fewer bytes than the range (rhitest's draw pushes 36 of 48: Metal's
 	// debug layer stopped the draw)
 	constexpr uint32_t kStructAlignment = 16;

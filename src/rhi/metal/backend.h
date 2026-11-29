@@ -23,54 +23,64 @@
 namespace rhi::metal
 {
 
-struct QueryPoolObject;
+struct CommandPoolObject;
 
-// timestamps (QueryPool::WriteTimestamp): Apple's gpus sample counters only where an encoder begins or ends
-// (MTLCounterSamplingPointAtStageBoundary), so a timestamp is one of those samples: an encoder sampled has a pair of them
-// in a query pool's sample buffer, its start's and its end's
-struct TimestampSamples
+// what a command buffer's commit reports once its commands are done (the queue's feedback, see Queue::Submit), shared
+// with what waits on them: the timestamps and compacted sizes written in it (QueryPool::Read)
+struct Completion
 {
-	MTL::CounterSampleBuffer* buffer = nullptr; // the pool's
-	NS::UInteger start = 0; // the encoder's start's (a compute or blit encoder's, a render pass's vertex stage's); its end's next
-};
-struct TimestampSample
-{
-	MTL::CounterSampleBuffer* buffer = nullptr;
-	NS::UInteger index = 0;
+	std::atomic<bool> done{false};
 };
 
-// a command buffer: Metal's (one-shot, made from the pool's queue), the encoder open on it (one at a time: ended when
-// the commands' kind changes, and at End), and what was bound for the next dispatch, which the compute encoder takes
-// once it is open
+// the argument tables' capacities: Metal's buffer, texture and sampler slots a stage takes
+inline constexpr NS::UInteger kArgumentTableBufferCount = 31;
+inline constexpr NS::UInteger kArgumentTableTextureCount = 31;
+inline constexpr NS::UInteger kArgumentTableSamplerCount = 16;
+
+// a command buffer: Metal 4's, recorded into an allocator of its own (both its pool's, reused once its commands are done:
+// CommandPool::Reset), the encoder open on it (one at a time: a compute one, which copies and builds acceleration
+// structures too, or a render pass's; ended when the commands' kind changes, and at End), the argument tables its
+// commands bind through (Metal 4 binds nothing on the encoder), and what was bound for the next dispatch or draw
 struct CommandBufferObject
 {
-	MTL::CommandBuffer* commandBuffer = nullptr; // retained (none for a secondary)
+	CommandPoolObject* pool = nullptr; // its pool's (none for a secondary)
+	MTL4::CommandBuffer* commandBuffer = nullptr; // the pool's (none for a secondary)
+	MTL4::CommandAllocator* allocator = nullptr; // the pool's (none for a secondary)
 	// a secondary's: the primary whose render pass it records in, into its open render encoder (Metal has no secondary
 	// command buffers: what a secondary records is recorded inline, ExecuteCommands left nothing to do)
 	CommandBufferObject* primary = nullptr;
-	MTL::Fence* fence = nullptr; // its queue's (see QueueFence: not retained)
-	MTL::ComputeCommandEncoder* computeEncoder = nullptr; // retained while open
-	MTL::BlitCommandEncoder* blitEncoder = nullptr; // retained while open
-	MTL::AccelerationStructureCommandEncoder* accelerationStructureEncoder = nullptr; // retained while open
-	MTL::RenderCommandEncoder* renderEncoder = nullptr; // retained while open (a render target's pass, Begin to End)
+	std::shared_ptr<Completion> completion = std::make_shared<Completion>();
+	bool ended = false; // its endCommandBuffer called (End, or the submit: once)
+	bool committed = false; // by a submit (Queue::Submit): its completion comes then, else it's done when freed
+	MTL4::ComputeCommandEncoder* computeEncoder = nullptr; // while open (the command buffer's)
+	MTL4::RenderCommandEncoder* renderEncoder = nullptr; // while open (a render target's pass, Begin to End)
 	// a render target's pass begun, its encoder made at its first command (RenderEncoder, or EndEncoders for a pass of
-	// clears alone), so that a timestamp written just inside the pass samples where it starts (retained until then)
-	MTL::RenderPassDescriptor* pendingRenderPass = nullptr;
-	// the timestamps' samples (see Timestamp): the next encoder's, the open one's, and the one just ended's (none begun
-	// since)
-	std::optional<TimestampSamples> pendingSamples;
-	std::optional<TimestampSamples> openSamples;
-	std::optional<TimestampSamples> lastSamples;
+	// clears alone: retained until then)
+	MTL4::RenderPassDescriptor* pendingRenderPass = nullptr;
+	// the argument tables (the pool's, retained there): the compute encoder's, and a render pass's vertex and fragment
+	// stages' (apart: a clear binds a vertex and a fragment buffer at the same slot). an encoder takes a table when it
+	// begins and its bindings at each dispatch or draw
+	MTL4::ArgumentTable* computeTable = nullptr;
+	MTL4::ArgumentTable* vertexTable = nullptr;
+	MTL4::ArgumentTable* fragmentTable = nullptr;
+	// what the commands bind as bytes (push constants, pushed sets, the clears' and blits' constants: Metal 4 has no
+	// setBytes), copied into the pool's upload chunks (shared, resident), the last one's next free byte
+	std::vector<MTL::Buffer*> uploads;
+	uint64_t uploadUsed = 0;
+	// timestamps asked for between encoders, written where the next encoder begins (see WriteTimestamp), or at the end
+	std::vector<std::pair<MTL4::CounterHeap*, NS::UInteger>> pendingTimestamps;
 	// the passes being recorded (CrashBreadcrumb's: the frame graph's), innermost last, so that a failed command buffer's
-	// report names them (each encoder's label and debug signposts, see commandpool::ReportErrors): an encoder made
-	// meanwhile is labelled by them, and one open when a pass begins takes its name as a debug group, popped at the pass's
-	// end or before the encoder ends, whichever is first (Metal's debug groups must balance within an encoder)
+	// report names them (commandpool::ReportError): an encoder made meanwhile is labelled by them, and one open when a pass
+	// begins takes its name as a debug group, popped at the pass's end or before the encoder ends, whichever is first
+	// (Metal's debug groups must balance within an encoder)
 	struct Breadcrumb
 	{
 		std::string name;
-		MTL::CommandEncoder* encoder = nullptr; // the one it was pushed on, while it's open (not retained)
+		MTL4::CommandEncoder* encoder = nullptr; // the one it was pushed on, while it's open
 	};
 	std::vector<Breadcrumb> breadcrumbs;
+	// every pass's name recorded, for a failed command buffer's report (Metal 4's feedback names no encoder)
+	std::string passes;
 	MTL::ComputePipelineState* computePipeline = nullptr; // bound (the pipeline's, not retained)
 	std::array<uint64_t, 3> computeThreadGroupSize{1, 1, 1}; // the bound compute pipeline's (Dispatch's group size)
 	MTL::RenderPipelineState* renderPipeline = nullptr; // bound (the pipeline's, not retained)
@@ -88,7 +98,7 @@ struct CommandBufferObject
 	{
 		MTL::Buffer* argumentBuffer = nullptr; // the set's (the pipeline's, not retained)
 		uint64_t offset = 0;
-		std::vector<uint8_t> pushed; // a pushed set's argument buffer (Pipeline::InternalPushDescriptorSet), set by setBytes
+		std::vector<uint8_t> pushed; // a pushed set's argument buffer (Pipeline::InternalPushDescriptorSet), uploaded
 	};
 	std::vector<SetBinding> sets; // by slot (the buffer index the layout gives the set, see PipelineLayoutObject)
 	// the render encoder's state as CommandEncoder set it, which a clear inside the pass (RenderTarget::ClearRect, a draw)
@@ -97,61 +107,85 @@ struct CommandBufferObject
 	std::optional<MTL::ScissorRect> scissor;
 	MTL::CullMode cullMode = MTL::CullModeNone;
 	uint32_t stencilReference = 0;
-	// what the commands read from but nothing else holds (CommandEncoder::UpdateBuffer's data): released with the
-	// command buffer, once its commands are done (see commandpool::Free)
+	// what the commands read from but nothing else holds (CommandEncoder::UpdateBuffer's data): resident by the
+	// device's set, released with the command buffer, once its commands are done (see commandpool::Free)
 	std::vector<MTL::Buffer*> transients;
 
 	void EndEncoders();
-	MTL::ComputeCommandEncoder* ComputeEncoder();
-	MTL::BlitCommandEncoder* BlitEncoder();
-	MTL::AccelerationStructureCommandEncoder* AccelerationStructureEncoder();
+	// the compute encoder: dispatches, copies and fills, acceleration structure builds (a secondary's is its primary's)
+	MTL4::ComputeCommandEncoder* ComputeEncoder();
 	// a render pass (a render target's Begin), open until its End: its encoder made at the first command that needs it
 	// (RenderEncoder: a secondary's is its primary's)
-	void BeginRenderPass(MTL::RenderPassDescriptor* descriptor);
-	[[nodiscard]] MTL::RenderCommandEncoder* RenderEncoder();
-	// where a timestamp written now is sampled: the end of the open encoder if it was begun with samples (a compute or
-	// blit encoder ended there, so that the work after it is timed apart; a render pass's open to its End), else the start
-	// of the next encoder (a pair of pool's samples for it), or the end of the one just ended if none was begun since.
-	// none in a render pass whose encoder was begun without samples. a secondary's are its primary's
-	[[nodiscard]] std::optional<TimestampSample> Timestamp(QueryPoolObject& pool);
-	// the samples an encoder begun now takes (those a timestamp left pending)
-	std::optional<TimestampSamples> BeginSamples();
-	// the encoder open (none, or one of the four)
-	[[nodiscard]] MTL::CommandEncoder* OpenEncoder() const;
+	void BeginRenderPass(MTL4::RenderPassDescriptor* descriptor);
+	[[nodiscard]] MTL4::RenderCommandEncoder* RenderEncoder();
+	// the encoder open (none, the compute one or the render one)
+	[[nodiscard]] MTL4::CommandEncoder* OpenEncoder() const;
 	// an encoder begun now labelled by the passes being recorded (see breadcrumbs)
-	void LabelEncoder(MTL::CommandEncoder* encoder) const;
+	void LabelEncoder(MTL4::CommandEncoder* encoder) const;
 	// a pass's breadcrumb begun and ended (CrashBreadcrumb; a secondary's are its primary's)
 	void BeginBreadcrumb(std::string_view name);
 	void EndBreadcrumb();
+	// bytes copied where the gpu reads them until the command buffer is done: an upload chunk and their offset in it (16
+	// byte aligned, as constant buffers take them), or their gpu address
+	[[nodiscard]] std::pair<MTL::Buffer*, uint64_t> Upload(const void* data, size_t size);
+	[[nodiscard]] MTL::GPUAddress UploadAddress(const void* data, size_t size)
+	{
+		const auto [buffer, offset] = Upload(data, size);
+		return buffer->gpuAddress() + offset;
+	}
+	// a timestamp of the gpu's clock into heap at index, where the commands recorded so far are done (step 5: Metal 4's
+	// counter heaps), in the open encoder or between encoders
+	void WriteTimestamp(MTL4::CounterHeap* heap, NS::UInteger index);
+	// the pending timestamps written in the encoder just begun, or (none begun before the end) the command buffer
+	void WritePendingTimestamps(MTL4::CommandEncoder* begun);
+	// the command buffer this one's commands are in (a secondary's is its primary's)
+	[[nodiscard]] CommandBufferObject& Root() noexcept { return primary != nullptr ? *primary : *this; }
 };
 
-// a query pool of timestamps: pairs of samples in counter sample buffers (of the device's timestamp counter set, at most
-// kSampleCount samples each: Metal's 32 KB), a pair per encoder sampled, handed out in a ring of as many pairs as the
-// pool has queries (a timestamp takes at most one pair, so the ring can't overtake a query not yet read before the
-// queries' own ring does), and per query its sample and the command buffer it's in (done once that has completed)
+// a query pool of timestamps (a Metal 4 counter heap of the gpu's timestamps, an entry each query: Metal 4 writes them
+// anywhere, CommandBufferObject::WriteTimestamp) or of acceleration structures' compacted sizes (a shared buffer of them, 8
+// bytes a query), and per query the completion of the command buffer that wrote it (done once that's done)
 struct QueryPoolObject
 {
-	static constexpr NS::UInteger kSampleCount = 4096;
-
-	struct Query
-	{
-		MTL::CommandBuffer* commandBuffer = nullptr; // retained while written
-		std::optional<TimestampSample> sample; // none: never sampled (reads 0)
-	};
-
-	std::mutex mutex; // the pairs' and the queries' (written while recording, read by the profiler's Collect)
-	std::vector<MTL::CounterSampleBuffer*> buffers; // retained (a pool of timestamps')
-	MTL::Buffer* sizes = nullptr; // a pool of acceleration structures' compacted sizes': 8 bytes a query (retained, shared)
-	std::vector<Query> queries;
-	uint64_t nextPair = 0;
-
-	[[nodiscard]] TimestampSamples NewPair();
+	std::mutex mutex; // the queries' (written while recording, read by the profiler's Collect)
+	MTL4::CounterHeap* heap = nullptr; // a pool of timestamps' (retained)
+	MTL::Buffer* sizes = nullptr; // a pool of compacted sizes' (retained, shared, resident)
+	double nanosecondsPerTick = 1.0; // the heap's timestamps' (Device::queryTimestampFrequency's)
+	std::vector<std::shared_ptr<Completion>> queries; // none: never written (reads none)
 };
 
-// a command pool: the queue its command buffers are made from and committed to
+// a command pool: the queue its command buffers are committed to, and what they are recorded with, kept for the next
+// ones once theirs are done: Metal 4's command buffers and allocators, the argument tables, and the upload chunks
+// (resident by the device's set while the pool lives). a command buffer freed (CommandPool::Reset) gives them back
+// retired, until its commands are done (its completion): the frame loop resets the pool of two frames before, waiting
+// only for the frame its slot last held (four frames before, see WindowedApplication::Draw), and Metal 3's command
+// buffers, which Metal retained while they ran, hid that; an allocator reset while its commands run corrupts them
+// (the first frame's command buffer timed out, MTL4CommandQueueErrorTimeout)
 struct CommandPoolObject
 {
-	MTL::CommandQueue* queue = nullptr; // the queue's (not retained)
+	struct Retired
+	{
+		std::shared_ptr<Completion> completion; // none: never committed (done)
+		MTL4::CommandBuffer* commandBuffer = nullptr;
+		MTL4::CommandAllocator* allocator = nullptr;
+		std::vector<MTL4::ArgumentTable*> tables;
+		std::vector<MTL::Buffer*> uploads;
+		std::vector<MTL::Buffer*> transients; // resident until released (retained)
+	};
+	std::vector<Retired> retired;
+
+	MTL4::CommandQueue* queue = nullptr; // the queue's (not retained)
+	MTL::Device* device = nullptr; // the queue's (not retained)
+	std::vector<MTL4::CommandBuffer*> commandBuffers; // free (retained)
+	std::vector<MTL4::CommandAllocator*> allocators; // free (retained)
+	std::vector<MTL4::ArgumentTable*> tables; // free (retained)
+	std::vector<MTL::Buffer*> uploads; // free (retained)
+
+	~CommandPoolObject();
+	// the retired whose commands are done back to the free lists (their allocators reset, their transients released)
+	void Recycle();
+	[[nodiscard]] MTL4::ArgumentTable* TakeTable();
+	[[nodiscard]] MTL::Buffer* TakeUpload();
 };
 
 // a pipeline: a compute pipeline state, or a render pipeline state with its depth stencil state (Metal keeps them apart)
@@ -225,6 +259,7 @@ struct ImageViewObject
 struct SwapchainObject
 {
 	CA::MetalLayer* layer = nullptr; // the swapchain's surface (not retained here)
+	MTL4::CommandQueue* presentQueue = nullptr; // the queue the layer's residency set was added to (its first present's)
 	std::vector<MTL::Texture*> textures; // retained
 
 	// the presents' ids (from 1, Queue::Present's) and the last a drawable's presented handler reported (shown or
@@ -240,14 +275,25 @@ struct SwapchainObject
 	std::shared_ptr<Presents> presents = std::make_shared<Presents>();
 };
 
-// the device's allocator: the device heaps are made from (no allocator of Metal's own: a resource not placed in a memory
-// block is the device's)
+// the device's allocator (Device::GetAllocator, rhi's per device object of the backend's): the device heaps are made from
+// (no allocator of Metal's own: a resource not placed in a memory block is the device's), its residency set and its
+// Metal 4 compiler (see metal::ResidencySetOf, metal::CompilerOf: found by the Metal device where that is all a caller
+// has), and what its top level builds convert their instances with
 struct AllocatorObject
 {
 	MTL::Device* device = nullptr; // the device's (not retained)
+	MTL::ResidencySet* residencySet = nullptr; // retained
+	bool residencyChanged = false; // since its last commit (residencyMutex's)
+	std::mutex residencyMutex;
+	MTL4::Compiler* compiler = nullptr; // retained
 	// what top level builds convert their instances with (accelerationstructure.cpp), made at the first (retained)
 	std::mutex mutex;
 	MTL::ComputePipelineState* instancePipeline = nullptr;
+
+	explicit AllocatorObject(MTL::Device* device);
+	AllocatorObject(const AllocatorObject&) = delete;
+	AllocatorObject& operator=(const AllocatorObject&) = delete;
+	~AllocatorObject();
 };
 
 // the buffers by their gpu addresses (every Buffer<kMetal>'s while it lives), for what rhi names by address (an
@@ -256,16 +302,9 @@ void RegisterBuffer(MTL::Buffer* buffer);
 void UnregisterBuffer(MTL::Buffer* buffer) noexcept;
 [[nodiscard]] std::pair<MTL::Buffer*, uint64_t> FindBuffer(uint64_t address);
 
-// each queue's fence (every Queue<kMetal>'s while it lives), which orders its encoders one after another, across its
-// command buffers too: each waits for it as it begins and updates it as it ends (CommandBufferObject::EndEncoders).
-// the backend's resources are untracked, as Metal 4's encoders track nothing; within an encoder the frame graph's
-// barriers order the work (CommandEncoder::Barrier), and across queues their timelines' waits (Queue::Submit)
-void RegisterQueueFence(MTL::CommandQueue* queue);
-void UnregisterQueueFence(MTL::CommandQueue* queue) noexcept;
-[[nodiscard]] MTL::Fence* QueueFence(MTL::CommandQueue* queue);
-
-// each device's residency set and Metal 4 compiler (every Device<kMetal>'s while it lives: RegisterDevice)
-void RegisterDevice(MTL::Device* device);
+// each device's allocator object by its Metal device (every Device<kMetal>'s while it lives), for what has no more
+// than the Metal device (a library's compile begun before its module's object, a resource released as the device goes)
+void RegisterDevice(AllocatorObject& allocator);
 void UnregisterDevice(MTL::Device* device) noexcept;
 
 // the device's compiler, which makes every library and pipeline (Metal 4 step 3): asynchronously for a library (see

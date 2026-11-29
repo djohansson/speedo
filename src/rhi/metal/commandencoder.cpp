@@ -1,8 +1,8 @@
-// the Metal backend's commands: a dispatch on the command buffer's compute encoder, with what the pipeline bound for it
-// (the pipeline state, the push constants and each set's argument buffer at the slots its layout gives them, a pushed
-// set's by setBytes; what the sets reference is resident by the device's set, see metal::ResidencySetOf), barriers
-// within an encoder (the resources are untracked: see metal::QueueFence and docs/backends-plan.md, Metal 4), and copies
-// between buffers and images on its blit encoder
+// the Metal backend's commands (Metal 4's): a dispatch on the command buffer's compute encoder, with what the pipeline
+// bound for it in its argument table (the push constants and a pushed set uploaded, each set's argument buffer at the slot
+// its layout gives it; what the sets reference resident by the device's set, see metal::ResidencySetOf), a draw on the
+// render pass's encoder the same, barriers within an encoder (the resources are untracked: docs/backends-plan.md, Metal
+// 4), and copies between buffers and images, which the compute encoder does too
 #include <rhi/metal/backend.h>
 
 #include <rhi/accelerationstructure.h>
@@ -27,53 +27,57 @@ namespace rhi
 namespace commandencoder
 {
 
-// what the pipeline bound, set on the compute encoder before a dispatch
-static MTL::ComputeCommandEncoder* PrepareDispatch(metal::CommandBufferObject& cmd)
+// a set's argument buffer, or a pushed set's bytes uploaded, at its slot of table
+static void BindSet(metal::CommandBufferObject& cmd, MTL4::ArgumentTable* table, NS::UInteger slot)
+{
+	const auto& binding = cmd.sets[slot];
+	if (binding.argumentBuffer != nullptr)
+		table->setAddress(binding.argumentBuffer->gpuAddress() + binding.offset, slot);
+	else if (!binding.pushed.empty())
+		table->setAddress(cmd.UploadAddress(binding.pushed.data(), binding.pushed.size()), slot);
+}
+
+// what the pipeline bound, set before a dispatch: the pipeline state on the compute encoder, and in its argument table
+// the push constants (uploaded) and each set's argument buffer at the slots its layout gives them (what the sets
+// reference resident by the device's set: see metal::ResidencySetOf)
+static MTL4::ComputeCommandEncoder* PrepareDispatch(metal::CommandBufferObject& cmd)
 {
 	ENSUREF(cmd.computePipeline != nullptr, "a dispatch without a compute pipeline bound (Pipeline::BindPipelineAuto)");
 	auto* encoder = cmd.ComputeEncoder();
 	encoder->setComputePipelineState(cmd.computePipeline);
+	auto& root = cmd.Root();
 	if (!cmd.pushConstants.empty())
-		encoder->setBytes(cmd.pushConstants.data(), cmd.pushConstants.size(), cmd.pushConstantSlot);
+		root.computeTable->setAddress(cmd.UploadAddress(cmd.pushConstants.data(), cmd.pushConstants.size()), cmd.pushConstantSlot);
 	for (NS::UInteger slot = 0; slot < cmd.sets.size(); slot++)
-	{
-		const auto& binding = cmd.sets[slot];
-		if (binding.argumentBuffer != nullptr)
-			encoder->setBuffer(binding.argumentBuffer, binding.offset, slot);
-		else if (!binding.pushed.empty())
-			encoder->setBytes(binding.pushed.data(), binding.pushed.size(), slot);
-	}
+		BindSet(cmd, root.computeTable, slot);
 	return encoder;
 }
 
-// what the pipeline bound, set on the render encoder (the pass's, open) before a draw: the render pipeline and its depth
-// stencil state, and for both stages the push constants and each set's argument buffer at their slots (what the sets
-// reference resident by the device's set: see metal::ResidencySetOf)
-static MTL::RenderCommandEncoder* PrepareDraw(metal::CommandBufferObject& cmd)
+// what the pipeline bound, set before a draw: the render pipeline and its depth stencil state on the pass's encoder, and
+// in both stages' argument tables the push constants (uploaded once) and each set's argument buffer at their slots
+static MTL4::RenderCommandEncoder* PrepareDraw(metal::CommandBufferObject& cmd)
 {
 	ENSUREF(cmd.renderPipeline != nullptr, "a draw without a render pipeline bound (Pipeline::BindPipelineAuto)");
 	auto* encoder = cmd.RenderEncoder();
 	encoder->setRenderPipelineState(cmd.renderPipeline);
 	if (cmd.depthStencil != nullptr)
 		encoder->setDepthStencilState(cmd.depthStencil);
+	auto& root = cmd.Root();
 	if (!cmd.pushConstants.empty())
 	{
-		encoder->setVertexBytes(cmd.pushConstants.data(), cmd.pushConstants.size(), cmd.pushConstantSlot);
-		encoder->setFragmentBytes(cmd.pushConstants.data(), cmd.pushConstants.size(), cmd.pushConstantSlot);
+		const auto address = cmd.UploadAddress(cmd.pushConstants.data(), cmd.pushConstants.size());
+		root.vertexTable->setAddress(address, cmd.pushConstantSlot);
+		root.fragmentTable->setAddress(address, cmd.pushConstantSlot);
 	}
 	for (NS::UInteger slot = 0; slot < cmd.sets.size(); slot++)
 	{
 		const auto& binding = cmd.sets[slot];
-		if (binding.argumentBuffer != nullptr)
-		{
-			encoder->setVertexBuffer(binding.argumentBuffer, binding.offset, slot);
-			encoder->setFragmentBuffer(binding.argumentBuffer, binding.offset, slot);
-		}
-		else if (!binding.pushed.empty())
-		{
-			encoder->setVertexBytes(binding.pushed.data(), binding.pushed.size(), slot);
-			encoder->setFragmentBytes(binding.pushed.data(), binding.pushed.size(), slot);
-		}
+		if (binding.argumentBuffer == nullptr && binding.pushed.empty())
+			continue;
+		const auto address = binding.argumentBuffer != nullptr ? binding.argumentBuffer->gpuAddress() + binding.offset
+															   : cmd.UploadAddress(binding.pushed.data(), binding.pushed.size());
+		root.vertexTable->setAddress(address, slot);
+		root.fragmentTable->setAddress(address, slot);
 	}
 	return encoder;
 }
@@ -175,12 +179,14 @@ void CommandEncoder<kMetal>::DrawIndexed(
 
 	const auto& indices = myCmd->indices;
 	ENSUREF(indices.buffer != nullptr, "an indexed draw without an index buffer bound (CommandEncoder::BindIndexBuffer)");
+	// the indices by gpu address, from the first one drawn to the buffer's end
+	const uint64_t start = indices.offset + (uint64_t{firstIndex} * (indices.wide ? 4 : 2));
 	commandencoder::PrepareDraw(*myCmd)->drawIndexedPrimitives(
 		myCmd->primitiveType,
 		indexCount,
 		indices.wide ? MTL::IndexTypeUInt32 : MTL::IndexTypeUInt16,
-		indices.buffer,
-		indices.offset + (uint64_t{firstIndex} * (indices.wide ? 4 : 2)),
+		indices.buffer->gpuAddress() + start,
+		indices.buffer->length() - start,
 		instanceCount,
 		vertexOffset,
 		firstInstance);
@@ -197,14 +203,14 @@ void CommandEncoder<kMetal>::DrawIndexedIndirect(const Buffer<kMetal>& buffer, u
 	const auto& indices = myCmd->indices;
 	ENSUREF(indices.buffer != nullptr, "an indexed draw without an index buffer bound (CommandEncoder::BindIndexBuffer)");
 	auto* encoder = commandencoder::PrepareDraw(*myCmd);
+	MTL::Buffer* commands = buffer;
 	for (uint32_t drawIt = 0; drawIt < drawCount; drawIt++)
 		encoder->drawIndexedPrimitives(
 			myCmd->primitiveType,
 			indices.wide ? MTL::IndexTypeUInt32 : MTL::IndexTypeUInt16,
-			indices.buffer,
-			indices.offset,
-			buffer,
-			offset + (uint64_t{drawIt} * stride));
+			indices.buffer->gpuAddress() + indices.offset,
+			indices.buffer->length() - indices.offset,
+			commands->gpuAddress() + offset + (uint64_t{drawIt} * stride));
 }
 
 template <>
@@ -226,7 +232,7 @@ void CommandEncoder<kMetal>::CopyImageToBuffer(ImageHandle<kMetal> image, Extent
 
 	const MTL::Size size(extent.width, extent.height, 1);
 	const auto [bytesPerRow, bytesPerImage] = commandencoder::CopyStrides(commandencoder::BlockOf(image), size);
-	myCmd->BlitEncoder()->copyFromTexture(image, 0, 0, MTL::Origin(0, 0, 0), size, buffer, 0, bytesPerRow, bytesPerImage);
+	myCmd->ComputeEncoder()->copyFromTexture(image, 0, 0, MTL::Origin(0, 0, 0), size, buffer, 0, bytesPerRow, bytesPerImage);
 }
 
 template <>
@@ -237,7 +243,7 @@ void CommandEncoder<kMetal>::CopyImageToBuffer(const Image<kMetal>& image, const
 	const auto& extent = image.GetDesc().extent;
 	const MTL::Size size(extent.width, extent.height, std::max(extent.depth, 1U));
 	const auto [bytesPerRow, bytesPerImage] = commandencoder::CopyStrides(BlockOf(image.GetDesc().format), size);
-	myCmd->BlitEncoder()->copyFromTexture(image, 0, 0, MTL::Origin(0, 0, 0), size, buffer, 0, bytesPerRow, bytesPerImage);
+	myCmd->ComputeEncoder()->copyFromTexture(image, 0, 0, MTL::Origin(0, 0, 0), size, buffer, 0, bytesPerRow, bytesPerImage);
 }
 
 template <>
@@ -247,7 +253,7 @@ void CommandEncoder<kMetal>::CopyBufferToImage(const Buffer<kMetal>& buffer, con
 
 	const MTL::Size size(region.width, region.height, 1);
 	const auto [bytesPerRow, bytesPerImage] = commandencoder::CopyStrides(BlockOf(image.GetDesc().format), size);
-	myCmd->BlitEncoder()->copyFromBuffer(
+	myCmd->ComputeEncoder()->copyFromBuffer(
 		buffer, 0, bytesPerRow, bytesPerImage, size, image, 0, 0, MTL::Origin(region.x, region.y, 0));
 }
 
@@ -256,14 +262,11 @@ void CommandEncoder<kMetal>::UpdateBuffer(const Buffer<kMetal>& buffer, uint64_t
 {
 	ZoneScopedN("CommandEncoder::UpdateBuffer");
 
-	// the data copied into a buffer of its own (the command buffer's to release, once its commands are done), then on the
-	// blit encoder, in order with the other commands
+	// the data copied into the command buffer's upload chunks, then on the compute encoder, in order with the other commands
 	constexpr size_t kMaxUpdateByteCount = 65536;
 	ENSUREF(data.size() <= kMaxUpdateByteCount && data.size() % 4 == 0, "UpdateBuffer takes at most 64 kB, a multiple of 4 bytes ({})", data.size());
-	MTL::Buffer* source = myCmd->commandBuffer->device()->newBuffer(data.data(), data.size(), MTL::ResourceStorageModeShared);
-	ENSUREF(source != nullptr, "Failed to create a Metal buffer of {} bytes", data.size());
-	myCmd->transients.push_back(source);
-	myCmd->BlitEncoder()->copyFromBuffer(source, 0, buffer, offset, data.size());
+	const auto [source, sourceOffset] = myCmd->Upload(data.data(), data.size());
+	myCmd->ComputeEncoder()->copyFromBuffer(source, sourceOffset, buffer, offset, data.size());
 }
 
 template <>
@@ -290,17 +293,20 @@ void CommandEncoder<kMetal>::FillBuffer(const Buffer<kMetal>& buffer, uint64_t o
 	const auto byte = static_cast<uint8_t>(value & 0xFFU);
 	if (value == byte * 0x01010101U)
 	{
-		// a value of four equal bytes (0, or SHADER_TYPES_OIT_NONE's ~0): the blit encoder's fill
-		myCmd->BlitEncoder()->fillBuffer(target, NS::Range(offset, byteCount), byte);
+		// a value of four equal bytes (0, or SHADER_TYPES_OIT_NONE's ~0): the compute encoder's fill
+		myCmd->ComputeEncoder()->fillBuffer(target, NS::Range(offset, byteCount), byte);
 		return;
 	}
-	// another value: a buffer of it copied in (the command buffer's to release, see UpdateBuffer)
+	// another value: a buffer of it copied in (the command buffer's to release once its commands are done, resident until
+	// then: commandpool::Free)
 	ENSUREF(byteCount % 4 == 0, "FillBuffer fills a multiple of 4 bytes ({})", byteCount);
-	MTL::Buffer* source = myCmd->commandBuffer->device()->newBuffer(byteCount, MTL::ResourceStorageModeShared);
+	auto& root = myCmd->Root();
+	MTL::Buffer* source = root.pool->device->newBuffer(byteCount, MTL::ResourceStorageModeShared | MTL::ResourceHazardTrackingModeUntracked);
 	ENSUREF(source != nullptr, "Failed to create a Metal buffer of {} bytes", byteCount);
 	std::fill_n(static_cast<uint32_t*>(source->contents()), byteCount / 4, value);
-	myCmd->transients.push_back(source);
-	myCmd->BlitEncoder()->copyFromBuffer(source, 0, target, offset, byteCount);
+	metal::MakeResident(root.pool->device, source);
+	root.transients.push_back(source);
+	myCmd->ComputeEncoder()->copyFromBuffer(source, 0, target, offset, byteCount);
 }
 
 template <>
@@ -310,7 +316,8 @@ void CommandEncoder<kMetal>::DispatchIndirect(const Buffer<kMetal>& buffer, uint
 
 	// the thread group counts from the buffer; the group's size the bound pipeline's entry point's (its numthreads)
 	const auto& size = myCmd->computeThreadGroupSize;
-	commandencoder::PrepareDispatch(*myCmd)->dispatchThreadgroups(buffer, offset, MTL::Size(size[0], size[1], size[2]));
+	const MTL::Buffer* counts = buffer;
+	commandencoder::PrepareDispatch(*myCmd)->dispatchThreadgroups(counts->gpuAddress() + offset, MTL::Size(size[0], size[1], size[2]));
 }
 
 // queue family ownership: the Metal backend has one queue (compute and transfer alias it), so nothing changes hands
@@ -334,18 +341,14 @@ template <>
 void CommandEncoder<kMetal>::WriteAccelerationStructureCompactedSize(
 	const AccelerationStructure<kMetal>& structure, const QueryPool<kMetal>& pool, uint32_t query) const
 {
-	// into the pool's buffer of sizes, 8 bytes a query, read once the command buffer has completed (see QueryPool::Read)
+	// into the pool's buffer of sizes, 8 bytes a query, read once the command buffer is done (see QueryPool::Read)
 	QueryPoolHandle<kMetal> object = pool;
 	AccelerationStructureHandle<kMetal> handle = structure;
 	ENSUREF(object->sizes != nullptr, "a compacted size written to a query pool of timestamps");
 	std::scoped_lock lock{object->mutex};
-	auto& slot = object->queries.at(query);
-	if (slot.commandBuffer != nullptr)
-		slot.commandBuffer->release();
-	auto* commandBuffer = myCmd->primary != nullptr ? myCmd->primary->commandBuffer : myCmd->commandBuffer;
-	slot = {.commandBuffer = commandBuffer->retain(), .sample = std::nullopt};
-	myCmd->AccelerationStructureEncoder()->writeCompactedAccelerationStructureSize(
-		handle, object->sizes, NS::UInteger{query} * sizeof(uint64_t), MTL::DataTypeULong);
+	object->queries.at(query) = myCmd->Root().completion;
+	myCmd->ComputeEncoder()->writeCompactedAccelerationStructureSize(
+		handle, MTL4::BufferRange::Make(object->sizes->gpuAddress() + (uint64_t{query} * sizeof(uint64_t)), sizeof(uint64_t)));
 }
 
 template <>
@@ -353,7 +356,7 @@ void CommandEncoder<kMetal>::CopyBuffer(const Buffer<kMetal>& source, const Buff
 {
 	ZoneScopedN("CommandEncoder::CopyBuffer");
 
-	myCmd->BlitEncoder()->copyFromBuffer(source, offset, destination, offset, size);
+	myCmd->ComputeEncoder()->copyFromBuffer(source, offset, destination, offset, size);
 }
 
 template <>
@@ -379,24 +382,21 @@ void CommandEncoder<kMetal>::Dispatch(uint32_t groupCountX, uint32_t groupCountY
 }
 
 template <>
-void CommandEncoder<kMetal>::Barrier(PipelineStage srcStages, Access /*srcAccess*/, PipelineStage dstStages, Access /*dstAccess*/) const
+void CommandEncoder<kMetal>::Barrier(PipelineStage /*srcStages*/, Access /*srcAccess*/, PipelineStage /*dstStages*/, Access /*dstAccess*/) const
 {
-	// within the open encoder: its memory barrier, whatever the stages (the resources are untracked, so nothing else
-	// orders its commands: a dispatch's indirect arguments written by the dispatch before it are a kDrawIndirect
-	// destination, which the barrier between compute stages alone left to Metal's tracking). the work of other encoders,
-	// before or after, is ordered by the queue's fence (CommandBufferObject::EndEncoders); the host's reads after a wait
-	if (myCmd->computeEncoder != nullptr)
-		myCmd->computeEncoder->memoryBarrier(MTL::BarrierScopeBuffers | MTL::BarrierScopeTextures);
-	else if (myCmd->renderEncoder != nullptr)
-		myCmd->renderEncoder->memoryBarrier(
-			MTL::BarrierScopeBuffers | MTL::BarrierScopeTextures | MTL::BarrierScopeRenderTargets,
-			MTL::RenderStageVertex | MTL::RenderStageFragment,
-			MTL::RenderStageVertex | MTL::RenderStageFragment);
-	// after acceleration structure builds: what follows in an encoder of its own, so that Metal orders it after them (a
-	// top level build after its bottom levels', which it declares used: see BuildAccelerationStructure)
-	if ((srcStages & PipelineStage::kAccelerationStructureBuild) == PipelineStage::kAccelerationStructureBuild &&
-		myCmd->accelerationStructureEncoder != nullptr)
-		myCmd->EndEncoders();
+	// within the open encoder: a barrier between its commands, whatever the stages (the resources are untracked and Metal
+	// 4 orders nothing itself: a dispatch's indirect arguments written by the dispatch before it are a kDrawIndirect
+	// destination too). the work of other encoders, before or after, is ordered as each begins (after the queue's work,
+	// see CommandBufferObject::ComputeEncoder); the host's reads after a wait
+	auto& root = myCmd->Root();
+	if (root.computeEncoder != nullptr)
+		root.computeEncoder->barrierAfterEncoderStages(
+			MTL::StageDispatch | MTL::StageBlit | MTL::StageAccelerationStructure,
+			MTL::StageDispatch | MTL::StageBlit | MTL::StageAccelerationStructure,
+			MTL4::VisibilityOptionDevice);
+	else if (root.renderEncoder != nullptr)
+		root.renderEncoder->barrierAfterEncoderStages(
+			MTL::StageVertex | MTL::StageFragment, MTL::StageVertex | MTL::StageFragment, MTL4::VisibilityOptionDevice);
 }
 
 } // namespace rhi

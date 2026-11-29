@@ -17,15 +17,18 @@ class AccelerationStructure;
 class BinaryArchive;
 class Buffer;
 class CommandBuffer;
-class CommandQueue;
-class CounterSampleBuffer;
 class Device;
 class Library;
-class RenderPassDescriptor;
 class SamplerState;
 class SharedEvent;
 class Texture;
 } // namespace MTL
+
+namespace MTL4
+{
+class CommandQueue;
+class RenderPassDescriptor;
+} // namespace MTL4
 
 namespace CA
 {
@@ -51,10 +54,10 @@ struct DescriptorPoolObject; // the argument buffers' memory
 struct DescriptorSetObject; // an argument buffer
 struct PipelineObject; // an MTL::RenderPipelineState or MTL::ComputePipelineState
 struct CommandPoolObject; // the command buffers' allocator
-struct CommandBufferObject; // an MTL::CommandBuffer, its current encoder and what the pipeline bound on it
+struct CommandBufferObject; // an MTL4::CommandBuffer, its current encoder and what the pipeline bound on it
 struct FenceObject; // an MTL::SharedEvent and the value it waits for
 struct RenderTargetClearObject; // a render target's clears of rects: the pipelines drawing them (no handle, its member)
-struct QueryPoolObject; // counter sample buffers of timestamps, and the queries' samples
+struct QueryPoolObject; // a Metal 4 counter heap of timestamps (or a buffer of compacted sizes), and the queries' completions
 struct ShaderModuleObject; // an entry point's library, compiled asynchronously
 
 // placeholders for the Vulkan backend's structs (see the file's comment)
@@ -158,7 +161,7 @@ struct DescriptorImageInfo // an argument buffer's entry: the texture's or the s
 
 	[[nodiscard]] bool operator==(const DescriptorImageInfo&) const = default;
 };
-struct PushConstantRange // set at buffer 0 (setBytes)
+struct PushConstantRange // bound at its slot, uploaded (CommandBufferObject::Upload)
 {
 	rhi::ShaderStage stages{};
 	uint32_t offset = 0;
@@ -225,7 +228,7 @@ struct BackendTypes<kMetal>
 	using PhysicalDeviceRayQueryFeatures = rhi::metal::PhysicalDeviceRayQueryFeatures;
 	using PhysicalDevicePipelineBinaryFeatures = rhi::metal::PhysicalDevicePipelineBinaryFeatures;
 	using PhysicalDeviceAccelerationStructureProperties = rhi::metal::PhysicalDeviceAccelerationStructureProperties;
-	using QueueHandle = MTL::CommandQueue*;
+	using QueueHandle = MTL4::CommandQueue*;
 	using CommandBufferHandle = rhi::metal::CommandBufferObject*;
 	using ShaderModuleHandle = rhi::metal::ShaderModuleObject*;
 	using DescriptorUpdateTemplateEntry = rhi::metal::DescriptorUpdateTemplateEntry;
@@ -235,7 +238,7 @@ struct BackendTypes<kMetal>
 	using PipelineLayoutHandle = rhi::metal::PipelineLayoutObject*;
 	using DescriptorPoolHandle = rhi::metal::DescriptorPoolObject*;
 	using DescriptorSetHandle = rhi::metal::DescriptorSetObject*;
-	using RenderPassHandle = MTL::RenderPassDescriptor*;
+	using RenderPassHandle = MTL4::RenderPassDescriptor*;
 	using PipelineHandle = rhi::metal::PipelineObject*;
 	using PipelineCacheHandle = MTL::BinaryArchive*;
 	using PipelineShaderStageCreateInfo = rhi::metal::PipelineShaderStageCreateInfo;

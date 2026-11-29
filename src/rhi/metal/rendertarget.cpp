@@ -1,7 +1,7 @@
 // the Metal backend's render targets (rhi/metal/rendertarget.inl): a render pass descriptor at each Begin (each
 // attachment's texture, load and store actions and clear value), its render encoder open until End; clears are passes
 // of their own (cleared, stored, ended at once), a clear of a rect inside a pass a draw over the rect (Metal clears no
-// part of an attachment); a copy is the blit encoder's, a scaled blit a draw (a pass of its own sampling the source)
+// part of an attachment); a copy is the compute encoder's, a scaled blit a draw (a pass of its own sampling the source)
 #include <rhi/metal/backend.h>
 
 #include <rhi/frame.h>
@@ -57,7 +57,7 @@ struct PassAttachment
 // order, a depth stencil one's depth and stencil
 static void BeginPass(metal::CommandBufferObject& cmd, std::span<const PassAttachment> attachments)
 {
-	auto* descriptor = MTL::RenderPassDescriptor::alloc()->init();
+	auto* descriptor = MTL4::RenderPassDescriptor::alloc()->init();
 	NS::UInteger colorIt = 0;
 	for (const auto& attachment : attachments)
 	{
@@ -191,6 +191,7 @@ static MTL::DepthStencilState* NewDepthStencilState(MTL::Device* device, bool wr
 static MTL::SamplerState* NewSamplerState(MTL::Device* device, MTL::SamplerMinMagFilter filter)
 {
 	auto* descriptor = MTL::SamplerDescriptor::alloc()->init();
+	descriptor->setSupportArgumentBuffers(true); // bound through an argument table by its resource id
 	descriptor->setMinFilter(filter);
 	descriptor->setMagFilter(filter);
 	descriptor->setSAddressMode(MTL::SamplerAddressModeClampToEdge);
@@ -522,9 +523,11 @@ void RenderTarget<DerivedType, kMetal>::ClearRect(
 		.znear = 0.0,
 		.zfar = 1.0});
 	encoder->setScissorRect(scissor);
-	encoder->setVertexBytes(&value.depth, sizeof(value.depth), 0);
+	// the depth and color as bytes at buffer 0 of each stage (uploaded: Metal 4 binds through the argument tables)
+	auto& root = cmd->Root();
+	root.vertexTable->setAddress(cmd->UploadAddress(&value.depth, sizeof(value.depth)), 0);
 	if (color)
-		encoder->setFragmentBytes(value.color.data(), sizeof(value.color), 0);
+		root.fragmentTable->setAddress(cmd->UploadAddress(value.color.data(), sizeof(value.color)), 0);
 	else
 		encoder->setStencilReferenceValue(value.stencil);
 	encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
@@ -555,7 +558,7 @@ void RenderTarget<DerivedType, kMetal>::Copy(
 	ZoneScopedN("RenderTarget::Copy");
 
 	// the whole of each (their first level and layer: an attachment's)
-	cmd->BlitEncoder()->copyFromTexture(srcRenderTarget.GetImages()[srcIndex], this->GetDesc().images[dstIndex]);
+	cmd->ComputeEncoder()->copyFromTexture(srcRenderTarget.GetImages()[srcIndex], this->GetDesc().images[dstIndex]);
 }
 
 template <typename DerivedType>
@@ -571,7 +574,7 @@ void RenderTarget<DerivedType, kMetal>::Blit(
 	ZoneScopedN("RenderTarget::Blit");
 
 	// the source's whole into the destination's whole (their first level and layer: an attachment's), as Vulkan's blit:
-	// of the same size and format, a copy on the blit encoder; else a draw, Metal's blit encoder scaling and converting
+	// of the same size and format, a copy on the compute encoder; else a draw, Metal's copies scaling and converting
 	// nothing: a pass of its own on the destination attachment (all of it written, nothing loaded), a triangle over it
 	// sampling the source with the filter
 	const auto srcExtent = srcRenderTarget.GetExtent();
@@ -595,7 +598,7 @@ void RenderTarget<DerivedType, kMetal>::Blit(
 		srcIndex);
 
 	auto* pipeline = rendertarget::BlitPipeline(*myClear, static_cast<MTL::Device*>(this->GetDevice()), format, dstIndex);
-	auto* descriptor = MTL::RenderPassDescriptor::alloc()->init();
+	auto* descriptor = MTL4::RenderPassDescriptor::alloc()->init();
 	auto* color = descriptor->colorAttachments()->object(0);
 	color->setTexture(destination);
 	color->setLoadAction(MTL::LoadActionDontCare);
@@ -618,9 +621,10 @@ void RenderTarget<DerivedType, kMetal>::Blit(
 	};
 	auto* encoder = cmd->RenderEncoder();
 	encoder->setRenderPipelineState(pipeline);
-	encoder->setFragmentTexture(source, 0);
-	encoder->setFragmentSamplerState(filter == Filter::kLinear ? myClear->linear : myClear->nearest, 0);
-	encoder->setFragmentBytes(&constants, sizeof(constants), 0);
+	auto& fragment = *cmd->Root().fragmentTable;
+	fragment.setTexture(source->gpuResourceID(), 0);
+	fragment.setSamplerState((filter == Filter::kLinear ? myClear->linear : myClear->nearest)->gpuResourceID(), 0);
+	fragment.setAddress(cmd->UploadAddress(&constants, sizeof(constants)), 0);
 	encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
 	cmd->EndEncoders();
 }

@@ -1,5 +1,5 @@
 // the Metal backend's gpu profiler: its first timestamp, the device's (the rest is every backend's,
-// rhi/gpuprofiler.inl; the timestamps are counter samples where encoders begin and end, see querypool.cpp), and crash
+// rhi/gpuprofiler.inl; the timestamps are Metal 4 counter heaps' entries, see querypool.cpp), and crash
 // breadcrumbs: the passes' names on the encoders, which a failed command buffer's report prints (see command.cpp)
 #include <rhi/metal/backend.h>
 
@@ -17,14 +17,16 @@ namespace rhi
 
 #if (SPEEDO_PROFILING_LEVEL > 0)
 
-// the gpu's clock now, in the counters' units (nanoseconds, as the cpu's: no command buffer needed)
+// the gpu's clock now, in the counter heaps' timestamps' units: their ticks in nanoseconds (QueryPool::Read; no command
+// buffer needed)
 template <>
 uint64_t GpuProfiler<kMetal>::InternalFirstTimestamp(QueueHandle<kMetal> /*queue*/, CommandBufferHandle<kMetal> /*setup*/)
 {
+	auto* device = static_cast<MTL::Device*>(myPool.GetDevice());
 	MTL::Timestamp cpu = 0;
 	MTL::Timestamp gpu = 0;
-	static_cast<MTL::Device*>(myPool.GetDevice())->sampleTimestamps(&cpu, &gpu);
-	return gpu;
+	device->sampleTimestamps(&cpu, &gpu);
+	return static_cast<uint64_t>(static_cast<double>(gpu) * 1e9 / static_cast<double>(device->queryTimestampFrequency()));
 }
 
 #endif

@@ -42,21 +42,21 @@ Sources: `rhi/metal`, using metal-cpp (Apple's header-only C++ wrapper, overlay 
 
 | rhi | Metal |
 | --- | --- |
-| queues, timelines | one `MTLCommandQueue` per queue type (graphics, compute, transfer), each with its own timeline and gpu profiler; timelines are `MTLSharedEvent`s (a wait on another queue's timeline is encoded in a command buffer committed before the work) |
-| command buffers | one-shot: a pool's `Begin` makes one from its queue; the handle also holds the current encoder, ended and begun as the commands' kind changes |
+| queues, timelines | one `MTL4CommandQueue` per queue type (graphics, compute, transfer), each with its own timeline and gpu profiler; timelines are `MTLSharedEvent`s, which the queue waits for and signals itself; a submission's command buffers committed together, the commit's feedback marking their completions and reporting a failure |
+| command buffers | `MTL4CommandBuffer`s, each recorded into an `MTL4CommandAllocator` of its own, both the pool's and reused once the command buffer's completion says its commands are done (a pool is reset while the gpu may still run them); the handle also holds the current encoder, ended and begun as the commands' kind changes, each beginning after its queue's work (`barrierAfterQueueStages`) |
 | secondary command buffers | recorded inline into the primary's render encoder |
-| barriers, layouts | untracked resources: a barrier is the open encoder's `memoryBarrier`, and a fence per queue orders its encoders one after another (`metal::QueueFence`); layouts and ownership transfers are no-ops |
-| descriptor sets | tier 2 argument buffers: 8 byte fields in declaration order, 16 sets in one shared buffer, bound at the slot the shader compiler reads from the MSL layout; what they reference resident by the device's residency set (see residency); pushed sets via `setBytes` |
-| push constants | `setBytes`, padded to a multiple of 16 bytes |
+| barriers, layouts | untracked resources: a barrier is the open encoder's `barrierAfterEncoderStages`, and each encoder begins after its queue's work; layouts and ownership transfers are no-ops |
+| descriptor sets | tier 2 argument buffers: 8 byte fields in declaration order, 16 sets in one shared buffer, bound at the slot the shader compiler reads from the MSL layout; what they reference resident by the device's residency set (see residency), bound by address through the encoders' `MTL4ArgumentTable`s (a compute one, a vertex and a fragment one); pushed sets uploaded |
+| push constants | uploaded into the command pool's upload chunks (Metal 4 has no `setBytes`) and bound by address, padded to a multiple of 16 bytes |
 | specialization constants | function constants |
 | shaders | MSL, one library per entry point, compiled asynchronously at run time (the first pipeline waits for its library) and precompiled for installs; relaxed math |
 | render passes | a render pass descriptor and the command buffer's render encoder; rects cleared inside a pass and scaled blits are draws (Metal clears no part of an attachment and its blit scales nothing) |
 | indirect draws with a count | none: the existing exception (`DeviceLimits::drawIndirectCountEmulated`) |
 | clip space | rhi's is Vulkan's (y down); the backend flips the viewport |
-| acceleration structures | `MTLAccelerationStructure`s on an acceleration structure encoder; rhi's 64 byte instances converted by a kernel into Metal's layout just before each top level build; buffers registered by address (`metal::FindBuffer`) because Metal takes a buffer and offset |
-| timestamps | counter samples at encoder boundaries only (Apple gpus), in nanoseconds on the cpu clock |
-| swapchain | a `CAMetalLayer` set on glfw's view (`PlatformCreateMetalLayer`); the swapchain's own images are copied into each drawable at present; present wait from the drawable's presented handler |
-| crash reports | command buffer errors with encoder execution status; breadcrumbs as encoder labels and debug groups; no fault addresses |
+| acceleration structures | `MTLAccelerationStructure`s built on the compute encoder from Metal 4 descriptors of address ranges; rhi's 64 byte instances converted by a kernel into Metal's layout just before each top level build; buffers registered by address (`metal::FindBuffer`) for a range's length |
+| timestamps | an `MTL4CounterHeap` per query pool, written precisely in the open encoder (or where the next one begins), ticks converted to nanoseconds |
+| swapchain | a `CAMetalLayer` set on glfw's view (`PlatformCreateMetalLayer`); the swapchain's own images are copied into each drawable at present, the queue waiting for the drawable and signalling it; present wait from the drawable's presented handler |
+| crash reports | a commit's feedback error, with the command buffers' labels and the passes they recorded (Metal 4 names no encoder); breadcrumbs as encoder labels and debug groups; no fault addresses |
 | validation | `MTL_DEBUG_LAYER` (set by `-Validate`), `MTL_SHADER_VALIDATION` by hand |
 
 Notes:
@@ -131,8 +131,8 @@ Steps, each measured on the quick tier, visualtest and the benchmark poses' fram
 1. Done: explicit barriers on today's queues: resources made without hazard tracking, rhi's barriers mapped to fences and `memoryBarrier`s. What breaks shows where the backend leaned on tracking that the Metal 4 encoders won't do. First, because `useResource` does two things: it makes what an argument buffer references resident, and it is how Metal 3 tracks hazards through argument buffers at all. Nothing broke (visualtest on Metal with api validation), and the frames got slightly faster without the tracking.
 2. Done: residency sets on today's queues: what the sets reference made resident by the allocator's residency set (heaps, standalone buffers and textures, acceleration structures; added when made, removed when released after the gpu is done), not `useResource` (the open item of step 10). Measures the cpu's encoding time apart from the rest. The frames' times didn't change (gpu bound); acceleration structures join the set too, untried until ray queries run again.
 3. Done: the `MTL4Compiler` for libraries and pipelines, the libraries compiled asynchronously as before; the pipelines are made as before, where the executor's tasks wait (the compiler's asynchronous pipelines left for when the archive comes, step 6).
-4. The `MTL4CommandQueue`, allocators, command buffers, encoders and argument tables, with the push constant ring; Metal 3's queue path removed once this matches it.
-5. Timestamps from counter heaps.
+4. Done, with step 5: the `MTL4CommandQueue`, allocators, command buffers, encoders and argument tables, with the push constants uploaded; Metal 3's queue path replaced. A pool's command buffers and allocators come back to it only once their completion says the gpu is done (the frame loop resets the pool of two frames before, waiting only for the frame its slot last held, four before: reset allocators corrupted a command buffer still running, which timed out).
+5. Done, with step 4: timestamps from counter heaps, precise in an encoder (relaxed ones fall at the encoder's boundaries, a pass of its own then 0 ms), between encoders where the next one begins (the command buffer's own, beside the encoders', came out of order). Passes of no work (Exposure Readback, UI Uploads) and Prepass Late (a few microseconds) read in a few frames only.
 6. The binary archive as a packaging step: `scripts/release.ps1` runs the client over the research and benchmark scenes headless with the serializer on and installs the archive; the compiler looks it up. Measured: a cold install's first frames with and without it.
 7. Indirect command buffers (step 10's open item), which Metal 4's encoders keep.
 

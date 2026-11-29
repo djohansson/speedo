@@ -169,18 +169,18 @@ namespace buffer
 static MTL::ResourceOptions Options(const BufferCreateDesc<kMetal>& desc) noexcept
 {
 	const bool hostVisible = (desc.memoryFlags & MemoryProperty::kHostVisible) == MemoryProperty::kHostVisible;
-	// untracked, as every resource the gpu writes (see metal::QueueFence)
+	// untracked, as every resource the gpu writes (Metal 4 orders nothing itself: see CommandEncoder::Barrier)
 	return (hostVisible ? MTL::ResourceStorageModeShared : MTL::ResourceStorageModePrivate) |
 		   MTL::ResourceHazardTrackingModeUntracked;
 }
 
-// a buffer of desc filled from source (size bytes, from its start) on cmd's blit encoder
+// a buffer of desc filled from source (size bytes, from its start) on cmd's compute encoder (Metal 4's copies)
 static MTL::Buffer* CreateCopy(const BufferCreateDesc<kMetal>& desc, metal::CommandBufferObject& cmd, MTL::Buffer* source)
 {
 	MTL::Buffer* buffer = desc.device->newBuffer(desc.size, Options(desc));
 	ENSUREF(buffer != nullptr, "Failed to create a Metal buffer of {} bytes", desc.size);
 	buffer->setLabel(NS::String::string(desc.name.c_str(), NS::UTF8StringEncoding));
-	cmd.BlitEncoder()->copyFromBuffer(source, 0, buffer, 0, desc.size);
+	cmd.ComputeEncoder()->copyFromBuffer(source, 0, buffer, 0, desc.size);
 	return buffer;
 }
 
@@ -227,7 +227,12 @@ Buffer<kMetal>::Buffer(
 		ValueType{buffer::CreateCopy(desc, *cmd, std::get<0>(initialData)), AllocationHandle<kMetal>{}})
 {
 	// the source released once the copy's commands are done
-	timelineCallbackOut = core::CreateTask([source = std::get<0>(initialData)] { source->release(); });
+	timelineCallbackOut = core::CreateTask(
+		[source = std::get<0>(initialData)]
+		{
+			metal::EndResident(source->device(), source);
+			source->release();
+		});
 }
 
 template <>
@@ -238,6 +243,7 @@ Buffer<kMetal>::Buffer(CreateDescType&& desc, const void* initialData, CommandBu
 		{
 			MTL::Buffer* staging = desc.device->newBuffer(initialData, desc.size, MTL::ResourceStorageModeShared);
 			ENSUREF(staging != nullptr, "Failed to create a Metal staging buffer of {} bytes", desc.size);
+			metal::MakeResident(desc.device, staging); // read by the copy (Metal 4 makes nothing resident by binding)
 			return std::tuple<BufferHandle<kMetal>, AllocationHandle<kMetal>>{staging, AllocationHandle<kMetal>{}};
 		}(),
 		cmd,
