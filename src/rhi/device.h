@@ -36,23 +36,6 @@ struct ObjectTraits<Device<G>>
 template <GraphicsApi G>
 class Device final : public Object<Device<G>>
 {
-	// resources are keyed by their own uuid (unique among live objects, see ObjectCreateDesc): hash and compare
-	// them by it, and look them up by a plain uuid
-	struct ResourceHash
-	{
-		using is_transparent = void;
-		[[nodiscard]] size_t operator()(const uuids::uuid& uuid) const noexcept { return std::hash<uuids::uuid>{}(uuid); }
-		[[nodiscard]] size_t operator()(const std::shared_ptr<IObject>& resource) const noexcept { return (*this)(resource->GetUuid()); }
-	};
-	struct ResourceEqual
-	{
-		using is_transparent = void;
-		[[nodiscard]] static const uuids::uuid& Key(const uuids::uuid& uuid) noexcept { return uuid; }
-		[[nodiscard]] static const uuids::uuid& Key(const std::shared_ptr<IObject>& resource) noexcept { return resource->GetUuid(); }
-		[[nodiscard]] bool operator()(const auto& lhs, const auto& rhs) const noexcept { return Key(lhs) == Key(rhs); }
-	};
-	using ResourceSetType = core::UnorderedSet<std::shared_ptr<IObject>, ResourceHash, ResourceEqual>;
-
 public:
 	using SuperType = Object<Device<G>>;
 	using CreateDescType = ObjectTraits<Device<G>>::CreateDescType;
@@ -91,28 +74,6 @@ public:
 	[[nodiscard]] auto& GetPipeline() noexcept { return myPipeline; }
 	[[nodiscard]] const auto& GetPipeline() const noexcept { return myPipeline; }
 
-	// resources owned by the device, keyed by their uuids. callers keep the uuid of a resource to find it.
-	[[nodiscard]] bool HasResource(const uuids::uuid& uuid) const;
-	// the resource with uuid, which must be stored
-	template <typename T>
-	[[nodiscard]] std::shared_ptr<T> GetResource(const uuids::uuid& uuid) const;
-	// stores a resource created elsewhere (e.g. by a loader), found by its own uuid from now on. the only way into the
-	// set: it must not be null, have a uuid, and not already be stored.
-	void AddResource(std::shared_ptr<IObject> resource);
-	// constructs a T from args (its create desc first) and stores it. returns the resource: keep its GetUuid() to find
-	// it again.
-	template <class T, class... Args>
-	[[nodiscard]] std::shared_ptr<T> CreateResource(Args&&... args);
-	// stores resource in place of the previous one, given by its uuid or itself, and returns the previous one, so the
-	// caller can defer its destruction until the gpu is no longer using it. resource is found by its own uuid from now
-	// on. either may be absent: a nil uuid (or null previous) just adds resource, and a null resource just removes the
-	// previous one. a previous uuid that is not nil must be stored.
-	[[nodiscard]] std::shared_ptr<IObject> ReplaceResource(const std::shared_ptr<IObject>& previous, std::shared_ptr<IObject> resource);
-	[[nodiscard]] std::shared_ptr<IObject> ReplaceResource(const uuids::uuid& previousUuid, std::shared_ptr<IObject> resource);
-	// destroys the resource with uuid (unless it is still referenced elsewhere). a nil uuid erases nothing, any other
-	// must be stored.
-	void EraseResource(const uuids::uuid& uuid);
-
 	// a desc for an object on this device, with a new uuid
 	[[nodiscard]] DeviceObjectCreateDesc<G> CreateDeviceObjectCreateDesc(std::string_view name = {}) const noexcept;
 
@@ -127,8 +88,6 @@ private:
 
 	void InternalCreateQueues();
 	void InternalCreatePipeline(std::vector<DescriptorPoolSize>&& descriptorPoolSizes);
-	// the stored resource with uuid, which must be stored
-	[[nodiscard]] ResourceSetType::const_iterator InternalGetResourceIterator(const uuids::uuid& uuid) const;
 
 	DeviceHandle<G> myDevice{};
 	AllocatorHandle<G> myAllocator{};//NOLINT(google-readability-casting)
@@ -136,7 +95,6 @@ private:
 	// shared_ptr so that aliased queue types share the same ConcurrentAccess (and thus the same mutex), not just the data
 	core::UnorderedMap<QueueType, std::shared_ptr<QueueTimelineContext<G>>> myQueues;
 	Pipeline<G> myPipeline;
-	ResourceSetType myResources;
 };
 
 } // namespace rhi

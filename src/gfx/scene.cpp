@@ -698,18 +698,18 @@ struct Scene::Impl
 	std::atomic_uint64_t myTransientMemory;
 	std::atomic_uint64_t myUnaliasedTransientMemory;
 	std::shared_ptr<Model> myModel; // the loaded model, see InstallModel. only the draw thread uses it
-	uuids::uuid myLoadedImageUuid; // the loaded image and its view, see InstallImage. nil until one is loaded
-	uuids::uuid myLoadedImageViewUuid;
-	uuids::uuid myBlackTextureUuid;
-	uuids::uuid myBlackTextureViewUuid;
+	std::shared_ptr<Image> myLoadedImage; // the loaded image and its view, see InstallImage. null until one is loaded
+	std::shared_ptr<ImageView> myLoadedImageView;
+	std::shared_ptr<Image> myBlackTexture;
+	std::shared_ptr<ImageView> myBlackTextureView;
 	// the environment (see InstallEnvironment): gEnvironment's buffer, and the prefiltered panorama in
-	// SHADER_TYPES_ENVIRONMENT_TEXTURE (and for sheen, SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE), nil until one is
+	// SHADER_TYPES_ENVIRONMENT_TEXTURE (and for sheen, SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE), null until one is
 	// installed. its name, for the menu
-	uuids::uuid myEnvironmentUuid;
-	uuids::uuid myEnvironmentImageUuid;
-	uuids::uuid myEnvironmentViewUuid;
-	uuids::uuid myEnvironmentSheenImageUuid;
-	uuids::uuid myEnvironmentSheenViewUuid;
+	std::shared_ptr<Buffer> myEnvironment;
+	std::shared_ptr<Image> myEnvironmentImage;
+	std::shared_ptr<ImageView> myEnvironmentView;
+	std::shared_ptr<Image> myEnvironmentSheenImage;
+	std::shared_ptr<ImageView> myEnvironmentSheenView;
 	core::ConcurrentAccess<std::string> myEnvironmentName;
 	core::ConcurrentAccess<std::string> myEnvironmentPath; // its file, empty for the sky
 	// the installed environment if it is the sky, which UpdateSky draws again as the time of day moves its sun (see
@@ -731,26 +731,26 @@ struct Scene::Impl
 	// whether the model has a directional light, which replaces the sky (see EnvironmentIntensity)
 	std::atomic<bool> myModelOutdoorLights = false;
 
-	uuids::uuid mySamplersUuid;
-	uuids::uuid myModelSamplersUuid; // the loaded model's samplers, see InstallModel. nil until one is loaded
-	uuids::uuid myMaterialsUuid;
+	std::shared_ptr<SamplerVector> mySamplers;
+	std::shared_ptr<SamplerVector> myModelSamplers; // the loaded model's samplers, see InstallModel. null until one is loaded
+	std::shared_ptr<Buffer> myMaterials;
 	// gMaterialData's size (in materials), which grows to hold the installed model's (see GrowMaterials), and material 0
 	// (the default, textured by an opened image), which a grown buffer starts with
 	uint32_t myMaterialCapacity = SHADER_TYPES_MATERIAL_COUNT;
 	MaterialData myDefaultMaterial = DefaultMaterialData();
-	uuids::uuid myTextureViewsUuid;
-	uuids::uuid myModelInstancesUuid;
+	std::shared_ptr<Buffer> myTextureViews;
+	std::shared_ptr<Buffer> myModelInstances;
 	// bound as gSkinVertices, gJointMatrices, gMorphDeltas and gMorphWeights while the installed model has none (a model
 	// that doesn't move, isn't skinned or has no animated morph targets): one zero skin vertex, one identity joint matrix,
 	// one zero morph delta and one zero weight
-	uuids::uuid myDefaultSkinVerticesUuid;
-	uuids::uuid myDefaultJointsUuid;
-	uuids::uuid myDefaultMorphDeltasUuid;
-	uuids::uuid myDefaultMorphWeightsUuid;
+	std::shared_ptr<Buffer> myDefaultSkinVertices;
+	std::shared_ptr<Buffer> myDefaultJoints;
+	std::shared_ptr<Buffer> myDefaultMorphDeltas;
+	std::shared_ptr<Buffer> myDefaultMorphWeights;
 	// bound as gBvhNodes and gBvhTriangles while the installed model has no BVH (see gfx/bvh.h): a node's worth of zeros,
 	// which GiData::trace never has the rays traverse, and as gEmitters and gEmitterTree while it has no emitters (see
 	// gfx/emitters.h: EmitterData::count is 0 then)
-	uuids::uuid myDefaultBvhUuid;
+	std::shared_ptr<Buffer> myDefaultBvh;
 	// bound as gBvhScene while the installed model has nothing the device's ray queries trace (see AccelerationStructures):
 	// top level structures of no instances. null where the device has no ray queries
 	std::unique_ptr<AccelerationStructures> myDefaultAccelerationStructures;
@@ -805,7 +805,7 @@ struct Scene::Impl
 	core::ConcurrentAccess<AnimationState> myAnimation;
 	core::ConcurrentAccess<SceneState> myScenes;
 	// gLights (SHADER_TYPES_LIGHT_COUNT of them): the installed model's, or the default light. draw thread.
-	uuids::uuid myLightsUuid;
+	std::shared_ptr<Buffer> myLights;
 	uint32_t myLightCount = 0;
 	std::vector<LightData> myLightData; // gLights' contents, for the shadows (see Renderer)
 	// what gLights is made of (see SyncLights): the installed model's lights (draw thread), and the installed environment's
@@ -840,7 +840,7 @@ struct Scene::Impl
 	std::array<std::atomic<float>, SHADER_TYPES_SPLIT_VIEW_COUNT> myNearDistances{};
 	std::array<bool, SHADER_TYPES_SPLIT_VIEW_COUNT> myNearMeasured{};
 	float myFocusHeld = 0.0F;
-	uuids::uuid myExposureHistogramUuid; // gExposureHistogram: SHADER_TYPES_FRAME_HISTOGRAM_BINS per frame, host visible
+	std::shared_ptr<Buffer> myExposureHistogram; // gExposureHistogram: SHADER_TYPES_FRAME_HISTOGRAM_BINS per frame, host visible
 	size_t myModelSamplerCount = 0; // how many of kModelSamplerSlots the loaded model uses
 	// the camera's lens as last appeared (see lens::Appear, FrameLens) and what it appeared for (the lens, the aperture to a
 	// sixth of a stop, the sensor's height and the first view's aspect, which give the sensor's half diagonal: made again
@@ -867,8 +867,8 @@ struct Scene::Impl
 	uint32_t myLensFrame = 0;
 
 
-	// the loaded model's textures, by slot (from kModelTextureFirstSlot). nil for slots it doesn't use.
-	std::vector<std::pair<uuids::uuid, uuids::uuid>> myModelTextureUuids; // image, view
+	// the loaded model's textures and their views, by slot (from kModelTextureFirstSlot)
+	std::vector<std::pair<std::shared_ptr<Image>, std::shared_ptr<ImageView>>> myModelTextures;
 	std::vector<MaterialData> myModelMaterialData;
 	std::vector<AnimatedTextureView> myAnimatedTextureViews;
 	std::vector<SceneLight> myAnimatedLights; // the lights as last uploaded, if some follow nodes
@@ -1125,7 +1125,7 @@ struct Scene::Impl
 		ENSURE(first + materials.size() <= myMaterialCapacity);
 
 		UpdateBufferOnGraphics(
-			graphics, *rhi.GetPrimaryDevice().GetResource<Buffer>(myMaterialsUuid), first * sizeof(MaterialData), std::as_bytes(materials));
+			graphics, *myMaterials, first * sizeof(MaterialData), std::as_bytes(materials));
 	}
 
 
@@ -1153,8 +1153,7 @@ struct Scene::Impl
 		buffer->Unmap();
 
 		myPipeline.SetDescriptorData("gMaterialData", BufferBinding{.buffer = *buffer, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MATERIAL);
-		RetireAfterGraphicsWork(graphics, device.ReplaceResource(myMaterialsUuid, buffer));
-		myMaterialsUuid = buffer->GetUuid();
+		RetireAfterGraphicsWork(graphics, std::exchange(myMaterials, buffer));
 		myMaterialCapacity = capacity;
 	}
 
@@ -1383,7 +1382,7 @@ struct Scene::Impl
 			return;
 
 		auto& device = rhi.GetPrimaryDevice();
-		auto& environmentBuffer = *device.GetResource<Buffer>(myEnvironmentUuid);
+		auto& environmentBuffer = *myEnvironment;
 		EnvironmentData data{};
 		FillSkyData(data, sky);
 		// the sky fields alone: the irradiance is the filter's to write
@@ -1528,7 +1527,7 @@ struct Scene::Impl
 		auto bytes = std::as_bytes(std::span(lights));
 		if (lights.size() == myLightData.size() && std::ranges::equal(bytes, std::as_bytes(std::span(myLightData))))
 			return;
-		UpdateBufferOnGraphics(graphics, *rhi.GetPrimaryDevice().GetResource<Buffer>(myLightsUuid), 0, bytes);
+		UpdateBufferOnGraphics(graphics, *myLights, 0, bytes);
 		myLightCount = static_cast<uint32_t>(lights.size());
 		myLightData = std::move(lights);
 	}
@@ -1541,7 +1540,7 @@ struct Scene::Impl
 		ENSURE(first + views.size() <= SHADER_TYPES_TEXTURE_VIEW_COUNT);
 
 		UpdateBufferOnGraphics(
-			graphics, *rhi.GetPrimaryDevice().GetResource<Buffer>(myTextureViewsUuid), first * sizeof(TextureView), std::as_bytes(views));
+			graphics, *myTextureViews, first * sizeof(TextureView), std::as_bytes(views));
 	}
 
 
@@ -1576,7 +1575,7 @@ struct Scene::Impl
 			value.store(current, std::memory_order_relaxed);
 		};
 
-		auto& histogram = *rhi.GetPrimaryDevice().GetResource<Buffer>(myExposureHistogramUuid);
+		auto& histogram = *myExposureHistogram;
 		auto memory = histogram.Map();
 		std::array<uint32_t, SHADER_TYPES_FRAME_HISTOGRAM_BINS> views{};
 		std::memcpy(views.data(), memory.data() + (static_cast<size_t>(frameIndex) * sizeof(views)), sizeof(views));
@@ -1955,12 +1954,12 @@ struct Scene::Impl
 		{
 			auto& device = rhi.GetPrimaryDevice();
 			auto& pipeline = myPipeline;
-			const auto& blackView = *device.GetResource<ImageView>(myBlackTextureViewUuid);
+			const auto& blackView = *myBlackTextureView;
 
 			pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kGraphics);
 
 			// each texture once, in the slots from kModelTextureFirstSlot. the previous model's slots go back to black.
-			std::vector<std::pair<uuids::uuid, uuids::uuid>> textureUuids;
+			std::vector<std::pair<std::shared_ptr<Image>, std::shared_ptr<ImageView>>> modelTextures;
 			core::UnorderedMap<const Image*, uint32_t> textureSlots;
 			auto slotOf = [&](const Texture& texture) -> std::optional<uint32_t>
 			{
@@ -1971,18 +1970,16 @@ struct Scene::Impl
 				if (auto slotIt = textureSlots.find(image.get()); slotIt != textureSlots.end())
 					return slotIt->second;
 
-				ENSUREF(textureUuids.size() < kModelTextureMaxCount, "more than {} textures in a model", kModelTextureMaxCount);
+				ENSUREF(modelTextures.size() < kModelTextureMaxCount, "more than {} textures in a model", kModelTextureMaxCount);
 
-				auto slot = static_cast<uint32_t>(kModelTextureFirstSlot + textureUuids.size());
+				auto slot = static_cast<uint32_t>(kModelTextureFirstSlot + modelTextures.size());
 				pipeline.SetDescriptorData(
 					"gTextures",
 					ImageBinding{.sampler = {}, .imageView = *view, .layout = image->GetDesc().layout},
 					DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					slot);
 
-				device.AddResource(image);
-				device.AddResource(view);
-				textureUuids.emplace_back(image->GetUuid(), view->GetUuid());
+				modelTextures.emplace_back(image, view);
 				textureSlots.emplace(image.get(), slot);
 
 				return slot;
@@ -2235,7 +2232,7 @@ struct Scene::Impl
 			// the model's samplers in their slots, and the previous model's other slots back to the default sampler
 			auto samplers = std::make_shared<SamplerVector>(
 				SamplerVectorCreateDesc{device.CreateDeviceObjectCreateDesc("Model Samplers"), std::vector(samplerDescs)});
-			const auto& defaultSampler = (*device.GetResource<SamplerVector>(mySamplersUuid))[0];
+			const auto& defaultSampler = (*mySamplers)[0];
 			for (size_t slotIt = 0; slotIt < kModelSamplerSlots.size(); slotIt++)
 				if (slotIt < samplerDescs.size() || slotIt < myModelSamplerCount)
 					pipeline.SetDescriptorData(
@@ -2243,26 +2240,25 @@ struct Scene::Impl
 						ImageBinding{.sampler = slotIt < samplerDescs.size() ? (*samplers)[slotIt] : defaultSampler},
 						DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
 						kModelSamplerSlots[slotIt]);
-			RetireAfterGraphicsWork(graphics, device.ReplaceResource(myModelSamplersUuid, samplers));
-			myModelSamplersUuid = samplers->GetUuid();
+			RetireAfterGraphicsWork(graphics, std::exchange(myModelSamplers, std::move(samplers)));
 			myModelSamplerCount = samplerDescs.size();
 
 			UpdateTextureViews(rhi, graphics, 1, views);
 			myAnimatedTextureViews = std::move(animatedViews);
 
-			for (size_t slotIt = textureUuids.size(); slotIt < myModelTextureUuids.size(); slotIt++)
+			for (size_t slotIt = modelTextures.size(); slotIt < myModelTextures.size(); slotIt++)
 				pipeline.SetDescriptorData(
 					"gTextures",
 					ImageBinding{.sampler = {}, .imageView = blackView, .layout = ImageLayout::kShaderReadOnly},
 					DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					kModelTextureFirstSlot + slotIt);
 
-			for (const auto& [imageUuid, viewUuid] : myModelTextureUuids)
-			{
-				RetireAfterGraphicsWork(graphics, device.ReplaceResource(viewUuid, nullptr));
-				RetireAfterGraphicsWork(graphics, device.ReplaceResource(imageUuid, nullptr));
-			}
-			myModelTextureUuids = std::move(textureUuids);
+			// the previous model's textures retired together, once the gpu is done with them
+			if (!myModelTextures.empty())
+				RetireAfterGraphicsWork(
+					graphics, std::make_shared<decltype(myModelTextures)>(std::exchange(myModelTextures, std::move(modelTextures))));
+			else
+				myModelTextures = std::move(modelTextures);
 
 			GrowMaterials(rhi, graphics, 1 + materials.size());
 			UpdateMaterials(rhi, graphics, 1, materials);
@@ -2279,7 +2275,7 @@ struct Scene::Impl
 				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
 				"gIndexBuffer", BufferBinding{.buffer = model->GetIndexBuffer(), .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-			const auto& defaultBvh = *device.GetResource<Buffer>(myDefaultBvhUuid);
+			const auto& defaultBvh = *myDefaultBvh;
 			pipeline.SetDescriptorData(
 				"gBvhNodes",
 				BufferBinding{.buffer = model->GetBvhNodeBuffer() != nullptr ? *model->GetBvhNodeBuffer() : defaultBvh, .offset = 0},
@@ -2299,14 +2295,14 @@ struct Scene::Impl
 			pipeline.SetDescriptorData(
 				"gSkinVertices",
 				BufferBinding{
-					.buffer = model->GetSkinBuffer() != nullptr ? *model->GetSkinBuffer() : *device.GetResource<Buffer>(myDefaultSkinVerticesUuid),
+					.buffer = model->GetSkinBuffer() != nullptr ? *model->GetSkinBuffer() : *myDefaultSkinVertices,
 					.offset = 0,},
 				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
 				"gMorphDeltas",
 				BufferBinding{
 					.buffer = model->GetMorphDeltaBuffer() != nullptr ? *model->GetMorphDeltaBuffer()
-																	  : *device.GetResource<Buffer>(myDefaultMorphDeltasUuid),
+																	  : *myDefaultMorphDeltas,
 					.offset = 0,},
 				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
@@ -2320,7 +2316,7 @@ struct Scene::Impl
 					"gJointMatrices",
 					BufferBinding{
 						.buffer = model->GetJointBuffer(frameIt) != nullptr ? *model->GetJointBuffer(frameIt)
-																			: *device.GetResource<Buffer>(myDefaultJointsUuid),
+																			: *myDefaultJoints,
 						.offset = 0,},
 					DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
@@ -2328,7 +2324,7 @@ struct Scene::Impl
 					"gMorphWeights",
 					BufferBinding{
 						.buffer = model->GetMorphWeightBuffer(frameIt) != nullptr ? *model->GetMorphWeightBuffer(frameIt)
-																				  : *device.GetResource<Buffer>(myDefaultMorphWeightsUuid),
+																				  : *myDefaultMorphWeights,
 						.offset = 0,},
 					DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
@@ -2337,7 +2333,7 @@ struct Scene::Impl
 						 std::pair{"gBvhMovingTriangles", model->GetMovingBvhTriangleBuffer(frameIt)}})
 					pipeline.SetDescriptorData(
 						binding,
-						BufferBinding{.buffer = buffer != nullptr ? *buffer : *device.GetResource<Buffer>(myDefaultBvhUuid), .offset = 0},
+						BufferBinding{.buffer = buffer != nullptr ? *buffer : *myDefaultBvh, .offset = 0},
 						DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 						frameIt);
 			}
@@ -2461,10 +2457,8 @@ struct Scene::Impl
 			myDefaultMaterial = material;
 			UpdateMaterials(rhi, graphics, 0, std::span(&material, 1));
 
-			RetireAfterGraphicsWork(graphics, device.ReplaceResource(myLoadedImageUuid, image));
-			RetireAfterGraphicsWork(graphics, device.ReplaceResource(myLoadedImageViewUuid, imageView));
-			myLoadedImageUuid = image->GetUuid();
-			myLoadedImageViewUuid = imageView->GetUuid();
+			RetireAfterGraphicsWork(graphics, std::exchange(myLoadedImage, image));
+			RetireAfterGraphicsWork(graphics, std::exchange(myLoadedImageView, imageView));
 		});
 	}
 
@@ -2706,7 +2700,7 @@ struct Scene::Impl
 				auto& pipeline = myPipeline;
 				const auto& [image, view, upload, normalYUp] = environment->texture;
 				const auto& [sheenImage, sheenView, sheenUpload, sheenNormalYUp] = environment->sheenTexture;
-				auto& environmentBuffer = *device.GetResource<Buffer>(myEnvironmentUuid);
+				auto& environmentBuffer = *myEnvironment;
 
 				EnvironmentData data{
 					.textureId = SHADER_TYPES_ENVIRONMENT_TEXTURE,
@@ -2742,14 +2736,10 @@ struct Scene::Impl
 					DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE);
 
-				RetireAfterGraphicsWork(graphics, device.ReplaceResource(myEnvironmentImageUuid, image));
-				RetireAfterGraphicsWork(graphics, device.ReplaceResource(myEnvironmentViewUuid, view));
-				RetireAfterGraphicsWork(graphics, device.ReplaceResource(myEnvironmentSheenImageUuid, sheenImage));
-				RetireAfterGraphicsWork(graphics, device.ReplaceResource(myEnvironmentSheenViewUuid, sheenView));
-				myEnvironmentImageUuid = image->GetUuid();
-				myEnvironmentViewUuid = view->GetUuid();
-				myEnvironmentSheenImageUuid = sheenImage->GetUuid();
-				myEnvironmentSheenViewUuid = sheenView->GetUuid();
+				RetireAfterGraphicsWork(graphics, std::exchange(myEnvironmentImage, image));
+				RetireAfterGraphicsWork(graphics, std::exchange(myEnvironmentView, view));
+				RetireAfterGraphicsWork(graphics, std::exchange(myEnvironmentSheenImage, sheenImage));
+				RetireAfterGraphicsWork(graphics, std::exchange(myEnvironmentSheenView, sheenView));
 				myEnvironmentLights = environment->sky ? SkyLights(sky) : environment->dominantLights;
 				myEnvironmentName.Write().Get() = std::move(name);
 				myEnvironmentPath.Write().Get() = std::move(path);
@@ -2851,7 +2841,7 @@ struct Scene::Impl
 		pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kCompute);
 		pipeline.SetDescriptorData(
 			"gExposureHistogram",
-			BufferBinding{.buffer = *device.GetResource<Buffer>(myExposureHistogramUuid), .offset = 0},
+			BufferBinding{.buffer = *myExposureHistogram, .offset = 0},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		// every output slot: past the image count (fewer images than before) the first image's, never read, rather than
 		// the views of a swapchain since destroyed, which the whole set's next update handed the driver (validation's
@@ -2886,7 +2876,7 @@ struct Scene::Impl
 		constexpr uint32_t kBlackTextureWidth = 4;
 		constexpr uint32_t kBlackTextureHeight = 4;
 
-		auto blackTexture = device.CreateResource<Image>(
+		auto blackTexture = std::make_shared<Image>(
 			ImageCreateDesc{
 				device.CreateDeviceObjectCreateDesc("Black Texture"),
 				{.width = kBlackTextureWidth, .height = kBlackTextureHeight},
@@ -2897,14 +2887,14 @@ struct Scene::Impl
 				ImageAspect::kColor,
 				ImageLayout::kUndefined
 			});
-		auto blackTextureView = device.CreateResource<ImageView>(
+		auto blackTextureView = std::make_shared<ImageView>(
 			ImageViewCreateDesc{
 				device.CreateDeviceObjectCreateDesc("Black Texture View"),
 				*blackTexture,
 				blackTexture->GetDesc().format,
 				ImageAspect::kColor});
-		myBlackTextureUuid = blackTexture->GetUuid();
-		myBlackTextureViewUuid = blackTextureView->GetUuid();
+		myBlackTexture = blackTexture;
+		myBlackTextureView = blackTextureView;
 
 		constexpr float kDefaultSamplerMaxAnisotropy = 16.0F;
 		// the default, and the clamping one (SHADER_TYPES_CLAMP_SAMPLER)
@@ -2912,11 +2902,11 @@ struct Scene::Impl
 			SamplerDesc{.maxAnisotropy = kDefaultSamplerMaxAnisotropy},
 			SamplerDesc{
 				.addressModeU = AddressMode::kClampToEdge, .addressModeV = AddressMode::kClampToEdge, .addressModeW = AddressMode::kClampToEdge}};
-		auto samplers = device.CreateResource<SamplerVector>(
+		auto samplers = std::make_shared<SamplerVector>(
 			SamplerVectorCreateDesc{
 				device.CreateDeviceObjectCreateDesc("Samplers"),
 				std::move(samplerDescs)});
-		mySamplersUuid = samplers->GetUuid();
+		mySamplers = samplers;
 
 		// initialize stuff on graphics queue
 		static_assert(kDefaultSamplerId < SHADER_TYPES_GLOBAL_SAMPLER_COUNT);
@@ -2934,7 +2924,7 @@ struct Scene::Impl
 			std::vector<MaterialData> materialData(SHADER_TYPES_MATERIAL_COUNT, DefaultMaterialData());
 
 			core::TaskCreateInfo<void> materialTransfersDone;
-			auto materials = device.CreateResource<Buffer>(
+			auto materials = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("Materials"),
 					SHADER_TYPES_MATERIAL_COUNT * sizeof(MaterialData),
@@ -2943,13 +2933,13 @@ struct Scene::Impl
 				materialData.data(),
 				cmd,
 				materialTransfersDone);
-			myMaterialsUuid = materials->GetUuid();
+			myMaterials = materials;
 			timelineCallbacks.emplace_back(materialTransfersDone.handle);
 
 			// filled in by InstallModel and InstallImage
 			std::vector<TextureView> textureViewData(SHADER_TYPES_TEXTURE_VIEW_COUNT);
 			core::TaskCreateInfo<void> textureViewTransfersDone;
-			auto textureViews = device.CreateResource<Buffer>(
+			auto textureViews = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("TextureViews"),
 					SHADER_TYPES_TEXTURE_VIEW_COUNT * sizeof(TextureView),
@@ -2958,7 +2948,7 @@ struct Scene::Impl
 				textureViewData.data(),
 				cmd,
 				textureViewTransfersDone);
-			myTextureViewsUuid = textureViews->GetUuid();
+			myTextureViews = textureViews;
 			timelineCallbacks.emplace_back(textureViewTransfersDone.handle);
 
 			// bound until a model is installed, which binds its own instance buffer (see Model::GetInstanceBuffer)
@@ -2969,7 +2959,7 @@ struct Scene::Impl
 			std::copy_n(&kIdentityMatrix[0][0], kMatrix4x4ElementCount, &modelInstances[0].inverseTransposeModelTransform[0][0]);
 
 			core::TaskCreateInfo<void> modelTransfersDone;
-			auto modelInstancesBuffer = device.CreateResource<Buffer>(
+			auto modelInstancesBuffer = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("ModelInstances"),
 					modelInstances.size() * sizeof(ModelInstance),
@@ -2979,13 +2969,13 @@ struct Scene::Impl
 				modelInstances.data(),
 				cmd,
 				modelTransfersDone);
-			myModelInstancesUuid = modelInstancesBuffer->GetUuid();
+			myModelInstances = modelInstancesBuffer;
 			timelineCallbacks.emplace_back(modelTransfersDone.handle);
 
 			// written by SyncLights
 			std::vector<LightData> lightData(SHADER_TYPES_LIGHT_COUNT);
 			core::TaskCreateInfo<void> lightTransfersDone;
-			auto lights = device.CreateResource<Buffer>(
+			auto lights = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("Lights"),
 					lightData.size() * sizeof(LightData),
@@ -2994,7 +2984,7 @@ struct Scene::Impl
 				lightData.data(),
 				cmd,
 				lightTransfersDone);
-			myLightsUuid = lights->GetUuid();
+			myLights = lights;
 			timelineCallbacks.emplace_back(lightTransfersDone.handle);
 
 			// dark (and sampling the black texture) until an environment is installed (see InstallEnvironment)
@@ -3002,7 +2992,7 @@ struct Scene::Impl
 				EnvironmentData{
 					.textureId = SHADER_TYPES_ENVIRONMENT_TEXTURE, .samplerId = kDefaultSamplerId, .levelCount = 1.0F, .sheenLevelCount = 1.0F}};
 			core::TaskCreateInfo<void> environmentTransfersDone;
-			auto environmentBuffer = device.CreateResource<Buffer>(
+			auto environmentBuffer = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("Environment"),
 					sizeof(environmentData),
@@ -3011,13 +3001,13 @@ struct Scene::Impl
 				environmentData.data(),
 				cmd,
 				environmentTransfersDone);
-			myEnvironmentUuid = environmentBuffer->GetUuid();
+			myEnvironment = environmentBuffer;
 			timelineCallbacks.emplace_back(environmentTransfersDone.handle);
 
 			// counted into by ComputeMain, read by UpdateAutoExposure
 			std::vector<uint32_t> histograms(static_cast<size_t>(SHADER_TYPES_FRAME_COUNT) * SHADER_TYPES_FRAME_HISTOGRAM_BINS);
 			core::TaskCreateInfo<void> histogramTransfersDone;
-			auto histogramBuffer = device.CreateResource<Buffer>(
+			auto histogramBuffer = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("Exposure Histogram"),
 					histograms.size() * sizeof(uint32_t),
@@ -3026,12 +3016,12 @@ struct Scene::Impl
 				histograms.data(),
 				cmd,
 				histogramTransfersDone);
-			myExposureHistogramUuid = histogramBuffer->GetUuid();
+			myExposureHistogram = histogramBuffer;
 			timelineCallbacks.emplace_back(histogramTransfersDone.handle);
 
 			std::array<SkinVertex, 1> defaultSkinVertices{};
 			core::TaskCreateInfo<void> skinTransfersDone;
-			auto skinVertices = device.CreateResource<Buffer>(
+			auto skinVertices = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("DefaultSkinVertices"),
 					sizeof(defaultSkinVertices),
@@ -3040,12 +3030,12 @@ struct Scene::Impl
 				defaultSkinVertices.data(),
 				cmd,
 				skinTransfersDone);
-			myDefaultSkinVerticesUuid = skinVertices->GetUuid();
+			myDefaultSkinVertices = skinVertices;
 			timelineCallbacks.emplace_back(skinTransfersDone.handle);
 
 			std::array<glm::mat4, 1> defaultJoints{gfx::mesh::kIdentityTransform};
 			core::TaskCreateInfo<void> jointTransfersDone;
-			auto joints = device.CreateResource<Buffer>(
+			auto joints = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("DefaultJoints"),
 					sizeof(defaultJoints),
@@ -3054,12 +3044,12 @@ struct Scene::Impl
 				defaultJoints.data(),
 				cmd,
 				jointTransfersDone);
-			myDefaultJointsUuid = joints->GetUuid();
+			myDefaultJoints = joints;
 			timelineCallbacks.emplace_back(jointTransfersDone.handle);
 
 			std::array<MorphDelta, 1> defaultMorphDeltas{};
 			core::TaskCreateInfo<void> morphDeltaTransfersDone;
-			auto morphDeltas = device.CreateResource<Buffer>(
+			auto morphDeltas = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("DefaultMorphDeltas"),
 					sizeof(defaultMorphDeltas),
@@ -3068,13 +3058,13 @@ struct Scene::Impl
 				defaultMorphDeltas.data(),
 				cmd,
 				morphDeltaTransfersDone);
-			myDefaultMorphDeltasUuid = morphDeltas->GetUuid();
+			myDefaultMorphDeltas = morphDeltas;
 			timelineCallbacks.emplace_back(morphDeltaTransfersDone.handle);
 
 			std::array<glm::vec4, BVH_NODE_FLOAT4_COUNT> defaultBvh{};
 			static_assert(sizeof(EmitterTriangle) <= sizeof(defaultBvh) && sizeof(EmitterNode) <= sizeof(defaultBvh)); // bound as gEmitters and gEmitterTree too
 			core::TaskCreateInfo<void> bvhTransfersDone;
-			auto bvh = device.CreateResource<Buffer>(
+			auto bvh = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("DefaultBvh"),
 					sizeof(defaultBvh),
@@ -3083,12 +3073,12 @@ struct Scene::Impl
 				defaultBvh.data(),
 				cmd,
 				bvhTransfersDone);
-			myDefaultBvhUuid = bvh->GetUuid();
+			myDefaultBvh = bvh;
 			timelineCallbacks.emplace_back(bvhTransfersDone.handle);
 
 			std::array<float, 1> defaultMorphWeights{};
 			core::TaskCreateInfo<void> morphWeightTransfersDone;
-			auto morphWeights = device.CreateResource<Buffer>(
+			auto morphWeights = std::make_shared<Buffer>(
 				BufferCreateDesc{
 					device.CreateDeviceObjectCreateDesc("DefaultMorphWeights"),
 					sizeof(defaultMorphWeights),
@@ -3097,7 +3087,7 @@ struct Scene::Impl
 				defaultMorphWeights.data(),
 				cmd,
 				morphWeightTransfersDone);
-			myDefaultMorphWeightsUuid = morphWeights->GetUuid();
+			myDefaultMorphWeights = morphWeights;
 			timelineCallbacks.emplace_back(morphWeightTransfersDone.handle);
 
 			// the shaders' variant, as the settings choose it (see InternalFollowRayQueries for a change), and the
@@ -3903,37 +3893,37 @@ struct Scene::Impl
 		{
 			pipeline.SetDescriptorData(
 				"gModelInstances",
-				BufferBinding{.buffer = *device.GetResource<Buffer>(myModelInstancesUuid), .offset = 0},
+				BufferBinding{.buffer = *myModelInstances, .offset = 0},
 				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
 				"gJointMatrices",
-				BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultJointsUuid), .offset = 0},
+				BufferBinding{.buffer = *myDefaultJoints, .offset = 0},
 				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
 				"gMorphWeights",
-				BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultMorphWeightsUuid), .offset = 0},
+				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
 				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
 				pipeline.SetDescriptorData(
 					binding,
-					BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultBvhUuid), .offset = 0},
+					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
 					DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 		}
 		pipeline.SetDescriptorData(
 			"gSkinVertices",
-			BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultSkinVerticesUuid), .offset = 0},
+			BufferBinding{.buffer = *myDefaultSkinVertices, .offset = 0},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		pipeline.SetDescriptorData(
 			"gMorphDeltas",
-			BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultMorphDeltasUuid), .offset = 0},
+			BufferBinding{.buffer = *myDefaultMorphDeltas, .offset = 0},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree"})
 			pipeline.SetDescriptorData(
-				binding, BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultBvhUuid), .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 
 		for (uint8_t i = 0; i < SHADER_TYPES_FRAME_COUNT; i++)
 		{
@@ -3972,12 +3962,12 @@ struct Scene::Impl
 
 		pipeline.SetDescriptorData(
 			"gMaterialData",
-			BufferBinding{.buffer = *device.GetResource<Buffer>(myMaterialsUuid), .offset = 0},
+			BufferBinding{.buffer = *myMaterials, .offset = 0},
 			DESCRIPTOR_SET_CATEGORY_MATERIAL);
 
 		pipeline.SetDescriptorData(
 			"gLights",
-			BufferBinding{.buffer = *device.GetResource<Buffer>(myLightsUuid), .offset = 0},
+			BufferBinding{.buffer = *myLights, .offset = 0},
 			DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		if (myDefaultAccelerationStructures)
 			BindAccelerationStructures(*myDefaultAccelerationStructures);
@@ -3992,68 +3982,68 @@ struct Scene::Impl
 
 		pipeline.SetDescriptorData(
 			"gEnvironment",
-			BufferBinding{.buffer = *device.GetResource<Buffer>(myEnvironmentUuid), .offset = 0},
+			BufferBinding{.buffer = *myEnvironment, .offset = 0},
 			DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		pipeline.SetDescriptorData(
 			"gTextures",
-			ImageBinding{.sampler = {}, .imageView = *device.GetResource<ImageView>(myBlackTextureViewUuid), .layout = ImageLayout::kShaderReadOnly},
+			ImageBinding{.sampler = {}, .imageView = *myBlackTextureView, .layout = ImageLayout::kShaderReadOnly},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_TEXTURE);
 		pipeline.SetDescriptorData(
 			"gTextures",
-			ImageBinding{.sampler = {}, .imageView = *device.GetResource<ImageView>(myBlackTextureViewUuid), .layout = ImageLayout::kShaderReadOnly},
+			ImageBinding{.sampler = {}, .imageView = *myBlackTextureView, .layout = ImageLayout::kShaderReadOnly},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE);
 
 		pipeline.SetDescriptorData(
 			"gTextureViews",
-			BufferBinding{.buffer = *device.GetResource<Buffer>(myTextureViewsUuid), .offset = 0},
+			BufferBinding{.buffer = *myTextureViews, .offset = 0},
 			DESCRIPTOR_SET_CATEGORY_MATERIAL);
 
 		for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 		{
 			pipeline.SetDescriptorData(
 				"gModelInstances",
-				BufferBinding{.buffer = *device.GetResource<Buffer>(myModelInstancesUuid), .offset = 0},
+				BufferBinding{.buffer = *myModelInstances, .offset = 0},
 				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
 				"gJointMatrices",
-				BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultJointsUuid), .offset = 0},
+				BufferBinding{.buffer = *myDefaultJoints, .offset = 0},
 				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
 				"gMorphWeights",
-				BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultMorphWeightsUuid), .offset = 0},
+				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
 				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
 				pipeline.SetDescriptorData(
 					binding,
-					BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultBvhUuid), .offset = 0},
+					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
 					DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 		}
 		pipeline.SetDescriptorData(
 			"gSkinVertices",
-			BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultSkinVerticesUuid), .offset = 0},
+			BufferBinding{.buffer = *myDefaultSkinVertices, .offset = 0},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		pipeline.SetDescriptorData(
 			"gMorphDeltas",
-			BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultMorphDeltasUuid), .offset = 0},
+			BufferBinding{.buffer = *myDefaultMorphDeltas, .offset = 0},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree"})
 			pipeline.SetDescriptorData(
-				binding, BufferBinding{.buffer = *device.GetResource<Buffer>(myDefaultBvhUuid), .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 
 		pipeline.SetDescriptorData(
 			"gSamplers",
-			ImageBinding{.sampler = (*device.GetResource<SamplerVector>(mySamplersUuid))[0]},
+			ImageBinding{.sampler = (*mySamplers)[0]},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
 			kDefaultSamplerId);
 		pipeline.SetDescriptorData(
 			"gSamplers",
-			ImageBinding{.sampler = (*device.GetResource<SamplerVector>(mySamplersUuid))[1]},
+			ImageBinding{.sampler = (*mySamplers)[1]},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
 			SHADER_TYPES_CLAMP_SAMPLER);
 
@@ -4262,7 +4252,7 @@ struct Scene::Impl
 				.sceneBounds = myModel ? myModel->GetDesc().bounds : Bounds3f{},
 				.casterBounds = myModel ? myModel->GetFramedBounds() : Bounds3f{},
 				.lookDistances = lookDistances,
-				.exposureHistogram = &*device.GetResource<Buffer>(myExposureHistogramUuid),
+				.exposureHistogram = &*myExposureHistogram,
 				.graphicsQueue = target.graphicsQueue,
 				.graphicsTimeline = target.graphicsTimeline,
 				.prepareUi = target.prepareUi,

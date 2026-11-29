@@ -50,7 +50,7 @@ A moved-from object holds the default-constructed state, so destructors must gua
 ## rhi object identity and tracking
 
 - `ObjectCreateDesc::uuid` identifies a live object; `name` is for debugging. Build descs with the `Create*ObjectCreateDesc(name)` helpers. Validation builds `ENSUREF` that the uuid is non-nil and not held by another live object (`gLiveObjectUuids`), so copying a live object's desc traps.
-- `Device`'s resources are keyed by uuid: `CreateResource<T>(desc, ...)`, `GetResource`, `ReplaceResource(previousUuid, resource)` (the caller keeps the new uuid).
+- `Device` owns no objects but its queues and pipeline: whoever makes an object holds it (the scene its buffers, images and samplers as typed members), and the device outlives them all.
 - Every Vulkan object is tracked in validation builds by type and handle (the Statistics window shows them, `GetObjectCounts`). Call `Track(device, type, handle, name)` right after creating a handle and `Untrack(type, handle)` right before destroying it; untracking an untracked handle traps. Handles must be non-null and names non-empty (`GetDebugName(desc)`). Instance level objects use `TrackInstance`.
 - Buffers, images, views, framebuffers and render passes are tracked by the `Create*` helpers in `rhi/vulkan/utils.h`: destroy them with the matching `Destroy*` helpers, not `vmaDestroy*`/`vkDestroy*`.
 
@@ -85,7 +85,7 @@ When a device has no dedicated compute or transfer family (for example KosmicKri
 - A layout whose bindings change at every dispatch can hand its sets over (`Pipeline::TakeDescriptorSets(set)`), destroyed once the gpu is done with the commands that bound them. They are freed in a timeline callback on an executor thread while the draw thread allocates from the same pool, so every allocation, free and reset holds `Pipeline::myDescriptorPoolMutex` (Vulkan requires external synchronization).
 - The environment filter's set is pushed instead (`Pipeline::CreateLayout`'s `pushDescriptorSets`): its layout has `VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT` and no partially bound bindings (a push layout allows no binding flags), every binding must be set before the first kernel, and at most 32 push descriptors are allowed. Other layouts hold larger arrays and cannot be pushed.
 - A handle equal to the one set is not necessarily the same object: drivers reuse destroyed handles, so objects destroyed and remade with the gpu idle can come back unchanged-looking and leave a set holding destroyed descriptors. `Scene::CreateOutputDependentObjects` therefore calls `Pipeline::InvalidateDescriptorSets` after setting them.
-- Loaded resources install on the draw thread via `rhi.drawCalls`, are stored with `Device::ReplaceResource`, and the previous one is freed via `RetireAfterGraphicsWork` once in-flight work is done.
+- Loaded resources install on the draw thread via `rhi.drawCalls`, take the place of the scene's members (`std::exchange`), and the previous one is freed via `RetireAfterGraphicsWork` once in-flight work is done.
 
 ## Pipelines own their layouts, by name
 

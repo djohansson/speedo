@@ -281,7 +281,6 @@ void Device<kMetal>::Swap(Device& other) noexcept
 	std::swap(myQueueFamilyDescs, other.myQueueFamilyDescs);
 	std::swap(myQueues, other.myQueues);
 	std::swap(myPipeline, other.myPipeline);
-	std::swap(myResources, other.myResources);
 }
 
 template <>
@@ -305,7 +304,6 @@ Device<kMetal>::~Device()
 	if (!IsValid())
 		return;
 
-	myResources.clear();
 	myPipeline = Pipeline<kMetal>{};
 	myQueues.clear();
 	metal::UnregisterDevice(myDevice);

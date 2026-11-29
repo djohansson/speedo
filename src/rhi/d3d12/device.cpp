@@ -205,7 +205,6 @@ void Device<kD3D12>::Swap(Device& other) noexcept
 	std::swap(myQueueFamilyDescs, other.myQueueFamilyDescs);
 	std::swap(myQueues, other.myQueues);
 	std::swap(myPipeline, other.myPipeline);
-	std::swap(myResources, other.myResources);
 }
 
 template <>
@@ -229,7 +228,6 @@ Device<kD3D12>::~Device()
 	if (!IsValid())
 		return;
 
-	myResources.clear();
 	myPipeline = Pipeline<kD3D12>{};
 	myQueues.clear();
 	auto* allocator = myAllocator;
