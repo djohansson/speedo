@@ -1516,6 +1516,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"GI",
 		[this](FrameGraph::PassBuilder& builder)
 		{
+			// on the compute queue where the device runs one apart: its work overlaps the graphics queue's passes up to the
+			// first that uses what it wrote (docs/backends-plan.md, "Async compute": the classroom and Sponza a frame 0.6 ms
+			// shorter on Metal; the chains after it on the compute queue as well gave less)
+			builder.AsyncCompute();
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiRadiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));

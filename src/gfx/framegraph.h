@@ -136,6 +136,10 @@ public:
 		void Contents(rhi::SubpassContents contents);
 		// keeps the pass even if nothing in the graph reads what it writes (writes to imported resources do that already)
 		void SideEffects();
+		// runs the pass on the compute queue where the frame has one apart (see Execute): a compute pass (no attachments, no
+		// graphics stages) whose work overlaps the graphics passes declared after it, up to the first that uses its output.
+		// the default set, which SPEEDO_ASYNC_COMPUTE replaces where set (see framegraph::Async)
+		void AsyncCompute();
 
 	private:
 		friend class FrameGraph;
@@ -304,9 +308,10 @@ namespace framegraph
 // "GI Light", "GI Flags", "GI Trace", "GI Probe Update", "GI Cache Release", "GI Resolve", "GI Cache Filter"), to measure
 // each by the frame's time without it
 [[nodiscard]] bool Skipped(std::string_view name);
-// whether SPEEDO_ASYNC_COMPUTE names a pass, which then runs on the compute queue where the frame has one apart (a
-// compute pass: no attachments, no graphics stages), to measure which overlap the graphics queue's work
-[[nodiscard]] bool Async(std::string_view name);
+// whether a pass runs on the compute queue where the frame has one apart (a compute pass: no attachments, no graphics
+// stages): as its builder asked (PassBuilder::AsyncCompute), unless SPEEDO_ASYNC_COMPUTE is set, which names the passes
+// that do (none if empty), to measure which overlap the graphics queue's work
+[[nodiscard]] bool Async(std::string_view name, bool asked);
 
 } // namespace framegraph
 

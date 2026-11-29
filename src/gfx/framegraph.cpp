@@ -114,6 +114,11 @@ void FrameGraph::PassBuilder::SideEffects()
 	myGraph.myPasses[myPass].sideEffects = true;
 }
 
+void FrameGraph::PassBuilder::AsyncCompute()
+{
+	myGraph.myPasses[myPass].async = true;
+}
+
 FrameGraph::~FrameGraph()
 {
 	// what is placed in the blocks goes before them
@@ -175,21 +180,21 @@ FrameGraph::PassId FrameGraph::AddPass(std::string name, core::std_extra::functi
 	pass.execute = std::move(execute);
 	PassBuilder builder(*this, static_cast<uint32_t>(myPasses.size() - 1));
 	setup(builder);
-	// a pass asked for the compute queue is a compute pass
+	// a pass on the compute queue is a compute pass
 	auto& added = myPasses.back();
-	if (framegraph::Async(added.name))
+	added.async = framegraph::Async(added.name, added.async);
+	if (added.async)
 	{
 		constexpr auto kGraphicsStages = PipelineStage::kVertexShader | PipelineStage::kFragmentShader |
 										 PipelineStage::kColorAttachmentOutput | PipelineStage::kAllGraphics |
 										 PipelineStage::kEarlyFragmentTests | PipelineStage::kLateFragmentTests;
-		ENSUREF(added.attachments.empty(), "{} has attachments: it can't run on the compute queue (SPEEDO_ASYNC_COMPUTE)", added.name);
+		ENSUREF(added.attachments.empty(), "{} has attachments: it can't run on the compute queue (PassBuilder::AsyncCompute, SPEEDO_ASYNC_COMPUTE)", added.name);
 		for (const auto& [index, use] : added.uses)
 			ENSUREF(
 				!Any(use.stages & kGraphicsStages),
-				"{} uses {} in graphics stages: it can't run on the compute queue (SPEEDO_ASYNC_COMPUTE)",
+				"{} uses {} in graphics stages: it can't run on the compute queue (PassBuilder::AsyncCompute, SPEEDO_ASYNC_COMPUTE)",
 				added.name,
 				myResources[index].name);
-		added.async = true;
 	}
 	return {static_cast<uint32_t>(myPasses.size() - 1)};
 }
@@ -705,10 +710,11 @@ bool Skipped(std::string_view name)
 	return std::ranges::contains(kSkipped, name);
 }
 
-bool Async(std::string_view name)
+bool Async(std::string_view name, bool asked)
 {
+	static const bool kSet = std::getenv("SPEEDO_ASYNC_COMPUTE") != nullptr;
 	static const auto kAsync = NamedPasses("SPEEDO_ASYNC_COMPUTE");
-	return std::ranges::contains(kAsync, name);
+	return kSet ? std::ranges::contains(kAsync, name) : asked;
 }
 
 } // namespace framegraph
