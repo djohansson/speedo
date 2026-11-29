@@ -61,10 +61,16 @@ ShaderModule<kMetal>::ShaderModule(CreateDescType&& desc)
 			// functions cost the M4 Pro a third of a frame each and bring no two gpus nearer (docs/notes/core.md)
 			options->setMathMode(MTL::MathModeRelaxed);
 			options->setMathFloatingPointFunctions(MTL::MathFloatingPointFunctionsFast);
-			// on Metal's thread when it's done (the module waits for it before it's freed: see the destructor)
-			desc.device->newLibrary(
-				source,
-				options,
+			// by the device's Metal 4 compiler (metal::CompilerOf), on Metal's thread when it's done (the module waits for it
+			// before it's freed: see the destructor)
+			// (the compile's task autoreleased: a pool of its own)
+			NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+			auto* descriptor = MTL4::LibraryDescriptor::alloc()->init();
+			descriptor->setSource(source);
+			descriptor->setOptions(options);
+			descriptor->setName(NS::String::string(object->name.c_str(), NS::UTF8StringEncoding));
+			(void)metal::CompilerOf(desc.device)->newLibrary(
+				descriptor,
 				[object](MTL::Library* library, NS::Error* error)
 				{
 					if (library != nullptr)
@@ -77,8 +83,10 @@ ShaderModule<kMetal>::ShaderModule(CreateDescType&& desc)
 					object->done.store(true, std::memory_order_release);
 					object->done.notify_all();
 				});
+			descriptor->release();
 			options->release();
 			source->release();
+			pool->release();
 			return object;
 		}(),
 		EntryPoint{std::get<1>(desc.shader)})

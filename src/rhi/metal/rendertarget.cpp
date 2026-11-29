@@ -153,10 +153,13 @@ fragment float4 BlitFragment(
 }
 )";
 
-static MTL::Function* NewFunction(MTL::Library* library, const std::string& name)
+// a function of the clears' and blits' library as the Metal 4 compiler takes it (metal::CompilerOf; none of them has function
+// constants), released by the caller
+static MTL4::FunctionDescriptor* NewFunction(MTL::Library* library, const std::string& name)
 {
-	MTL::Function* function = library->newFunction(NS::String::string(name.c_str(), NS::UTF8StringEncoding));
-	ENSUREF(function != nullptr, "ClearRect's shaders have no function {}", name);
+	auto* function = MTL4::LibraryFunctionDescriptor::alloc()->init();
+	function->setLibrary(library);
+	function->setName(NS::String::string(name.c_str(), NS::UTF8StringEncoding));
 	return function;
 }
 
@@ -209,8 +212,13 @@ static void EnsureLibrary(metal::RenderTargetClearObject& clear, MTL::Device* de
 	auto* source = NS::String::alloc()->init(kClearSource, NS::UTF8StringEncoding);
 	auto* options = MTL::CompileOptions::alloc()->init();
 	options->setLanguageVersion(MTL::LanguageVersion3_2);
+	auto* descriptor = MTL4::LibraryDescriptor::alloc()->init();
+	descriptor->setSource(source);
+	descriptor->setOptions(options);
+	descriptor->setName(NS::String::string("RenderTargetClear", NS::UTF8StringEncoding));
 	NS::Error* error = nullptr;
-	clear.library = device->newLibrary(source, options, &error);
+	clear.library = metal::CompilerOf(device)->newLibrary(descriptor, &error);
+	descriptor->release();
 	options->release();
 	source->release();
 	ENSUREF(
@@ -232,14 +240,14 @@ static MTL::RenderPipelineState* BlitPipeline(metal::RenderTargetClearObject& cl
 		return clear.blitPipelines[index];
 	EnsureLibrary(clear, device);
 
-	auto* descriptor = MTL::RenderPipelineDescriptor::alloc()->init();
-	MTL::Function* vertex = NewFunction(clear.library, "BlitVertex");
-	MTL::Function* fragment = NewFunction(clear.library, "BlitFragment");
-	descriptor->setVertexFunction(vertex);
-	descriptor->setFragmentFunction(fragment);
+	auto* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+	auto* vertex = NewFunction(clear.library, "BlitVertex");
+	auto* fragment = NewFunction(clear.library, "BlitFragment");
+	descriptor->setVertexFunctionDescriptor(vertex);
+	descriptor->setFragmentFunctionDescriptor(fragment);
 	descriptor->colorAttachments()->object(0)->setPixelFormat(metal::ToMetal(format));
 	NS::Error* error = nullptr;
-	clear.blitPipelines[index] = device->newRenderPipelineState(descriptor, &error);
+	clear.blitPipelines[index] = metal::CompilerOf(device)->newRenderPipelineState(descriptor, nullptr, &error);
 	descriptor->release();
 	vertex->release();
 	fragment->release();
@@ -261,10 +269,10 @@ static MTL::RenderPipelineState* ClearPipeline(
 		return clear.pipelines[index];
 	EnsureLibrary(clear, device);
 
-	auto* descriptor = MTL::RenderPipelineDescriptor::alloc()->init();
-	MTL::Function* vertex = NewFunction(clear.library, "ClearVertex");
-	MTL::Function* fragment = nullptr;
-	descriptor->setVertexFunction(vertex);
+	auto* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+	auto* vertex = NewFunction(clear.library, "ClearVertex");
+	MTL4::FunctionDescriptor* fragment = nullptr;
+	descriptor->setVertexFunctionDescriptor(vertex);
 	NS::UInteger colorIt = 0;
 	for (uint32_t formatIt = 0; formatIt < formats.size(); formatIt++)
 	{
@@ -279,17 +287,13 @@ static MTL::RenderPipelineState* ClearPipeline(
 					clear.library,
 					std::format("ClearFragment{}{}", colorIt, format == Format::kR32G32Uint ? "Uint" : "Float"));
 			colorIt++;
-			continue;
 		}
-		if (HasDepthComponent(format))
-			descriptor->setDepthAttachmentPixelFormat(metal::ToMetal(format));
-		if (HasStencilComponent(format))
-			descriptor->setStencilAttachmentPixelFormat(metal::ToMetal(format));
+		// (a depth or stencil attachment's format the pass's alone: the Metal 4 compiler's descriptor takes none)
 	}
 	// a depth stencil attachment's clear draws no color: no fragment stage
-	descriptor->setFragmentFunction(fragment);
+	descriptor->setFragmentFunctionDescriptor(fragment);
 	NS::Error* error = nullptr;
-	clear.pipelines[index] = device->newRenderPipelineState(descriptor, &error);
+	clear.pipelines[index] = metal::CompilerOf(device)->newRenderPipelineState(descriptor, nullptr, &error);
 	descriptor->release();
 	vertex->release();
 	if (fragment != nullptr)

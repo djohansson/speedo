@@ -212,16 +212,28 @@ static_assert(sizeof(AccelerationStructureInstance) == 64 && sizeof(MTL::Indirec
 	auto* source = NS::String::alloc()->init(kInstanceSource, NS::UTF8StringEncoding);
 	auto* options = MTL::CompileOptions::alloc()->init();
 	options->setLanguageVersion(MTL::LanguageVersion3_2);
+	// by the device's Metal 4 compiler (metal::CompilerOf)
+	auto* libraryDescriptor = MTL4::LibraryDescriptor::alloc()->init();
+	libraryDescriptor->setSource(source);
+	libraryDescriptor->setOptions(options);
+	libraryDescriptor->setName(NS::String::string("ConvertInstances", NS::UTF8StringEncoding));
+	auto* compiler = metal::CompilerOf(allocator.device);
 	NS::Error* error = nullptr;
-	MTL::Library* library = allocator.device->newLibrary(source, options, &error);
+	MTL::Library* library = compiler->newLibrary(libraryDescriptor, &error);
+	libraryDescriptor->release();
 	options->release();
 	source->release();
 	ENSUREF(
 		library != nullptr,
 		"Failed to compile the acceleration structure instances' conversion: {}",
 		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
-	MTL::Function* function = library->newFunction(NS::String::string("ConvertInstances", NS::UTF8StringEncoding));
-	allocator.instancePipeline = allocator.device->newComputePipelineState(function, &error);
+	auto* function = MTL4::LibraryFunctionDescriptor::alloc()->init();
+	function->setLibrary(library);
+	function->setName(NS::String::string("ConvertInstances", NS::UTF8StringEncoding));
+	auto* pipelineDescriptor = MTL4::ComputePipelineDescriptor::alloc()->init();
+	pipelineDescriptor->setComputeFunctionDescriptor(function);
+	allocator.instancePipeline = compiler->newComputePipelineState(pipelineDescriptor, nullptr, &error);
+	pipelineDescriptor->release();
 	function->release();
 	library->release();
 	ENSUREF(

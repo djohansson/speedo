@@ -264,14 +264,20 @@ void RegisterQueueFence(MTL::CommandQueue* queue);
 void UnregisterQueueFence(MTL::CommandQueue* queue) noexcept;
 [[nodiscard]] MTL::Fence* QueueFence(MTL::CommandQueue* queue);
 
-// each device's residency set (every Device<kMetal>'s while it lives), on each of its queues (Queue's constructor):
+// each device's residency set and Metal 4 compiler (every Device<kMetal>'s while it lives: RegisterDevice)
+void RegisterDevice(MTL::Device* device);
+void UnregisterDevice(MTL::Device* device) noexcept;
+
+// the device's compiler, which makes every library and pipeline (Metal 4 step 3): asynchronously for a library (see
+// ShaderModuleObject), and for a pipeline where the executor's task making it waits
+[[nodiscard]] MTL4::Compiler* CompilerOf(MTL::Device* device);
+
+// the device's residency set, on each of its queues (Queue's constructor):
 // what the gpu reads and writes through the argument buffers resident by it, no per draw or dispatch useResource (Metal
 // 4 has none). standalone buffers and textures, heaps and acceleration structures join as they are made and leave as
 // they are released (MakeResident, EndResident: a resource placed in a heap is the heap's), and the set is committed
 // before a submit's command buffers when that changed it (CommitResidency, Queue::Submit). what a command binds
 // directly (a copy's staging buffer, an argument buffer, the drawable) Metal makes resident itself
-void RegisterResidency(MTL::Device* device);
-void UnregisterResidency(MTL::Device* device) noexcept;
 void MakeResident(MTL::Device* device, const MTL::Allocation* allocation);
 void EndResident(MTL::Device* device, const MTL::Allocation* allocation) noexcept;
 void CommitResidency(MTL::Device* device);

@@ -84,31 +84,32 @@ std::shared_ptr<const Pipeline<kMetal>::GraphicsSnapshot> Pipeline<kMetal>::Inte
 namespace pipeline
 {
 
-// an entry point's function, with the variant's specialization as function constant 0 where it isn't 0 (else the shader's
-// default, as Vulkan's backend has it), released by the caller
-static MTL::Function* NewFunction(const PipelineShaderStageCreateInfo<kMetal>& stage, uint32_t specialization)
+// an entry point's function as the Metal 4 compiler takes it (metal::CompilerOf), with the variant's specialization as
+// function constant 0 where it isn't 0 (else the shader's default, as Vulkan's backend has it), released by the caller.
+// specialized even without a value of its own: a function with function constants unspecialized fails validation
+// ("cannot be used to build a pipeline state")
+static MTL4::FunctionDescriptor* NewFunctionDescriptor(const PipelineShaderStageCreateInfo<kMetal>& stage, uint32_t specialization)
 {
+	auto* function = MTL4::LibraryFunctionDescriptor::alloc()->init();
+	function->setLibrary(stage.module->Library());
+	function->setName(NS::String::string(stage.name, NS::UTF8StringEncoding));
 	auto* constants = MTL::FunctionConstantValues::alloc()->init();
 	if (specialization != 0)
 		constants->setConstantValue(&specialization, MTL::DataTypeUInt, NS::UInteger{0});
-	NS::Error* error = nullptr;
-	MTL::Function* function =
-		stage.module->Library()->newFunction(NS::String::string(stage.name, NS::UTF8StringEncoding), constants, &error);
+	auto* specialized = MTL4::SpecializedFunctionDescriptor::alloc()->init();
+	specialized->setFunctionDescriptor(function);
+	specialized->setConstantValues(constants);
 	constants->release();
-	ENSUREF(
-		function != nullptr,
-		"Failed to make {}'s Metal function: {}",
-		stage.name,
-		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
-	return function;
+	function->release();
+	return specialized;
 }
 
 // a color attachment's blending for a blend mode (Vulkan's backend's factors); false where it writes depth (opaque)
-static bool SetBlend(MTL::RenderPipelineColorAttachmentDescriptor& attachment, BlendMode mode)
+static bool SetBlend(MTL4::RenderPipelineColorAttachmentDescriptor& attachment, BlendMode mode)
 {
 	auto factors = [&attachment](MTL::BlendFactor srcColor, MTL::BlendFactor dstColor, MTL::BlendFactor srcAlpha, MTL::BlendFactor dstAlpha)
 	{
-		attachment.setBlendingEnabled(true);
+		attachment.setBlendingState(MTL4::BlendStateEnabled);
 		attachment.setSourceRGBBlendFactor(srcColor);
 		attachment.setDestinationRGBBlendFactor(dstColor);
 		attachment.setRgbBlendOperation(MTL::BlendOperationAdd);
@@ -162,14 +163,17 @@ PipelineHandle<kMetal> Pipeline<kMetal>::InternalCreateGraphicsPipeline(
 	ENSUREF(fragment != nullptr || fragmentIt == 0, "{}: the layout has no fragment entry point {}", snapshot.name, variant.fragmentShader);
 
 	auto creationStart = std::chrono::steady_clock::now();
-	auto* descriptor = MTL::RenderPipelineDescriptor::alloc()->init();
-	auto* vertexFunction = pipeline::NewFunction(*vertex, variant.specialization);
-	descriptor->setVertexFunction(vertexFunction);
+	// by the device's Metal 4 compiler (metal::CompilerOf), whose descriptor takes no depth or stencil format: the
+	// render pass's are the pipeline's
+	NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+	auto* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+	auto* vertexFunction = pipeline::NewFunctionDescriptor(*vertex, variant.specialization);
+	descriptor->setVertexFunctionDescriptor(vertexFunction);
 	vertexFunction->release();
 	if (fragment != nullptr)
 	{
-		auto* fragmentFunction = pipeline::NewFunction(*fragment, variant.specialization);
-		descriptor->setFragmentFunction(fragmentFunction);
+		auto* fragmentFunction = pipeline::NewFunctionDescriptor(*fragment, variant.specialization);
+		descriptor->setFragmentFunctionDescriptor(fragmentFunction);
 		fragmentFunction->release();
 	}
 	// a blend state per color attachment by the variant's blend modes; depth written where one is opaque (a depth only
@@ -181,10 +185,6 @@ PipelineHandle<kMetal> Pipeline<kMetal>::InternalCreateGraphicsPipeline(
 		attachment->setPixelFormat(metal::ToMetal(rendering.colorAttachmentFormats[attachmentIt]));
 		depthWrite = pipeline::SetBlend(*attachment, variant.blend[attachmentIt]) || depthWrite;
 	}
-	if (rendering.depthAttachmentFormat != Format::kUndefined)
-		descriptor->setDepthAttachmentPixelFormat(metal::ToMetal(rendering.depthAttachmentFormat));
-	if (rendering.stencilAttachmentFormat != Format::kUndefined)
-		descriptor->setStencilAttachmentPixelFormat(metal::ToMetal(rendering.stencilAttachmentFormat));
 	// the draws' primitives; the topology class only for points: the vertex stage writes the point size for every
 	// topology (VertexMain: Vulkan needs it for point lists), which Metal refuses in a pipeline of the triangle or line
 	// class, not one of none (Metal's default, which only layered rendering needs named)
@@ -204,13 +204,14 @@ PipelineHandle<kMetal> Pipeline<kMetal>::InternalCreateGraphicsPipeline(
 	}
 	descriptor->setLabel(NS::String::string(snapshot.name.c_str(), NS::UTF8StringEncoding));
 	NS::Error* error = nullptr;
-	object->renderPipeline = GetDesc().device->newRenderPipelineState(descriptor, &error);
+	object->renderPipeline = metal::CompilerOf(GetDesc().device)->newRenderPipelineState(descriptor, nullptr, &error);
 	descriptor->release();
 	ENSUREF(
 		object->renderPipeline != nullptr,
 		"{}: Failed to make a Metal render pipeline: {}",
 		snapshot.name,
 		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
+	pool->release();
 
 	// the depth test, reversed (1 at the near plane; over a pre-pass's depth, equal and read only), and what writes depth
 	// writes the stencil's first bit too (the reference is the encoder's, CommandEncoder::SetStencilReference)
@@ -249,28 +250,22 @@ PipelineHandle<kMetal> Pipeline<kMetal>::InternalCreateComputePipeline(
 
 	auto creationStart = std::chrono::steady_clock::now();
 	// the variant's specialization constant 0 (slang's [vk::constant_id(0)], function constant 0 in its MSL), where it has
-	// one, as Vulkan's backend sets it: otherwise the shader's default
-	auto* constants = MTL::FunctionConstantValues::alloc()->init();
-	uint32_t specializationValue = variant.specialization;
-	if (variant.specialization != 0)
-		constants->setConstantValue(&specializationValue, MTL::DataTypeUInt, NS::UInteger{0});
-	NS::Error* error = nullptr;
-	MTL::Function* function =
-		stage.module->Library()->newFunction(NS::String::string(stage.name, NS::UTF8StringEncoding), constants, &error);
-	constants->release();
-	ENSUREF(
-		function != nullptr,
-		"Failed to make {}'s Metal function: {}",
-		stage.name,
-		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
-
-	MTL::ComputePipelineState* state = GetDesc().device->newComputePipelineState(function, &error);
+	// one, as Vulkan's backend sets it: otherwise the shader's default. by the device's Metal 4 compiler
+	NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+	auto* function = pipeline::NewFunctionDescriptor(stage, variant.specialization);
+	auto* descriptor = MTL4::ComputePipelineDescriptor::alloc()->init();
+	descriptor->setComputeFunctionDescriptor(function);
+	descriptor->setLabel(NS::String::string(stage.name, NS::UTF8StringEncoding));
 	function->release();
+	NS::Error* error = nullptr;
+	MTL::ComputePipelineState* state = metal::CompilerOf(GetDesc().device)->newComputePipelineState(descriptor, nullptr, &error);
+	descriptor->release();
 	ENSUREF(
 		state != nullptr,
 		"Failed to make {}'s Metal compute pipeline: {}",
 		stage.name,
 		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
+	pool->release();
 	pipeline::LogCreation("compute", stage.name, variant.specialization, creationStart);
 
 	return new metal::PipelineObject{.computePipeline = state, .threadGroupSize = stage.threadGroupSize};

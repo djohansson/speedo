@@ -121,7 +121,7 @@ The backend moves from Metal 3's command queues to Metal 4's (the user's call), 
 | residency | the device's `MTLResidencySet` on the queues (`metal::ResidencySetOf`): standalone buffers and textures, heaps and acceleration structures added when made, removed when released, committed at a submit when it changed | `MTLResidencySet`s on the queue: the allocator's memory added as it is allocated, committed when it changed; no per draw calls |
 | barriers | untracked resources: a fence per queue between encoders, and the open encoder's `memoryBarrier` | none tracked: rhi's barriers (which the frame graph places for Vulkan already) become stage barriers (`barrierAfterQueueStages`, `barrierAfterEncoderStages`, within an encoder `barrierAfterStages`) |
 | descriptor sets, push constants | argument buffers bound with `setBuffer`; push constants and pushed sets with `setBytes` | `MTL4ArgumentTable`s holding gpu addresses: argument buffers as now; push constants and pushed sets from a per frame upload ring (Metal 4 has no `setBytes`) |
-| shaders, pipelines | `newLibrary` per entry point, asynchronous; pipelines made synchronously | `MTL4Compiler` tasks for libraries and pipelines, which look binary archives up first |
+| shaders, pipelines | the device's `MTL4Compiler` (`metal::CompilerOf`): a library per entry point, asynchronous; pipelines from function descriptors (always specialized: a function with function constants fails validation otherwise), made where the executor's task waits | `MTL4Compiler` tasks for libraries and pipelines, which look binary archives up first |
 | pipeline cache | none (Metal's own shader cache) | `MTL4Archive`s: a packaging step runs the client over its scenes with an `MTL4PipelineDataSetSerializer` recording every pipeline, serializes them into an archive installed beside the precompiled MSL, which the compiler looks up at run time |
 | timestamps | counter samples at encoder boundaries | `MTL4CounterHeap`s of timestamps, written where the passes begin and end |
 | swapchain | the drawable presented from the command buffer | the queue waits for the drawable and signals it (`wait`, `signalDrawable`) |
@@ -130,7 +130,7 @@ Steps, each measured on the quick tier, visualtest and the benchmark poses' fram
 
 1. Done: explicit barriers on today's queues: resources made without hazard tracking, rhi's barriers mapped to fences and `memoryBarrier`s. What breaks shows where the backend leaned on tracking that the Metal 4 encoders won't do. First, because `useResource` does two things: it makes what an argument buffer references resident, and it is how Metal 3 tracks hazards through argument buffers at all. Nothing broke (visualtest on Metal with api validation), and the frames got slightly faster without the tracking.
 2. Done: residency sets on today's queues: what the sets reference made resident by the allocator's residency set (heaps, standalone buffers and textures, acceleration structures; added when made, removed when released after the gpu is done), not `useResource` (the open item of step 10). Measures the cpu's encoding time apart from the rest. The frames' times didn't change (gpu bound); acceleration structures join the set too, untried until ray queries run again.
-3. The `MTL4Compiler` for libraries and pipelines, compiled asynchronously as the libraries are now, the pipelines too.
+3. Done: the `MTL4Compiler` for libraries and pipelines, the libraries compiled asynchronously as before; the pipelines are made as before, where the executor's tasks wait (the compiler's asynchronous pipelines left for when the archive comes, step 6).
 4. The `MTL4CommandQueue`, allocators, command buffers, encoders and argument tables, with the push constant ring; Metal 3's queue path removed once this matches it.
 5. Timestamps from counter heaps.
 6. The binary archive as a packaging step: `scripts/release.ps1` runs the client over the research and benchmark scenes headless with the serializer on and installs the archive; the compiler looks it up. Measured: a cold install's first frames with and without it.
@@ -142,7 +142,7 @@ Decided:
 - The backend compiles through the `MTL4Compiler`.
 - A pipeline missing from the archive compiles at run time, as now: allowed, but a miss to fix in the archive's scenes, so a build reports its misses. A miss that fails or crashes the client is a hard failure.
 
-To check before step 3: whether pipelines from the `MTL4Compiler` serve Metal 3's encoders (step 3 before step 4), or the compiler moves with the queues.
+Checked before step 3: pipelines from the `MTL4Compiler` serve Metal 3's encoders, render pipelines too, though Metal 4's descriptor takes no depth or stencil format (visualtest on Metal with api validation passes, no messages), so step 3 went ahead of step 4.
 
 ## The plan (D3D12)
 
