@@ -221,6 +221,14 @@ void ApplyModelConditions(const ModelConditions& conditions, std::atomic_uint8_t
 // sky), so that a research scene's black environment and manual exposure don't stay with the next model. call from a
 // load (see gLoads), before the model's.
 void UndoModelConditions(std::atomic_uint8_t& progress);
+// loads the window's scene's environment (a panorama's path or gfx::environment::UniformName's; none: the physical sky),
+// keeping it as the one asked for (EnvironmentAsked). call from a load (see gLoads)
+void LoadSceneEnvironment(const std::optional<std::string>& path, std::atomic_uint8_t& progress);
+// the environment the window's scene was last asked for (empty: the physical sky): what it shows once the loads queued
+// have installed, which Scene::GetEnvironmentPath, set as an environment installs, isn't yet. what the conditions compare
+// and keep: read from the scene, a model opened while the environment its conditions' undo asked for wasn't installed
+// kept the black one before it, and the next model without conditions was black (the user's report, 2026-11-29)
+[[nodiscard]] std::string EnvironmentAsked();
 
 // loads a model standing on ground (see ModelGround), or with choice kAsk where it has material variants, offers them to
 // lay out (see VariantChoice); with conditions, the model's (see ReadModelConditions: those beside it applied, and no

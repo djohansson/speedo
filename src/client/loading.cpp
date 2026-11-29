@@ -326,7 +326,7 @@ void LoadAndInstallFile(RHI& rhi, std::string_view filePath, std::atomic_uint8_t
 	else if (mesh::IsModelFile(path))
 		LoadAndInstallModel(rhi, filePath, progress, ground, choice, conditions);
 	else if (extension == ".hdr")
-		App().GetScene().LoadEnvironment(std::string(filePath), progress);
+		LoadSceneEnvironment(std::string(filePath), progress);
 	else if (IsImageFile(path))
 		App().GetScene().LoadImage(filePath, progress);
 	else

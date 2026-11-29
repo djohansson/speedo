@@ -784,6 +784,23 @@ struct ConditionsUndo
 };
 static std::mutex gConditionsUndoMutex;
 static ConditionsUndo gConditionsUndo; // guarded by gConditionsUndoMutex
+static std::mutex gEnvironmentAskedMutex;
+static std::string gEnvironmentAsked; // guarded by gEnvironmentAskedMutex, see EnvironmentAsked
+
+void LoadSceneEnvironment(const std::optional<std::string>& path, std::atomic_uint8_t& progress)
+{
+	{
+		std::scoped_lock lock(gEnvironmentAskedMutex);
+		gEnvironmentAsked = path.value_or(std::string());
+	}
+	App().GetScene().LoadEnvironment(path, progress);
+}
+
+std::string EnvironmentAsked()
+{
+	std::scoped_lock lock(gEnvironmentAskedMutex);
+	return gEnvironmentAsked;
+}
 
 // keeps what a model's conditions set, in place of what an earlier one's did
 static void KeepModelConditions(ConditionsUndo undo)
@@ -798,14 +815,14 @@ void UndoModelConditions(std::atomic_uint8_t& progress)
 	// (last first: a setting two variables set, as the exposure's mode, goes back to what it held before the first)
 	for (auto& restore : undo.restores | std::views::reverse)
 		restore();
-	bool environment = undo.environmentSet && App().GetScene().GetEnvironmentPath().Read().Get() == *undo.environmentSet;
+	bool environment = undo.environmentSet && EnvironmentAsked() == *undo.environmentSet;
 	if (!undo.restores.empty() || environment)
 		std::println(
 			"the last model's conditions put back: {} settings{}", undo.restores.size(),
 			environment ? std::format(", the environment ({})", undo.environmentBefore.empty() ? "the physical sky" : undo.environmentBefore) : "");
 	if (environment)
 	{
-		App().GetScene().LoadEnvironment(undo.environmentBefore.empty() ? std::nullopt : std::optional(undo.environmentBefore), progress);
+		LoadSceneEnvironment(undo.environmentBefore.empty() ? std::nullopt : std::optional(undo.environmentBefore), progress);
 		progress = 0;
 	}
 }
@@ -827,9 +844,9 @@ void ApplyModelConditions(const ModelConditions& conditions, std::atomic_uint8_t
 	ConditionsUndo undo{.restores = std::move(record.restores)};
 	if (const char* environment = lookup("SPEEDO_AUTOLOAD_ENVIRONMENT"))
 	{
-		undo.environmentBefore = App().GetScene().GetEnvironmentPath().Read().Get();
+		undo.environmentBefore = EnvironmentAsked();
 		undo.environmentSet = std::string(environment);
-		App().GetScene().LoadEnvironment(std::string(environment), progress);
+		LoadSceneEnvironment(std::string(environment), progress);
 	}
 	KeepModelConditions(std::move(undo));
 }
@@ -2067,7 +2084,7 @@ void WindowedApplication::PrepareDraw()
 	auto useSky = [&rhi]
 	{
 		(void)gLoads.Enqueue(
-			"Physical sky", [&rhi](std::atomic_uint8_t& progress) { App().GetScene().LoadEnvironment(std::nullopt, progress); });
+			"Physical sky", [](std::atomic_uint8_t& progress) { windowedapplication::LoadSceneEnvironment(std::nullopt, progress); });
 	};
 	static bool gShowSky = []
 	{
@@ -2912,7 +2929,7 @@ void WindowedApplication::PrepareDraw()
 		windowedapplication::KeepPoseConditions(autoRecord, autoConditions, environmentPath, autoLookup("SPEEDO_AUTOLOAD_ENVIRONMENT"));
 		gAutoLoads.emplace_back(gLoads.Enqueue(
 			environmentPath.value_or("Physical sky"),
-			[&rhi, environmentPath](std::atomic_uint8_t& progress) { App().GetScene().LoadEnvironment(environmentPath, progress); }));
+			[environmentPath](std::atomic_uint8_t& progress) { windowedapplication::LoadSceneEnvironment(environmentPath, progress); }));
 		if (const char* autoLoadImage = std::getenv("SPEEDO_AUTOLOAD_IMAGE"); autoLoadImage != nullptr && *autoLoadImage != '\0')
 			gAutoLoads.emplace_back(gLoads.Enqueue(
 				autoLoadImage,
@@ -3113,12 +3130,12 @@ void WindowedApplication::PrepareDraw()
 				environment = ui::EnvironmentSource(named, resourcePath);
 			windowedapplication::KeepPoseConditions(
 				poseRecord, poseConditions, environment.empty() ? std::nullopt : std::optional(environment), poseLookup("SPEEDO_AUTOLOAD_ENVIRONMENT"));
-			if (environment != scene.GetEnvironmentPath().Read().Get())
+			if (environment != windowedapplication::EnvironmentAsked())
 			{
 				auto path = environment.empty() ? std::nullopt : std::optional<std::string>(environment);
 				gAutoLoads.emplace_back(gLoads.Enqueue(
 					path.value_or("Physical sky"),
-					[path](std::atomic_uint8_t& progress) { App().GetScene().LoadEnvironment(path, progress); }));
+					[path](std::atomic_uint8_t& progress) { windowedapplication::LoadSceneEnvironment(path, progress); }));
 			}
 			if (pose->windowSize && !GetWindows().empty())
 			{
