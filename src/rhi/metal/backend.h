@@ -286,6 +286,15 @@ struct AllocatorObject
 	bool residencyChanged = false; // since its last commit (residencyMutex's)
 	std::mutex residencyMutex;
 	MTL4::Compiler* compiler = nullptr; // retained
+	// the pipelines' binary archive (Metal 4 step 6: an install's, made when it was packaged, or SPEEDO_METAL_ARCHIVE's),
+	// which pipelines come from where it holds them (NewComputePipeline, NewRenderPipeline), and what it held and missed
+	MTL4::Archive* archive = nullptr; // retained, none without one
+	std::atomic<uint32_t> archiveHits{0};
+	std::atomic<uint32_t> archiveMisses{0};
+	// recording one (SPEEDO_METAL_ARCHIVE_RECORD: scripts/package.ps1): the compiler's pipelines serialized into it as the
+	// device goes
+	MTL4::PipelineDataSetSerializer* serializer = nullptr; // retained, none unless recording
+	std::string recordPath;
 	// what top level builds convert their instances with (accelerationstructure.cpp), made at the first (retained)
 	std::mutex mutex;
 	MTL::ComputePipelineState* instancePipeline = nullptr;
@@ -310,6 +319,12 @@ void UnregisterDevice(MTL::Device* device) noexcept;
 // the device's compiler, which makes every library and pipeline (Metal 4 step 3): asynchronously for a library (see
 // ShaderModuleObject), and for a pipeline where the executor's task making it waits
 [[nodiscard]] MTL4::Compiler* CompilerOf(MTL::Device* device);
+
+// a pipeline from the device's archive where it holds it, else compiled by its compiler (a miss, counted and reported as
+// the device goes: a pipeline the packaged scenes didn't make, or a gpu the archive wasn't made for); failing hard where
+// neither makes it
+[[nodiscard]] MTL::ComputePipelineState* NewComputePipeline(MTL::Device* device, const MTL4::ComputePipelineDescriptor* descriptor, std::string_view name);
+[[nodiscard]] MTL::RenderPipelineState* NewRenderPipeline(MTL::Device* device, const MTL4::RenderPipelineDescriptor* descriptor, std::string_view name);
 
 // the device's residency set, on each of its queues (Queue's constructor):
 // what the gpu reads and writes through the argument buffers resident by it, no per draw or dispatch useResource (Metal

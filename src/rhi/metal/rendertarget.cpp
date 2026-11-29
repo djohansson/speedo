@@ -247,16 +247,10 @@ static MTL::RenderPipelineState* BlitPipeline(metal::RenderTargetClearObject& cl
 	descriptor->setVertexFunctionDescriptor(vertex);
 	descriptor->setFragmentFunctionDescriptor(fragment);
 	descriptor->colorAttachments()->object(0)->setPixelFormat(metal::ToMetal(format));
-	NS::Error* error = nullptr;
-	clear.blitPipelines[index] = metal::CompilerOf(device)->newRenderPipelineState(descriptor, nullptr, &error);
+	clear.blitPipelines[index] = metal::NewRenderPipeline(device, descriptor, std::format("a blit into attachment {}", index));
 	descriptor->release();
 	vertex->release();
 	fragment->release();
-	ENSUREF(
-		clear.blitPipelines[index] != nullptr,
-		"Failed to make a blit's pipeline into attachment {}: {}",
-		index,
-		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
 	return clear.blitPipelines[index];
 }
 
@@ -293,17 +287,11 @@ static MTL::RenderPipelineState* ClearPipeline(
 	}
 	// a depth stencil attachment's clear draws no color: no fragment stage
 	descriptor->setFragmentFunctionDescriptor(fragment);
-	NS::Error* error = nullptr;
-	clear.pipelines[index] = metal::CompilerOf(device)->newRenderPipelineState(descriptor, nullptr, &error);
+	clear.pipelines[index] = metal::NewRenderPipeline(device, descriptor, std::format("ClearRect of attachment {}", index));
 	descriptor->release();
 	vertex->release();
 	if (fragment != nullptr)
 		fragment->release();
-	ENSUREF(
-		clear.pipelines[index] != nullptr,
-		"Failed to make ClearRect's pipeline for attachment {}: {}",
-		index,
-		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
 	return clear.pipelines[index];
 }
 

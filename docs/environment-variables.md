@@ -330,6 +330,8 @@ Renderer settings, except `SPEEDO_CULLING`, which sets View > Rendering Features
 | `SPEEDO_RUN_TIMINGS` | Exactly `1` on. Off. | At exit prints the run's milestones (process, device, layouts, pipelines, autoloads, camera path, exit count, capture, shutdown) with seconds since start, step time and frames drawn. |
 | `SPEEDO_SKIP_PASSES` | Exact frame graph pass names separated by `;` (e.g. `GI Near;Emitter Shade`; within GI also `GI Light`, `GI Flags`, `GI Trace`, `GI Probe Update`, `GI Cache Release`, `GI Resolve`, `GI Cache Filter`). None. | Leaves those passes out to measure their cost; the image is wrong. |
 | `SPEEDO_LOG_PIPELINES` | Exactly `1` on. Off. | Logs every pipeline made and its time; otherwise only those taking a second or more. |
+| `SPEEDO_METAL_ARCHIVE` | A Metal 4 archive's path. An install's `shaders/pipelines.mtl4archive`, where there is one. | Metal: the binary archive pipelines come from; a pipeline it misses is compiled, the misses counted at exit. |
+| `SPEEDO_METAL_ARCHIVE_RECORD` | A path to write. Off. | Metal: records every pipeline compiled into a Metal 4 archive there as the client exits (`scripts/package.ps1`), none taken from an archive meanwhile. |
 | `SPEEDO_TRACY` | `0` off. On (profile builds). | Whether Tracy records zones, frames and gpu zones. It buffers every event until a profiler connects, so idle clients grow fast; the test scripts set it to `0`. |
 | `SPEEDO_SHADER_LOG` | Exactly `1` on. Off. | Prints shader compiler details: paths, reflection, bindings, includes. |
 | `SPEEDO_SHADER_TIMINGS` | Exactly `1` on. Off. | Diagnostic. Prints each shader compile's rounds or phases and each scene layout's load time ([plan](shader-compile-plan.md)). |

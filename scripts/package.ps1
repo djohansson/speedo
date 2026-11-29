@@ -80,6 +80,51 @@ if (-not (Test-Path $precompile))
 }
 Invoke-Native $precompile (Join-Path $root 'src/gfx/shaders') (Join-Path $build 'precompiled-shaders')
 
+# macOS: the pipelines' binary archive (Metal 4, docs/backends-plan.md step 6), installed beside the precompiled shaders,
+# which an installed client makes its pipelines from: the build's client run once over every glTF research scene at
+# once (fetched if they aren't there), headless with its interface, every pipeline it compiles recorded
+# (SPEEDO_METAL_ARCHIVE_RECORD). a pipeline the archive misses compiles at run time and is reported as the client exits:
+# one the scenes didn't make (ray queries, which are opt in), or a gpu other than the one it was recorded on
+if ($IsMacOS)
+{
+	$assets = if ($env:SPEEDO_TEST_ASSETS) { $env:SPEEDO_TEST_ASSETS } else { Join-Path $root 'resources/test-assets' }
+	& (Join-Path $PSScriptRoot 'fetch-test-assets.ps1') -Research | Out-Null
+	$scenes = @(Get-ChildItem -LiteralPath (Join-Path $assets 'gltf-research-scenes/scenes') -Recurse -Filter '*_extended.glb' | ForEach-Object FullName)
+	if ($scenes.Count -eq 0)
+	{
+		throw "no glTF research scenes under $assets to record the pipelines' archive with (scripts/fetch-test-assets.ps1 -Research)"
+	}
+	$archive = Join-Path $build 'precompiled-shaders/pipelines.mtl4archive'
+	Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+	$variables = [ordered]@{
+		SPEEDO_METAL_ARCHIVE_RECORD = $archive; SPEEDO_GRAPHICS_API = 'metal'; SPEEDO_HEADLESS = '1'; SPEEDO_TRACY = '0'
+		SPEEDO_SHADER_RELOAD = '0'; SPEEDO_AUTOLOAD_MODEL = $scenes -join ';'; SPEEDO_AUTOLOAD_EXIT = '30'
+	}
+	$saved = @{}
+	foreach ($name in $variables.Keys)
+	{
+		$saved[$name] = [Environment]::GetEnvironmentVariable($name)
+		[Environment]::SetEnvironmentVariable($name, $variables[$name])
+	}
+	Push-Location $root
+	try
+	{
+		Invoke-Native (Join-Path $build 'client') -u (Join-Path $Out 'archive-user')
+	}
+	finally
+	{
+		Pop-Location
+		foreach ($name in $variables.Keys)
+		{
+			[Environment]::SetEnvironmentVariable($name, $saved[$name])
+		}
+	}
+	if (-not (Test-Path -LiteralPath $archive))
+	{
+		throw "the client wrote no pipelines' archive ($archive)"
+	}
+}
+
 if ($IsMacOS)
 {
 	$app = Join-Path $stage 'Speedo.app'

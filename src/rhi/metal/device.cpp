@@ -11,13 +11,17 @@
 #include <core/profiling.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <mutex>
 #include <print>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace rhi
@@ -41,6 +45,9 @@ namespace metal
 
 namespace
 {
+
+// an install's archive, beside its precompiled shaders (scripts/package.ps1 records it)
+constexpr const char* kArchiveFileName = "pipelines.mtl4archive";
 
 [[nodiscard]] const char* ErrorText(NS::Error* error)
 {
@@ -76,19 +83,106 @@ AllocatorObject::AllocatorObject(MTL::Device* metalDevice)
 	residencySet = device->newResidencySet(setDescriptor, &error);
 	setDescriptor->release();
 	ENSUREF(residencySet != nullptr, "Failed to create a Metal residency set: {}", ErrorText(error));
+
+	// recording the pipelines into an archive (scripts/package.ps1): the compiler's serializer, every pipeline compiled
+	// (none from an archive then), its binaries alone (with its descriptors too the archive fails to serialize, saying
+	// nothing: they're for serializeAsPipelinesScript)
+	if (const char* record = std::getenv("SPEEDO_METAL_ARCHIVE_RECORD"); record != nullptr && *record != '\0')
+	{
+		auto* serializerDescriptor = MTL4::PipelineDataSetSerializerDescriptor::alloc()->init();
+		serializerDescriptor->setConfiguration(MTL4::PipelineDataSetSerializerConfigurationCaptureBinaries);
+		serializer = device->newPipelineDataSetSerializer(serializerDescriptor);
+		serializerDescriptor->release();
+		ENSUREF(serializer != nullptr, "Failed to create a Metal 4 pipeline data set serializer");
+		recordPath = record;
+	}
 	auto* compilerDescriptor = MTL4::CompilerDescriptor::alloc()->init();
 	compilerDescriptor->setLabel(NS::String::string("Compiler", NS::UTF8StringEncoding));
+	if (serializer != nullptr)
+		compilerDescriptor->setPipelineDataSetSerializer(serializer);
 	compiler = device->newCompiler(compilerDescriptor, &error);
 	compilerDescriptor->release();
 	ENSUREF(compiler != nullptr, "Failed to create a Metal 4 compiler: {}", ErrorText(error));
+
+	// the archive pipelines come from: SPEEDO_METAL_ARCHIVE's, else an install's beside its precompiled shaders (the
+	// application's ShaderPath: a checkout's sources have none)
+	if (serializer != nullptr)
+		return;
+	std::filesystem::path path;
+	if (const char* named = std::getenv("SPEEDO_METAL_ARCHIVE"); named != nullptr && *named != '\0')
+		path = named;
+	else if (auto application = core::Application::Get(); application != nullptr)
+		if (auto shaders = application->GetEnv().variables.find("ShaderPath"); shaders != application->GetEnv().variables.end())
+			if (const auto* shaderPath = std::get_if<std::filesystem::path>(&shaders->second))
+				path = *shaderPath / kArchiveFileName;
+	std::error_code exists;
+	if (path.empty() || !std::filesystem::exists(path, exists))
+		return;
+	NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+	auto* url = NS::URL::fileURLWithPath(NS::String::string(path.string().c_str(), NS::UTF8StringEncoding));
+	archive = device->newArchive(url, &error);
+	pool->release();
+	ENSUREF(archive != nullptr, "Failed to load the Metal 4 archive {}: {}", path.string(), ErrorText(error));
 }
 
 AllocatorObject::~AllocatorObject()
 {
+	if (serializer != nullptr)
+	{
+		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
+		auto* url = NS::URL::fileURLWithPath(NS::String::string(recordPath.c_str(), NS::UTF8StringEncoding));
+		NS::Error* error = nullptr;
+		ENSUREF(serializer->serializeAsArchiveAndFlushToURL(url, &error), "Failed to write the Metal 4 archive {}: {}", recordPath, ErrorText(error));
+		pool->release();
+		std::println("Metal 4 archive: {} pipelines recorded into {}", archiveMisses.load(), recordPath);
+		serializer->release();
+	}
+	// what the archive missed: a pipeline the packaged scenes didn't make, or a gpu it wasn't made for
+	if (archive != nullptr)
+	{
+		if (archiveMisses.load() > 0)
+			std::println(
+				"Metal 4 archive: {} of {} pipelines missed it and were compiled", archiveMisses.load(), archiveHits.load() + archiveMisses.load());
+		archive->release();
+	}
 	if (instancePipeline != nullptr)
 		instancePipeline->release();
 	compiler->release();
 	residencySet->release();
+}
+
+MTL::ComputePipelineState* NewComputePipeline(MTL::Device* device, const MTL4::ComputePipelineDescriptor* descriptor, std::string_view name)
+{
+	auto& allocator = DeviceOf(device);
+	NS::Error* error = nullptr;
+	if (allocator.archive != nullptr)
+		if (auto* state = allocator.archive->newComputePipelineState(descriptor, &error); state != nullptr)
+		{
+			allocator.archiveHits++;
+			return state;
+		}
+	allocator.archiveMisses++;
+	error = nullptr;
+	auto* state = allocator.compiler->newComputePipelineState(descriptor, nullptr, &error);
+	ENSUREF(state != nullptr, "Failed to make {}'s Metal compute pipeline: {}", name, ErrorText(error));
+	return state;
+}
+
+MTL::RenderPipelineState* NewRenderPipeline(MTL::Device* device, const MTL4::RenderPipelineDescriptor* descriptor, std::string_view name)
+{
+	auto& allocator = DeviceOf(device);
+	NS::Error* error = nullptr;
+	if (allocator.archive != nullptr)
+		if (auto* state = allocator.archive->newRenderPipelineState(descriptor, &error); state != nullptr)
+		{
+			allocator.archiveHits++;
+			return state;
+		}
+	allocator.archiveMisses++;
+	error = nullptr;
+	auto* state = allocator.compiler->newRenderPipelineState(descriptor, nullptr, &error);
+	ENSUREF(state != nullptr, "{}: Failed to make a Metal render pipeline: {}", name, ErrorText(error));
+	return state;
 }
 
 void RegisterDevice(AllocatorObject& allocator)

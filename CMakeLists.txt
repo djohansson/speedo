@@ -1047,13 +1047,14 @@ install(
 	DIRECTORIES "${SPEEDO_PACKAGE_VCPKG}/bin" "${SPEEDO_PACKAGE_VCPKG}/lib" "${LLVM_ROOT}/bin" "${LLVM_ROOT}/lib"
 )
 # the shaders precompiled, every variant the client may load (shaderprecompile, which package.ps1 runs into this directory
-# first), where their sources would be: an installed client compiles nothing
+# first), where their sources would be: an installed client compiles nothing; and on macOS the pipelines' binary archive
+# package.ps1 records there (Metal 4: the pipelines made from it)
 install(
 	DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/precompiled-shaders/
 	DESTINATION ${SPEEDO_PACKAGE_DATA}/shaders
 	COMPONENT Client
 	EXCLUDE_FROM_ALL
-	FILES_MATCHING PATTERN "*.shaderset"
+	FILES_MATCHING PATTERN "*.shaderset" PATTERN "*.mtl4archive"
 )
 # the fonts the client loads (platform/imguilayer.cpp) with their licenses, and the test assets' manifests (the download)
 set(SPEEDO_PACKAGE_FONTS Roboto-Medium.ttf Roboto-LICENSE.txt Twemoji.Mozilla.ttf Twemoji.Mozilla-LICENSE.md NotoSansSymbols2-Regular.ttf NotoSansSymbols2-OFL.txt)

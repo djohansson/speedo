@@ -203,14 +203,8 @@ PipelineHandle<kMetal> Pipeline<kMetal>::InternalCreateGraphicsPipeline(
 		break;
 	}
 	descriptor->setLabel(NS::String::string(snapshot.name.c_str(), NS::UTF8StringEncoding));
-	NS::Error* error = nullptr;
-	object->renderPipeline = metal::CompilerOf(GetDesc().device)->newRenderPipelineState(descriptor, nullptr, &error);
+	object->renderPipeline = metal::NewRenderPipeline(GetDesc().device, descriptor, snapshot.name);
 	descriptor->release();
-	ENSUREF(
-		object->renderPipeline != nullptr,
-		"{}: Failed to make a Metal render pipeline: {}",
-		snapshot.name,
-		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
 	pool->release();
 
 	// the depth test, reversed (1 at the near plane; over a pre-pass's depth, equal and read only), and what writes depth
@@ -257,14 +251,8 @@ PipelineHandle<kMetal> Pipeline<kMetal>::InternalCreateComputePipeline(
 	descriptor->setComputeFunctionDescriptor(function);
 	descriptor->setLabel(NS::String::string(stage.name, NS::UTF8StringEncoding));
 	function->release();
-	NS::Error* error = nullptr;
-	MTL::ComputePipelineState* state = metal::CompilerOf(GetDesc().device)->newComputePipelineState(descriptor, nullptr, &error);
+	MTL::ComputePipelineState* state = metal::NewComputePipeline(GetDesc().device, descriptor, stage.name);
 	descriptor->release();
-	ENSUREF(
-		state != nullptr,
-		"Failed to make {}'s Metal compute pipeline: {}",
-		stage.name,
-		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
 	pool->release();
 	pipeline::LogCreation("compute", stage.name, variant.specialization, creationStart);
 

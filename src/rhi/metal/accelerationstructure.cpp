@@ -234,14 +234,10 @@ static_assert(sizeof(AccelerationStructureInstance) == 64 && sizeof(MTL::Indirec
 	function->setName(NS::String::string("ConvertInstances", NS::UTF8StringEncoding));
 	auto* pipelineDescriptor = MTL4::ComputePipelineDescriptor::alloc()->init();
 	pipelineDescriptor->setComputeFunctionDescriptor(function);
-	allocator.instancePipeline = compiler->newComputePipelineState(pipelineDescriptor, nullptr, &error);
+	allocator.instancePipeline = metal::NewComputePipeline(allocator.device, pipelineDescriptor, "ConvertInstances");
 	pipelineDescriptor->release();
 	function->release();
 	library->release();
-	ENSUREF(
-		allocator.instancePipeline != nullptr,
-		"Failed to make the acceleration structure instances' conversion pipeline: {}",
-		error != nullptr ? error->localizedDescription()->utf8String() : "(no error)");
 	return allocator.instancePipeline;
 }
 
