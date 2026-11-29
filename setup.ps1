@@ -94,6 +94,26 @@ foreach ($Entry in (Get-BinaryCacheAwsEnvironment).GetEnumerator())
 
 $global:Env | ConvertTo-Json | Out-File $EnvFile -Force
 
+# the repository's large files (.gitattributes' filter=lfs: images, models, fonts) through Git LFS, their objects in the
+# same bucket (scripts/lfs-b2.ps1): its filters and hooks in the clone, the agent as the clone's (Git LFS takes no agent
+# from the repository), and the files fetched (a clone made before has their pointers checked out). not in a copy that
+# isn't a clone (a source archive, which holds the files themselves)
+if (Test-Path (Join-Path $PSScriptRoot '.git'))
+{
+	$PowerShell = (Get-Process -Id $PID).Path
+	$Agent = Join-Path $PSScriptRoot 'scripts' 'lfs-b2.ps1'
+	git -C $PSScriptRoot lfs install --local
+	if ($LASTEXITCODE -ne 0) { throw "git lfs install failed with exit code $LASTEXITCODE: Git LFS is needed (see scripts/platforms)" }
+	git -C $PSScriptRoot config lfs.standalonetransferagent b2
+	git -C $PSScriptRoot config lfs.customtransfer.b2.path $PowerShell
+	git -C $PSScriptRoot config lfs.customtransfer.b2.args "-NoProfile -File `"$Agent`""
+	# one agent at a time: PowerShells starting side by side wrote its startup profile at once (~/.cache/powershell/
+	# StartupProfileData-NonInteractive), which then crashed every PowerShell as it started
+	git -C $PSScriptRoot config lfs.customtransfer.b2.concurrent false
+	git -C $PSScriptRoot lfs pull
+	if ($LASTEXITCODE -ne 0) { throw "git lfs pull failed with exit code $LASTEXITCODE" }
+}
+
 $ChangedPlatformState = $PlatformStateKeys | Where-Object {
 	$PreviousPlatformState[$_] -and ($PreviousPlatformState[$_] -ne $global:Env[$_])
 }

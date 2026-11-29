@@ -42,6 +42,21 @@ if (-not ($VSInstance))
 	if (-not ($VSInstance)) { Write-Error "Visual Studio 2022 VC BuildTools installation failed (winget exit code $ExitCode)" }
 }
 
+# the repository's large files (images, models, fonts) are Git LFS's, in the B2 bucket (see scripts/lfs-b2.ps1): Git for
+# Windows comes with it
+git lfs version 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0)
+{
+	Write-Host "Installing Git LFS..."
+
+	$ExitCode = Invoke-WinGetInstall -Id GitHub.GitLFS
+
+	$env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+
+	git lfs version 2>&1 | Out-Null
+	if ($LASTEXITCODE -ne 0) { Write-Error "Git LFS installation failed (winget exit code $ExitCode)" }
+}
+
 # writing to the shared binary cache (scripts/binarycache.ps1) takes the AWS CLI, which vcpkg's x-aws source runs
 if ($env:SPEEDO_BINARY_CACHE_WRITE -and -not (Get-Command "aws" -ErrorAction SilentlyContinue))
 {

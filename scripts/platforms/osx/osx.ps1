@@ -22,6 +22,8 @@ $(xcode-select --install) 2>&1
 
 # the project's build runs cmake from Homebrew (vcpkg's ports run vcpkg's own)
 Install-HomebrewPackage cmake
+# the repository's large files (images, models, fonts) are Git LFS's, in the B2 bucket (see scripts/lfs-b2.ps1)
+Install-HomebrewPackage git-lfs
 # where this machine writes to the shared binary cache (see scripts/binarycache.ps1), vcpkg's x-aws source runs the AWS CLI
 if ($env:SPEEDO_BINARY_CACHE_WRITE -and -not (Get-Command "aws" -ErrorAction SilentlyContinue))
 {

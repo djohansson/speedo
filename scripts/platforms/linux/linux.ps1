@@ -46,6 +46,8 @@ Install-AptPackage libwayland-dev
 Install-AptPackage xorg-dev
 Install-AptPackage libxkbcommon-dev
 Install-AptPackage cmake
+# the repository's large files (images, models, fonts) are Git LFS's, in the B2 bucket (see scripts/lfs-b2.ps1)
+Install-AptPackage git-lfs
 
 # writing to the shared binary cache (scripts/binarycache.ps1) takes the AWS CLI, which vcpkg's x-aws source runs: AWS's
 # own installer, since Ubuntu's archive dropped its awscli package in 24.04
