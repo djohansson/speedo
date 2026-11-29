@@ -61,6 +61,11 @@ the shaders' variant without them compiles and draws too.
 frames drawn into an image): with a locked screen, or on a runner without one (a cpu driver such as lavapipe). The display
 isn't woken then. Not with -Presentation, which tests what headless clients don't have.
 
+-Captures <dir> saves each client run's last frame as <dir>/<label>.bmp (SPEEDO_CAPTURE; not the presentation tests'),
+for scripts/quickcompare.ps1 to compare with the references (the visual A/B check, docs/visual-testing-plan.md): the
+runs pinned so that a frame repeats (SPEEDO_REPEATABLE=1, the date, time and place, a fixed time step for the sky and the animations, a manual exposure,
+no grain, motion blur or glare), without the ui, at -CaptureSize (default 480x270), unsettled (the exit's 30 frames).
+
 -Presentation also runs the client through View > Presentation's options and fullscreen switches (SPEEDO_PRESENTATION_TEST:
 exclusive and borderless fullscreen in and out under each present mode and several image counts, resizes; on the
 primary monitor, then the second, if there is one), after the other client runs and one at a time: they take over the
@@ -87,6 +92,8 @@ param(
 	[string] $Preset,
 	[string] $Work,
 	[int] $Jobs = 0, # 0: from the machine's resources (see Get-ClientJobs)
+	[string] $Captures,
+	[string] $CaptureSize = '480x270',
 	[Parameter(ValueFromRemainingArguments = $true)] [string[]] $Inputs
 )
 # the gpu's lock and stopping a client past its time (Enter-GpuLock, Stop-Client: see gpu.ps1)
@@ -478,6 +485,23 @@ if ($Client)
 	{
 		$env:SPEEDO_AUTOLOAD_EXIT = '30'
 	}
+	# -Captures: the runs' last frames, pinned as scripts/visualtest.ps1 pins its runs (where a variable isn't set), at a size
+	# of their own and without the ui, for scripts/quickcompare.ps1 (see Start-ClientRun)
+	if ($Captures)
+	{
+		$Captures = [IO.Path]::GetFullPath($Captures)
+		New-Item -ItemType Directory -Force -Path $Captures | Out-Null
+		$pinned = [ordered]@{
+			SPEEDO_REPEATABLE = '1'; SPEEDO_UI = '0'; SPEEDO_WINDOW_SIZE = $CaptureSize
+			SPEEDO_AUTO_EXPOSURE = '0'; SPEEDO_EXPOSURE = '0'; SPEEDO_TIME_FRAME_SECONDS = '0.0166667'; SPEEDO_ANIMATION_FRAME_SECONDS = '0.0166667'
+			SPEEDO_YEAR = '2026'; SPEEDO_DAY_OF_YEAR = '172'; SPEEDO_TIME_OF_DAY = '10:30'; SPEEDO_LATITUDE = '57.7'
+			SPEEDO_GRAIN = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_LENS_GLARE = '0'
+		}
+		foreach ($name in $pinned.Keys)
+		{
+			if (-not [Environment]::GetEnvironmentVariable($name)) { [Environment]::SetEnvironmentVariable($name, $pinned[$name]) }
+		}
+	}
 	# its windows open behind the others, without taking the focus (the runs would interrupt whoever is working)
 	if (-not $env:SPEEDO_BACKGROUND)
 	{
@@ -538,8 +562,13 @@ if ($Client)
 			$env:SPEEDO_PRESENTATION_TEST = $Run.PresentationTest
 			$env:SPEEDO_BACKGROUND = '0'
 		}
-		# its graphics api, and that api's validation (-Validate), as its own variables
+		# its graphics api, and that api's validation (-Validate), as its own variables; and with -Captures, its last frame's
+		# file (the presentation tests' frames aren't the same twice)
 		$variables = @{} + $Run.Variables
+		if ($Captures -and -not $Run.PresentationTest)
+		{
+			$variables['SPEEDO_CAPTURE'] = Join-Path $Captures "$($Run.Label).bmp"
+		}
 		if ($Run.Api)
 		{
 			$variables['SPEEDO_GRAPHICS_API'] = $Run.Api

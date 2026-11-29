@@ -63,6 +63,10 @@ Thresholds fail it with exit 1 (2 on an error): `--max`, `--mean`, `--over <leve
 - `-Archive <dir>` keeps each capture as `<dir>/<scene>.jpg` (quality 92) with `measures.md` beside them: a platform's and backend's set under `docs/research-scenes/captures/<platform>-<backend>` (`macos-metal`, `windows-d3d12`, `linux-vulkan`, ...), from which a comparison of every platform and backend is to be made.
 - The images are made by `imagesheet` (docs/notes/layering.md, "Tools"), so the script runs on every platform.
 
+## The quick tier's A/B check
+
+The quick tier's client runs can each save their last frame (`scripts/assettest.ps1 -Captures <dir>`), pinned as `visualtest.ps1` pins its runs but without settling: `SPEEDO_REPEATABLE=1`, the date, time and place, a fixed time step, a manual exposure, no grain, motion blur or glare, no ui, at `-CaptureSize` (480x270), the exit's 30 frames. `scripts/quickcompare.ps1` compares each capture with the reference of its run's label, `tests/references/quick/<platform>/<label>.png` (one set per platform, the label naming the graphics api), by the blurred mean |log2| luminance difference and the share of the pixels past 16 levels, lists those that differ with sheets of the reference, the capture and their difference, and counts the new runs and the references with no capture. `-Update` makes the captures the references, after a change meant to change the pictures and reviewed. The references are Git LFS's (`.gitattributes`; docs/notes/build.md, "Large files"). Thresholds are set from the noise between two runs of the same build.
+
 ## CI
 
 Each platform's job runs `visualtest.ps1 -Validate` on lavapipe, mesa's cpu Vulkan driver. A Windows job on D3D12 under WARP runs `traced-shadows`, `shadow-atlas`, `emitters` and `ray-queries`. The macOS job also runs the checks on Metal on the runner's gpu, without the ray query check. Details: docs/notes/build.md, "CI".
@@ -72,7 +76,7 @@ Each platform's job runs `visualtest.ps1 -Validate` on lavapipe, mesa's cpu Vulk
 - **Auto exposure repeatability.** Auto exposure meters differently between runs even with `SPEEDO_REPEATABLE=1`, probably from the histogram read back from whichever frame the gpu has finished, and the adaptation's time.
 - **Small differences left** in the indirect lighting on lavapipe and KosmicKrisp, not understood; tolerances absorb them.
 - **The indirect lighting against a real reference**: a progressive path tracer as a debug view, validated against known answers, then compared by the blurred log difference and the share of the image off by more than a stop. Whether references are rendered in the run or stored depends on their cost on lavapipe.
-- **Golden images** on lavapipe in CI, starting with the lighting free debug views, with an update mode. Open: where stored references live, and whether one set serves every platform.
+- **Golden images** on lavapipe in CI, starting with the lighting free debug views: the quick tier's A/B check (above) has the references' storage (Git LFS) and the update mode, a set per platform.
 - **More known answers**: a white furnace, a grey card, the sun's direction against an almanac, a lens grid through the renderer.
 - **FLIP** as a perceptual measure, if it can come in as a port.
 - **CI additions**: synchronization validation, a sanitizer client run on Linux, more models. No CI time budget is set yet.
