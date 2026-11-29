@@ -2,12 +2,14 @@
 # -Client (the importers, images, environments, the lens check) on the profile build, and the client itself, headless and
 # validated on lavapipe, mesa's cpu Vulkan driver, in scripts/visualtest.ps1's checks (the user's asks: Linux and Windows
 # from 2026-11-10, macOS from 2026-11-13; the client's full sets stay too heavy for a hosted runner's software Vulkan, the
-# user's call of 2026-11-06), on Windows on D3D12 too, on WARP (2026-11-15, not blocking yet), and on macOS on Metal too,
+# user's call of 2026-11-06), on Windows on D3D12 too, on WARP (2026-11-15, no job needing it), and on macOS on Metal too,
 # on the runner's paravirtual gpu (2026-11-24, not blocking yet). macOS, Windows and
 # Linux, which the shared vcpkg binary cache (docs/notes/build.md) holds packages for: setup restores them, LLVM too, rather
 # than build them on a hosted runner. A job per platform builds the three configurations in turn: their packages are the
 # same (each holds its debug and release builds), and a job per configuration would restore them, about 2 GB, three times.
-# D3D12 on WARP is a second Windows job, the profile build's alone, beside the first (it ran over the first's two hours).
+# D3D12 on WARP is a second Windows job, the profile build's alone, beside the first (it ran over the first's two hours),
+# named as the backends' check runs are ("D3D12 (Windows x64)"): its outcome is the backend's, one entry for it (the
+# user's ask, 2026-11-29).
 #
 # The cache is written too where the repository holds a B2 application key (the user's ask, 2026-11-08): the secrets
 # B2_APPLICATION_KEY_ID and B2_APPLICATION_KEY, a key for the bucket, read, write and delete. Never in a pull request's
@@ -333,18 +335,18 @@ jobs:
   # runner's own, which spends minutes of each client's start compiling shaders on one core and crashes with ray queries;
   # see "WARP from Microsoft's NuGet package" in docs/backends-plan.md), ray queries on. furnace left out (WARP's light is
   # 0.05 stops under its reference, the gpus' within it: not looked into yet) and upscaling (582 s of the 20 minutes the
-  # rest took on 32 cores). not blocking until its times on the runner are known. A job of its own beside Windows' (the
+  # rest took on 32 cores). The job fails where the checks do, and no job needs it, so it holds nothing else up: it is
+  # the D3D12 backend's entry and badge itself, where a check run made through the checks api stood beside it reporting
+  # its step, two entries for one test (the user's ask, 2026-11-29). A job of its own beside Windows' (the
   # user's call, 2026-11-24): after the lavapipe checks it took 21 minutes more of that job (2026-11-23), whose two hours
   # ran out before it on a slow runner (2026-11-24); here it costs another runner's setup (the packages restored again,
   # about 2 GB) and the profile build, from FASTBuild's cache
   windows-d3d12:
-    name: Windows x64 (D3D12 on WARP)
+    name: D3D12 (Windows x64)
     runs-on: windows-2025-vs2026
     timeout-minutes: 240
     env:
       TRIPLET: x64-windows-clang
-    outputs:
-      d3d12: ${{ steps.warp.outcome }}
     defaults:
       run:
         shell: pwsh
@@ -392,7 +394,6 @@ jobs:
       - name: Visual checks (D3D12 on WARP)
         id: warp
         if: ${{ !cancelled() && steps.assets.outcome == 'success' }}
-        continue-on-error: true
         env:
           SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
           SPEEDO_GRAPHICS_API: d3d12
@@ -408,7 +409,7 @@ jobs:
         run: ./scripts/prune-shader-cache.ps1 -Path "build/$env:TRIPLET-profile/shader-cache" -MaxSizeGB 1
 
       - name: Upload logs
-        if: ${{ failure() || cancelled() || steps.warp.outcome == 'failure' }}
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: logs-windows-d3d12
@@ -639,12 +640,12 @@ jobs:
             ${{ runner.temp }}/visualtest
           if-no-files-found: ignore
 
-  # the rhi backends' check runs, a platform's each ("Vulkan (macOS arm64)", "D3D12 (Windows x64)"), which README.md's
-  # badges show beside their platform's (the user's asks, 2026-11-24). A badge takes a check run by its name, and no job
-  # tests one backend alone: every platform job's visual checks test Vulkan, on lavapipe, beside its build and asset
-  # checks, the macOS job passes where its Metal checks fail, and the D3D12 job where its checks on WARP do (neither
-  # blocks yet, their steps' continue-on-error). So each is a check run of its own, through the checks api: started as
-  # the run starts (a job that needs others has no check run until it runs: the badges would say "no check runs" for most
+  # the rhi backends' check runs, a platform's each ("Vulkan (macOS arm64)", "Metal (macOS arm64)"), which README.md's
+  # badges show beside their platform's (the user's asks, 2026-11-24). A badge takes a check run by its name, and these
+  # jobs test more than one backend: every platform job's visual checks test Vulkan, on lavapipe, beside its build and
+  # asset checks, and the macOS job passes where its Metal checks fail (not blocking yet, the step's continue-on-error).
+  # D3D12's is its job's own ("D3D12 (Windows x64)"), which tests it alone. So each of these is a check run of its own,
+  # through the checks api: started as the run starts (a job that needs others has no check run until it runs: the badges would say "no check runs" for most
   # of a run's two hours), finished from the platform jobs' outcomes once they are done. Not in a pull request's run (a
   # fork's token can't write them, and its commit is the merge's, not the branch's). The names are the finish's too, and
   # README.md's
@@ -667,7 +668,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ids = [ordered]@{}
-          foreach ($name in 'Vulkan (macOS arm64)', 'Metal (macOS arm64)', 'Vulkan (Windows x64)', 'Vulkan (Linux x64)', 'D3D12 (Windows x64)')
+          foreach ($name in 'Vulkan (macOS arm64)', 'Metal (macOS arm64)', 'Vulkan (Windows x64)', 'Vulkan (Linux x64)')
           {
             $id = gh api "repos/$env:GITHUB_REPOSITORY/check-runs" -f "name=$name" -f "head_sha=$env:GITHUB_SHA" -f status=in_progress --jq .id
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -678,11 +679,11 @@ jobs:
 
   # each passes where its platform's checks passed: one that failed, or didn't run (skipped: a step before them failed),
   # fails; one cancelled (by a newer push) is cancelled. It only reports: Vulkan's failing fails its platform's job
-  # already, and Metal's and D3D12's on WARP don't block, though their badges and the commit's checks show them. Should
+  # already, and Metal's doesn't block, though its badge and the commit's checks show it. Should
   # the start have failed, the check runs are made here, finished
   backend-checks:
     name: Finish backend checks
-    needs: [backend-checks-start, macos, windows, windows-d3d12, linux]
+    needs: [backend-checks-start, macos, windows, linux]
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -707,8 +708,7 @@ jobs:
             @{ Name = 'Vulkan (macOS arm64)'; Job = 'macos'; Output = 'vulkan'; Checks = $lavapipe },
             @{ Name = 'Metal (macOS arm64)'; Job = 'macos'; Output = 'metal'; Checks = 'rhitest and the visual checks on the runner''s paravirtual gpu, but ray-queries (not blocking yet)' },
             @{ Name = 'Vulkan (Windows x64)'; Job = 'windows'; Output = 'vulkan'; Checks = $lavapipe },
-            @{ Name = 'Vulkan (Linux x64)'; Job = 'linux'; Output = 'vulkan'; Checks = $lavapipe },
-            @{ Name = 'D3D12 (Windows x64)'; Job = 'windows-d3d12'; Output = 'd3d12'; Checks = 'The visual checks on WARP, but furnace and upscaling (not blocking yet)' })
+            @{ Name = 'Vulkan (Linux x64)'; Job = 'linux'; Output = 'vulkan'; Checks = $lavapipe })
           foreach ($check in $checks)
           {
             $job = $needs.($check.Job)
