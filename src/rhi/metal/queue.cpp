@@ -21,6 +21,48 @@
 namespace rhi
 {
 
+namespace metal
+{
+
+namespace
+{
+
+// the live queues' fences (a queue, its fence: retained)
+std::mutex gQueueFencesMutex;
+using QueueFencePair = std::pair<MTL::CommandQueue*, MTL::Fence*>;
+std::vector<QueueFencePair> gQueueFences;
+
+} // namespace
+
+void RegisterQueueFence(MTL::CommandQueue* queue)
+{
+	MTL::Fence* fence = queue->device()->newFence();
+	ENSUREF(fence != nullptr, "Failed to create a Metal fence");
+	fence->setLabel(queue->label());
+	std::scoped_lock lock{gQueueFencesMutex};
+	gQueueFences.emplace_back(queue, fence);
+}
+
+void UnregisterQueueFence(MTL::CommandQueue* queue) noexcept
+{
+	std::scoped_lock lock{gQueueFencesMutex};
+	if (auto it = std::ranges::find(gQueueFences, queue, &QueueFencePair::first); it != gQueueFences.end())
+	{
+		it->second->release();
+		gQueueFences.erase(it);
+	}
+}
+
+MTL::Fence* QueueFence(MTL::CommandQueue* queue)
+{
+	std::scoped_lock lock{gQueueFencesMutex};
+	auto it = std::ranges::find(gQueueFences, queue, &QueueFencePair::first);
+	ENSUREF(it != gQueueFences.end(), "a Metal queue without its fence (Queue's constructor registers it)");
+	return it->second;
+}
+
+} // namespace metal
+
 IMPLEMENT_OBJECT_GETINSTANCE(Queue<kMetal>);
 IMPLEMENT_DEVICEOBJECT_GETDEVICE(Queue<kMetal>);
 
@@ -35,6 +77,8 @@ Queue<kMetal>::Queue(CreateDescType&& desc, QueueHandle<kMetal>&& handle)
 			  SuperType::CreateDeviceObjectCreateDesc("CommandPool 1"), 0, GetDesc().queueFamilyIndex, myQueue}),
 	  })
 {
+	// (the pools' command buffers take it as they are made: see CommandPool::InternalTake)
+	metal::RegisterQueueFence(myQueue);
 #if (SPEEDO_PROFILING_LEVEL > 0)
 	// a ring of 4096 timestamps, as Vulkan's backend has (a frame writes about 40): two counter sample buffers of their
 	// samples (see QueryPool). no setup command buffer: the first timestamp is the device's (sampleTimestamps)
@@ -99,6 +143,7 @@ Queue<kMetal>::~Queue()
 
 	// the pools first: their command buffers are this queue's
 	myPools = {};
+	metal::UnregisterQueueFence(myQueue);
 	myQueue->release();
 }
 
@@ -112,7 +157,7 @@ QueueHostSyncInfo<kMetal> Queue<kMetal>::Submit()
 	for (auto& submit : myPendingSubmits)
 	{
 		// the waits, in a command buffer of their own committed before the work. on the queue's own timeline they are
-		// already ordered (one queue runs in order, and its resources are hazard tracked). binary semaphores are null (the
+		// already ordered (its encoders one after another by its fence: see metal::QueueFence). binary semaphores are null (the
 		// swapchain's acquires and presents: the queue orders them too) and skipped
 		if (std::ranges::any_of(submit.waitSemaphores, [](auto* semaphore) { return semaphore != nullptr; }))
 		{
@@ -201,6 +246,8 @@ QueueHostSyncInfo<kMetal> Queue<kMetal>::Present(PresentResult* presentResult)
 			});
 		MTL::CommandBuffer* commandBuffer = myQueue->commandBuffer();
 		auto* blit = commandBuffer->blitCommandEncoder();
+		// after the frame's work (the image is untracked: see QueueFence)
+		blit->waitForFence(metal::QueueFence(myQueue));
 		blit->copyFromTexture(image, drawable->texture());
 		blit->endEncoding();
 		commandBuffer->presentDrawable(drawable);

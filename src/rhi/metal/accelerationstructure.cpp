@@ -387,7 +387,7 @@ void CommandEncoder<kMetal>::BuildAccelerationStructure(
 	else
 		descriptor = NewBottomLevel(geometries, flags);
 
-	// Metal's encoder of its own: hazard tracking orders it after the conversion and the builds before it, and the bottom
+	// Metal's encoder of its own: the queue's fence orders it after the conversion and the builds before it, and the bottom
 	// levels a top level's instances name declared used (see metal::UseBottomLevels)
 	auto* encoder = myCmd->AccelerationStructureEncoder();
 	if (topLevel)

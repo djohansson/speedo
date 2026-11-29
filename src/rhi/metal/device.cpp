@@ -181,8 +181,9 @@ void Device<kMetal>::InternalCreateQueues()
 
 	// a queue of its own each queue type, in its family (see the constructor), with its own timeline: an MTLCommandQueue
 	// each (Metal makes any number, and Apple's gpus run independent queues' work concurrently; no copy engine is
-	// exposed, so the transfer queue's gain is uploads that don't wait behind the frames' work). Metal's hazard tracking
-	// doesn't cross queues: their timelines' waits order them (Queue::Submit encodes a wait on another queue's)
+	// exposed, so the transfer queue's gain is uploads that don't wait behind the frames' work). the queues' fences
+	// (see metal::QueueFence) don't cross queues: their timelines' waits order them (Queue::Submit encodes a wait on
+	// another queue's)
 	constexpr std::array kQueueTypes{
 		std::pair{kQueueTypeGraphics, "Graphics"}, std::pair{kQueueTypeCompute, "Compute"}, std::pair{kQueueTypeTransfer, "Transfer"}};
 	auto& queues = GetQueues();

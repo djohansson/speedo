@@ -98,6 +98,9 @@ static MTL::TextureDescriptor* Descriptor(const ImageCreateDesc<kMetal>& desc)
 	descriptor->setUsage(usage);
 	const bool hostVisible = (desc.memoryFlags & MemoryProperty::kHostVisible) == MemoryProperty::kHostVisible;
 	descriptor->setStorageMode(hostVisible ? MTL::StorageModeShared : MTL::StorageModePrivate);
+	// untracked, as every resource the gpu writes: the frame graph's barriers and the queue's fence order the work (see
+	// CommandBufferObject::EndEncoders), as Metal 4's encoders, which track nothing, will need
+	descriptor->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
 	return descriptor;
 }
 
@@ -175,7 +178,7 @@ static MTL::Texture* CreateUploadedTexture(
 template <>
 void Image<kMetal>::Transition(CommandBufferHandle<kMetal> /*cmd*/, ImageLayout layout, ImageAspect aspectFlags)
 {
-	// no layouts in Metal (and the resources are hazard tracked): kept for rhi's bookkeeping alone
+	// no layouts in Metal: kept for rhi's bookkeeping alone
 	if (aspectFlags == ImageAspect::kNone)
 		aspectFlags = AspectOf(GetDesc().format);
 	InternalSetImageLayout(layout);
@@ -267,7 +270,6 @@ Image<kMetal>::Image(CreateDescType&& desc, const MemoryBlock<kMetal>& memory, u
 		[&desc, &memory, offset]
 		{
 			auto* descriptor = image::Descriptor(desc);
-			descriptor->setHazardTrackingMode(MTL::HazardTrackingModeTracked);
 			MTL::Texture* texture = memory.GetAllocation()->heap->newTexture(descriptor, offset);
 			descriptor->release();
 			ENSUREF(texture != nullptr, "{}: Failed to place a Metal texture at {} in its heap", GetDebugName(desc), offset);

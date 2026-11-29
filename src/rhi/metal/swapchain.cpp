@@ -323,6 +323,8 @@ bool Swapchain<kMetal>::CreateSwapchain()
 	auto* descriptor = MTL::TextureDescriptor::texture2DDescriptor(metal::ToMetal(format), extent.width, extent.height, false);
 	descriptor->setUsage(MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead | MTL::TextureUsageShaderWrite);
 	descriptor->setStorageMode(MTL::StorageModePrivate);
+	// untracked, as the backend's other resources (the present's copy waits on the queue's fence, see Queue::Present)
+	descriptor->setHazardTrackingMode(MTL::HazardTrackingModeUntracked);
 	for (uint32_t imageIt = 0; imageIt < imageCount; imageIt++)
 	{
 		MTL::Texture* texture = device->newTexture(descriptor);

@@ -1,7 +1,7 @@
 // the Metal backend's commands: a dispatch on the command buffer's compute encoder, with what the pipeline bound for it
 // (the pipeline state, the push constants and each set's argument buffer at the slots its layout gives them, a pushed
-// set's by setBytes, and what the sets reference made resident), barriers between dispatches (the resources are hazard tracked: see
-// docs/backends-plan.md), and copies between buffers and images on its blit encoder
+// set's by setBytes, and what the sets reference made resident), barriers within an encoder (the resources are untracked:
+// see metal::QueueFence and docs/backends-plan.md, Metal 4), and copies between buffers and images on its blit encoder
 #include <rhi/metal/backend.h>
 
 #include <rhi/accelerationstructure.h>
@@ -394,12 +394,17 @@ void CommandEncoder<kMetal>::Dispatch(uint32_t groupCountX, uint32_t groupCountY
 template <>
 void CommandEncoder<kMetal>::Barrier(PipelineStage srcStages, Access /*srcAccess*/, PipelineStage dstStages, Access /*dstAccess*/) const
 {
-	// between dispatches on the compute encoder: its memory barrier. the host's reads after a wait, and what other
-	// encoders' work needs (hazard tracked resources), need nothing
-	const bool computeToCompute = (srcStages & PipelineStage::kComputeShader) == PipelineStage::kComputeShader &&
-								  (dstStages & PipelineStage::kComputeShader) == PipelineStage::kComputeShader;
-	if (computeToCompute && myCmd->computeEncoder != nullptr)
+	// within the open encoder: its memory barrier, whatever the stages (the resources are untracked, so nothing else
+	// orders its commands: a dispatch's indirect arguments written by the dispatch before it are a kDrawIndirect
+	// destination, which the barrier between compute stages alone left to Metal's tracking). the work of other encoders,
+	// before or after, is ordered by the queue's fence (CommandBufferObject::EndEncoders); the host's reads after a wait
+	if (myCmd->computeEncoder != nullptr)
 		myCmd->computeEncoder->memoryBarrier(MTL::BarrierScopeBuffers | MTL::BarrierScopeTextures);
+	else if (myCmd->renderEncoder != nullptr)
+		myCmd->renderEncoder->memoryBarrier(
+			MTL::BarrierScopeBuffers | MTL::BarrierScopeTextures | MTL::BarrierScopeRenderTargets,
+			MTL::RenderStageVertex | MTL::RenderStageFragment,
+			MTL::RenderStageVertex | MTL::RenderStageFragment);
 	// after acceleration structure builds: what follows in an encoder of its own, so that Metal orders it after them (a
 	// top level build after its bottom levels', which it declares used: see BuildAccelerationStructure)
 	if ((srcStages & PipelineStage::kAccelerationStructureBuild) == PipelineStage::kAccelerationStructureBuild &&

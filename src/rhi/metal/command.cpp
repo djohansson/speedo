@@ -41,6 +41,16 @@ void CommandBufferObject::EndEncoders()
 			open->popDebugGroup();
 			breadcrumb.encoder = nullptr;
 		}
+	// the queue's fence updated once its work is done, which the next encoder waits for as it begins: the
+	// resources are untracked, so nothing else orders the encoders, of this command buffer or the next ones on the queue
+	if (renderEncoder != nullptr)
+		renderEncoder->updateFence(fence, MTL::RenderStageFragment);
+	else if (computeEncoder != nullptr)
+		computeEncoder->updateFence(fence);
+	else if (blitEncoder != nullptr)
+		blitEncoder->updateFence(fence);
+	else
+		accelerationStructureEncoder->updateFence(fence);
 	open->endEncoding();
 	open->release();
 	computeEncoder = nullptr;
@@ -131,6 +141,8 @@ MTL::RenderCommandEncoder* CommandBufferObject::RenderEncoder()
 		}
 		NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
 		renderEncoder = commandBuffer->renderCommandEncoder(pendingRenderPass)->retain();
+		// after the encoders before it on the queue (see EndEncoders), from its first stage on
+		renderEncoder->waitForFence(fence, MTL::RenderStageVertex | MTL::RenderStageObject | MTL::RenderStageMesh);
 		LabelEncoder(renderEncoder);
 		pool->release();
 		pendingRenderPass->release();
@@ -155,6 +167,7 @@ MTL::ComputeCommandEncoder* CommandBufferObject::ComputeEncoder()
 			attachment->setEndOfEncoderSampleIndex(samples->start + 1);
 		}
 		computeEncoder = commandBuffer->computeCommandEncoder(descriptor)->retain();
+		computeEncoder->waitForFence(fence);
 		LabelEncoder(computeEncoder);
 		descriptor->release();
 		pool->release();
@@ -177,6 +190,7 @@ MTL::BlitCommandEncoder* CommandBufferObject::BlitEncoder()
 			attachment->setEndOfEncoderSampleIndex(samples->start + 1);
 		}
 		blitEncoder = commandBuffer->blitCommandEncoder(descriptor)->retain();
+		blitEncoder->waitForFence(fence);
 		LabelEncoder(blitEncoder);
 		descriptor->release();
 		pool->release();
@@ -199,6 +213,7 @@ MTL::AccelerationStructureCommandEncoder* CommandBufferObject::AccelerationStruc
 			attachment->setEndOfEncoderSampleIndex(samples->start + 1);
 		}
 		accelerationStructureEncoder = commandBuffer->accelerationStructureCommandEncoder(descriptor)->retain();
+		accelerationStructureEncoder->waitForFence(fence);
 		LabelEncoder(accelerationStructureEncoder);
 		descriptor->release();
 		pool->release();
@@ -410,6 +425,7 @@ CommandBufferHandle<kMetal> CommandPool<kMetal>::InternalTake(bool /*secondary*/
 	descriptor->setErrorOptions(MTL::CommandBufferErrorOptionEncoderExecutionStatus);
 	object->commandBuffer = myPool->queue->commandBuffer(descriptor)->retain();
 	descriptor->release();
+	object->fence = metal::QueueFence(myPool->queue);
 	object->commandBuffer->setLabel(NS::String::string(std::string(GetName()).c_str(), NS::UTF8StringEncoding));
 	commandpool::ReportErrors(object->commandBuffer);
 	pool->release();

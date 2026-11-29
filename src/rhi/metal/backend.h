@@ -48,6 +48,7 @@ struct CommandBufferObject
 	// a secondary's: the primary whose render pass it records in, into its open render encoder (Metal has no secondary
 	// command buffers: what a secondary records is recorded inline, ExecuteCommands left nothing to do)
 	CommandBufferObject* primary = nullptr;
+	MTL::Fence* fence = nullptr; // its queue's (see QueueFence: not retained)
 	MTL::ComputeCommandEncoder* computeEncoder = nullptr; // retained while open
 	MTL::BlitCommandEncoder* blitEncoder = nullptr; // retained while open
 	MTL::AccelerationStructureCommandEncoder* accelerationStructureEncoder = nullptr; // retained while open
@@ -258,6 +259,14 @@ struct AllocatorObject
 void RegisterBuffer(MTL::Buffer* buffer);
 void UnregisterBuffer(MTL::Buffer* buffer) noexcept;
 [[nodiscard]] std::pair<MTL::Buffer*, uint64_t> FindBuffer(uint64_t address);
+
+// each queue's fence (every Queue<kMetal>'s while it lives), which orders its encoders one after another, across its
+// command buffers too: each waits for it as it begins and updates it as it ends (CommandBufferObject::EndEncoders).
+// the backend's resources are untracked, as Metal 4's encoders track nothing; within an encoder the frame graph's
+// barriers order the work (CommandEncoder::Barrier), and across queues their timelines' waits (Queue::Submit)
+void RegisterQueueFence(MTL::CommandQueue* queue);
+void UnregisterQueueFence(MTL::CommandQueue* queue) noexcept;
+[[nodiscard]] MTL::Fence* QueueFence(MTL::CommandQueue* queue);
 
 // the live bottom level structures declared used on an encoder (read): a top level structure references them by
 // resource id, which Metal neither makes resident nor tracks hazards through (accelerationstructure.cpp)
