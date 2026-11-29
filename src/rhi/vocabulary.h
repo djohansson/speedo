@@ -504,6 +504,14 @@ struct DeviceLimits
 	// and SPEEDO_RAY_QUERY isn't 0 (see rhi::vk RayQueriesEnabled): whether the shaders use them is the scene's choice
 	bool rayQuery = false;
 	uint32_t accelerationStructureScratchAlignment = 0; // of a build's scratch address, in bytes
+	// the compute queue's work runs beside the graphics queue's, on the same resources, with no more than timeline waits
+	// between them, where the compute queue is a queue apart (see docs/backends-plan.md, "Async compute"): Metal's
+	// resources are shared by its queues, with no layouts. not yet on D3D12 (its compute queue takes no render target or
+	// depth layouts) nor Vulkan (its resources are exclusive to a queue family)
+	bool asyncCompute = false;
+	// images have layouts, which a transition changes in memory (Vulkan, D3D12): to another queue, it is a write. Metal's
+	// have none (an image's layout is rhi's bookkeeping, its transition a barrier in its own queue's work)
+	bool imageLayouts = true;
 };
 
 // the shader stages a shader, binding or push constant range is used in

@@ -4138,14 +4138,14 @@ struct Scene::Impl
 		SyncLights(myRHI, graphics);
 	}
 
-	void Record(CommandBufferHandle cmd, const FrameTarget& target)
+	void Record(FrameQueues& queues, const FrameTarget& target)
 	{
 		auto& device = myRHI.GetPrimaryDevice();
 		auto& pipeline = myPipeline;
 
 		// what moves, where this frame's Update placed it, for the device's ray queries
 		if (myModel && myMovingPlaced && myModel->GetAccelerationStructures() != nullptr)
-			myModel->GetAccelerationStructures()->RecordUpdate(cmd, target.frameIndex);
+			myModel->GetAccelerationStructures()->RecordUpdate(queues.Graphics(), target.frameIndex);
 
 		// which materials are transmissive (the main pass's second phase), counting those an animation turns on, and which
 		// layer groups their pipelines can skip (unless SPEEDO_SHADER_TIERS=0: the generic pipelines for all)
@@ -4196,7 +4196,7 @@ struct Scene::Impl
 		auto skySun = SkySunWorld();
 		auto airLight = SkyAirLight();
 		myRenderer->Record(
-			cmd,
+			queues,
 			pipeline,
 			FrameInputs{
 				.frameIndex = target.frameIndex,
@@ -4402,12 +4402,12 @@ void Scene::Update(QueueTimelineContextData& graphics, uint32_t frameIndex)
 		myImpl->Update(graphics, frameIndex);
 }
 
-void Scene::Record(CommandBufferHandle cmd, const FrameTarget& target)
+void Scene::Record(FrameQueues& queues, const FrameTarget& target)
 {
 	if (IsReady())
-		myImpl->Record(cmd, target);
+		myImpl->Record(queues, target);
 	else
-		myImpl->RecordLoadingFrame(cmd, target);
+		myImpl->RecordLoadingFrame(queues.Graphics(), target);
 }
 
 Scene::Settings& Scene::GetSettings() noexcept { return myImpl->mySettings; }

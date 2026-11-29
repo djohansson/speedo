@@ -114,12 +114,15 @@ private:
 	// the frame's updates of its per frame buffers, before its command buffer is begun: the scene's, and the preview's
 	// where drawn (their updates submit command buffers of their own, ordered before the frame's)
 	void InternalUpdate(FrameContext& frame);
-	// the frame recorded into cmd, in order: the preview (its image sampled by the ui), the scene with the ui drawn over
+	// what the frame's first submission waits for: the previous frame's, the acquire (see FrameQueues)
+	[[nodiscard]] gfx::QueueDeviceSyncInfo InternalFrameWaits(FrameContext& frame);
+	// the frame recorded onto queues, in order: the preview (its image sampled by the ui), the scene with the ui drawn over
 	// it, then the captures asked for
-	void InternalRecord(gfx::CommandBufferHandle cmd, FrameContext& frame);
-	// the frame's command buffer submitted, after the previous frame's and the acquire, and the image presented (by the
-	// queue the swapchain says): what the present waits on and its fences kept by the frame's slot (InternalRetirePresents)
-	void InternalSubmit(gfx::CommandBuffer&& cmd, FrameContext& frame);
+	void InternalRecord(gfx::FrameQueues& queues, FrameContext& frame);
+	// the frame's last command buffer submitted, after what it waits for (see FrameQueues::TakeGraphics), and the image
+	// presented (by the queue the swapchain says): what the present waits on and its fences kept by the frame's slot
+	// (InternalRetirePresents)
+	void InternalSubmit(gfx::FrameQueues& queues, FrameContext& frame);
 
 	
 	std::unique_ptr<gfx::RHI> myRHI;
@@ -173,6 +176,9 @@ private:
 	void InternalRetirePresents(uint32_t frameSlot);
 	void InternalRetirePresents(gfx::Swapchain& swapchain);
 	std::array<uint64_t, SHADER_TYPES_FRAME_COUNT> myFrameSlotTimelines{};
+	// the frames are recorded onto the compute queue too: the device runs it beside the graphics queue, a queue apart
+	// (rhi::DeviceLimits::asyncCompute, see gfx::FrameQueues)
+	bool myAsyncCompute = false;
 	// the window's presentation (View > Presentation): what the ui asked for, which Draw applies to the swapchain before
 	// its next frame (Swapchain::Configure), and what the swapchain has, with what the surface supports (the modes' bits,
 	// and the image counts). packed by PackPresentation, 8 bits each (none: 0)

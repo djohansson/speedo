@@ -146,14 +146,35 @@ bool WindowedApplication::Draw()
 			.acquireSemaphore = flip ? std::move(flip->acquireNextImageSemaphore) : Semaphore{}};
 		InternalUpdate(frame);
 
-		// the frame's command buffer: recorded into by the scenes and the ui (which borrow it), and submitted below
-		auto cmd = graphicsQueue.GetPool().Begin();
-
 		ZoneScopedN("WindowedApplication::Draw::submit");
 
-		InternalRecord(cmd, frame);
+		// the frame's command buffers: the graphics queue's, recorded into by the scenes and the ui (which borrow them),
+		// and the compute queue's, where the device runs one beside it (rhi::DeviceLimits::asyncCompute) and the scenes'
+		// graphs put passes on it (see FrameGraph::Execute). the compute queue's context is locked while the frame records
+		// (another than the graphics queue's: holding both doesn't deadlock), not while it submits and presents (which
+		// may be on the compute queue, see Swapchain::GetPresentQueueType)
+		std::optional<gfx::FrameQueues> queues;
+		if (myAsyncCompute)
+		{
+			auto compute = device.GetQueue(kQueueTypeCompute).Write();
+			compute->queues.FetchAdd();
+			auto& [computeQueue, computeSubmits] = compute->queues.Get();
+			for (auto& fence : computeSubmits.fences)
+				fence.Wait();
+			computeSubmits = {};
+			if (auto* profiler = computeQueue.GetProfiler())
+				profiler->Collect();
+			computeQueue.SwapAndResetPool();
+			queues.emplace(*graphics.Get(), graphicsQueue, InternalFrameWaits(frame), compute.Get().get(), &computeQueue);
+			InternalRecord(*queues, frame);
+		}
+		else
+		{
+			queues.emplace(*graphics.Get(), graphicsQueue, InternalFrameWaits(frame));
+			InternalRecord(*queues, frame);
+		}
 
-		InternalSubmit(std::move(cmd), frame);
+		InternalSubmit(*queues, frame);
 
 		// the frame counted: the frame rate, the submits per frame, the frame times (see FrameStats)
 		myFrameStats.Count(myScene && myScene->IsReady() && myScene->GetRenderer().IsLightingWarmingUp());
@@ -164,59 +185,25 @@ bool WindowedApplication::Draw()
 	return frameReady;
 }
 
-void WindowedApplication::InternalSubmit(gfx::CommandBuffer&& cmd, FrameContext& frame)
+gfx::QueueDeviceSyncInfo WindowedApplication::InternalFrameWaits(FrameContext& frame)
 {
 	using namespace windowedapplication;
 
-	ZoneScopedN("WindowedApplication::InternalSubmit");
-
 	auto& device = GetRHI().GetPrimaryDevice();
-	auto& graphics = frame.graphics;
-	auto& graphicsQueue = frame.graphicsQueue;
-	auto& graphicsSubmits = graphics.queues.Get().second; // the frame's queue's, which the present's fences join
-	auto* swapchain = frame.swapchain;
-	auto frameSlot = frame.frameSlot;
-	auto outputIndex = frame.outputIndex;
 
-	QueueDeviceSyncInfo frameSync{
-		.waitSemaphores = {graphics.semaphore},
+	// the ring's previous queue's last submit
+	QueueDeviceSyncInfo waits{
+		.waitSemaphores = {frame.graphics.semaphore},
 		.waitDstStageMasks = {PipelineStage::kAllGraphics},
-		.waitSemaphoreValues = {frame.waitTimelineValue},
-		.signalSemaphores = {graphics.semaphore},
-		.signalSemaphoreValues = {++graphics.timeline}};
-
-	// what the present needs (none headless): the acquired image, and a semaphore the frame signals for the present
-	auto presentInfo = swapchain != nullptr ? std::optional(swapchain->PreparePresent()) : std::nullopt;
-	SemaphoreHandle graphicsDoneSemaphoreHandle{};
-	if (swapchain != nullptr)
+		.waitSemaphoreValues = {frame.waitTimelineValue}};
+	// the acquired image may still be in use by the presentation engine until the acquire semaphore signals: nothing may
+	// touch it before that (PipelineStage::kNone waited for nothing, which flickered in fullscreen). none headless
+	if (frame.swapchain != nullptr)
 	{
-		SemaphoreHandle acquireNextImageSemaphoreHandle = frame.acquireSemaphore;
-		auto graphicsDoneSemaphore = Semaphore(
-			SemaphoreCreateDesc{
-				device.CreateDeviceObjectCreateDesc(std::format("graphicsDoneSemaphore{}", outputIndex)),
-				SemaphoreType::kBinary
-			});
-		graphicsDoneSemaphoreHandle = graphicsDoneSemaphore;
-		// keeps the acquire semaphore alive until the gpu has waited on it. the acquire fence is owned (and waited on) by
-		// the swapchain instead, see Swapchain::myAcquireFences
-		frame.callbacks.emplace_back(
-			core::CreateTask(
-				[acquireNextImageSemaphore = std::move(frame.acquireSemaphore)] {}).handle);
-		// and the present's until the present is done with it: kept by the frame's slot (see InternalRetirePresents).
-		// a timeline callback waited for each present (vkWaitForPresentKHR), blocking an executor thread for a refresh
-		// or more under fifo; it never did, since the swapchain's present ids were never on (their extension was looked
-		// for among the instance's), so the semaphores went with the frame's gpu work
-		myPresentSemaphores[frameSlot].push_back(std::move(graphicsDoneSemaphore));
-
-		// the acquired image may still be in use by the presentation engine until the acquire semaphore signals:
-		// nothing may touch it before that (PipelineStage::kNone waited for nothing, which flickered in fullscreen)
-		frameSync.waitSemaphores.push_back(acquireNextImageSemaphoreHandle);
-		frameSync.waitDstStageMasks.push_back(PipelineStage::kAllCommands);
-		frameSync.waitSemaphoreValues.push_back(1);
-		frameSync.signalSemaphores.push_back(graphicsDoneSemaphoreHandle);
-		frameSync.signalSemaphoreValues.push_back(1);
+		waits.waitSemaphores.push_back(frame.acquireSemaphore);
+		waits.waitDstStageMasks.push_back(PipelineStage::kAllCommands);
+		waits.waitSemaphoreValues.push_back(1);
 	}
-	frameSync.callbacks = std::move(frame.callbacks);
 	// SPEEDO_CRASH_TEST=hang: from the 100th frame drawn, the frame waits for a semaphore nothing signals, so that the
 	// next wait for it reports a hang (rhi::CrashEvent's report, see rhi/vulkan/crashreport.h), to check the reports end
 	// to end (with SPEEDO_GPU_HANG_TIMEOUT=<seconds> to see it sooner)
@@ -235,10 +222,60 @@ void WindowedApplication::InternalSubmit(gfx::CommandBuffer&& cmd, FrameContext&
 			rhi::CrashEvent("SPEEDO_CRASH_TEST=hang: the frame waits for a semaphore nothing signals");
 			return true;
 		}();
-		frameSync.waitSemaphores.push_back(gNeverSignaled);
-		frameSync.waitDstStageMasks.push_back(PipelineStage::kAllCommands);
-		frameSync.waitSemaphoreValues.push_back(1);
+		waits.waitSemaphores.push_back(gNeverSignaled);
+		waits.waitDstStageMasks.push_back(PipelineStage::kAllCommands);
+		waits.waitSemaphoreValues.push_back(1);
 	}
+	return waits;
+}
+
+void WindowedApplication::InternalSubmit(gfx::FrameQueues& queues, FrameContext& frame)
+{
+	using namespace windowedapplication;
+
+	ZoneScopedN("WindowedApplication::InternalSubmit");
+
+	auto& device = GetRHI().GetPrimaryDevice();
+	auto& graphics = frame.graphics;
+	auto& graphicsQueue = frame.graphicsQueue;
+	auto& graphicsSubmits = graphics.queues.Get().second; // the frame's queue's, which the present's fences join
+	auto* swapchain = frame.swapchain;
+	auto frameSlot = frame.frameSlot;
+	auto outputIndex = frame.outputIndex;
+
+	// the frame's last graphics command buffer, waiting for what the frame's first waits for (InternalFrameWaits) if
+	// it is the only one, or for the compute queue's work (see FrameQueues)
+	auto [cmd, frameSync] = queues.TakeGraphics();
+	frameSync.signalSemaphores.push_back(graphics.semaphore);
+	frameSync.signalSemaphoreValues.push_back(++graphics.timeline);
+
+	// what the present needs (none headless): the acquired image, and a semaphore the frame signals for the present
+	auto presentInfo = swapchain != nullptr ? std::optional(swapchain->PreparePresent()) : std::nullopt;
+	SemaphoreHandle graphicsDoneSemaphoreHandle{};
+	if (swapchain != nullptr)
+	{
+		auto graphicsDoneSemaphore = Semaphore(
+			SemaphoreCreateDesc{
+				device.CreateDeviceObjectCreateDesc(std::format("graphicsDoneSemaphore{}", outputIndex)),
+				SemaphoreType::kBinary
+			});
+		graphicsDoneSemaphoreHandle = graphicsDoneSemaphore;
+		// keeps the acquire semaphore alive until the gpu has waited on it (the frame's first submission did:
+		// InternalFrameWaits). the acquire fence is owned (and waited on) by the swapchain instead, see
+		// Swapchain::myAcquireFences
+		frame.callbacks.emplace_back(
+			core::CreateTask(
+				[acquireNextImageSemaphore = std::move(frame.acquireSemaphore)] {}).handle);
+		// and the present's until the present is done with it: kept by the frame's slot (see InternalRetirePresents).
+		// a timeline callback waited for each present (vkWaitForPresentKHR), blocking an executor thread for a refresh
+		// or more under fifo; it never did, since the swapchain's present ids were never on (their extension was looked
+		// for among the instance's), so the semaphores went with the frame's gpu work
+		myPresentSemaphores[frameSlot].push_back(std::move(graphicsDoneSemaphore));
+
+		frameSync.signalSemaphores.push_back(graphicsDoneSemaphoreHandle);
+		frameSync.signalSemaphoreValues.push_back(1);
+	}
+	frameSync.callbacks = std::move(frame.callbacks);
 	graphicsQueue.EnqueueSubmit(std::move(frameSync), std::move(cmd));
 	myFrameSlotTimelines[frameSlot] = graphics.timeline;
 
@@ -322,7 +359,7 @@ void WindowedApplication::InternalUpdate(FrameContext& frame)
 		myPreview->GetScene().Update(frame.graphics, frame.frameSlot);
 }
 
-void WindowedApplication::InternalRecord(CommandBufferHandle cmd, FrameContext& frame)
+void WindowedApplication::InternalRecord(gfx::FrameQueues& queues, FrameContext& frame)
 {
 	using namespace windowedapplication;
 
@@ -332,14 +369,14 @@ void WindowedApplication::InternalRecord(CommandBufferHandle cmd, FrameContext& 
 	if (frame.drawPreview)
 	{
 		myPreview->GetScene().Record(
-			cmd,
+			queues,
 			Scene::FrameTarget{
 				.frameIndex = frame.frameSlot,
 				.graphicsQueue = &frame.graphicsQueue,
 				.graphicsTimeline = frame.graphics.timeline,
 				.executor = &GetExecutor()});
 		// a read back of it, if asked for (a model's thumbnail)
-		myPreview->RecordCapture(cmd, frame.callbacks);
+		myPreview->RecordCapture(queues.Graphics(), frame.callbacks);
 	}
 
 	// the ui's frame to draw over the window's: taken now, for its frosted panels' blur, recorded before the ui (the scene
@@ -357,7 +394,7 @@ void WindowedApplication::InternalRecord(CommandBufferHandle cmd, FrameContext& 
 		}
 	const auto frameSlot = frame.frameSlot;
 	myScene->Record(
-		cmd,
+		queues,
 		Scene::FrameTarget{
 			.frameIndex = frameSlot,
 			.outputIndex = frame.outputIndex,
@@ -375,7 +412,7 @@ void WindowedApplication::InternalRecord(CommandBufferHandle cmd, FrameContext& 
 
 	// the captures this frame asks for (SPEEDO_CAPTURE, SPEEDO_CAPTURE_PATH), after the scene and the ui (see FrameCapture)
 	RecordFrameCaptures(
-		cmd,
+		queues.Graphics(),
 		FrameCaptureTarget{
 			.device = GetRHI().GetPrimaryDevice(),
 			.swapchain = frame.swapchain,
@@ -412,6 +449,8 @@ WindowedApplication::WindowedApplication(
 	auto& device = rhi.GetPrimaryDevice();
 	auto& window = GetWindow(GetCurrentWindow());
 	auto& pipeline = device.GetPipeline();
+
+	myAsyncCompute = device.GetLimits().asyncCompute && &device.GetQueue(kQueueTypeCompute) != &device.GetQueue(kQueueTypeGraphics);
 
 	// the frames' size: the swapchain's, or headless the window's framebuffer's (the null platform's window, of
 	// SPEEDO_WINDOW_SIZE's size)

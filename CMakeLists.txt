@@ -285,6 +285,7 @@ set(GFX_SOURCE_FILES
 	${SPEEDO_SOURCE_DIR}/gfx/environment.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/environmentfilter.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/framegraph.cpp
+	${SPEEDO_SOURCE_DIR}/gfx/framequeues.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/gltfimport.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/graphicsqueue.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/imageimport.cpp

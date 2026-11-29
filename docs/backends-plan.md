@@ -12,6 +12,7 @@ speedo's renderer (gfx and the client) talks to the graphics api only through rh
 - [The plan (Metal)](#the-plan-metal)
 - [Metal 4](#metal-4)
 - [The plan (D3D12)](#the-plan-d3d12)
+- [Async compute](#async-compute)
 
 ## The shaders on slang's Metal and HLSL targets
 
@@ -156,3 +157,21 @@ The steps are Metal's, with Metal's design as the model where the apis agree.
 5. Done: the swapchain, present modes, present wait and the ImGui renderer; the presentation test passes.
 6. Done: timestamps, DRED crash reports, acceleration structures and DXR ray queries.
 7. Mostly done: the quick tier passes on D3D12 with the debug layer (and runs on each api by default), the visual checks and frame times match Vulkan's at parity. Open: CI on WARP (Windows' WARP crashes with ray queries; the NuGet WARP's visual checks pass except the furnace, whose emitters' light is short on WARP alone, not yet explained), and untried: the pipeline library's gain on a driver without its own cache, DRED on a real fault.
+
+## Async compute
+
+After the Metal 4 steps (the user's call): compute passes that can overlap other work run on the compute queue, beside the graphics queue's. Every backend has the queues already (an `MTL4CommandQueue` each on Metal; a compute family where the device has one on Vulkan; a compute queue on D3D12); what is new is a frame recorded onto two queues.
+
+- The frame graph records each pass onto the queue it is given: the graphics queue, or the compute queue for the passes asked for it (compute passes only: no attachments, no graphics stages). Its uses already say what each pass reads and writes, so the graph knows where the queues must wait for each other.
+- A frame records into `gfx::FrameQueues`: the graphics queue's command buffer, which the graph ends and submits where what follows must wait (a timeline wait begins a submission), and the compute queue's. A compute submission begins after the graphics work recorded before it (the graphics command buffer so far submitted: the fork), which also orders it after what the frame submitted before (uploads, the frame before's). A pass that uses what the other queue's open submission wrote, or writes (or moves to another layout) what it uses, ends both queues' submissions there, the next waiting for the other's (the join). The frame's last graphics submission waits for the compute queue's last, so a frame's work is done when its graphics timeline value is, as now.
+- Each queue keeps its own barrier state: a timeline wait makes the other queue's writes visible, so a queue's barriers are for its own work. A transient's first use is a write to the other queue (its memory's), and so is a move to another layout where images have layouts (`DeviceLimits::imageLayouts`: on Metal a transition is bookkeeping and a barrier in its own queue's encoder).
+- The transients a compute queue pass uses aren't aliased: its work runs while the graphics passes after it do, so the pass order no longer bounds their lifetimes (the shadow trace list shared bytes with the visibility tiles, which made the visibility pass wait for the compute queue).
+- The graph doesn't reorder: a pass on the compute queue overlaps the graphics passes declared between it and the first that uses its output.
+- The passes on the compute queue are named, for measuring which overlap (`SPEEDO_ASYNC_COMPUTE=<pass>[;...]`), before any is the default.
+- A backend runs the compute queue beside the graphics queue where `DeviceLimits::asyncCompute` says so, else everything is recorded on the graphics queue, as now.
+
+Steps:
+
+1. Done: the mechanism, on Metal (`DeviceLimits::asyncCompute`), off unless passes are named: Metal's resources are untracked and shared by its queues, with no layouts. D3D12's and Vulkan's say no until their step: D3D12's compute queue takes no render target or depth layouts (the graph would make the transitions of what goes to the compute queue on the graphics queue), and Vulkan's resources are exclusive to one queue family (concurrent sharing between the graphics and compute families, as the swapchain's images have where the compute queue presents, or ownership transfers). Measured on Metal (2560x1440 balanced, two runs each, interleaved), the GI pass on the compute queue: classroom 17.78/17.79 to 17.19/17.13 ms a frame, Sponza at its benchmark pose 20.35/20.39 to 19.79/19.79, living-room 30.17/30.21 to 29.62/29.73, kitchen 25.77/25.86 to 25.69/25.70, bathroom 26.49/26.49 to 26.43/26.47 (Bistro's runs spread more than any change). More on it gave less in the classroom: with the traced shadows' passes as well 17.49/17.48, the GI near field's as well 17.71/17.70, the reflections' as well 17.80/17.82 (each chain's consumer is declared right after it).
+2. Measured on Metal: which passes overlap (the indirect lighting's, the traced shadows', the emitters', the reflections'), by the frame's time, interleaved; the default set from that.
+3. D3D12, then Vulkan.

@@ -175,6 +175,22 @@ FrameGraph::PassId FrameGraph::AddPass(std::string name, core::std_extra::functi
 	pass.execute = std::move(execute);
 	PassBuilder builder(*this, static_cast<uint32_t>(myPasses.size() - 1));
 	setup(builder);
+	// a pass asked for the compute queue is a compute pass
+	auto& added = myPasses.back();
+	if (framegraph::Async(added.name))
+	{
+		constexpr auto kGraphicsStages = PipelineStage::kVertexShader | PipelineStage::kFragmentShader |
+										 PipelineStage::kColorAttachmentOutput | PipelineStage::kAllGraphics |
+										 PipelineStage::kEarlyFragmentTests | PipelineStage::kLateFragmentTests;
+		ENSUREF(added.attachments.empty(), "{} has attachments: it can't run on the compute queue (SPEEDO_ASYNC_COMPUTE)", added.name);
+		for (const auto& [index, use] : added.uses)
+			ENSUREF(
+				!Any(use.stages & kGraphicsStages),
+				"{} uses {} in graphics stages: it can't run on the compute queue (SPEEDO_ASYNC_COMPUTE)",
+				added.name,
+				myResources[index].name);
+		added.async = true;
+	}
 	return {static_cast<uint32_t>(myPasses.size() - 1)};
 }
 
@@ -355,7 +371,8 @@ void FrameGraph::InternalCreateTransients(Device& device)
 		resource.transientImage.reset();
 		resource.transientBuffer.reset();
 		resource.overlaps.clear();
-		resource.state = {};
+		resource.states = {};
+		resource.queueUses = {};
 	}
 	myBlocks.clear();
 
@@ -405,15 +422,25 @@ void FrameGraph::InternalCreateTransients(Device& device)
 		resource.size = requirements[index].size;
 	}
 
+	// what the compute queue's passes use, where the device runs it beside the graphics queue: its passes run while the
+	// graphics queue's after them do, so the passes' order is no lifetime
+	std::vector<bool> asyncUsed(myResources.size(), false);
+	if (device.GetLimits().asyncCompute && &device.GetQueue(kQueueTypeCompute) != &device.GetQueue(kQueueTypeGraphics))
+		for (const auto& pass : myPasses)
+			if (pass.live && pass.async)
+				for (const auto& [index, use] : pass.uses)
+					asyncUsed[index] = true;
+
 	// placement: images and buffers in blocks of their own (so that no buffer-image granularity applies between them),
 	// per set of memory types they allow. largest first, each at the lowest offset where it overlaps none of the
 	// transients placed there whose lifetimes overlap its own.
-	// (a persistent one's lifetime is every frame's: it overlaps them all)
-	auto lifetimesOverlap = [this](uint32_t a, uint32_t b)
+	// (a persistent one's lifetime is every frame's: it overlaps them all; and so is one the compute queue's passes use)
+	auto lifetimesOverlap = [this, &asyncUsed](uint32_t a, uint32_t b)
 	{
 		const auto& ra = myResources[a];
 		const auto& rb = myResources[b];
-		return ra.imageDesc.persistent || rb.imageDesc.persistent || !(ra.lastPass < rb.firstPass || rb.lastPass < ra.firstPass);
+		return ra.imageDesc.persistent || rb.imageDesc.persistent || asyncUsed[a] || asyncUsed[b] ||
+			   !(ra.lastPass < rb.firstPass || rb.lastPass < ra.firstPass);
 	};
 	auto bytesOverlap = [this](uint32_t a, uint32_t b)
 	{
@@ -544,6 +571,7 @@ bool FrameGraph::Compile(Device& device, Extent2d extent, Extent2d outputExtent)
 		return false;
 
 	myExtent = extent;
+	myImageLayouts = device.GetLimits().imageLayouts;
 	myOutputExtent = outputExtent;
 	for (auto& resource : myResources)
 		resource.persistentValid = false;
@@ -571,7 +599,7 @@ void FrameGraph::InternalTransition(CommandBufferHandle cmd, Resource& resource,
 		std::get<Image*>(resource.boundImage)->Transition(cmd, layout, resource.imageDesc.aspect);
 }
 
-void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, uint32_t /*passIndex*/)
+void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueIndex queue)
 {
 	auto srcStages = PipelineStage::kNone;
 	auto srcAccess = Access::kNone;
@@ -592,7 +620,7 @@ void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, uint32_t 
 	for (const auto& [index, use] : pass.uses)
 	{
 		auto& resource = myResources[index];
-		auto prior = resource.state;
+		auto prior = resource.states[queue];
 		bool layoutChange = resource.image && use.layout != ImageLayout::kUndefined && InternalLayout(resource) != use.layout;
 
 		if (!resource.imported && !resource.usedThisFrame && resource.imageDesc.persistent && resource.persistentValid)
@@ -605,7 +633,7 @@ void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, uint32_t 
 			resource.persistentValid = resource.imageDesc.persistent;
 			for (auto other : resource.overlaps)
 			{
-				const auto& state = myResources[other].state;
+				const auto& state = myResources[other].states[queue];
 				wait(state.writeStages | state.readStages, state.writeAccess, use);
 			}
 			if (resource.image)
@@ -629,12 +657,12 @@ void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, uint32_t 
 			wait(prior.writeStages, prior.writeAccess, use);
 
 		if (use.Writes())
-			resource.state = {.writeStages = use.stages, .writeAccess = use.access};
+			resource.states[queue] = {.writeStages = use.stages, .writeAccess = use.access};
 		else
 		{
-			resource.state = prior;
-			resource.state.readStages |= use.stages;
-			resource.state.readAccess |= use.access;
+			resource.states[queue] = prior;
+			resource.states[queue].readStages |= use.stages;
+			resource.states[queue].readAccess |= use.access;
 		}
 	}
 
@@ -657,21 +685,30 @@ GpuProfiler::Scope BeginPassScope(
 	return profiler->Begin(cmd, name, kLocation, group, stage);
 }
 
+// the passes an environment variable names: <name>[;<name>...]
+std::vector<std::string> NamedPasses(const char* variable)
+{
+	std::vector<std::string> names;
+	if (const char* value = std::getenv(variable); value != nullptr)
+		for (auto part : std::views::split(std::string_view(value), ';'))
+			if (!part.empty())
+				names.emplace_back(part.begin(), part.end());
+	return names;
+}
+
 // SPEEDO_SKIP_PASSES=<name>[;<name>...]: passes left out as if disabled, to measure what each costs by the frame's time
 // without it where the gpu's timestamps can't (KosmicKrisp times almost none of the passes); what is drawn is then
 // undefined, and a pass whose output decides another's work (a classification, a cull) changes that work too
 bool Skipped(std::string_view name)
 {
-	static const auto kSkipped = []
-	{
-		std::vector<std::string> names;
-		if (const char* value = std::getenv("SPEEDO_SKIP_PASSES"); value != nullptr)
-			for (auto part : std::views::split(std::string_view(value), ';'))
-				if (!part.empty())
-					names.emplace_back(part.begin(), part.end());
-		return names;
-	}();
+	static const auto kSkipped = NamedPasses("SPEEDO_SKIP_PASSES");
 	return std::ranges::contains(kSkipped, name);
+}
+
+bool Async(std::string_view name)
+{
+	static const auto kAsync = NamedPasses("SPEEDO_ASYNC_COMPUTE");
+	return std::ranges::contains(kAsync, name);
 }
 
 } // namespace framegraph
@@ -690,35 +727,156 @@ void FrameGraph::Execute(CommandBufferHandle cmd, GpuProfiler* profiler)
 	for (auto& resource : myResources)
 		resource.usedThisFrame = false;
 
-	for (uint32_t passIt = 0; passIt < myPasses.size(); passIt++)
+	for (auto& pass : myPasses)
+		if (pass.live && pass.enabled && !framegraph::Skipped(pass.name))
+			InternalRecord(cmd, pass, kGraphicsQueue, profiler);
+}
+
+void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, GpuProfiler* computeProfiler)
+{
+	ZoneScopedN("FrameGraph::Execute");
+
+	ENSURE(myCompiled);
+
+	// the frame before's compute work is done before this frame's graphics work begins (the frame's last graphics
+	// submission waits for it), and this frame's compute work begins after the graphics work submitted before it: what
+	// the compute queue did is visible to both queues, and nothing it did is left for either to wait for
+	for (auto& resource : myResources)
 	{
-		auto& pass = myPasses[passIt];
+		resource.usedThisFrame = false;
+		resource.states[kComputeQueue] = {};
+		resource.queueUses = {};
+	}
+
+	// each queue's submissions this frame, counted from 0: the open one's (the compute queue's while none is open: its
+	// next), and the latest of the other queue's that the open one waits for
+	std::array<int32_t, kQueueCount> submission{0, 0};
+	std::array<int32_t, kQueueCount> waited{-1, -1};
+	bool computeUsed = false;
+	auto submitCompute = [&]
+	{
+		queues.SubmitCompute();
+		submission[kComputeQueue]++;
+	};
+	auto splitGraphics = [&](bool waitCompute)
+	{
+		queues.SplitGraphics(waitCompute);
+		submission[kGraphicsQueue]++;
+		if (waitCompute)
+			waited[kGraphicsQueue] = submission[kComputeQueue] - 1;
+	};
+	// a compute submission begins after the graphics work recorded so far (the graphics command buffer submitted)
+	auto beginCompute = [&]
+	{
+		splitGraphics(false);
+		queues.BeginCompute();
+		waited[kComputeQueue] = submission[kGraphicsQueue] - 1;
+		computeUsed = true;
+	};
+
+	// what a pass does to each resource it uses, as the other queue sees it, before it records: whether it writes it (a
+	// transient's first use this frame takes its memory from whatever last used it, and an image's move to another layout
+	// changes it where images have layouts: both are writes), and whether it is the transient's first use (its memory's other
+	// transients too)
+	struct QueueAccess
+	{
+		uint32_t resource;
+		bool writes;
+		bool first;
+	};
+	std::vector<QueueAccess> accesses;
+	// the latest submission of the other queue's this frame that the pass, on queue, must wait for (-1: none)
+	auto crossQueueWait = [&](QueueIndex queue)
+	{
+		auto other = queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue;
+		int32_t wait = -1;
+		for (const auto& access : accesses)
+		{
+			const auto& uses = myResources[access.resource].queueUses[other];
+			wait = std::max(wait, access.writes ? uses.lastUse : uses.lastWrite);
+			if (access.first)
+				for (auto overlap : myResources[access.resource].overlaps)
+					wait = std::max(wait, myResources[overlap].queueUses[other].lastUse);
+		}
+		return wait;
+	};
+
+	for (auto& pass : myPasses)
+	{
 		if (!pass.live || !pass.enabled || framegraph::Skipped(pass.name))
 			continue;
 
-		ZoneScoped;
-		ZoneName(pass.name.c_str(), pass.name.size());
+		accesses.clear();
+		for (const auto& [index, use] : pass.uses)
+		{
+			const auto& resource = myResources[index];
+			bool first = !resource.imported && !resource.usedThisFrame;
+			bool moves = myImageLayouts && resource.image && use.layout != ImageLayout::kUndefined && InternalLayout(resource) != use.layout;
+			accesses.push_back({.resource = index, .writes = use.Writes() || first || moves, .first = first});
+		}
 
-		// the pass's scope: inside its render target if it has one with inline contents (at the top and bottom of the
-		// pipe: KosmicKrisp samples the render encoder's stages there, the pass's own work), else around it (one begun for
-		// secondary command buffers can hold no timestamps; KosmicKrisp writes those from a compute encoder, whose samples
-		// read 0, or one from long before, when the encoder also holds dispatches: ComputeMain's, the UI pass's begin)
-		bool inside = !pass.attachments.empty() && pass.contents == SubpassContents::kInline;
-		GpuProfiler* insideProfiler = inside ? profiler : nullptr;
-		auto scope = framegraph::BeginPassScope(
-			inside ? nullptr : profiler, cmd, pass.name, myTimingGroup, rhi::PipelineStage::kBottomOfPipe);
-		// for crash reports, what the gpu had begun and not ended: around the pass, outside its render pass (one begun for
-		// secondary command buffers can hold nothing else)
-		CrashBreadcrumb breadcrumb(cmd, pass.name);
-		InternalRecord(cmd, pass, passIt, insideProfiler);
-		breadcrumb.End();
-		scope.End();
+		auto queue = pass.async && queues.HasCompute() ? kComputeQueue : kGraphicsQueue;
+		auto wait = crossQueueWait(queue);
+		if (queue == kComputeQueue)
+		{
+			if (!queues.ComputeOpen())
+				beginCompute();
+			else if (wait > waited[kComputeQueue])
+			{
+				// what the graphics queue did since the compute submission began: it ends, and the next begins after
+				submitCompute();
+				beginCompute();
+			}
+		}
+		else if (wait > waited[kGraphicsQueue])
+		{
+			// what the compute queue did and the graphics queue doesn't yet wait for: its submission ends (if it is the open
+			// one), and the graphics commands from here on wait for it
+			if (queues.ComputeOpen() && wait == submission[kComputeQueue])
+				submitCompute();
+			splitGraphics(true);
+		}
+
+		auto cmd = queue == kComputeQueue ? queues.Compute() : queues.Graphics();
+		InternalRecord(cmd, pass, queue, queue == kComputeQueue ? computeProfiler : graphicsProfiler);
+		for (const auto& access : accesses)
+		{
+			auto& uses = myResources[access.resource].queueUses[queue];
+			uses.lastUse = submission[queue];
+			if (access.writes)
+				uses.lastWrite = submission[queue];
+		}
 	}
+
+	// and the frame's graphics work after the graph waits for its compute work (unless it does already)
+	if (queues.ComputeOpen())
+		submitCompute();
+	if (computeUsed && waited[kGraphicsQueue] < submission[kComputeQueue] - 1)
+		splitGraphics(true);
 }
 
-void FrameGraph::InternalRecord(CommandBufferHandle cmd, Pass& pass, uint32_t passIndex, GpuProfiler* profiler)
+void FrameGraph::InternalRecord(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler)
 {
-	InternalBarriers(cmd, pass, passIndex);
+	ZoneScoped;
+	ZoneName(pass.name.c_str(), pass.name.size());
+
+	// the pass's scope: inside its render target if it has one with inline contents (at the top and bottom of the pipe:
+	// KosmicKrisp samples the render encoder's stages there, the pass's own work), else around it (one begun for
+	// secondary command buffers can hold no timestamps; KosmicKrisp writes those from a compute encoder, whose samples
+	// read 0, or one from long before, when the encoder also holds dispatches: ComputeMain's, the UI pass's begin)
+	bool inside = !pass.attachments.empty() && pass.contents == SubpassContents::kInline;
+	auto scope = framegraph::BeginPassScope(inside ? nullptr : profiler, cmd, pass.name, myTimingGroup, PipelineStage::kBottomOfPipe);
+	// for crash reports, what the gpu had begun and not ended: around the pass, outside its render pass (one begun for
+	// secondary command buffers can hold nothing else)
+	CrashBreadcrumb breadcrumb(cmd, pass.name);
+	InternalRecordPass(cmd, pass, queue, inside ? profiler : nullptr);
+	breadcrumb.End();
+	scope.End();
+}
+
+void FrameGraph::InternalRecordPass(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler)
+{
+	InternalBarriers(cmd, pass, queue);
 
 	PassContext context{.graph = *this, .cmd = cmd, .pass = pass.name};
 	if (pass.attachments.empty())

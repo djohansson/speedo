@@ -250,8 +250,9 @@ public:
 	// after Resize, before the next frame)
 	void Prepare(CommandBufferHandle cmd);
 
-	// records a frame into cmd
-	void Record(CommandBufferHandle cmd, Pipeline& pipeline, const FrameInputs& inputs);
+	// records a frame onto queues (its graph's compute passes on the compute queue where the frame has one, see
+	// FrameGraph::Execute)
+	void Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs& inputs);
 
 	// the frames' sequences (each pass's frame counts, and the noise and candidates they seed, the indirect lighting's
 	// clocks; the jitter's is the views', see Views::RestartSequences) and the histories over frames started again, as

@@ -40,10 +40,13 @@ public:
 			return *this;
 		}
 
-		void End(PipelineStage stage = PipelineStage::kBottomOfPipe)
+		void End(PipelineStage stage = PipelineStage::kBottomOfPipe) { End(myCmd, stage); }
+		// in cmd, a later command buffer of the queue's than the one it began in (a frame's graphics command buffers, split
+		// where they wait for the compute queue: see gfx::FrameQueues)
+		void End(CommandBufferHandle<G> cmd, PipelineStage stage = PipelineStage::kBottomOfPipe)
 		{
 			if (myProfiler != nullptr)
-				myProfiler->InternalEnd(myCmd, myBegin, stage);
+				myProfiler->InternalEnd(cmd, myBegin, stage);
 			myProfiler = nullptr;
 		}
 

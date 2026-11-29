@@ -335,7 +335,9 @@ DeviceLimits Device<kMetal>::GetLimits() const
 		.drawIndirectCountEmulated = false,
 		.specializationConstants = true,
 		.rayQuery = device::RayQueries(myDevice),
-		.accelerationStructureScratchAlignment = kScratchAlignment};
+		.accelerationStructureScratchAlignment = kScratchAlignment,
+		.asyncCompute = true,
+		.imageLayouts = false};
 }
 
 template <>

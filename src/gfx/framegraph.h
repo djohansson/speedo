@@ -1,9 +1,11 @@
 #pragma once
 
+#include <gfx/framequeues.h>
 #include <gfx/gpu.h>
 
 #include <core/std_extra.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -21,6 +23,11 @@
 // call it with the gpu idle, as on a resize) and places them; Execute records the enabled passes into a command
 // buffer, each after the barriers its uses need, given how the resources were last used (tracked across frames, and
 // across the transients sharing memory). raster passes get their attachments begun as a render target.
+//
+// a frame may be recorded onto the graphics and the compute queues (see FrameQueues and docs/backends-plan.md, "Async
+// compute"): the compute passes asked for it on the compute queue, the others on the graphics queue, each queue with its
+// own barriers, and timeline waits where a pass on one uses what the other's work it doesn't yet wait for wrote, or
+// writes (or moves to another layout) what that work uses.
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
 
@@ -168,6 +175,10 @@ public:
 	// records the enabled passes, after their barriers, each a gpu scope of profiler's (if any: the queue's, see
 	// Queue::GetProfiler), named after it, in the graph's timing group
 	void Execute(CommandBufferHandle cmd, GpuProfiler* profiler = nullptr);
+	// the same onto the frame's queues: the passes asked for the compute queue (SPEEDO_ASYNC_COMPUTE, see
+	// framegraph::Async) on it where the frame has one apart, timed by computeProfiler, the others on the graphics queue.
+	// the frame's graphics work after the graph waits for its compute work
+	void Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler = nullptr, GpuProfiler* computeProfiler = nullptr);
 
 	// the group the passes' scopes are timed in: how long each took on the gpu is the profiler's TakeTimings of it
 	[[nodiscard]] uint64_t GetTimingGroup() const noexcept { return myTimingGroup; }
@@ -198,6 +209,19 @@ private:
 		rhi::PipelineStage readStages = rhi::PipelineStage::kNone;
 		rhi::Access readAccess = rhi::Access::kNone;
 	};
+	// the queues a frame is recorded onto, and the work of each that the other may have to wait for: per resource, the
+	// last of a queue's submissions this frame that used it, and that wrote it (or moved it to another layout)
+	enum QueueIndex : uint8_t
+	{
+		kGraphicsQueue = 0,
+		kComputeQueue = 1,
+		kQueueCount = 2,
+	};
+	struct QueueUse
+	{
+		int32_t lastUse = -1;
+		int32_t lastWrite = -1;
+	};
 	struct Resource
 	{
 		std::string name;
@@ -221,7 +245,9 @@ private:
 		// the live passes from the first to the last that use it
 		uint32_t firstPass = UINT32_MAX;
 		uint32_t lastPass = 0;
-		AccessState state;
+		// how each queue last used it, for its own barriers (the other queue's uses are made visible by timeline waits)
+		std::array<AccessState, kQueueCount> states{};
+		std::array<QueueUse, kQueueCount> queueUses{}; // this frame's, see QueueUse
 		bool usedThisFrame = false;
 		bool persistentValid = false; // see IsPersistentValid
 	};
@@ -242,16 +268,18 @@ private:
 		bool sideEffects = false;
 		bool enabled = true;
 		bool live = true;
+		bool async = false; // asked for the compute queue (see framegraph::Async)
 		// a raster pass over transients: its render target (shared by the passes with the same attachments)
 		std::shared_ptr<RenderImageSet> renderTarget;
 	};
 
 	void InternalCull();
 	void InternalCreateTransients(Device& device);
-	void InternalBarriers(CommandBufferHandle cmd, Pass& pass, uint32_t passIndex);
-	// records a pass: its barriers, and the callback (in its render target, if it has one). profiler (if any): the pass's
-	// scope, begun and ended inside its render target (see Execute)
-	void InternalRecord(CommandBufferHandle cmd, Pass& pass, uint32_t passIndex, GpuProfiler* profiler = nullptr);
+	void InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueIndex queue);
+	// records a pass onto queue, in profiler's scope (if any) named after it: inside its render target, or around it
+	void InternalRecord(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
+	// its barriers, and the callback (in its render target, if it has one: profiler's scope, if any, inside it)
+	void InternalRecordPass(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
 	void InternalTransition(CommandBufferHandle cmd, Resource& resource, rhi::ImageLayout layout);
 	[[nodiscard]] rhi::ImageLayout InternalLayout(const Resource& resource) const;
 
@@ -262,6 +290,9 @@ private:
 	rhi::Extent2d myExtent{};
 	rhi::Extent2d myOutputExtent{};
 	bool myCompiled = false;
+	// the device's images have layouts (rhi::DeviceLimits::imageLayouts): moving one to another is a write to the other
+	// queue (see Execute)
+	bool myImageLayouts = true;
 	uint64_t myTransientMemorySize = 0;
 	uint64_t myUnaliasedTransientMemorySize = 0;
 };
@@ -273,6 +304,9 @@ namespace framegraph
 // "GI Light", "GI Flags", "GI Trace", "GI Probe Update", "GI Cache Release", "GI Resolve", "GI Cache Filter"), to measure
 // each by the frame's time without it
 [[nodiscard]] bool Skipped(std::string_view name);
+// whether SPEEDO_ASYNC_COMPUTE names a pass, which then runs on the compute queue where the frame has one apart (a
+// compute pass: no attachments, no graphics stages), to measure which overlap the graphics queue's work
+[[nodiscard]] bool Async(std::string_view name);
 
 } // namespace framegraph
 

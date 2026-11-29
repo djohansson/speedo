@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gfx/environment.h>
+#include <gfx/framequeues.h>
 #include <gfx/gpu.h>
 #include <gfx/indirectlight.h>
 #include <gfx/meshimport.h>
@@ -470,8 +471,9 @@ public:
 	// it counts its frames. any thread
 	[[nodiscard]] bool HasPendingInstalls() const noexcept;
 
-	// records the frame into cmd (see Renderer::Record; until ready, the output cleared and its final passes). draw thread.
-	void Record(CommandBufferHandle cmd, const FrameTarget& target);
+	// records the frame onto queues (see Renderer::Record; until ready, the output cleared and its final passes, on the
+	// graphics queue). draw thread.
+	void Record(FrameQueues& queues, const FrameTarget& target);
 
 	[[nodiscard]] Settings& GetSettings() noexcept;
 	[[nodiscard]] core::ConcurrentAccess<AnimationState>& GetAnimation() noexcept;

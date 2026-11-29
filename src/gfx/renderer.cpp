@@ -4010,21 +4010,26 @@ void Renderer::RestartSequences()
 	myAerialPerspectiveHistoryValid = false;
 }
 
-void Renderer::Record(CommandBufferHandle cmd, Pipeline& pipeline, const FrameInputs& inputs)
+void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs& inputs)
 {
 	ZoneScopedN("Renderer::Record");
 
-	ENSURE(inputs.exposureHistogram && inputs.graphicsQueue);
+	ENSURE(inputs.exposureHistogram && inputs.graphicsQueue && inputs.graphicsQueue == &queues.GetGraphicsQueue());
 
 	// the passes' timings collected since the last frame (see GpuProfiler::Collect, in the frame loop): the ui's smoothed
 	// (an exponential moving average over the frames that timed a pass, which may be few: the backend may not write every
-	// timestamp), and shown until a pass hasn't been timed for a while, so that the list doesn't flicker
+	// timestamp), and shown until a pass hasn't been timed for a while, so that the list doesn't flicker. the compute
+	// queue's passes are its profiler's
+	auto* computeProfiler = queues.GetComputeQueue() != nullptr ? queues.GetComputeQueue()->GetProfiler() : nullptr;
 	if (auto* profiler = inputs.graphicsQueue->GetProfiler())
 	{
 		constexpr double kSmoothing = 0.1;
 		constexpr uint64_t kShownRecords = 240; // 2 seconds at 120 frames a second
 		myRecordCount++;
-		for (const auto& [name, milliseconds] : profiler->TakeTimings(myGraph.GetTimingGroup()))
+		auto timings = profiler->TakeTimings(myGraph.GetTimingGroup());
+		if (computeProfiler != nullptr)
+			std::ranges::move(computeProfiler->TakeTimings(myGraph.GetTimingGroup()), std::back_inserter(timings));
+		for (const auto& [name, milliseconds] : timings)
 		{
 			auto it = std::ranges::find(mySmoothedTimings, name, [](const auto& timing) { return std::string_view(timing.name); });
 			if (it == mySmoothedTimings.end())
@@ -4922,10 +4927,11 @@ void Renderer::Record(CommandBufferHandle cmd, Pipeline& pipeline, const FrameIn
 	static constexpr SourceLocationData kFrameLocation = SOURCE_LOCATION_DATA(frame);
 	GpuProfiler::Scope frameScope;
 	if (auto* profiler = inputs.graphicsQueue->GetProfiler())
-		frameScope = profiler->Begin(cmd, "Frame", kFrameLocation, myGraph.GetTimingGroup(), PipelineStage::kTopOfPipe);
+		frameScope = profiler->Begin(queues.Graphics(), "Frame", kFrameLocation, myGraph.GetTimingGroup(), PipelineStage::kTopOfPipe);
 	myMissingGraphicsPipelineCountThisFrame.store(0, std::memory_order_relaxed);
-	myGraph.Execute(cmd, inputs.graphicsQueue->GetProfiler());
-	frameScope.End();
+	myGraph.Execute(queues, inputs.graphicsQueue->GetProfiler(), computeProfiler);
+	// (in the graphics command buffer the graph left open: it may have split them, see FrameQueues)
+	frameScope.End(queues.Graphics());
 	myDrawStream->End();
 	myDrawStream = nullptr;
 	// the passes' missing graphics pipelines (see RequestDrawListPipelines), for the ui's progress
