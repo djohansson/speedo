@@ -28,6 +28,8 @@
 // compute"): the compute passes asked for it on the compute queue, the others on the graphics queue, each queue with its
 // own barriers, and timeline waits where a pass on one uses what the other's work it doesn't yet wait for wrote, or
 // writes (or moves to another layout) what that work uses.
+// where a pass runs on the compute queue the graph reorders the passes (see myOrder): a pass's commands record later than
+// those of a pass added after it only where neither uses what the other writes, nor has side effects.
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
 
@@ -137,7 +139,7 @@ public:
 		// keeps the pass even if nothing in the graph reads what it writes (writes to imported resources do that already)
 		void SideEffects();
 		// runs the pass on the compute queue where the frame has one apart (see Execute): a compute pass (no attachments, no
-		// graphics stages) whose work overlaps the graphics passes declared after it, up to the first that uses its output.
+		// graphics stages) whose work overlaps the graphics passes that don't use its output (see myOrder).
 		// the default set, which SPEEDO_ASYNC_COMPUTE replaces where set (see framegraph::Async)
 		void AsyncCompute();
 
@@ -246,7 +248,7 @@ private:
 		uint64_t offset = 0;
 		uint64_t size = 0;
 		std::vector<uint32_t> overlaps;
-		// the live passes from the first to the last that use it
+		// the live passes from the first to the last that use it, by their places in the order they record in (myOrder)
 		uint32_t firstPass = UINT32_MAX;
 		uint32_t lastPass = 0;
 		// how each queue last used it, for its own barriers (the other queue's uses are made visible by timeline waits)
@@ -277,7 +279,9 @@ private:
 		std::shared_ptr<RenderImageSet> renderTarget;
 	};
 
+	// the live passes, and the order they record in (see myOrder)
 	void InternalCull();
+	void InternalSchedule(bool async);
 	void InternalCreateTransients(Device& device);
 	void InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueIndex queue);
 	// records a pass onto queue, in profiler's scope (if any) named after it: inside its render target, or around it
@@ -297,6 +301,11 @@ private:
 	// the device's images have layouts (rhi::DeviceLimits::imageLayouts): moving one to another is a write to the other
 	// queue (see Execute)
 	bool myImageLayouts = true;
+	// the live passes in the order Execute records them: as added, but where the frame has a compute queue apart and a pass
+	// runs on it, a topological order of what they use that starts the compute queue's passes as soon as what they use
+	// is recorded, and the graphics queue's that don't wait for them before those that do (SPEEDO_REORDER_PASSES=0: as
+	// added)
+	std::vector<uint32_t> myOrder;
 	uint64_t myTransientMemorySize = 0;
 	uint64_t myUnaliasedTransientMemorySize = 0;
 };

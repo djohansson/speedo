@@ -297,18 +297,129 @@ void FrameGraph::InternalCull()
 			for (const auto& [resource, use] : pass.uses)
 				needed[resource] = true;
 	}
+}
 
-	// the live passes' resources: their lifetimes, and the usages of the transients
-	for (uint32_t passIt = 0; passIt < myPasses.size(); passIt++)
+void FrameGraph::InternalSchedule(bool async)
+{
+	// the live passes' dependencies, by what they use, as added: a pass follows the last that wrote what it uses, and if
+	// it writes it, the passes that used it since (a move to another layout, where images have layouts, is a write)
+	const auto passCount = static_cast<uint32_t>(myPasses.size());
+	std::vector<std::vector<uint32_t>> dependencies(passCount);
 	{
-		const auto& pass = myPasses[passIt];
-		if (!pass.live)
-			continue;
+		std::vector<uint32_t> lastWriter(myResources.size(), UINT32_MAX);
+		std::vector<std::vector<uint32_t>> usersSince(myResources.size());
+		std::vector<ImageLayout> layouts(myResources.size(), ImageLayout::kUndefined);
+		uint32_t lastPinned = UINT32_MAX; // the last pass with side effects (see below)
+		std::vector<uint32_t> sincePinned;
+		for (uint32_t passIt = 0; passIt < passCount; passIt++)
+		{
+			const auto& pass = myPasses[passIt];
+			if (!pass.live)
+				continue;
+			auto& passDependencies = dependencies[passIt];
+			auto follow = [&](uint32_t other)
+			{
+				if (other != UINT32_MAX && other != passIt)
+					passDependencies.push_back(other);
+			};
+			// a pass with side effects does what its uses don't say (the ui's uploads, the host's reads): no pass moves past
+			// it, either way
+			follow(lastPinned);
+			if (pass.sideEffects)
+				for (auto other : sincePinned)
+					follow(other);
+			for (const auto& [index, use] : pass.uses)
+			{
+				bool moves = myImageLayouts && myResources[index].image && use.layout != ImageLayout::kUndefined &&
+							 layouts[index] != ImageLayout::kUndefined && layouts[index] != use.layout;
+				follow(lastWriter[index]);
+				if (use.Writes() || moves)
+				{
+					for (auto other : usersSince[index])
+						follow(other);
+					lastWriter[index] = passIt;
+					usersSince[index].clear();
+				}
+				else
+					usersSince[index].push_back(passIt);
+				if (use.layout != ImageLayout::kUndefined)
+					layouts[index] = use.layout;
+			}
+			std::ranges::sort(passDependencies);
+			const auto [first, last] = std::ranges::unique(passDependencies);
+			passDependencies.erase(first, last);
+			if (pass.sideEffects)
+			{
+				lastPinned = passIt;
+				sincePinned.clear();
+			}
+			else
+				sincePinned.push_back(passIt);
+		}
+	}
+
+	// the order: a list schedule, each step the first pass as added among those whose dependencies are recorded. where
+	// a pass runs on the compute queue, the compute queue's passes before the graphics queue's (they start as soon as what
+	// they use is recorded), and the graphics queue's that don't use what the compute queue's recorded since the graphics
+	// queue last waited for it before those that do (which wait: see Execute)
+	static const bool kReorder = []
+	{
+		const char* value = std::getenv("SPEEDO_REORDER_PASSES");
+		return value == nullptr || std::string_view(value) != "0";
+	}();
+	bool reorder = kReorder && async && std::ranges::any_of(myPasses, [](const Pass& pass) { return pass.live && pass.async; });
+	myOrder.clear();
+	{
+		std::vector<uint32_t> waiting(passCount, 0);
+		std::vector<std::vector<uint32_t>> dependents(passCount);
+		std::vector<uint32_t> ready;
+		for (uint32_t passIt = 0; passIt < passCount; passIt++)
+		{
+			if (!myPasses[passIt].live)
+				continue;
+			waiting[passIt] = static_cast<uint32_t>(dependencies[passIt].size());
+			for (auto other : dependencies[passIt])
+				dependents[other].push_back(passIt);
+			if (waiting[passIt] == 0)
+				ready.push_back(passIt);
+		}
+		std::vector<bool> pending(passCount, false); // the compute queue's, recorded since the graphics queue last waited
+		auto waitsForCompute = [&](uint32_t passIt)
+		{ return std::ranges::any_of(dependencies[passIt], [&](uint32_t other) { return pending[other]; }); };
+		while (!ready.empty())
+		{
+			std::ranges::sort(ready);
+			auto chosen = ready.begin();
+			if (reorder)
+			{
+				auto computePass = std::ranges::find_if(ready, [this](uint32_t passIt) { return myPasses[passIt].async; });
+				auto freeGraphicsPass = std::ranges::find_if(
+					ready, [&](uint32_t passIt) { return !myPasses[passIt].async && !waitsForCompute(passIt); });
+				chosen = computePass != ready.end() ? computePass : freeGraphicsPass != ready.end() ? freeGraphicsPass : ready.begin();
+			}
+			auto passIt = *chosen;
+			ready.erase(chosen);
+			if (myPasses[passIt].async && reorder)
+				pending[passIt] = true;
+			else if (waitsForCompute(passIt))
+				std::ranges::fill(pending, false);
+			myOrder.push_back(passIt);
+			for (auto other : dependents[passIt])
+				if (--waiting[other] == 0)
+					ready.push_back(other);
+		}
+	}
+	ENSURE(myOrder.size() == static_cast<size_t>(std::ranges::count_if(myPasses, [](const Pass& pass) { return pass.live; })));
+
+	// the live passes' resources: their lifetimes, by their places in the order, and the usages of the transients
+	for (uint32_t place = 0; place < myOrder.size(); place++)
+	{
+		const auto& pass = myPasses[myOrder[place]];
 		for (const auto& [index, use] : pass.uses)
 		{
 			auto& resource = myResources[index];
-			resource.firstPass = std::min(resource.firstPass, passIt);
-			resource.lastPass = std::max(resource.lastPass, passIt);
+			resource.firstPass = std::min(resource.firstPass, place);
+			resource.lastPass = std::max(resource.lastPass, place);
 			if (resource.image)
 			{
 				switch (use.layout)
@@ -336,14 +447,12 @@ void FrameGraph::InternalCull()
 		}
 	}
 	// a transient's contents don't outlive the frame: its first use must write it, not read or load it
-	for (uint32_t passIt = 0; passIt < myPasses.size(); passIt++)
+	for (uint32_t place = 0; place < myOrder.size(); place++)
 	{
-		const auto& pass = myPasses[passIt];
-		if (!pass.live)
-			continue;
+		const auto& pass = myPasses[myOrder[place]];
 		for (const auto& [index, use] : pass.uses)
 			ENSUREF(
-				myResources[index].imported || myResources[index].imageDesc.persistent || myResources[index].firstPass != passIt ||
+				myResources[index].imported || myResources[index].imageDesc.persistent || myResources[index].firstPass != place ||
 					use.Writes(),
 				"{}: the first use of transient {} reads it",
 				pass.name,
@@ -351,7 +460,7 @@ void FrameGraph::InternalCull()
 		for (const auto& attachment : pass.attachments)
 			ENSUREF(
 				myResources[attachment.resource].imported || myResources[attachment.resource].imageDesc.persistent ||
-					myResources[attachment.resource].firstPass != passIt || attachment.load != LoadOp::kLoad,
+					myResources[attachment.resource].firstPass != place || attachment.load != LoadOp::kLoad,
 				"{}: the first use of transient {} loads it",
 				pass.name,
 				myResources[attachment.resource].name);
@@ -567,7 +676,9 @@ bool FrameGraph::Compile(Device& device, Extent2d extent, Extent2d outputExtent)
 
 	if (!myCompiled)
 	{
+		myImageLayouts = device.GetLimits().imageLayouts;
 		InternalCull();
+		InternalSchedule(device.GetLimits().asyncCompute && &device.GetQueue(kQueueTypeCompute) != &device.GetQueue(kQueueTypeGraphics));
 		myCompiled = true;
 	}
 	else if (
@@ -576,7 +687,6 @@ bool FrameGraph::Compile(Device& device, Extent2d extent, Extent2d outputExtent)
 		return false;
 
 	myExtent = extent;
-	myImageLayouts = device.GetLimits().imageLayouts;
 	myOutputExtent = outputExtent;
 	for (auto& resource : myResources)
 		resource.persistentValid = false;
@@ -733,8 +843,8 @@ void FrameGraph::Execute(CommandBufferHandle cmd, GpuProfiler* profiler)
 	for (auto& resource : myResources)
 		resource.usedThisFrame = false;
 
-	for (auto& pass : myPasses)
-		if (pass.live && pass.enabled && !framegraph::Skipped(pass.name))
+	for (auto passIt : myOrder)
+		if (auto& pass = myPasses[passIt]; pass.enabled && !framegraph::Skipped(pass.name))
 			InternalRecord(cmd, pass, kGraphicsQueue, profiler);
 }
 
@@ -807,9 +917,10 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 		return wait;
 	};
 
-	for (auto& pass : myPasses)
+	for (auto passIt : myOrder)
 	{
-		if (!pass.live || !pass.enabled || framegraph::Skipped(pass.name))
+		auto& pass = myPasses[passIt];
+		if (!pass.enabled || framegraph::Skipped(pass.name))
 			continue;
 
 		accesses.clear();
