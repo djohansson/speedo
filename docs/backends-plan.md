@@ -140,6 +140,7 @@ Decided:
 
 - The settings stay as they are through the steps (ray queries opt in on macOS, BVHs by default); the defaults are evaluated once every Metal 4 step is in. Apple's gpu restarts under Metal ray tracing (FB25381275; docs/notes/indirect-lighting.md, "Hardware ray queries") come from a reproduction that dispatches through an `MTL4CommandQueue`, so no Metal 4 step runs ray tracing unattended.
 - The backend compiles through the `MTL4Compiler`.
+- After the steps, async compute (the user's call): the frame graph putting compute passes that can overlap the frame's raster work on the compute queue, with the waits between the queues' timelines. The backend has three queues already (graphics, compute, transfer: an `MTL4CommandQueue` each from step 4); Apple's gpus expose no copy engine, so their gain is work overlapping, which every backend shares.
 - A pipeline missing from the archive compiles at run time, as now: allowed, but a miss to fix in the archive's scenes, so a build reports its misses. A miss that fails or crashes the client is a hard failure.
 
 Checked before step 3: pipelines from the `MTL4Compiler` serve Metal 3's encoders, render pipelines too, though Metal 4's descriptor takes no depth or stencil format (visualtest on Metal with api validation passes, no messages), so step 3 went ahead of step 4.
