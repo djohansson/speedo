@@ -848,10 +848,20 @@ if ($Client)
 		$setDirs.Add($dir)
 		Add-ClientRun $archive (Get-FirstImage $dir) $name
 	}
+	# a set's label is its folder's name, with its parent's where another set's folder has the same name (the glTF research
+	# scenes' gltf folders: as one label, the runs wrote each other's logs and captures)
+	$leafCounts = @{}
+	foreach ($folder in $setFolders)
+	{
+		$leaf = Split-Path $folder -Leaf
+		$leafCounts[$leaf] = 1 + [int]$leafCounts[$leaf]
+	}
 	foreach ($folder in $setFolders)
 	{
 		$setDirs.Add($folder)
-		Add-ClientRun $folder '' ((Split-Path $folder -Leaf) -replace ' ', '_')
+		$leaf = Split-Path $folder -Leaf
+		$label = $leafCounts[$leaf] -gt 1 ? "$(Split-Path (Split-Path $folder -Parent) -Leaf)-$leaf" : $leaf
+		Add-ClientRun $folder '' ($label -replace ' ', '_')
 	}
 
 	$models = Sort-Ordinal @($dirs | ForEach-Object { Get-Models $_ })
@@ -914,6 +924,13 @@ if ($Client)
 			$label = if ($api -eq 'vulkan') { $run.Label } else { "$($run.Label)-$api" }
 			Add-ClientRun $run.Model $run.Image $label $run.Environment $run.PresentationTest $run.Variables $api
 		}
+	}
+	# a label is a run's log and capture: two runs of one wrote each other's
+	$duplicates = @($script:runs | Group-Object Label | Where-Object Count -GT 1 | ForEach-Object Name)
+	if ($duplicates.Count -gt 0)
+	{
+		[Console]::Error.WriteLine("client runs with the same label (their logs and captures would overwrite each other): $($duplicates -join ', ')")
+		exit 2
 	}
 
 	# the gpu's lock (macOS: see gpu.ps1), alone where the clients take ray queries, held to the end
