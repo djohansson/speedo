@@ -103,7 +103,7 @@ if (Test-Path (Join-Path $PSScriptRoot '.git'))
 	$PowerShell = (Get-Process -Id $PID).Path
 	$Agent = Join-Path $PSScriptRoot 'scripts' 'lfs-b2.ps1'
 	git -C $PSScriptRoot lfs install --local
-	if ($LASTEXITCODE -ne 0) { throw "git lfs install failed with exit code $LASTEXITCODE: Git LFS is needed (see scripts/platforms)" }
+	if ($LASTEXITCODE -ne 0) { throw "git lfs install failed with exit code ${LASTEXITCODE}: Git LFS is needed (see scripts/platforms)" }
 	git -C $PSScriptRoot config lfs.standalonetransferagent b2
 	git -C $PSScriptRoot config lfs.customtransfer.b2.path $PowerShell
 	git -C $PSScriptRoot config lfs.customtransfer.b2.args "-NoProfile -File `"$Agent`""
