@@ -1536,7 +1536,12 @@ float ReflectionCurvature(int2 pixel, ViewData view, ShadowSurface center)
 // frames it holds, from kReflectionFramesSharp at a mirror to kReflectionFramesRough (kReflectionFramesStill where nothing
 // slid); then the specular's weight of it
 // added to the main color (see Shade, which left that share out), before the passes that draw over it or read it
-// (Main's blended surfaces, the transmission texture)
+// (Main's blended surfaces, the transmission texture). a pixel whose frame has no sample (on a budget, ReflectionStride,
+// a surface narrower than the stride, which no traced pixel of its own surface reaches in most frames: the filter leaves
+// out the others') keeps its history, a new sample not counted, and takes it; where it has none, the share 1, shaded as
+// untraced. it took nothing, its history started over and its specular (left out by Shade) was missing: the classroom's
+// window bars' undersides, a smooth metal a pixel or two tall, were black in most frames, a single sample in the others
+// (dashes of black and white along them, a new pattern every frame)
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -1554,19 +1559,22 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float4 weight = gTextures[SHADER_TYPES_REFLECTION_WEIGHT_TEXTURE].Load(int3(pixel, 0));
 	Texture2D filtered = gTextures[SHADER_TYPES_REFLECTION_FILTERED_TEXTURE];
 	float4 now = filtered.Load(int3(pixel, 0));
-	if (weight.a < 0.0 || ReflectionUnknown(now.a) || !ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
+	if (weight.a < 0.0 || !ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
 	{
 		history[pixel] = kReflectionUnknown;
 		surfaces[pixel] = float4(-1.0, 0.0, 0.0, 0.0);
 		return;
 	}
-	// the history holds the distance alone (PixelHistory takes a negative alpha for none)
-	bool movingSeen = ReflectionMoving(now.a);
-	now.a = ReflectionDistance(now.a);
+	// whether the frame has a sample for the pixel; the history holds the distance alone (PixelHistory takes a negative
+	// alpha for none)
+	bool fresh = !ReflectionUnknown(now.a);
+	bool movingSeen = fresh && ReflectionMoving(now.a);
+	now.a = fresh ? ReflectionDistance(now.a) : -1.0;
 	float roughness = ReflectionRoughness(weight.a);
 	bool bumpy = ReflectionBumpy(weight.a);
-	float3 low = now.rgb;
-	float3 high = now.rgb;
+	// the frame's box (empty where neither the pixel nor any around has a sample)
+	float3 low = fresh ? now.rgb : float3(1e30);
+	float3 high = fresh ? now.rgb : float3(-1e30);
 	for (int y = -1; y <= 1; y++)
 		for (int x = -1; x <= 1; x++)
 		{
@@ -1578,9 +1586,10 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			high = max(high, value.rgb);
 			bumpy = bumpy || ReflectionBumpy(gTextures[SHADER_TYPES_REFLECTION_WEIGHT_TEXTURE].Load(int3(at, 0)).a);
 		}
+	bool boxed = all(low <= high);
 	float3 toEye = view.eyePosition.xyz - surface.position;
-	float count = 1.0; // the frames the history holds
-	float4 result = now;
+	float count = fresh ? 1.0 : 0.0; // the frames the history holds
+	float4 result = fresh ? now : kReflectionUnknown;
 	bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
 	if ((gPushConstants.traced & TRACED_REFLECTION_HISTORY) != 0u && view.previousEyePosition.w > 0.0 && !moves)
 	{
@@ -1593,12 +1602,6 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		// it is clamped to the frame's box, which a slide trailed without (a mirror's far reflection). clamped wherever the
 		// view moved, ChronographWatch's strap under small turns of the view was as noisy as a frame (a mean second
 		// difference of 4.49 of 255 over the frames, untraced 0.60)
-		float travel = EmitterViewStill(view) ? 0.0 : distance(view.eyePosition.xyz, view.previousEyePosition.xyz);
-		float hitDistance = now.a;
-		float slide = travel * hitDistance / ((length(toEye) + hitDistance) * max(surface.metersPerPixel, 1e-6)) /
-					  max(ReflectionBlurPixels(roughness, hitDistance, surface.metersPerPixel), 1.0);
-		bool settled = (gPushConstants.traced & TRACED_SETTLED) != 0u && !movingSeen;
-		float clamping = settled ? saturate(slide) : 1.0;
 		float4 total = 0.0;
 		float weights = 0.0;
 		float held = 0.0;
@@ -1610,6 +1613,13 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			float tolerance = 0.002 * expected + 2.0 * surface.metersPerPixel * sqrt(max(1.0 - slant * slant, 0.0)) / max(slant, 0.05);
 			total = PixelHistory(lastHistory, lastSurfaces, view, PixelHistoryAt(view, clip), expected, tolerance, surface.normal, weights, held);
 		}
+		// (a pixel without a sample: the distance its history holds)
+		float travel = EmitterViewStill(view) ? 0.0 : distance(view.eyePosition.xyz, view.previousEyePosition.xyz);
+		float hitDistance = fresh ? now.a : (weights > 1e-3 ? total.a / weights : kTracedMissDistance);
+		float slide = travel * hitDistance / ((length(toEye) + hitDistance) * max(surface.metersPerPixel, 1e-6)) /
+					  max(ReflectionBlurPixels(roughness, hitDistance, surface.metersPerPixel), 1.0);
+		bool settled = (gPushConstants.traced & TRACED_SETTLED) != 0u && !movingSeen;
+		float clamping = settled ? saturate(slide) : 1.0;
 		// where it slid, the history where it was seen last frame instead (ReflectionVirtualHistory), unclamped: clamped,
 		// a step aside close to the watch's case slid the strap's reflection across it by tens of pixels a frame, and it
 		// was as noisy as a frame again (a mean second difference over the frames of 0.92 of 255, untraced 0.09, now 0.18).
@@ -1686,7 +1696,8 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		if (weights > 1e-3)
 		{
 			float4 kept = total / weights;
-			kept.rgb = lerp(kept.rgb, clamp(kept.rgb, low, high), clamping);
+			// (with no box, as far as it would be clamped, what is predicted: a history that slid is another point's)
+			kept.rgb = lerp(kept.rgb, boxed ? clamp(kept.rgb, low, high) : float3(1.0), clamping);
 			float frames = lerp(kReflectionFramesStill, lerp(kReflectionFramesSharp, kReflectionFramesRough, smoothstep(0.05, 0.5, roughness)), clamping);
 			// on a budget (ReflectionStride), a pixel not traced this frame holds the traced ones' around it
 			// (ReflectionFilter): a sample as far as its lobe blurs over the stride anyway, and nothing new to a mirror,
@@ -1695,6 +1706,8 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			float sample = traced ? 1.0 : saturate(ReflectionBlurPixels(roughness, hitDistance, surface.metersPerPixel) / float(ReflectionStride()));
 			if (imaged && !found)
 				sample = lerp(sample, 1.0, clamping);
+			if (!fresh)
+				sample = 0.0;
 			count = min(max(held / weights, 1.0) + sample, frames);
 			result = lerp(kept, now, sample / count);
 		}
@@ -1702,5 +1715,5 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	history[pixel] = result;
 	surfaces[pixel] = float4(length(toEye), EmitterPackNormal(surface.normal), count, 0.0);
 	float4 color = gMainColor[pixel];
-	gMainColor[pixel] = float4(color.rgb + weight.rgb * result.rgb, color.a);
+	gMainColor[pixel] = float4(color.rgb + weight.rgb * (ReflectionUnknown(result.a) ? float3(1.0) : result.rgb), color.a);
 }
