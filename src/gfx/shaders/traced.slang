@@ -1452,7 +1452,14 @@ void TracedFragmentRays(
 			bool refraction = rayIt >= kTracedFragmentRefraction;
 			GlassPath path;
 			path.direction = refraction ? directions[rayIt] : TracedAboveGeometry(directions[rayIt], geometryNormal);
+			// (into a solid from just inside its surface, as a glass step leaves one (GlassSurfaceAt's eps), not a pixel's
+			// width along the ray, which started past the back of a pane about as thick or just before it: the
+			// pontiac-gto's side windows' rays (a pixel some 4 mm there) met no glass in some places and went straight
+			// on, and in others met it within a millimetre and were still in it when their queries ran out, the screen
+			// space lookup's light then: squares of the one among the other)
 			float push = max((refraction ? 1.0 : 1.5) * cone.width, rounding);
+			if (refraction && volume)
+				push = max(1e-4, 1e-5 * max(abs(position.x), max(abs(position.y), abs(position.z))));
 			path.origin = position + (refraction ? path.direction : geometryNormal) * push;
 			path.throughput = 1.0;
 			path.inside = refraction && volume;
