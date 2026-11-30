@@ -3462,7 +3462,8 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
 	pipeline.SetDescriptorData(
 		"gCausticPhotons", BufferBinding{.buffer = myGraph.GetBuffer(myCausticPhotons), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
-	for (auto [image, slot] : std::array{
+	// (the pairs' type named: a slot is an enum's constant, or a range's later one a uint32_t)
+	for (auto [image, slot] : std::to_array<std::pair<FrameGraph::ImageId, uint32_t>>({
 			 std::pair{myScatter, SHADER_TYPES_SCATTER_TEXTURE},
 			 std::pair{myScatterDepth, SHADER_TYPES_SCATTER_DEPTH_TEXTURE},
 			 std::pair{myScatterBackDepth, SHADER_TYPES_SCATTER_BACK_DEPTH_TEXTURE},
@@ -3496,7 +3497,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myUpscaleFarthestDepthMip, SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_MIP_TEXTURE},
 			 std::pair{myUpscaleShadingChange, SHADER_TYPES_UPSCALE_SHADING_CHANGE_TEXTURE},
 			 std::pair{myUpscaleReactive, SHADER_TYPES_UPSCALE_REACTIVE_TEXTURE},
-			 std::pair{myUpscaleLumaInstability, SHADER_TYPES_UPSCALE_LUMA_INSTABILITY_TEXTURE}})
+			 std::pair{myUpscaleLumaInstability, SHADER_TYPES_UPSCALE_LUMA_INSTABILITY_TEXTURE}}))
 		pipeline.SetDescriptorData(
 			"gTextures",
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kShaderReadOnly},
@@ -3534,7 +3535,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 				rwSlot);
 		}
 	}
-	for (auto [image, slot] : std::array{
+	for (auto [image, slot] : std::to_array<std::pair<FrameGraph::ImageId, uint32_t>>({
 			 std::pair{myScatterNoisy, SHADER_TYPES_SCATTER_NOISY_RW_TEXTURE},
 			 std::pair{myScatterLight, SHADER_TYPES_SCATTER_LIGHT_RW_TEXTURE},
 			 std::pair{myUiBlurSource, SHADER_TYPES_UI_BLUR_SOURCE_RW_TEXTURE},
@@ -3562,7 +3563,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myUpscaleFarthestDepthMip, SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_MIP_RW_TEXTURE},
 			 std::pair{myUpscaleShadingChange, SHADER_TYPES_UPSCALE_SHADING_CHANGE_RW_TEXTURE},
 			 std::pair{myUpscaleReactive, SHADER_TYPES_UPSCALE_REACTIVE_RW_TEXTURE},
-			 std::pair{myUpscaleLumaInstability, SHADER_TYPES_UPSCALE_LUMA_INSTABILITY_RW_TEXTURE}})
+			 std::pair{myUpscaleLumaInstability, SHADER_TYPES_UPSCALE_LUMA_INSTABILITY_RW_TEXTURE}}))
 		pipeline.SetDescriptorData(
 			"gRWTextures",
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kGeneral},

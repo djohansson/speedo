@@ -83,197 +83,309 @@ extern "C"
 // gRWTextures slots 0 to this - 1: the output's images (a window's swapchain images), by PushConstants::outputIndex. a
 // window's swapchain is asked for at most this many (RHIInitializationData::maxSwapchainImageCount)
 #define SHADER_TYPES_OUTPUT_IMAGE_COUNT 8u
-// the gTextures slot of the main pass's color, which ComputeMain reads
-#define SHADER_TYPES_RENDER_TARGET_TEXTURE 0u
-// KHR_materials_volume_scatter: the depth of the scattering materials' nearest back faces, from the Scatter Back pass,
-// which the Scatter pass measures their thickness by; the scattering light of their front surfaces (rgb; a: the material
-// index plus 1, 0 where there is none), and their depth, from the Scatter pass, which the Scatter Blur pass blurs (see
-// SubsurfaceScattering), into the noisy light (the Scatter Blur pass, ComputeScatter), which the Scatter Denoise pass
-// (ComputeScatterDenoise) filters into the light the main pass adds: each written as a storage image in gRWTextures
-// the multiscatter color per pixel of the Scatter pass (its second color attachment): the albedo the blur's profile is
-// scaled by
-#define SHADER_TYPES_SCATTER_ALBEDO_TEXTURE 5u
-#define SHADER_TYPES_SCATTER_NOISY_TEXTURE 6u
-#define SHADER_TYPES_SCATTER_NOISY_RW_TEXTURE 9u
-#define SHADER_TYPES_SCATTER_LIGHT_TEXTURE 7u
-#define SHADER_TYPES_SCATTER_LIGHT_RW_TEXTURE 8u
-#define SHADER_TYPES_SCATTER_BACK_DEPTH_TEXTURE 8u
-#define SHADER_TYPES_SCATTER_TEXTURE 9u
-#define SHADER_TYPES_SCATTER_DEPTH_TEXTURE 10u
-// the gTextures slot of the shadow atlas (see ShadowData)
-#define SHADER_TYPES_SHADOW_ATLAS_TEXTURE 11u
-// the gTextures slot of the environment's prefiltered panorama (see EnvironmentData)
-#define SHADER_TYPES_ENVIRONMENT_TEXTURE 12u
-// the gTextures slot of the opaque scene, with mips, which transmissive materials refract (see the main pass's phases),
-// compressed by each texel's brightness (see TransmissionCompress), and the gRWTextures slot of its level 0, which the
-// Transmission pass writes (ComputeTransmissionCopy) before the mips are made
-#define SHADER_TYPES_TRANSMISSION_TEXTURE 13u
-#define SHADER_TYPES_TRANSMISSION_RW_TEXTURE 60u
-// and the gTextures and gRWTextures slots of its pixels' surfaces, which the Transmission pass writes beside it: each
-// pixel's distance from the eye and its normal (EmitterPackNormal), -1 where nothing opaque is drawn, by which a
-// refraction's hit takes the light the main pass gave the point (see TracedScreenSeen)
-#define SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE 98u
-#define SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE 85u
-// the gTextures slots of the rough glass's light: what the transmissive phase's fragments took of their traced
-// refraction's rays this frame (the phase's second color attachment: the light, the mean of as many frames as its
-// alpha says, 0 where no fragment keeps any, see GlassLight), and that of the last frame, which they average theirs
-// with while nothing changes (the Glass History pass's copy of it, ComputeGlassHistory, through its gRWTextures slot)
-#define SHADER_TYPES_GLASS_HISTORY_TEXTURE 93u
-#define SHADER_TYPES_GLASS_LIGHT_TEXTURE 94u
-#define SHADER_TYPES_GLASS_HISTORY_RW_TEXTURE 82u
-// the gTextures slot of the environment's panorama prefiltered for sheen (see EnvironmentData)
-#define SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE 14u
-// the gTextures slot of the specular's reflectance of a uniform environment, the split sum's second term: A and B of the
-// glTF brdf (f0 * A + f90 * B) by n.v (u) and roughness (v), 32 texels each, RG16F, sampled filtered (see EnvironmentBrdf;
-// the table, gfx/environmentbrdf.h)
-#define SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE 97u
-#define SHADER_TYPES_ENVIRONMENT_BRDF_SIZE 32u
-// the ui's frosted panels (the menu bar, menus and popups, as macOS's: see UiBlurRect and the UI Blur passes): the
-// output under them and the blur's reach around them, which ComputeMain writes, blurred along x (ComputeUiBlurX), then
-// along y into the output (ComputeUiBlurY), a gaussian of this radius in pixels
-#define SHADER_TYPES_UI_BLUR_SOURCE_TEXTURE 16u
-#define SHADER_TYPES_UI_BLUR_SOURCE_RW_TEXTURE 10u
-#define SHADER_TYPES_UI_BLUR_ROWS_TEXTURE 17u
-#define SHADER_TYPES_UI_BLUR_ROWS_RW_TEXTURE 11u
+// the gTextures and gRWTextures slots: each list's constants an enum's, each the slot after the one before it, the counter
+// both languages keep, so that no two constants are one slot and the models' textures, from SHADER_TYPES_FIXED_TEXTURE_
+// COUNT, come after them all (as #defines, a slot's number was its writer's to keep apart from the others'). a constant
+// that takes more slots than one (a pair kept from frame to frame, by the frame's parity, or a chain of levels) is
+// SHADER_TYPES_SLOTS(name, count), its count of them from name up. Slang's enums are scoped unless told otherwise
+// ([UnscopedEnum]): a constant is a name of its own, as a #define's was. a new slot is a constant added before the count
+#if !defined(SHADERTYPES_H_GPU_TARGET)
+#	define SHADER_TYPES_SLOT_ENUM(name) enum name : uint32_t // NOLINT(performance-enum-size)
+#else
+#	define SHADER_TYPES_SLOT_ENUM(name) [UnscopedEnum] enum name : uint
+#endif
+#define SHADER_TYPES_SLOTS(name, count) name, name##_LAST = name + (count) - 1u // NOLINT(bugprone-macro-parentheses)
+
+// the gTextures slots of the renderer's images and the scene's, in the order they were added
+SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-value)
+{
+	// the main pass's color, which ComputeMain reads
+	SHADER_TYPES_RENDER_TARGET_TEXTURE,
+	// temporal upscaling (FSR 3.1's, see upscale.slang, PushConstants::upscale): the frame's composite at the render size
+	// (linear, before exposure: ComputeMain's output there; a: the reactive mask, the blended layers' coverage and where
+	// transmissive surfaces move, see TransmissiveMotionReactivity), and the accumulated color at the output's size (two,
+	// the frame's by its parity: rgb the light, before exposure; a: the lock)
+	SHADER_TYPES_COMPOSITE_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_COLOR_TEXTURE, 2u),
+	// the main pass's depth (the depth pyramid's source)
+	SHADER_TYPES_MAIN_DEPTH_TEXTURE,
+	// KHR_materials_volume_scatter: the depth of the scattering materials' nearest back faces, from the Scatter Back pass,
+	// which the Scatter pass measures their thickness by; the scattering light of their front surfaces (rgb; a: the
+	// material index plus 1, 0 where there is none), and their depth, from the Scatter pass, which the Scatter Blur pass
+	// blurs (see SubsurfaceScattering), into the noisy light (the Scatter Blur pass, ComputeScatter), which the Scatter
+	// Denoise pass (ComputeScatterDenoise) filters into the light the main pass adds: each written as a storage image in
+	// gRWTextures. the multiscatter color per pixel of the Scatter pass (its second color attachment): the albedo the
+	// blur's profile is scaled by
+	SHADER_TYPES_SCATTER_ALBEDO_TEXTURE,
+	SHADER_TYPES_SCATTER_NOISY_TEXTURE,
+	SHADER_TYPES_SCATTER_LIGHT_TEXTURE,
+	SHADER_TYPES_SCATTER_BACK_DEPTH_TEXTURE,
+	SHADER_TYPES_SCATTER_TEXTURE,
+	SHADER_TYPES_SCATTER_DEPTH_TEXTURE,
+	// the shadow atlas (see ShadowData)
+	SHADER_TYPES_SHADOW_ATLAS_TEXTURE,
+	// the environment's prefiltered panorama (see EnvironmentData)
+	SHADER_TYPES_ENVIRONMENT_TEXTURE,
+	// the opaque scene, with mips, which transmissive materials refract (see the main pass's phases), compressed by each
+	// texel's brightness (see TransmissionCompress); the Transmission pass writes its level 0 (ComputeTransmissionCopy,
+	// SHADER_TYPES_TRANSMISSION_RW_TEXTURE) before the mips are made
+	SHADER_TYPES_TRANSMISSION_TEXTURE,
+	// the environment's panorama prefiltered for sheen (see EnvironmentData)
+	SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE,
+	// the default material's texture: material 0, for models (or parts of them) without one, samples it, and opening an
+	// image replaces it
+	SHADER_TYPES_MATERIAL_TEXTURE,
+	// the ui's frosted panels (the menu bar, menus and popups, as macOS's: see UiBlurRect and the UI Blur passes): the
+	// output under them and the blur's reach around them, which ComputeMain writes, blurred along x (ComputeUiBlurX), then
+	// along y into the output (ComputeUiBlurY), a gaussian of SHADER_TYPES_UI_BLUR_RADIUS
+	SHADER_TYPES_UI_BLUR_SOURCE_TEXTURE,
+	SHADER_TYPES_UI_BLUR_ROWS_TEXTURE,
+	// the traced shadows (see ShadowTraceData): the pre-pass's geometry normals (see PrepassOutput); each traced light's
+	// visibility at each pixel, a ray toward a point of the light (Shadow Trace, ComputeShadowTrace), and where it met
+	// something, how far from the pixel (for the penumbra's width); the visibility filtered along rows, and then columns
+	// (Shadow Denoise, ComputeShadowDenoiseX and Y): what the main pass's opaque fragments take (ShadowFactor). a channel
+	// a traced light (by its slot, see ShadowTraceData::lights), each written as a storage image in gRWTextures
+	SHADER_TYPES_PREPASS_NORMAL_TEXTURE,
+	SHADER_TYPES_SHADOW_RAW_TEXTURE,
+	SHADER_TYPES_SHADOW_BLOCKER_TEXTURE,
+	SHADER_TYPES_SHADOW_ROWS_TEXTURE,
+	SHADER_TYPES_SHADOW_MASK_TEXTURE,
+	// the indirect lighting's near field (see ginear.slang): per traced pixel of the pre-pass's depth (every
+	// GiData::nearStride-th each way: the others hold nothing), what its ray from the surface met within a few voxels (rgb:
+	// its radiance; a: 1 if it met nothing, 0 if it did, -1 where there is nothing to know) (GI Near, ComputeGiNear), that
+	// filtered along rows, and then columns (GI Near X and Y): the light the surface gathers (rgb) and the share of its
+	// rays that met nothing near (a), each written as a storage image in gRWTextures
+	SHADER_TYPES_GI_NEAR_RAW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_ROWS_TEXTURE,
+	SHADER_TYPES_GI_NEAR_TEXTURE,
+	// the near field upsampled to every pixel and accumulated over frames (GI Near Temporal, ComputeGiNearTemporal): two of
+	// each, the frame's written while the last frame's is read, by the frame's parity (GiData::nearFrame): the light and
+	// share as SHADER_TYPES_GI_NEAR_TEXTURE's, which the main pass's opaque fragments take near other surfaces (see
+	// GiNearIrradiance), and each pixel's surface (RGBA32F: its distance from the eye, -1 where there is none, its normal
+	// packed as the emitters', and the frames its history holds), which the next frame's reprojection checks its own against
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE, 2u),
+	// emissive surfaces as lights (see EmitterData, emitters.slang), a texel per traced pixel of the pre-pass's depth (every
+	// EmitterData::stride-th pixel each way): the irradiance over pi the emitter point a traced pixel's reservoir chose gives
+	// it, shadowed by a ray through the BVHs (Emitter Sample and Emitter Shade, ComputeEmitterSample and
+	// ComputeEmitterShade; a: 1, -1 where there is no surface), with each traced pixel's surface (two, the frame's written
+	// while the last frame's is read, by the frame's parity; RGBA32F: its point, and its normal, see EmitterPackNormal; w -1
+	// where there is none), filtered along rows, then columns (Emitter X and Y); then per pixel, upsampled and accumulated
+	// over frames (Emitter Temporal: two of each by the frame's parity, the light, a the frames it holds, and each pixel's
+	// surface, SHADER_TYPES_EMITTER_PIXEL_SURFACE_TEXTURE), what the main pass's opaque fragments add to their diffuse
+	// (EmitterIrradiance)
+	SHADER_TYPES_EMITTER_RAW_TEXTURE,
+	SHADER_TYPES_EMITTER_ROWS_TEXTURE,
+	SHADER_TYPES_EMITTER_FILTERED_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_EMITTER_HISTORY_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_EMITTER_SURFACE_TEXTURE, 2u),
+	// the sky's view of itself (see atmosphere.h: the sky's radiance around the eye, by its angle above the horizon and
+	// from the sun's azimuth), which the backdrop and mirror reflections sample (see SkyRadiance)
+	SHADER_TYPES_SKY_VIEW_TEXTURE,
+	// the pre-pass's motion: where each pixel's point was in the last frame, in the render target's pixels from it,
+	// unjittered (see FragmentPrepass), which temporal upscaling reprojects what moves by
+	SHADER_TYPES_PREPASS_MOTION_TEXTURE,
+	// and FSR's other images: of the frame, at the render size, the dilated depth (the nearest of each pixel's 3x3) and
+	// motion (its motion, in the render target's uv), the farthest depth (in meters, the scene's units), the reactive masks
+	// dilated (the reactiveness, the disocclusion, the shading change, the accumulation) and the luma instability; at half
+	// the render size and below, the shading change's pyramid (three levels: the mean luma difference since the last frame,
+	// and the mean of its sign), the farthest depth's mean and the shading change; kept from frame to frame, at the render
+	// size, the luma, the accumulation (and the luma's log mean and variance) and the luma history (the last 4 frames'
+	// lumas, unexposed), two of each by the frame's parity; and at the output's size the new locks
+	SHADER_TYPES_UPSCALE_DILATED_DEPTH_TEXTURE,
+	SHADER_TYPES_UPSCALE_DILATED_MOTION_TEXTURE,
+	SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_SHADING_CHANGE_MIP_TEXTURE, 3u),
+	SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_MIP_TEXTURE,
+	SHADER_TYPES_UPSCALE_SHADING_CHANGE_TEXTURE,
+	SHADER_TYPES_UPSCALE_REACTIVE_TEXTURE,
+	SHADER_TYPES_UPSCALE_LUMA_INSTABILITY_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_LUMA_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_ACCUMULATION_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_LUMA_HISTORY_TEXTURE, 2u),
+	SHADER_TYPES_UPSCALE_NEW_LOCKS_TEXTURE,
+	// the emissive surfaces' per pixel surfaces (Emitter Temporal's, see SHADER_TYPES_EMITTER_RAW_TEXTURE: two by the
+	// frame's parity; RG32F: its distance from the eye, -1 where there is none, and its normal, see EmitterPackNormal)
+	SHADER_TYPES_SLOTS(SHADER_TYPES_EMITTER_PIXEL_SURFACE_TEXTURE, 2u),
+	// the traced glossy reflections (see traced.slang): a ray a pixel the visibility buffer's shading traces, its radiance
+	// and hit distance (a -1 where none was), and the specular's weight of it and the surface's roughness (a -1 where none);
+	// filtered along rows, then columns; and over frames, the history and its pixels' surfaces (distance, packed normal,
+	// frames held, as the near field's), two of each by the frame's parity (see TRACED_FRAME_SHIFT)
+	SHADER_TYPES_REFLECTION_RAW_TEXTURE,
+	SHADER_TYPES_REFLECTION_WEIGHT_TEXTURE,
+	SHADER_TYPES_REFLECTION_ROWS_TEXTURE,
+	SHADER_TYPES_REFLECTION_FILTERED_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_REFLECTION_HISTORY_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_REFLECTION_SURFACE_TEXTURE, 2u),
+	// what the transmissive surfaces let through of the lights, in the shadow atlas's tiles at half its size (RGBA16F): rgb
+	// the product of what each layer a texel of a shadow view sees lets through, and alpha the nearest layer's depth (the
+	// Shadow Transmittance pass, FragmentShadowTransmittance), which the points behind it take (see ShadowTransmittance),
+	// where PushConstants::shadows has SHADER_TYPES_SHADOWS_TRANSMITTANCE
+	SHADER_TYPES_SHADOW_TRANSMITTANCE_TEXTURE,
+	// the visibility buffer's reflection rays, which its shading records and the Reflection Trace pass traces (see
+	// ComputeReflectionTrace): the glossy ray's direction (octahedral) and roughness; and the clearcoat's direction
+	// (octahedral), its roughness and the weight of the difference its trace makes (0 where none is traced)
+	SHADER_TYPES_REFLECTION_RAY_TEXTURE,
+	SHADER_TYPES_REFLECTION_COAT_TEXTURE,
+	// the sky's other tables (see sky.h), which the aerial perspective is made from (see ComputeAerialPerspective): the
+	// transmittance to the top of the atmosphere, and the light scattered more than once
+	SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE,
+	SHADER_TYPES_SKY_MULTIPLE_SCATTERING_TEXTURE,
+	// the sky's view of itself from each split view's eye, at its altitude (see ComputeSkyEyeView: the views' tables
+	// stacked along y), which the backdrop and mirror reflections sample where the sky is the environment (see SkyRadiance)
+	SHADER_TYPES_SKY_EYE_VIEW_TEXTURE,
+	// the sky's view of itself lit by the moon (see EnvironmentSkyView: as the sun's, per unit of the moon's illuminance,
+	// from the ground), which the backdrop and mirrors add to the sun's (SkyRadiance)
+	SHADER_TYPES_SKY_MOON_VIEW_TEXTURE,
+	// the lens pass's image (see LensData): what the camera's lens makes of the frame at the output's size, which the final
+	// pass takes
+	SHADER_TYPES_LENSED_TEXTURE,
+	// the bloom's chain (see ComputeBloomDown: the lens's image blurred at half the output's size and down,
+	// SHADER_TYPES_BLOOM_LEVEL_COUNT levels, each a storage image of gBloomLevels, summed back into the first), which the
+	// final pass adds a share of (LensData::glare)
+	SHADER_TYPES_BLOOM_TEXTURE,
+	// the flares' image (see the Flare pass: the sources' ghosts and starbursts over black, at the output's size), which the
+	// final pass adds
+	SHADER_TYPES_FLARE_TEXTURE,
+	// the depth of field's (see dof.slang): its image of the frame at the output's size, which the Lens pass takes in place
+	// of the frame; the frame and its circles of confusion at half the output's size; the gather's result at half; the
+	// tiles' largest circle, and that dilated
+	SHADER_TYPES_DOF_TEXTURE,
+	SHADER_TYPES_DOF_HALF_TEXTURE,
+	SHADER_TYPES_DOF_BLUR_TEXTURE,
+	SHADER_TYPES_DOF_TILES_TEXTURE,
+	SHADER_TYPES_DOF_TILES_DILATED_TEXTURE,
+	// the motion blur's (see motionblur.slang): the frame through it at the output's size, which the Lens pass takes; each
+	// pixel's velocity over the shutter (output pixels); the tiles' longest velocity, and that dilated
+	SHADER_TYPES_MOTION_BLUR_TEXTURE,
+	SHADER_TYPES_MOTION_VELOCITY_TEXTURE,
+	SHADER_TYPES_MOTION_TILES_TEXTURE,
+	SHADER_TYPES_MOTION_TILES_DILATED_TEXTURE,
+	// the starburst's near field (see ComputeStarburst): the spikes at half the output's size, which the final pass adds;
+	// each tile's brightest (white's units at the view's exposure); the lens's image at half the output's size, which the
+	// gather takes
+	SHADER_TYPES_STAR_TEXTURE,
+	SHADER_TYPES_STAR_TILES_TEXTURE,
+	SHADER_TYPES_STAR_SOURCE_TEXTURE,
+	// an anamorphic lens's streaks' (see ComputeStreakScan): each row's running sum of the lens's image at half the
+	// output's size (32 bit, so the difference of two far along a row with the sun in it keeps the dim light between)
+	SHADER_TYPES_STREAK_SUM_TEXTURE,
+	// the indirect lighting's lookups' sides at every pixel of the pre-pass's depth (GI Sides, ComputeGiSides; RG32F, each
+	// a clip's mask as a float's bits, see GiSidesMask), which the main pass's opaque fragments' lookups take
+	// (GiSidesHidden)
+	SHADER_TYPES_GI_SIDES_TEXTURE,
+	// the emissive surfaces' highlights on the visibility buffer's untraced specular over frames, at every pixel (Main
+	// Visibility's, see EmitterSpecularOverFrames; RGBA16F: the light, and the frames it holds, -1 where none), the frame's
+	// and the last's by EmitterData::frame's parity
+	SHADER_TYPES_SLOTS(SHADER_TYPES_EMITTER_SPECULAR_TEXTURE, 2u),
+	// the emitters' caustics' light at every pixel, from the photons' cells around its point (the Emitter Caustic Light
+	// pass; RGBA16F: the irradiance over pi), which the readers of the emitters' light add to it while the caustics are
+	// traced (EmitterIrradiance, TracedEmitterSeen)
+	SHADER_TYPES_EMITTER_CAUSTIC_TEXTURE,
+	// the rough glass's light: that of the last frame, which the transmissive phase's fragments average theirs with while
+	// nothing changes (the Glass History pass's copy of SHADER_TYPES_GLASS_LIGHT_TEXTURE, ComputeGlassHistory, through
+	// its gRWTextures slot), and what they took of their traced refraction's rays this frame (the phase's second color
+	// attachment: the light, the mean of as many frames as its alpha says, 0 where no fragment keeps any, see GlassLight)
+	SHADER_TYPES_GLASS_HISTORY_TEXTURE,
+	SHADER_TYPES_GLASS_LIGHT_TEXTURE,
+	// the indirect lighting's lookups' sides kept from frame to frame (ComputeGiSides; RGBA32F: the two masks, the pixel's
+	// surface's distance from the eye, -1 where there is none, and its normal packed as the emitters'), two, the frame's
+	// written while the last frame's is read, by GiData::sidesFrame's parity: a pixel takes the masks its point had the
+	// last frame, where they are of the same voxels (GiSidesKey), and traces only what it finds none for
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE, 2u),
+	// the specular's reflectance of a uniform environment, the split sum's second term: A and B of the glTF brdf (f0 * A +
+	// f90 * B) by n.v (u) and roughness (v), SHADER_TYPES_ENVIRONMENT_BRDF_SIZE texels each, RG16F, sampled filtered (see
+	// EnvironmentBrdf; the table, gfx/environmentbrdf.h)
+	SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE,
+	// the opaque scene's pixels' surfaces, which the Transmission pass writes beside its copy (SHADER_TYPES_TRANSMISSION_
+	// TEXTURE): each pixel's distance from the eye and its normal (EmitterPackNormal), -1 where nothing opaque is drawn, by
+	// which a refraction's hit takes the light the main pass gave the point (see TracedScreenSeen)
+	SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE,
+	// the slots before the models' textures (see the scene's kModelTextureFirstSlot)
+	SHADER_TYPES_FIXED_TEXTURE_COUNT
+};
+
+// the gRWTextures slots: the output's images, then each the storage view of the image of the gTextures slot of its name
+// without RW_ (see there), in the order they were added
+SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-value)
+{
+	SHADER_TYPES_SLOTS(SHADER_TYPES_OUTPUT_RW_TEXTURE, SHADER_TYPES_OUTPUT_IMAGE_COUNT),
+	SHADER_TYPES_SCATTER_LIGHT_RW_TEXTURE,
+	SHADER_TYPES_SCATTER_NOISY_RW_TEXTURE,
+	SHADER_TYPES_UI_BLUR_SOURCE_RW_TEXTURE,
+	SHADER_TYPES_UI_BLUR_ROWS_RW_TEXTURE,
+	SHADER_TYPES_SHADOW_RAW_RW_TEXTURE,
+	SHADER_TYPES_SHADOW_BLOCKER_RW_TEXTURE,
+	SHADER_TYPES_SHADOW_ROWS_RW_TEXTURE,
+	SHADER_TYPES_SHADOW_MASK_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_ROWS_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_RW_TEXTURE, 2u),
+	SHADER_TYPES_EMITTER_RAW_RW_TEXTURE,
+	SHADER_TYPES_EMITTER_ROWS_RW_TEXTURE,
+	SHADER_TYPES_EMITTER_FILTERED_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_EMITTER_HISTORY_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_EMITTER_SURFACE_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_COLOR_RW_TEXTURE, 2u),
+	SHADER_TYPES_COMPOSITE_RW_TEXTURE,
+	SHADER_TYPES_UPSCALE_DILATED_DEPTH_RW_TEXTURE,
+	SHADER_TYPES_UPSCALE_DILATED_MOTION_RW_TEXTURE,
+	SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_SHADING_CHANGE_MIP_RW_TEXTURE, 3u),
+	SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_MIP_RW_TEXTURE,
+	SHADER_TYPES_UPSCALE_SHADING_CHANGE_RW_TEXTURE,
+	SHADER_TYPES_UPSCALE_REACTIVE_RW_TEXTURE,
+	SHADER_TYPES_UPSCALE_LUMA_INSTABILITY_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_LUMA_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_ACCUMULATION_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_UPSCALE_LUMA_HISTORY_RW_TEXTURE, 2u),
+	SHADER_TYPES_UPSCALE_NEW_LOCKS_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_EMITTER_PIXEL_SURFACE_RW_TEXTURE, 2u),
+	SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE,
+	SHADER_TYPES_REFLECTION_WEIGHT_RW_TEXTURE,
+	SHADER_TYPES_REFLECTION_ROWS_RW_TEXTURE,
+	SHADER_TYPES_REFLECTION_FILTERED_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_REFLECTION_HISTORY_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_REFLECTION_SURFACE_RW_TEXTURE, 2u),
+	// (the opaque scene's level 0)
+	SHADER_TYPES_TRANSMISSION_RW_TEXTURE,
+	SHADER_TYPES_REFLECTION_RAY_RW_TEXTURE,
+	SHADER_TYPES_REFLECTION_COAT_RW_TEXTURE,
+	SHADER_TYPES_SKY_EYE_VIEW_RW_TEXTURE,
+	SHADER_TYPES_LENSED_RW_TEXTURE,
+	SHADER_TYPES_DOF_RW_TEXTURE,
+	SHADER_TYPES_DOF_HALF_RW_TEXTURE,
+	SHADER_TYPES_DOF_BLUR_RW_TEXTURE,
+	SHADER_TYPES_DOF_TILES_RW_TEXTURE,
+	SHADER_TYPES_DOF_TILES_DILATED_RW_TEXTURE,
+	SHADER_TYPES_MOTION_BLUR_RW_TEXTURE,
+	SHADER_TYPES_MOTION_VELOCITY_RW_TEXTURE,
+	SHADER_TYPES_MOTION_TILES_RW_TEXTURE,
+	SHADER_TYPES_MOTION_TILES_DILATED_RW_TEXTURE,
+	SHADER_TYPES_STAR_RW_TEXTURE,
+	SHADER_TYPES_STAR_TILES_RW_TEXTURE,
+	SHADER_TYPES_STAR_SOURCE_RW_TEXTURE,
+	SHADER_TYPES_STREAK_SUM_RW_TEXTURE,
+	SHADER_TYPES_GI_SIDES_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_EMITTER_SPECULAR_RW_TEXTURE, 2u),
+	SHADER_TYPES_EMITTER_CAUSTIC_RW_TEXTURE,
+	SHADER_TYPES_GLASS_HISTORY_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_SIDES_HISTORY_RW_TEXTURE, 2u),
+	SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE,
+	SHADER_TYPES_FIXED_RW_TEXTURE_COUNT
+};
+
+#if !defined(SHADERTYPES_H_GPU_TARGET)
+static_assert(SHADER_TYPES_FIXED_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_TEXTURE_COUNT, "more fixed gTextures slots than there are");
+static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXTURE_COUNT, "more gRWTextures slots than there are");
+#endif
+
+// the ui's frosted panels' blur (see SHADER_TYPES_UI_BLUR_SOURCE_TEXTURE), a gaussian of this radius in pixels
 #define SHADER_TYPES_UI_BLUR_RADIUS 24u
-// the traced shadows (see ShadowTraceData): the pre-pass's geometry normals (see PrepassOutput); each traced light's
-// visibility at each pixel, a ray toward a point of the light (Shadow Trace, ComputeShadowTrace), and where it met
-// something, how far from the pixel (for the penumbra's width); the visibility filtered along rows, and then columns
-// (Shadow Denoise, ComputeShadowDenoiseX and Y): what the main pass's opaque fragments take (ShadowFactor). a channel
-// a traced light (by its slot, see ShadowTraceData::lights), each written as a storage image in gRWTextures
-#define SHADER_TYPES_PREPASS_NORMAL_TEXTURE 18u
-#define SHADER_TYPES_SHADOW_RAW_TEXTURE 19u
-#define SHADER_TYPES_SHADOW_RAW_RW_TEXTURE 12u
-#define SHADER_TYPES_SHADOW_BLOCKER_TEXTURE 20u
-#define SHADER_TYPES_SHADOW_BLOCKER_RW_TEXTURE 13u
-#define SHADER_TYPES_SHADOW_ROWS_TEXTURE 21u
-#define SHADER_TYPES_SHADOW_ROWS_RW_TEXTURE 14u
-#define SHADER_TYPES_SHADOW_MASK_TEXTURE 22u
-#define SHADER_TYPES_SHADOW_MASK_RW_TEXTURE 15u
-// the indirect lighting's near field (see ginear.slang): per traced pixel of the pre-pass's depth (every
-// GiData::nearStride-th each way: the others hold nothing), what its ray from the surface met within a few voxels (rgb:
-// its radiance; a: 1 if it met nothing, 0 if it did, -1 where there is nothing to know) (GI Near, ComputeGiNear), that
-// filtered along rows, and then columns (GI Near X and Y): the light the surface gathers (rgb)
-// and the share of its rays that met nothing near (a), each written as a storage image in gRWTextures
-#define SHADER_TYPES_GI_NEAR_RAW_TEXTURE 23u
-#define SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE 16u
-#define SHADER_TYPES_GI_NEAR_ROWS_TEXTURE 24u
-#define SHADER_TYPES_GI_NEAR_ROWS_RW_TEXTURE 17u
-#define SHADER_TYPES_GI_NEAR_TEXTURE 25u
-#define SHADER_TYPES_GI_NEAR_RW_TEXTURE 18u
-// the near field upsampled to every pixel and accumulated over frames (GI Near Temporal, ComputeGiNearTemporal): two of
-// each, the frame's written while the last frame's is read, by the frame's parity (GiData::nearFrame): the light and share
-// as SHADER_TYPES_GI_NEAR_TEXTURE's, which the main pass's opaque fragments take near other surfaces (see
-// GiNearIrradiance), and each pixel's surface (RGBA32F: its distance from the eye, -1 where there is none, its normal
-// packed as the emitters', and the frames its history holds), which the next frame's reprojection checks its own against
-#define SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE 26u // and 27
-#define SHADER_TYPES_GI_NEAR_HISTORY_RW_TEXTURE 19u // and 20
-#define SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE 28u // and 29
-#define SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_RW_TEXTURE 21u // and 22
-// emissive surfaces as lights (see EmitterData, emitters.slang), a texel per traced pixel of the pre-pass's depth (every
-// EmitterData::stride-th pixel each way): the irradiance over pi the emitter point a traced pixel's reservoir chose gives
-// it, shadowed by a ray through the BVHs (Emitter Sample and Emitter Shade, ComputeEmitterSample and ComputeEmitterShade;
-// a: 1, -1 where there is no surface), with each traced pixel's surface (two, the frame's written while the last frame's
-// is read, by the frame's parity; RGBA32F: its point, and its normal, see EmitterPackNormal; w -1 where there is none),
-// filtered along rows, then columns (Emitter X and Y); then per pixel, upsampled and accumulated over frames (Emitter
-// Temporal: two of each by the frame's parity, the light, a the frames it holds, and each pixel's surface, RG32F: its
-// distance from the eye, -1 where there is none, and its normal, see EmitterPackNormal): what the main pass's opaque
-// fragments add to their diffuse (EmitterIrradiance)
-#define SHADER_TYPES_EMITTER_RAW_TEXTURE 30u
-#define SHADER_TYPES_EMITTER_RAW_RW_TEXTURE 23u
-#define SHADER_TYPES_EMITTER_ROWS_TEXTURE 31u
-#define SHADER_TYPES_EMITTER_ROWS_RW_TEXTURE 24u
-#define SHADER_TYPES_EMITTER_FILTERED_TEXTURE 32u
-#define SHADER_TYPES_EMITTER_FILTERED_RW_TEXTURE 25u
-#define SHADER_TYPES_EMITTER_HISTORY_TEXTURE 33u // and 34
-#define SHADER_TYPES_EMITTER_HISTORY_RW_TEXTURE 26u // and 27
-#define SHADER_TYPES_EMITTER_SURFACE_TEXTURE 35u // and 36
-#define SHADER_TYPES_EMITTER_SURFACE_RW_TEXTURE 28u // and 29
-#define SHADER_TYPES_EMITTER_PIXEL_SURFACE_TEXTURE 56u // and 57
-#define SHADER_TYPES_EMITTER_PIXEL_SURFACE_RW_TEXTURE 50u // and 51
-// the traced glossy reflections (see traced.slang): a ray a pixel the visibility buffer's shading traces, its radiance and
-// hit distance (a -1 where none was), and the specular's weight of it and the surface's roughness (a -1 where none);
-// filtered along rows, then columns; and over frames, the history and its pixels' surfaces (distance, packed normal,
-// frames held, as the near field's), two of each by the frame's parity (see TRACED_FRAME_SHIFT)
-#define SHADER_TYPES_REFLECTION_RAW_TEXTURE 58u
-#define SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE 52u
-#define SHADER_TYPES_REFLECTION_WEIGHT_TEXTURE 59u
-#define SHADER_TYPES_REFLECTION_WEIGHT_RW_TEXTURE 53u
-#define SHADER_TYPES_REFLECTION_ROWS_TEXTURE 60u
-#define SHADER_TYPES_REFLECTION_ROWS_RW_TEXTURE 54u
-#define SHADER_TYPES_REFLECTION_FILTERED_TEXTURE 61u
-#define SHADER_TYPES_REFLECTION_FILTERED_RW_TEXTURE 55u
-#define SHADER_TYPES_REFLECTION_HISTORY_TEXTURE 62u // and 63
-#define SHADER_TYPES_REFLECTION_HISTORY_RW_TEXTURE 56u // and 57
-#define SHADER_TYPES_REFLECTION_SURFACE_TEXTURE 64u // and 65
-#define SHADER_TYPES_REFLECTION_SURFACE_RW_TEXTURE 58u // and 59
-// the visibility buffer's reflection rays, which its shading records and the Reflection Trace pass traces (see
-// ComputeReflectionTrace): the glossy ray's direction (octahedral) and roughness; and the clearcoat's direction
-// (octahedral), its roughness and the weight of the difference its trace makes (0 where none is traced)
-#define SHADER_TYPES_REFLECTION_RAY_TEXTURE 67u
-#define SHADER_TYPES_REFLECTION_RAY_RW_TEXTURE 61u
-#define SHADER_TYPES_REFLECTION_COAT_TEXTURE 68u
-#define SHADER_TYPES_REFLECTION_COAT_RW_TEXTURE 62u
-// the gTextures slot of the sky's view of itself (see atmosphere.h: the sky's radiance around the eye, by its angle above
-// the horizon and from the sun's azimuth), which the backdrop and mirror reflections sample (see SkyRadiance)
-#define SHADER_TYPES_SKY_VIEW_TEXTURE 37u
-// the gTextures slots of the sky's other tables (see sky.h), which the aerial perspective is made from (see
-// ComputeAerialPerspective): the transmittance to the top of the atmosphere, and the light scattered more than once
-#define SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE 69u
-#define SHADER_TYPES_SKY_MULTIPLE_SCATTERING_TEXTURE 70u
-// the gTextures slot of the sky's view of itself from each split view's eye, at its altitude (see ComputeSkyEyeView: the
-// views' tables stacked along y), which the backdrop and mirror reflections sample where the sky is the environment
-// (see SkyRadiance), and its storage slot
-#define SHADER_TYPES_SKY_EYE_VIEW_TEXTURE 71u
-#define SHADER_TYPES_SKY_EYE_VIEW_RW_TEXTURE 63u
-// the gTextures slot of the sky's view of itself lit by the moon (see EnvironmentSkyView: as the sun's, per unit of the
-// moon's illuminance, from the ground), which the backdrop and mirrors add to the sun's (SkyRadiance)
-#define SHADER_TYPES_SKY_MOON_VIEW_TEXTURE 72u
-// the lens pass's image (see LensData): what the camera's lens makes of the frame at the output's size, which the final pass takes
-#define SHADER_TYPES_LENSED_TEXTURE 73u
-#define SHADER_TYPES_LENSED_RW_TEXTURE 64u
-// the gTextures slot of the pre-pass's motion: where each pixel's point was in the last frame, in the render target's
-// pixels from it, unjittered (see FragmentPrepass), which temporal upscaling reprojects what moves by
-#define SHADER_TYPES_PREPASS_MOTION_TEXTURE 38u
-// temporal upscaling (FSR 3.1's, see upscale.slang, PushConstants::upscale): the frame's composite at the render size
-// (linear, before exposure: ComputeMain's output there; a: the reactive mask, the blended layers' coverage and where
-// transmissive surfaces move, see TransmissiveMotionReactivity), and the
-// accumulated color at the output's size (two, the frame's by its parity: rgb the light, before exposure; a: the lock)
-#define SHADER_TYPES_COMPOSITE_TEXTURE 1u
-#define SHADER_TYPES_COMPOSITE_RW_TEXTURE 32u
-#define SHADER_TYPES_UPSCALE_COLOR_TEXTURE 2u // and 3
-#define SHADER_TYPES_UPSCALE_COLOR_RW_TEXTURE 30u // and 31
-// and FSR's other images: of the frame, at the render size, the dilated depth (the nearest of each pixel's 3x3) and
-// motion (its motion, in the render target's uv), the farthest depth (in meters, the scene's units), the reactive masks
-// dilated (the reactiveness, the disocclusion, the shading change, the accumulation) and the luma instability; at half
-// the render size and below, the shading change's pyramid (three levels: the mean luma difference since the last frame,
-// and the mean of its sign), the farthest depth's mean and the shading change; kept from frame to frame, at the render
-// size, the luma, the accumulation (and the luma's log mean and variance) and the luma history (the last 4 frames'
-// lumas, unexposed), two of each by the frame's parity; and at the output's size the new locks
-#define SHADER_TYPES_UPSCALE_DILATED_DEPTH_TEXTURE 39u
-#define SHADER_TYPES_UPSCALE_DILATED_DEPTH_RW_TEXTURE 33u
-#define SHADER_TYPES_UPSCALE_DILATED_MOTION_TEXTURE 40u
-#define SHADER_TYPES_UPSCALE_DILATED_MOTION_RW_TEXTURE 34u
-#define SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_TEXTURE 41u
-#define SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_RW_TEXTURE 35u
-#define SHADER_TYPES_UPSCALE_SHADING_CHANGE_MIP_TEXTURE 42u // to 44
-#define SHADER_TYPES_UPSCALE_SHADING_CHANGE_MIP_RW_TEXTURE 36u // to 38
-#define SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_MIP_TEXTURE 45u
-#define SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_MIP_RW_TEXTURE 39u
-#define SHADER_TYPES_UPSCALE_SHADING_CHANGE_TEXTURE 46u
-#define SHADER_TYPES_UPSCALE_SHADING_CHANGE_RW_TEXTURE 40u
-#define SHADER_TYPES_UPSCALE_REACTIVE_TEXTURE 47u
-#define SHADER_TYPES_UPSCALE_REACTIVE_RW_TEXTURE 41u
-#define SHADER_TYPES_UPSCALE_LUMA_INSTABILITY_TEXTURE 48u
-#define SHADER_TYPES_UPSCALE_LUMA_INSTABILITY_RW_TEXTURE 42u
-#define SHADER_TYPES_UPSCALE_LUMA_TEXTURE 49u // and 50
-#define SHADER_TYPES_UPSCALE_LUMA_RW_TEXTURE 43u // and 44
-#define SHADER_TYPES_UPSCALE_ACCUMULATION_TEXTURE 51u // and 52
-#define SHADER_TYPES_UPSCALE_ACCUMULATION_RW_TEXTURE 45u // and 46
-#define SHADER_TYPES_UPSCALE_LUMA_HISTORY_TEXTURE 53u // and 54
-#define SHADER_TYPES_UPSCALE_LUMA_HISTORY_RW_TEXTURE 47u // and 48
-#define SHADER_TYPES_UPSCALE_NEW_LOCKS_TEXTURE 55u
-#define SHADER_TYPES_UPSCALE_NEW_LOCKS_RW_TEXTURE 49u
+// the specular's environment table's texels each way (see SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE)
+#define SHADER_TYPES_ENVIRONMENT_BRDF_SIZE 32u
 
 // the sky's atmosphere, Earth's (Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique",
 // after Bruneton's: see atmosphere.h): in kilometres. the ground and the top of the atmosphere, from the planet's center,
@@ -499,11 +611,8 @@ struct ViewData
 #define SHADER_TYPES_SHADOW_VIEW_COUNT 256u
 #define SHADER_TYPES_SHADOW_CASCADE_COUNT 4u
 #define SHADER_TYPES_NO_SHADOW 0xffffffffu
-// what the transmissive surfaces let through of the lights, in the atlas's tiles at half its size (the gTextures slot of
-// an RGBA16F texture): rgb the product of what each layer a texel of a shadow view sees lets through, and alpha the
-// nearest layer's depth (the Shadow Transmittance pass, FragmentShadowTransmittance), which the points behind it take
-// (see ShadowTransmittance), where PushConstants::shadows has SHADER_TYPES_SHADOWS_TRANSMITTANCE
-#define SHADER_TYPES_SHADOW_TRANSMITTANCE_TEXTURE 66u
+// what the transmissive surfaces let through of the lights (SHADER_TYPES_SHADOW_TRANSMITTANCE_TEXTURE), where
+// PushConstants::shadows has it
 #define SHADER_TYPES_SHADOWS_TRANSMITTANCE 2u
 // caustics (where the device's ray queries trace, see ComputeCaustics): the transmittance's rgb is instead the light the
 // photons refracted through the transmissive surfaces brought to each texel's nearest opaque surface, relative to what the
@@ -749,70 +858,8 @@ struct FlareConstants
 	alignas(4) UINT1(height);
 };
 
-// the gTextures slot of the bloom's chain (see ComputeBloomDown: the lens's image blurred at half the output's size and
-// down, SHADER_TYPES_BLOOM_LEVEL_COUNT levels, each a storage image of gBloomLevels, summed back into the first), which
-// the final pass adds a share of (LensData::glare)
-#define SHADER_TYPES_BLOOM_TEXTURE 74u
+// the bloom's chain's levels (SHADER_TYPES_BLOOM_TEXTURE), each a storage image of gBloomLevels
 #define SHADER_TYPES_BLOOM_LEVEL_COUNT 6u
-// and of the flares' image (see the Flare pass: the sources' ghosts and starbursts over black, at the output's size),
-// which the final pass adds
-#define SHADER_TYPES_FLARE_TEXTURE 75u
-// and the depth of field's (see dof.slang): its image of the frame at the output's size, which the Lens pass takes in
-// place of the frame; the frame and its circles of confusion at half the output's size; the gather's result at half;
-// the tiles' largest circle, and that dilated; and their storage views
-#define SHADER_TYPES_DOF_TEXTURE 76u
-#define SHADER_TYPES_DOF_HALF_TEXTURE 77u
-#define SHADER_TYPES_DOF_BLUR_TEXTURE 78u
-#define SHADER_TYPES_DOF_TILES_TEXTURE 79u
-#define SHADER_TYPES_DOF_TILES_DILATED_TEXTURE 80u
-#define SHADER_TYPES_DOF_RW_TEXTURE 65u
-#define SHADER_TYPES_DOF_HALF_RW_TEXTURE 66u
-#define SHADER_TYPES_DOF_BLUR_RW_TEXTURE 67u
-#define SHADER_TYPES_DOF_TILES_RW_TEXTURE 68u
-#define SHADER_TYPES_DOF_TILES_DILATED_RW_TEXTURE 69u
-// and the motion blur's (see motionblur.slang): the frame through it at the output's size, which the Lens pass takes;
-// each pixel's velocity over the shutter (output pixels); the tiles' longest velocity, and that dilated
-#define SHADER_TYPES_MOTION_BLUR_TEXTURE 81u
-#define SHADER_TYPES_MOTION_VELOCITY_TEXTURE 82u
-#define SHADER_TYPES_MOTION_TILES_TEXTURE 83u
-#define SHADER_TYPES_MOTION_TILES_DILATED_TEXTURE 84u
-#define SHADER_TYPES_MOTION_BLUR_RW_TEXTURE 70u
-#define SHADER_TYPES_MOTION_VELOCITY_RW_TEXTURE 71u
-#define SHADER_TYPES_MOTION_TILES_RW_TEXTURE 72u
-#define SHADER_TYPES_MOTION_TILES_DILATED_RW_TEXTURE 73u
-// and the starburst's near field (see ComputeStarburst): the spikes at half the output's size, which the final pass adds;
-// each tile's brightest (white's units at the view's exposure); the lens's image at half the output's size, which the
-// gather takes; and their storage views
-#define SHADER_TYPES_STAR_TEXTURE 85u
-#define SHADER_TYPES_STAR_TILES_TEXTURE 86u
-#define SHADER_TYPES_STAR_SOURCE_TEXTURE 87u
-#define SHADER_TYPES_STAR_RW_TEXTURE 74u
-#define SHADER_TYPES_STAR_TILES_RW_TEXTURE 75u
-#define SHADER_TYPES_STAR_SOURCE_RW_TEXTURE 76u
-// and an anamorphic lens's streaks' (see ComputeStreakScan): each row's running sum of the lens's image at half the
-// output's size (32 bit, so the difference of two far along a row with the sun in it keeps the dim light between)
-#define SHADER_TYPES_STREAK_SUM_TEXTURE 88u
-#define SHADER_TYPES_STREAK_SUM_RW_TEXTURE 77u
-// the indirect lighting's lookups' sides at every pixel of the pre-pass's depth (GI Sides, ComputeGiSides; RG32F, each
-// a clip's mask as a float's bits, see GiSidesMask), which the main pass's opaque fragments' lookups take (GiSidesHidden)
-#define SHADER_TYPES_GI_SIDES_TEXTURE 89u
-#define SHADER_TYPES_GI_SIDES_RW_TEXTURE 78u
-// and the sides kept from frame to frame (ComputeGiSides; RGBA32F: the two masks, the pixel's surface's distance from
-// the eye, -1 where there is none, and its normal packed as the emitters'), two, the frame's written while the last
-// frame's is read, by GiData::sidesFrame's parity: a pixel takes the masks its point had the last frame, where they are
-// of the same voxels (GiSidesKey), and traces only what it finds none for
-#define SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE 95u // and 96
-#define SHADER_TYPES_GI_SIDES_HISTORY_RW_TEXTURE 83u // and 84
-// the emissive surfaces' highlights on the visibility buffer's untraced specular over frames, at every pixel (Main
-// Visibility's, see EmitterSpecularOverFrames; RGBA16F: the light, and the frames it holds, -1 where none), the frame's
-// and the last's by EmitterData::frame's parity
-#define SHADER_TYPES_EMITTER_SPECULAR_TEXTURE 90u // and 91
-#define SHADER_TYPES_EMITTER_SPECULAR_RW_TEXTURE 79u // and 80
-// the emitters' caustics' light at every pixel, from the photons' cells around its point (the Emitter Caustic Light pass;
-// RGBA16F: the irradiance over pi), which the readers of the emitters' light add to it while the caustics are traced
-// (EmitterIrradiance, TracedEmitterSeen)
-#define SHADER_TYPES_EMITTER_CAUSTIC_TEXTURE 92u
-#define SHADER_TYPES_EMITTER_CAUSTIC_RW_TEXTURE 81u
 #define SHADER_TYPES_STREAK_SCAN_THREAD_COUNT 256u // a row's group's threads, each a run of the row
 
 // the environment's prefiltering kernels (the Environment layout, environment.slang): the roughness of the level written,
@@ -1330,8 +1377,6 @@ struct DrawIndexedIndirectCommand
 // that tile alone (CullView::maxLevel)
 #define SHADER_TYPES_SHADOW_DEPTH_PYRAMID_LEVEL_COUNT 12u
 #define SHADER_TYPES_DEPTH_PYRAMID_GROUP_SIZE 8u
-// the gTextures slot of the main pass's depth (the depth pyramid's source)
-#define SHADER_TYPES_MAIN_DEPTH_TEXTURE 4u
 // the depth reprojection: a thread per pixel, as the pyramid's
 #define SHADER_TYPES_DEPTH_REPROJECT_GROUP_SIZE 8u
 
