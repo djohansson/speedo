@@ -61,14 +61,14 @@ extern "C"
 #	define INT4(name) int4 name
 #endif
 
-#define DESCRIPTOR_SET_CATEGORY_GLOBAL 0
-#define DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS 1
-#define DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES 2
-#define DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES 3
-#define DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS 4
-#define DESCRIPTOR_SET_CATEGORY_VIEW 5
-#define DESCRIPTOR_SET_CATEGORY_MATERIAL 6
-#define DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES 7
+#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL 0
+#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS 1
+#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES 2
+#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES 3
+#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS 4
+#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW 5
+#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL 6
+#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES 7
 
 #define SHADER_TYPES_GLOBAL_TEXTURE_INDEX_BITS 10u
 #define SHADER_TYPES_GLOBAL_TEXTURE_COUNT (1u << SHADER_TYPES_GLOBAL_TEXTURE_INDEX_BITS)
@@ -210,7 +210,7 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// the traced glossy reflections (see traced.slang): a ray a pixel the visibility buffer's shading traces, its radiance
 	// and hit distance (a -1 where none was), and the specular's weight of it and the surface's roughness (a -1 where none);
 	// filtered along rows, then columns; and over frames, the history and its pixels' surfaces (distance, packed normal,
-	// frames held, as the near field's), two of each by the frame's parity (see TRACED_FRAME_SHIFT)
+	// frames held, as the near field's), two of each by the frame's parity (see SHADER_TYPES_TRACED_FRAME_SHIFT)
 	SHADER_TYPES_REFLECTION_RAW_TEXTURE,
 	SHADER_TYPES_REFLECTION_WEIGHT_TEXTURE,
 	SHADER_TYPES_REFLECTION_ROWS_TEXTURE,
@@ -489,78 +489,78 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #define SHADER_TYPES_FRAME_HISTOGRAM_BINS (SHADER_TYPES_SPLIT_VIEW_COUNT * SHADER_TYPES_HISTOGRAM_BINS)
 
 // PushConstants::tonemapper
-#define TONEMAPPER_PBR_NEUTRAL 0u // Khronos PBR Neutral: base colors render as themselves, brighter ones roll off to white
-#define TONEMAPPER_ACES 1u // ACES filmic (Stephen Hill's fit of the RRT and ODT)
-#define TONEMAPPER_AGX 2u // AgX (Benjamin Wrensch's polynomial fit, the base look)
-#define TONEMAPPER_REINHARD 3u // Reinhard on luminance: x / (1 + x)
-#define TONEMAPPER_LINEAR 4u // none: clamped
+#define SHADER_TYPES_TONEMAPPER_PBR_NEUTRAL 0u // Khronos PBR Neutral: base colors render as themselves, brighter ones roll off to white
+#define SHADER_TYPES_TONEMAPPER_ACES 1u // ACES filmic (Stephen Hill's fit of the RRT and ODT)
+#define SHADER_TYPES_TONEMAPPER_AGX 2u // AgX (Benjamin Wrensch's polynomial fit, the base look)
+#define SHADER_TYPES_TONEMAPPER_REINHARD 3u // Reinhard on luminance: x / (1 + x)
+#define SHADER_TYPES_TONEMAPPER_LINEAR 4u // none: clamped
 
 // PushConstants::debugView (View > Debug View, SPEEDO_DEBUG_VIEW): what the main pass's fragments show instead of their
 // light. the surface's values (data: shown as they are, without exposure or tonemapping, see DebugViewIsData)
-#define DEBUG_VIEW_NONE 0u
-#define DEBUG_VIEW_BASE_COLOR 1u // the base color (linear, texture and vertex colors applied)
-#define DEBUG_VIEW_NORMAL 2u // the shading normal (normal mapped), world space, as 0.5 + 0.5 n
-#define DEBUG_VIEW_GEOMETRY_NORMAL 3u // the interpolated vertex normal, facing the viewer
-#define DEBUG_VIEW_ROUGHNESS 4u
-#define DEBUG_VIEW_METALLIC 5u
-#define DEBUG_VIEW_OCCLUSION 6u // the material's ambient occlusion
-#define DEBUG_VIEW_MATERIAL 7u // a color per material
-#define DEBUG_VIEW_TEXCOORD 8u // texcoord set 0, repeated
-#define DEBUG_VIEW_SHADOWS 9u // the share of the lights' direct light that isn't shadowed (blue where none reaches)
-#define DEBUG_VIEW_LIGHT_COUNT 10u // the lights the fragment loops over (its cluster's), a heat map up to 255
+#define SHADER_TYPES_DEBUG_VIEW_NONE 0u
+#define SHADER_TYPES_DEBUG_VIEW_BASE_COLOR 1u // the base color (linear, texture and vertex colors applied)
+#define SHADER_TYPES_DEBUG_VIEW_NORMAL 2u // the shading normal (normal mapped), world space, as 0.5 + 0.5 n
+#define SHADER_TYPES_DEBUG_VIEW_GEOMETRY_NORMAL 3u // the interpolated vertex normal, facing the viewer
+#define SHADER_TYPES_DEBUG_VIEW_ROUGHNESS 4u
+#define SHADER_TYPES_DEBUG_VIEW_METALLIC 5u
+#define SHADER_TYPES_DEBUG_VIEW_OCCLUSION 6u // the material's ambient occlusion
+#define SHADER_TYPES_DEBUG_VIEW_MATERIAL 7u // a color per material
+#define SHADER_TYPES_DEBUG_VIEW_TEXCOORD 8u // texcoord set 0, repeated
+#define SHADER_TYPES_DEBUG_VIEW_SHADOWS 9u // the share of the lights' direct light that isn't shadowed (blue where none reaches)
+#define SHADER_TYPES_DEBUG_VIEW_LIGHT_COUNT 10u // the lights the fragment loops over (its cluster's), a heat map up to 255
 // light (exposed and tonemapped)
-#define DEBUG_VIEW_EMISSIVE 11u
-#define DEBUG_VIEW_DIRECT 12u // the direct light alone: the punctual lights' and the emissive surfaces'
-#define DEBUG_VIEW_INDIRECT 13u // the ambient light alone: diffuse and specular (the environment's or the indirect lighting's)
-#define DEBUG_VIEW_INDIRECT_DIFFUSE 14u // the ambient irradiance over pi, a white surface's (whatever lights it)
-#define DEBUG_VIEW_INDIRECT_SPECULAR 15u // the ambient specular alone
-// the indirect lighting's (View > Rendering Features > Global Illumination... > Indirect Lighting), up to DEBUG_VIEW_GI_END: GiData::debug is the view - DEBUG_VIEW_GI_FIRST + 1 (see
+#define SHADER_TYPES_DEBUG_VIEW_EMISSIVE 11u
+#define SHADER_TYPES_DEBUG_VIEW_DIRECT 12u // the direct light alone: the punctual lights' and the emissive surfaces'
+#define SHADER_TYPES_DEBUG_VIEW_INDIRECT 13u // the ambient light alone: diffuse and specular (the environment's or the indirect lighting's)
+#define SHADER_TYPES_DEBUG_VIEW_INDIRECT_DIFFUSE 14u // the ambient irradiance over pi, a white surface's (whatever lights it)
+#define SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR 15u // the ambient specular alone
+// the indirect lighting's (View > Rendering Features > Global Illumination... > Indirect Lighting), up to SHADER_TYPES_DEBUG_VIEW_GI_END: GiData::debug is the view - SHADER_TYPES_DEBUG_VIEW_GI_FIRST + 1 (see
 // GiData::debug)
-#define DEBUG_VIEW_GI_FIRST 16u
-#define DEBUG_VIEW_GI_IRRADIANCE 16u // its indirect diffuse alone, a white surface's (magenta where no clip covers it)
-#define DEBUG_VIEW_GI_VISIBILITY 17u // the weight of the probes around a point (how much of them it sees) (data)
-#define DEBUG_VIEW_GI_VOXEL_BEHIND 18u // the radiance of the voxel behind the point
-#define DEBUG_VIEW_GI_VOXEL_FRONT 19u // and in front of it
-#define DEBUG_VIEW_GI_VOXEL_ALBEDO 20u // the voxel's albedo (data)
-#define DEBUG_VIEW_GI_REFERENCE 21u // each probe's light from 512 rays straight to the environment (seconds a frame)
-#define DEBUG_VIEW_GI_CLIP 22u // which clip lights the point (red, green, blue, yellow: finest first), blended (data)
-#define DEBUG_VIEW_GI_GRID 23u // the indirect diffuse, with the voxels' (thin) and probes' (thick) cells of the clip drawn
+#define SHADER_TYPES_DEBUG_VIEW_GI_FIRST 16u
+#define SHADER_TYPES_DEBUG_VIEW_GI_IRRADIANCE 16u // its indirect diffuse alone, a white surface's (magenta where no clip covers it)
+#define SHADER_TYPES_DEBUG_VIEW_GI_VISIBILITY 17u // the weight of the probes around a point (how much of them it sees) (data)
+#define SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_BEHIND 18u // the radiance of the voxel behind the point
+#define SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_FRONT 19u // and in front of it
+#define SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_ALBEDO 20u // the voxel's albedo (data)
+#define SHADER_TYPES_DEBUG_VIEW_GI_REFERENCE 21u // each probe's light from 512 rays straight to the environment (seconds a frame)
+#define SHADER_TYPES_DEBUG_VIEW_GI_CLIP 22u // which clip lights the point (red, green, blue, yellow: finest first), blended (data)
+#define SHADER_TYPES_DEBUG_VIEW_GI_GRID 23u // the indirect diffuse, with the voxels' (thin) and probes' (thick) cells of the clip drawn
 // the voxels themselves, as the rays see them: each pixel's ray from the eye through the clipmap's voxels (finest
 // first, see GiTraceVoxels), and the first it meets (the environment where it meets none): its radiance, its albedo, its
 // normal (data), or which clip it is in (data)
-#define DEBUG_VIEW_GI_VOXEL_WORLD 24u
-#define DEBUG_VIEW_GI_VOXEL_WORLD_ALBEDO 25u
-#define DEBUG_VIEW_GI_VOXEL_WORLD_NORMAL 26u
+#define SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD 24u
+#define SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD_ALBEDO 25u
+#define SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD_NORMAL 26u
 // the irradiance of the 8 probes around a point, trilinear, as the probes hold it: without their visibility, the
 // resolve into the voxels and the volumes (to tell what the probes see from what the lookups make of it)
-#define DEBUG_VIEW_GI_PROBES 27u
+#define SHADER_TYPES_DEBUG_VIEW_GI_PROBES 27u
 // the irradiance at the point itself: 256 cosine weighted rays from it through the voxels (seconds a frame), what the
 // probes' lookups approximate there
-#define DEBUG_VIEW_GI_SURFACE_REFERENCE 28u
+#define SHADER_TYPES_DEBUG_VIEW_GI_SURFACE_REFERENCE 28u
 // the state of the 8 probes around a point, trilinear (data): red the share marked inside something, green the share
 // whose depth map toward the point is empty (no ray near that way yet), blue the share that fail the visibility test;
 // where the rays trace the triangles (no depth maps), by a ray from each probe to the point as the resolve's: green the
 // share behind a surface's back, blue the share a surface's front hides
-#define DEBUG_VIEW_GI_PROBE_STATE 29u
-#define DEBUG_VIEW_GI_WORLD 30u // the world cache's light (docs/world-cache-plan.md), as a white surface reflects it (magenta: no cell)
-#define DEBUG_VIEW_GI_END 31u
+#define SHADER_TYPES_DEBUG_VIEW_GI_PROBE_STATE 29u
+#define SHADER_TYPES_DEBUG_VIEW_GI_WORLD 30u // the world cache's light (docs/world-cache-plan.md), as a white surface reflects it (magenta: no cell)
+#define SHADER_TYPES_DEBUG_VIEW_GI_END 31u
 // the traced shadows (see ShadowTraceData) of the first traced light (data): as the main pass takes them, filtered over
 // the penumbra's width; the rays' visibility as traced, a ray a pixel; and a reference, many rays a pixel over the
 // light's disk, unfiltered (SHADER_TYPES_SHADOW_REFERENCE_RAY_COUNT). magenta where no light's are traced
-#define DEBUG_VIEW_TRACED_SHADOW 31u
-#define DEBUG_VIEW_TRACED_SHADOW_RAW 32u
-#define DEBUG_VIEW_TRACED_SHADOW_REFERENCE 33u
+#define SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW 31u
+#define SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_RAW 32u
+#define SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_REFERENCE 33u
 // the emissive surfaces' light (see EmitterData) a white surface reflects: as the main pass takes it, filtered and
 // accumulated over frames; and the traced pixels' rays alone (a ray every EmitterData::stride-th pixel each way,
 // unfiltered); and a reference, many independent estimates a traced pixel (SHADER_TYPES_EMITTER_REFERENCE_SAMPLE_COUNT,
 // accumulated while the camera is still), nothing reused or filtered. magenta where it isn't traced
-#define DEBUG_VIEW_EMITTERS 34u
-#define DEBUG_VIEW_EMITTERS_RAW 35u
-#define DEBUG_VIEW_EMITTERS_REFERENCE 36u
+#define SHADER_TYPES_DEBUG_VIEW_EMITTERS 34u
+#define SHADER_TYPES_DEBUG_VIEW_EMITTERS_RAW 35u
+#define SHADER_TYPES_DEBUG_VIEW_EMITTERS_REFERENCE 36u
 // the radiance along a surface's reflection where it is traced (see TracedReflection), before the specular takes its
 // share of it; magenta where it isn't (too rough, or nothing traced)
-#define DEBUG_VIEW_TRACED_REFLECTIONS 37u
-#define DEBUG_VIEW_COUNT 38u
+#define SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS 37u
+#define SHADER_TYPES_DEBUG_VIEW_COUNT 38u
 #define SHADER_TYPES_EMITTER_REFERENCE_SAMPLE_COUNT 64u
 #define SHADER_TYPES_VIEW_INDEX_BITS 4u
 #define SHADER_TYPES_VIEW_COUNT (1u << SHADER_TYPES_VIEW_INDEX_BITS)
@@ -595,11 +595,11 @@ struct ViewData
 	// how much its scene is seen by the eye's night vision (0 by a lit street's light, 1 by moonlight: see Scotopic), by
 	// its luminance, whether or not its exposure follows it
 	alignas(4) FLOAT1(scotopic);
-	alignas(4) UINT1(flags); // VIEW_FLAG_*
+	alignas(4) UINT1(flags); // SHADER_TYPES_VIEW_FLAG_*
 };
 // the view shows its camera's image mirrored across (a scene camera whose node is a reflection, SceneCamera::mirrored):
 // the Sharpen pass, which writes the output, reads each pixel from across its view
-#define VIEW_FLAG_MIRRORED 1u
+#define SHADER_TYPES_VIEW_FLAG_MIRRORED 1u
 
 // how many lights gLights holds: a model's, then the environment's dominant lights (ThousandsOfLights.gltf has 4000)
 #define SHADER_TYPES_LIGHT_COUNT 4096u
@@ -625,7 +625,7 @@ struct ViewData
 #define SHADER_TYPES_CAUSTIC_PHOTONS_PER_AXIS 4u
 #define SHADER_TYPES_CAUSTIC_SURFACE_COUNT 8u
 // and the most transmissive surfaces a path crosses where the setting asks for more than the default's
-// SHADER_TYPES_CAUSTIC_SURFACE_COUNT (Scene::Settings::glassSurfaceCount, 1 to this: TRACED_GLASS_SURFACE_SHIFT's 4 bits),
+// SHADER_TYPES_CAUSTIC_SURFACE_COUNT (Scene::Settings::glassSurfaceCount, 1 to this: SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT's 4 bits),
 // for glass the default's paths leave before what it shows: glass-of-water's water, ice and bubbles in its glass
 #define SHADER_TYPES_GLASS_SURFACE_MOST 15u
 #define SHADER_TYPES_CAUSTIC_FIXED_POINT_SCALE 4096.0
@@ -635,13 +635,13 @@ struct ViewData
 #define SHADER_TYPES_SHADOW_TRACE_SLOT_COUNT 4u
 // the threads the Shadow Trace pass takes the listed pixels in turn with (see gShadowTraceList)
 #define SHADER_TYPES_SHADOW_TRACE_THREAD_COUNT 65536u
-// the rays a pixel of the traced shadows' reference (DEBUG_VIEW_TRACED_SHADOW_REFERENCE) takes over its light's disk
+// the rays a pixel of the traced shadows' reference (SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_REFERENCE) takes over its light's disk
 #define SHADER_TYPES_SHADOW_REFERENCE_RAY_COUNT 256u
 #define SHADER_TYPES_NOT_SKINNED 0xffffffffu
 
-#define LIGHT_TYPE_DIRECTIONAL 0u
-#define LIGHT_TYPE_POINT 1u
-#define LIGHT_TYPE_SPOT 2u
+#define SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL 0u
+#define SHADER_TYPES_LIGHT_TYPE_POINT 1u
+#define SHADER_TYPES_LIGHT_TYPE_SPOT 2u
 
 // a punctual light (gltf KHR_lights_punctual), in world space. gLights holds PushConstants::lightCount of them.
 // the environment the scene is lit by (image based lighting, see gfx/environment.h): gEnvironment[0]
@@ -913,7 +913,7 @@ struct LightData
 	alignas(16) FLOAT4(direction); // xyz: where it shines (directional, spot), unit length
 	// rgb: its color times its intensity, in lux (directional) or candela (point, spot). linear
 	alignas(16) FLOAT4(intensity);
-	// spot: the cone's attenuation, saturate(dot(direction, -l) * x + y)^2. type: LIGHT_TYPE_*
+	// spot: the cone's attenuation, saturate(dot(direction, -l) * x + y)^2. type: SHADER_TYPES_LIGHT_TYPE_*
 	alignas(4) FLOAT1(spotScale);
 	alignas(4) FLOAT1(spotOffset);
 	alignas(4) UINT1(type);
@@ -947,12 +947,12 @@ struct EmitterTriangle
 {
 	alignas(16) FLOAT4(corner); // xyz: its first corner; w: its material (gMaterialData), as uint bits
 	alignas(16) FLOAT4(edge1); // xyz: its second corner less the first; w: its first index (gIndexBuffer), as uint bits
-	alignas(16) FLOAT4(edge2); // xyz: its third corner less the first (cross(edge1, edge2) faces its front); w: EMITTER_FLAG_*
+	alignas(16) FLOAT4(edge2); // xyz: its third corner less the first (cross(edge1, edge2) faces its front); w: SHADER_TYPES_EMITTER_FLAG_*
 };
-#define EMITTER_FLAG_DOUBLE_SIDED 1u // it emits from both sides
+#define SHADER_TYPES_EMITTER_FLAG_DOUBLE_SIDED 1u // it emits from both sides
 // of a mirroring instance: its edges are swapped (so that their cross product faces its front), and so are the texture
 // coordinates' corners its barycentrics weigh
-#define EMITTER_FLAG_MIRRORED 2u
+#define SHADER_TYPES_EMITTER_FLAG_MIRRORED 2u
 
 // a node of the tree over the emitter triangles (a light BVH, as pbrt's BVHLightSampler: Conty Estevez and Kulla's
 // light tree), depth first: its first child right after it. what it holds is bounded by a box, a cone of the directions
@@ -962,14 +962,14 @@ struct EmitterNode
 {
 	alignas(16) FLOAT4(low); // xyz: its box's low corner; w: its power
 	alignas(16) FLOAT4(high); // xyz: its box's high corner; w: the cosine of its cone's half angle
-	// xyz: its cone's axis; w: EMITTER_NODE_* bits, and below them its second child's node or, a leaf, its triangle
+	// xyz: its cone's axis; w: SHADER_TYPES_EMITTER_NODE_* bits, and below them its second child's node or, a leaf, its triangle
 	alignas(16) FLOAT4(axis);
 };
-#define EMITTER_NODE_LEAF 0x80000000u
-#define EMITTER_NODE_DOUBLE_SIDED 0x40000000u
-#define EMITTER_NODE_INDEX_MASK 0x3fffffffu
+#define SHADER_TYPES_EMITTER_NODE_LEAF 0x80000000u
+#define SHADER_TYPES_EMITTER_NODE_DOUBLE_SIDED 0x40000000u
+#define SHADER_TYPES_EMITTER_NODE_INDEX_MASK 0x3fffffffu
 // the deepest a leaf is (the shaders' walk down to one stops there)
-#define EMITTER_NODE_DEPTH_MOST 64u
+#define SHADER_TYPES_EMITTER_NODE_DEPTH_MOST 64u
 
 // the threads of a traced pixel's group in the Emitter New pass, each a sample (see ComputeEmitterNew)
 #define SHADER_TYPES_EMITTER_NEW_THREAD_COUNT 16u
@@ -1001,7 +1001,7 @@ struct EmitterData
 	alignas(4) FLOAT1(blend);
 	alignas(4) FLOAT1(stillBlend);
 	// whether the shadow rays trace what moves too (gBvhMovingNodes), and the debug views': 1 the rays alone, unfiltered, 2
-	// the reference (see DEBUG_VIEW_EMITTERS_RAW)
+	// the reference (see SHADER_TYPES_DEBUG_VIEW_EMITTERS_RAW)
 	alignas(4) UINT1(movingBvh);
 	alignas(4) UINT1(raw);
 	// how far the filter reaches along rows and columns, in pixels (SPEEDO_EMITTER_FILTER_REACH, see EmitterFilter)
@@ -1103,7 +1103,7 @@ struct ClusterView
 // texcoord set (texCoord01.xy or .zw) transformed: (u', v') = (dot(uTransform.xyz, (u, v, 1)), dot(vTransform.xyz, (u, v, 1)))
 // a normal map whose y points up the image (a KTX2 file's, kept as it is: see gfx::image::Image::normalYUp), which the
 // shader flips to the renderer's convention (y down the image, as sampled)
-#define TEXTURE_VIEW_FLAG_NORMAL_Y_UP 1u
+#define SHADER_TYPES_TEXTURE_VIEW_FLAG_NORMAL_Y_UP 1u
 
 struct TextureView
 {
@@ -1112,7 +1112,7 @@ struct TextureView
 	alignas(4) UINT1(textureId);
 	alignas(4) UINT1(samplerId);
 	alignas(4) UINT1(texCoordSet); // 0 or 1
-	alignas(4) UINT1(flags); // TEXTURE_VIEW_FLAG_*
+	alignas(4) UINT1(flags); // SHADER_TYPES_TEXTURE_VIEW_FLAG_*
 };
 
 // which of a material's textures it has, each sampled through its view (an index into gTextureViews)
@@ -1152,43 +1152,43 @@ struct TextureView
 // not, took glass-of-water's Main Transmissive from 11.6 to 13.3 ms at 1440p
 #define SHADER_TYPES_LAYERS_PATH_SAMPLES 512u
 
-#define MATERIAL_FLAG_TEXTURE 1u // baseColorView: an srgb color (and alpha), multiplied in, and alpha tested against alphaCutoff
-#define MATERIAL_FLAG_ALPHA_TEXTURE 2u // alphaView: a mask in r, tested against alphaCutoff
-#define MATERIAL_FLAG_NORMAL_TEXTURE 4u // normalView: a tangent space normal map, x and y in rg
-#define MATERIAL_FLAG_EMISSIVE_TEXTURE 8u // emissiveView: an srgb color, times emissive
-#define MATERIAL_FLAG_OCCLUSION_TEXTURE 16u // occlusionView: ambient occlusion in r, by emissive.w
-#define MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE 32u // metallicRoughnessView: roughness in r, metallic in g, times the factors
-#define MATERIAL_FLAG_UNLIT 64u // gltf KHR_materials_unlit: drawn in its base color, without lighting
-#define MATERIAL_FLAG_SPECULAR_TEXTURE 128u // specularView: the specular strength in r, times specular
-#define MATERIAL_FLAG_SPECULAR_COLOR_TEXTURE 256u // specularColorView: an srgb color times specularColor (and glossiness in a)
-#define MATERIAL_FLAG_SPECULAR_GLOSSINESS 512u // specular-glossiness: specularColor is f0, roughness the glossiness
-#define MATERIAL_FLAG_CLEARCOAT 1024u // a clearcoat layer (see clearcoat)
-#define MATERIAL_FLAG_CLEARCOAT_TEXTURE 2048u // clearcoatView: the strength in r, times clearcoat.x
-#define MATERIAL_FLAG_CLEARCOAT_ROUGHNESS_TEXTURE 4096u // clearcoatRoughnessView: the roughness in r, times clearcoat.y
-#define MATERIAL_FLAG_CLEARCOAT_NORMAL_TEXTURE 8192u // clearcoatNormalView: the layer's normal map, by clearcoat.z
-#define MATERIAL_FLAG_SHEEN 16384u // a sheen lobe (see sheen)
-#define MATERIAL_FLAG_SHEEN_COLOR_TEXTURE 32768u // sheenColorView: an srgb color times sheen.rgb
-#define MATERIAL_FLAG_SHEEN_ROUGHNESS_TEXTURE 65536u // sheenRoughnessView: the roughness in r, times sheen.a
-#define MATERIAL_FLAG_TRANSMISSION 131072u // transmission (see transmission)
-#define MATERIAL_FLAG_TRANSMISSION_TEXTURE 262144u // transmissionView: the factor in r, times transmission.x
-#define MATERIAL_FLAG_THICKNESS_TEXTURE 524288u // thicknessView: the thickness in r, times transmission.y
-#define MATERIAL_FLAG_ANISOTROPY 1048576u // anisotropy (see anisotropy)
-#define MATERIAL_FLAG_ANISOTROPY_TEXTURE 2097152u // anisotropyView: the direction in rg (0 to 1), the strength in b
-#define MATERIAL_FLAG_IRIDESCENCE 4194304u // iridescence (see iridescence)
-#define MATERIAL_FLAG_IRIDESCENCE_TEXTURE 8388608u // iridescenceView: the factor in r, times iridescence.x
-#define MATERIAL_FLAG_IRIDESCENCE_THICKNESS_TEXTURE 16777216u // iridescenceThicknessView: in r, from iridescence.z to .w
-#define MATERIAL_FLAG_DIFFUSE_TRANSMISSION 33554432u // diffuse transmission (see diffuseTransmission)
-#define MATERIAL_FLAG_DIFFUSE_TRANSMISSION_TEXTURE 67108864u // diffuseTransmissionView: the factor in r, times .a
-#define MATERIAL_FLAG_DIFFUSE_TRANSMISSION_COLOR_TEXTURE 134217728u // diffuseTransmissionColorView: srgb, times .rgb
-#define MATERIAL_FLAG_RETROREFLECTION 268435456u // retroreflection (see retroreflection)
-#define MATERIAL_FLAG_RETROREFLECTION_TEXTURE 536870912u // retroreflectionView: the weight in r, times retroreflection
-#define MATERIAL_FLAG_VOLUME_SCATTER 1073741824u // subsurface scattering (see multiscatterColor)
-#define MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE 2147483648u // multiscatterColorView: an srgb color times multiscatterColor.rgb
+#define SHADER_TYPES_MATERIAL_FLAG_TEXTURE 1u // baseColorView: an srgb color (and alpha), multiplied in, and alpha tested against alphaCutoff
+#define SHADER_TYPES_MATERIAL_FLAG_ALPHA_TEXTURE 2u // alphaView: a mask in r, tested against alphaCutoff
+#define SHADER_TYPES_MATERIAL_FLAG_NORMAL_TEXTURE 4u // normalView: a tangent space normal map, x and y in rg
+#define SHADER_TYPES_MATERIAL_FLAG_EMISSIVE_TEXTURE 8u // emissiveView: an srgb color, times emissive
+#define SHADER_TYPES_MATERIAL_FLAG_OCCLUSION_TEXTURE 16u // occlusionView: ambient occlusion in r, by emissive.w
+#define SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE 32u // metallicRoughnessView: roughness in r, metallic in g, times the factors
+#define SHADER_TYPES_MATERIAL_FLAG_UNLIT 64u // gltf KHR_materials_unlit: drawn in its base color, without lighting
+#define SHADER_TYPES_MATERIAL_FLAG_SPECULAR_TEXTURE 128u // specularView: the specular strength in r, times specular
+#define SHADER_TYPES_MATERIAL_FLAG_SPECULAR_COLOR_TEXTURE 256u // specularColorView: an srgb color times specularColor (and glossiness in a)
+#define SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS 512u // specular-glossiness: specularColor is f0, roughness the glossiness
+#define SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT 1024u // a clearcoat layer (see clearcoat)
+#define SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT_TEXTURE 2048u // clearcoatView: the strength in r, times clearcoat.x
+#define SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT_ROUGHNESS_TEXTURE 4096u // clearcoatRoughnessView: the roughness in r, times clearcoat.y
+#define SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT_NORMAL_TEXTURE 8192u // clearcoatNormalView: the layer's normal map, by clearcoat.z
+#define SHADER_TYPES_MATERIAL_FLAG_SHEEN 16384u // a sheen lobe (see sheen)
+#define SHADER_TYPES_MATERIAL_FLAG_SHEEN_COLOR_TEXTURE 32768u // sheenColorView: an srgb color times sheen.rgb
+#define SHADER_TYPES_MATERIAL_FLAG_SHEEN_ROUGHNESS_TEXTURE 65536u // sheenRoughnessView: the roughness in r, times sheen.a
+#define SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION 131072u // transmission (see transmission)
+#define SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION_TEXTURE 262144u // transmissionView: the factor in r, times transmission.x
+#define SHADER_TYPES_MATERIAL_FLAG_THICKNESS_TEXTURE 524288u // thicknessView: the thickness in r, times transmission.y
+#define SHADER_TYPES_MATERIAL_FLAG_ANISOTROPY 1048576u // anisotropy (see anisotropy)
+#define SHADER_TYPES_MATERIAL_FLAG_ANISOTROPY_TEXTURE 2097152u // anisotropyView: the direction in rg (0 to 1), the strength in b
+#define SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE 4194304u // iridescence (see iridescence)
+#define SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE_TEXTURE 8388608u // iridescenceView: the factor in r, times iridescence.x
+#define SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE_THICKNESS_TEXTURE 16777216u // iridescenceThicknessView: in r, from iridescence.z to .w
+#define SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION 33554432u // diffuse transmission (see diffuseTransmission)
+#define SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION_TEXTURE 67108864u // diffuseTransmissionView: the factor in r, times .a
+#define SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION_COLOR_TEXTURE 134217728u // diffuseTransmissionColorView: srgb, times .rgb
+#define SHADER_TYPES_MATERIAL_FLAG_RETROREFLECTION 268435456u // retroreflection (see retroreflection)
+#define SHADER_TYPES_MATERIAL_FLAG_RETROREFLECTION_TEXTURE 536870912u // retroreflectionView: the weight in r, times retroreflection
+#define SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER 1073741824u // subsurface scattering (see multiscatterColor)
+#define SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE 2147483648u // multiscatterColorView: an srgb color times multiscatterColor.rgb
 // the layers SHADER_TYPES_LAYERS_EXTENDED's pipelines skip (see Layer): a material with any of them is drawn by the generic
 // ones (and shaded by the visibility buffer's generic kernel, see ComputeMainVisibilityClassify)
-#define MATERIAL_FLAGS_EXTENDED                                                                                                  \
-	(MATERIAL_FLAG_CLEARCOAT | MATERIAL_FLAG_SHEEN | MATERIAL_FLAG_TRANSMISSION | MATERIAL_FLAG_ANISOTROPY | MATERIAL_FLAG_IRIDESCENCE | \
-	 MATERIAL_FLAG_DIFFUSE_TRANSMISSION | MATERIAL_FLAG_RETROREFLECTION | MATERIAL_FLAG_VOLUME_SCATTER)
+#define SHADER_TYPES_MATERIAL_FLAGS_EXTENDED                                                                                                  \
+	(SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT | SHADER_TYPES_MATERIAL_FLAG_SHEEN | SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION | SHADER_TYPES_MATERIAL_FLAG_ANISOTROPY | SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE | \
+	 SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION | SHADER_TYPES_MATERIAL_FLAG_RETROREFLECTION | SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER)
 
 struct MaterialData
 {
@@ -1196,7 +1196,7 @@ struct MaterialData
 	// rgb: linear light added after lighting (may be above 1), times the emissive texture. a: the occlusion strength
 	alignas(16) FLOAT4(emissive);
 	// rgb: the dielectric specular color (see gfx::mesh::Material::specularColor), or with
-	// MATERIAL_FLAG_SPECULAR_GLOSSINESS the color at normal incidence itself. a: the index of refraction
+	// SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS the color at normal incidence itself. a: the index of refraction
 	alignas(16) FLOAT4(specularColor);
 	// KHR_materials_clearcoat: x the strength, y the roughness, z the normal map's scale
 	alignas(16) FLOAT4(clearcoat);
@@ -1221,7 +1221,7 @@ struct MaterialData
 	alignas(4) UINT1(emissiveView);
 	alignas(4) UINT1(occlusionView);
 	// the glTF metallic-roughness model: 0 to 1 each (perceptual roughness, squared for the brdf). 1 and 0 for obj
-	// materials, which are matte. with MATERIAL_FLAG_SPECULAR_GLOSSINESS, roughness is the glossiness
+	// materials, which are matte. with SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS, roughness is the glossiness
 	alignas(4) FLOAT1(metallic);
 	alignas(4) FLOAT1(roughness);
 	alignas(4) UINT1(metallicRoughnessView);
@@ -1309,7 +1309,7 @@ struct DrawRecord
 	alignas(4) UINT1(morphDeltaBase);
 	alignas(4) UINT1(morphFirstVertex);
 	alignas(4) UINT1(morphWeightBase);
-	alignas(4) UINT1(flags); // DRAW_FLAG_*
+	alignas(4) UINT1(flags); // SHADER_TYPES_DRAW_FLAG_*
 	// its first index in gIndexBuffer: its triangle SV_PrimitiveID's indices from 3 times that on (see the visibility
 	// buffer, ComputeMainVisibility)
 	alignas(4) UINT1(firstIndex);
@@ -1319,10 +1319,10 @@ struct DrawRecord
 };
 // DrawRecord::flags: it moves (skinned, morphed, or following animated nodes), so the vertex stage places it where it
 // was in the last frame too, for its motion (see FragmentPrepass)
-#define DRAW_FLAG_MOVES 1u
+#define SHADER_TYPES_DRAW_FLAG_MOVES 1u
 // its topology is a triangle list: the visibility buffer's shading reconstructs its pixels (see ComputeMainVisibility; points
 // and lines are drawn as before)
-#define DRAW_FLAG_TRIANGLES 2u
+#define SHADER_TYPES_DRAW_FLAG_TRIANGLES 2u
 // the visibility buffer's shading's tiles, of this many pixels a side (its kernels' thread groups): one with a pixel of a
 // material with an extended layer is left to the generic kernel (see gVisibilityTiles)
 #define SHADER_TYPES_VISIBILITY_TILE_SIZE 8u
@@ -1346,29 +1346,29 @@ struct DrawIndexedIndirectCommand
 // what a job keeps of its list's draws in view (CullJob::kind): all of them; those seen last frame (gCullVisibility),
 // the main pass's first draws, which the depth pyramid is made of; those the pyramid doesn't hide that weren't drawn
 // first (and whether each is seen, for the next frame); those the pyramid doesn't hide (the transmissive phase's)
-#define CULL_JOB_FRUSTUM 0u
-#define CULL_JOB_EARLY 1u
-#define CULL_JOB_LATE 2u
-#define CULL_JOB_PYRAMID 3u
+#define SHADER_TYPES_CULL_JOB_FRUSTUM 0u
+#define SHADER_TYPES_CULL_JOB_EARLY 1u
+#define SHADER_TYPES_CULL_JOB_LATE 2u
+#define SHADER_TYPES_CULL_JOB_PYRAMID 3u
 // with the depth reprojected from the last frame (see ComputeDepthReproject) as the pyramid's: those it doesn't hide,
 // drawn first (and marked so in gCullVisibility), then of the rest, those the pyramid of what was drawn doesn't hide
-#define CULL_JOB_HYBRID_EARLY 4u
-#define CULL_JOB_HYBRID_LATE 5u
+#define SHADER_TYPES_CULL_JOB_HYBRID_EARLY 4u
+#define SHADER_TYPES_CULL_JOB_HYBRID_LATE 5u
 // what the occlusion culling decided in a frame, per draw and view (gCullStatistics[frame], a group of these per
 // CullJob::statistics: the main views', then the shadow views'): drawn before the pyramid (or in one phase), opaque and
 // blended draws drawn after it, and the draws in view it hid; and of every culling job (frustum only too), the draws
 // outside the view's frustum (counted by the job that decides last: once per draw and view) and the triangles of the
 // draws kept (times their instances)
-#define CULL_STATISTIC_EARLY 0u
-#define CULL_STATISTIC_LATE 1u
-#define CULL_STATISTIC_LATE_BLENDED 2u
-#define CULL_STATISTIC_HIDDEN 3u
-#define CULL_STATISTIC_FRUSTUM 4u
-#define CULL_STATISTIC_TRIANGLES 5u
-#define CULL_STATISTIC_COUNT 6u
-#define CULL_STATISTIC_MAIN 0u
-#define CULL_STATISTIC_SHADOW 1u
-#define CULL_STATISTIC_GROUP_COUNT 2u
+#define SHADER_TYPES_CULL_STATISTIC_EARLY 0u
+#define SHADER_TYPES_CULL_STATISTIC_LATE 1u
+#define SHADER_TYPES_CULL_STATISTIC_LATE_BLENDED 2u
+#define SHADER_TYPES_CULL_STATISTIC_HIDDEN 3u
+#define SHADER_TYPES_CULL_STATISTIC_FRUSTUM 4u
+#define SHADER_TYPES_CULL_STATISTIC_TRIANGLES 5u
+#define SHADER_TYPES_CULL_STATISTIC_COUNT 6u
+#define SHADER_TYPES_CULL_STATISTIC_MAIN 0u
+#define SHADER_TYPES_CULL_STATISTIC_SHADOW 1u
+#define SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT 2u
 // the depth pyramid (ComputeDepthPyramid, see the Depth Pyramid pass): the main depth's farthest per texel, from the
 // main depth at level 0 (a copy) up to 1x1, each level a storage image of gDepthPyramid, which occlusion reads
 #define SHADER_TYPES_DEPTH_PYRAMID_LEVEL_COUNT 16u
@@ -1401,13 +1401,13 @@ struct CullJob
 	alignas(4) UINT1(view); // in gCullViews
 	alignas(4) UINT1(commandBase); // its list's commands (one place per item), in gCullCommands
 	alignas(4) UINT1(countBase); // its list's runs' counts, in gCullCounts
-	alignas(4) UINT1(kind); // CULL_JOB_*
+	alignas(4) UINT1(kind); // SHADER_TYPES_CULL_JOB_*
 	alignas(4) UINT1(visibilityBase); // early and late: its list's draws' visibility for the view, in gCullVisibility
 	// 1: the draws kept compacted per run and counted (DrawIndexedIndirectCount). 0: every draw's command in its own place,
 	// of no instances if not kept (DrawIndexedIndirect of the whole run: where the count is emulated, see
 	// DeviceLimits::drawIndirectCountEmulated)
 	alignas(4) UINT1(compact);
-	alignas(4) UINT1(statistics); // its decisions' group in gCullStatistics (CULL_STATISTIC_MAIN or _SHADOW)
+	alignas(4) UINT1(statistics); // its decisions' group in gCullStatistics (SHADER_TYPES_CULL_STATISTIC_MAIN or _SHADOW)
 	alignas(4) UINT1(padding0);
 	alignas(4) UINT1(padding1);
 	alignas(4) UINT1(padding2);
@@ -1487,18 +1487,18 @@ struct CullView
 // how the indirect lighting's rays find what they meet (GiData::trace): traversing the model's BVHs (gBvhNodes of what
 // doesn't move, gBvhMovingNodes of what does, see bvh.slang; the default), reading the voxels' radiance where they hit,
 // or walking the voxels (View > Rendering Features > Global Illumination... > Rays, SPEEDO_GI_TRACE=voxels; see GiMarch)
-#define GI_TRACE_VOXELS 0u
-#define GI_TRACE_BVH 1u
+#define SHADER_TYPES_GI_TRACE_VOXELS 0u
+#define SHADER_TYPES_GI_TRACE_BVH 1u
 // the BVH (gBvhNodes and gBvhTriangles, see gfx/bvh.h): tinybvh's CWBVH, a node 5 float4, a triangle 4 (Baldwin and
 // Weber's transform's 3 rows, then x the sign of the normal's largest component, y the flags below, z its first index in
 // the model's index buffer, w its index among the triangles built)
-#define BVH_NODE_FLOAT4_COUNT 5u
-#define BVH_TRIANGLE_FLOAT4_COUNT 4u
+#define SHADER_TYPES_BVH_NODE_FLOAT4_COUNT 5u
+#define SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT 4u
 // the moving BVH (gBvhMovingNodes and gBvhMovingTriangles, see gfx::bvh::Moving): tinybvh's BVH_GPU, a node 4 float4 (Aila
 // and Laine's: the children's bounds), a triangle 3 (its first corner and the edges from it; w: its index, its flags,
 // its first index)
-#define BVH2_NODE_FLOAT4_COUNT 4u
-#define BVH2_TRIANGLE_FLOAT4_COUNT 3u
+#define SHADER_TYPES_BVH2_NODE_FLOAT4_COUNT 4u
+#define SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT 3u
 // where the device's ray queries trace instead (HARDWARE_RAY_QUERY, see gfx/accelerationstructures.h), gBvhTriangles holds a
 // geometry a float4 (as uint4 bits): its flags, its first index, its instance (what doesn't move: its vertices placed by
 // gModelInstances') or its first corner in gBvhMovingTriangles[frame] (what moves: its corners as placed, a float4 a
@@ -1507,15 +1507,15 @@ struct CullView
 // move, then the glass's that does (its corners after what moves' in the same buffers). the top level structure's
 // instances: what doesn't move, then what does, then the transmissive surfaces that don't move and those that do, which
 // only the paths through the glass query (see GlassPath; whose custom index is its first geometry in the table).
-// BVH_TRACE_MASK_*: which of them a ray may meet, and BVH_TRACE_INSTANCE_*: which it met (0 what doesn't move), through
+// SHADER_TYPES_BVH_TRACE_MASK_*: which of them a ray may meet, and SHADER_TYPES_BVH_TRACE_INSTANCE_*: which it met (0 what doesn't move), through
 // the ray queries or the BVHs alike (BvhTraceInstances in bvhtrace.slang: the BVHs hold the glass among the rest,
-// flagged, see BVH_TRIANGLE_FLAG_GLASS)
-#define BVH_TRACE_MASK_STATIC 1u
-#define BVH_TRACE_MASK_MOVING 2u
-#define BVH_TRACE_MASK_GLASS 4u
-#define BVH_TRACE_INSTANCE_MOVING 1u
-#define BVH_TRACE_INSTANCE_GLASS 2u
-#define BVH_TRACE_INSTANCE_MOVING_GLASS 3u
+// flagged, see SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS)
+#define SHADER_TYPES_BVH_TRACE_MASK_STATIC 1u
+#define SHADER_TYPES_BVH_TRACE_MASK_MOVING 2u
+#define SHADER_TYPES_BVH_TRACE_MASK_GLASS 4u
+#define SHADER_TYPES_BVH_TRACE_INSTANCE_MOVING 1u
+#define SHADER_TYPES_BVH_TRACE_INSTANCE_GLASS 2u
+#define SHADER_TYPES_BVH_TRACE_INSTANCE_MOVING_GLASS 3u
 // whether the shaders' rays query the device's structures rather than traverse gfx's BVHs (gfx::Scene compiles them with
 // it where DeviceLimits::rayQuery): how a ray is traced, in bvhtrace.slang, never whether a feature is there (it was
 // BVH_RAY_QUERY until 2026-11-24, when it also compiled the traced features out)
@@ -1530,91 +1530,91 @@ struct CullView
 #ifndef HARDWARE_RAY_QUERY_WATCH
 #define HARDWARE_RAY_QUERY_WATCH 0
 #endif
-#define RAY_QUERY_WATCH_BEGUN 0u
-#define RAY_QUERY_WATCH_ENDED 1u
-#define RAY_QUERY_WATCH_MAX_CANDIDATES 2u
-#define RAY_QUERY_WATCH_UNRECORDED 3u
+#define SHADER_TYPES_RAY_QUERY_WATCH_BEGUN 0u
+#define SHADER_TYPES_RAY_QUERY_WATCH_ENDED 1u
+#define SHADER_TYPES_RAY_QUERY_WATCH_MAX_CANDIDATES 2u
+#define SHADER_TYPES_RAY_QUERY_WATCH_UNRECORDED 3u
 // the replayed rays that hit something (SPEEDO_RAY_QUERY_REPLAY, see ComputeRayQueryReplay)
-#define RAY_QUERY_WATCH_REPLAY_HITS 4u
-#define RAY_QUERY_WATCH_HEADER_COUNT 8u
-#define RAY_QUERY_WATCH_SLOT_COUNT 1024u
+#define SHADER_TYPES_RAY_QUERY_WATCH_REPLAY_HITS 4u
+#define SHADER_TYPES_RAY_QUERY_WATCH_HEADER_COUNT 8u
+#define SHADER_TYPES_RAY_QUERY_WATCH_SLOT_COUNT 1024u
 // a slot's words: its ticket + 1 (0: free); the frame index, and bits 8 and 9 any hit and moving; the candidates taken so
 // far (every 16th); the origin (3) and direction (3); tmax; the dispatch's giClip and giStep (bits 8 up); and its stage
-#define RAY_QUERY_WATCH_SLOT_WORD_COUNT 12u
-#define RAY_QUERY_WATCH_STAGE_BEGUN 1u // before TraceRayInline
-#define RAY_QUERY_WATCH_STAGE_TRACED 2u // after it, before Proceed first returned
-#define RAY_QUERY_WATCH_STAGE_CANDIDATES 3u // Proceed returned a candidate
-#define BVH_TRIANGLE_FLAG_DOUBLE_SIDED 1u
+#define SHADER_TYPES_RAY_QUERY_WATCH_SLOT_WORD_COUNT 12u
+#define SHADER_TYPES_RAY_QUERY_WATCH_STAGE_BEGUN 1u // before TraceRayInline
+#define SHADER_TYPES_RAY_QUERY_WATCH_STAGE_TRACED 2u // after it, before Proceed first returned
+#define SHADER_TYPES_RAY_QUERY_WATCH_STAGE_CANDIDATES 3u // Proceed returned a candidate
+#define SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED 1u
 // alpha masked: a ray passes where its material's texture alpha is below its cutoff (see GiAlphaMask)
-#define BVH_TRIANGLE_FLAG_ALPHA_MASKED 2u
+#define SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED 2u
 // glass: of a transmissive surface, in the BVHs among the rest (gfx/bvh.h; the ray queries' is a structure of its own):
-// the rays through glass alone meet it (BVH_TRACE_MASK_GLASS, see BvhMasked), every other ray passes (GiAlphaMask)
-#define BVH_TRIANGLE_FLAG_GLASS 4u
+// the rays through glass alone meet it (SHADER_TYPES_BVH_TRACE_MASK_GLASS, see BvhMasked), every other ray passes (GiAlphaMask)
+#define SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS 4u
 // the flags' bits from here up: its material's index in gMaterialData
-#define BVH_TRIANGLE_MATERIAL_SHIFT 8u
+#define SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT 8u
 // the mip level a masked triangle's alpha is read at (incoherent rays: a level below the finest, for the cache)
-#define BVH_ALPHA_LEVEL 1.0
+#define SHADER_TYPES_BVH_ALPHA_LEVEL 1.0
 // what the probes' update counts (gGiStatistics[frame], host visible): the probes traced this frame, which the next
 // frame's rays per probe are budgeted by (see Renderer::InternalPlanGi)
-#define GI_STATISTIC_ACTIVE_PROBES 0u
+#define SHADER_TYPES_GI_STATISTIC_ACTIVE_PROBES 0u
 // diagnostic: rays whose walk hit its step cap (see GiMarch), and the last one's origin and direction
-#define GI_STATISTIC_CAPPED_RAYS 1u
-#define GI_STATISTIC_CAPPED_ORIGIN 2u
-#define GI_STATISTIC_CAPPED_DIRECTION 5u
-#define GI_STATISTIC_CAPPED_STATE 8u // clip, t, endHere, boxExit, voxel xyz, travelled
+#define SHADER_TYPES_GI_STATISTIC_CAPPED_RAYS 1u
+#define SHADER_TYPES_GI_STATISTIC_CAPPED_ORIGIN 2u
+#define SHADER_TYPES_GI_STATISTIC_CAPPED_DIRECTION 5u
+#define SHADER_TYPES_GI_STATISTIC_CAPPED_STATE 8u // clip, t, endHere, boxExit, voxel xyz, travelled
 // the world position under the pixel dumped (GiData::dumpPixel), which ComputeMain unprojects: xyz, then 1 once written
-#define GI_STATISTIC_DUMP_POINT 12u
+#define SHADER_TYPES_GI_STATISTIC_DUMP_POINT 12u
 // diagnostic: rays whose BVH traversal hit its step cap (see BVH_MAX_STEP_COUNT)
-#define GI_STATISTIC_CAPPED_BVH_RAYS 16u
+#define SHADER_TYPES_GI_STATISTIC_CAPPED_BVH_RAYS 16u
 // the surface cache's blocks near a surface (each wants a page) and those a lookup read (each wants a record), which the
 // pools grow to hold (see Renderer::InternalPlanGi)
-#define GI_STATISTIC_CACHE_BLOCKS 17u
-#define GI_STATISTIC_CACHE_ACTIVE_BLOCKS 18u
-// and per clip (GI_STATISTIC_CLIP_WORD_COUNT words each from here: its probes traced, its blocks wanting a page, and
+#define SHADER_TYPES_GI_STATISTIC_CACHE_BLOCKS 17u
+#define SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS 18u
+// and per clip (SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT words each from here: its probes traced, its blocks wanting a page, and
 // the voxels its probes were resolved into, a sixteenth of them counted, see GiResolve and GiData::probes), since a
 // frame updates only some of the clips (see GiData::updated): the ray budget and the cache's pool go by every clip's, as
 // each last counted
-#define GI_STATISTIC_CLIP_FIRST 20u
-#define GI_STATISTIC_CLIP_WORD_COUNT 3u
-// and the world cache's counters of the frame (gGiWorld's, copied by ComputeGiWorldFold: GI_WORLD_COUNTER_*)
-#define GI_STATISTIC_WORLD_FIRST (GI_STATISTIC_CLIP_FIRST + GI_STATISTIC_CLIP_WORD_COUNT * SHADER_TYPES_GI_CLIP_COUNT)
-// and its table's occupancy, a 32nd of its cells a frame in turn (GI_WORLD_OCCUPANCY_SWEEP_COUNT, by ComputeGiWorldFold):
+#define SHADER_TYPES_GI_STATISTIC_CLIP_FIRST 20u
+#define SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT 3u
+// and the world cache's counters of the frame (gGiWorld's, copied by ComputeGiWorldFold: SHADER_TYPES_GI_WORLD_COUNTER_*)
+#define SHADER_TYPES_GI_STATISTIC_WORLD_FIRST (SHADER_TYPES_GI_STATISTIC_CLIP_FIRST + SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT * SHADER_TYPES_GI_CLIP_COUNT)
+// and its table's occupancy, a 32nd of its cells a frame in turn (SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT, by ComputeGiWorldFold):
 // the cells that hold a key (the table only fills: a cell is made where none was or taken back from the stalest
 // probed) and those of them added to within kGiWorldStaleReach frames, which the lookups and the filter still take
-#define GI_STATISTIC_WORLD_HELD (GI_STATISTIC_WORLD_FIRST + GI_WORLD_COUNTER_COUNT)
-#define GI_STATISTIC_WORLD_LIVE (GI_STATISTIC_WORLD_HELD + 1u)
-#define GI_WORLD_OCCUPANCY_SWEEP_COUNT 32u
-#define GI_STATISTIC_COUNT (GI_STATISTIC_WORLD_LIVE + 1u)
+#define SHADER_TYPES_GI_STATISTIC_WORLD_HELD (SHADER_TYPES_GI_STATISTIC_WORLD_FIRST + SHADER_TYPES_GI_WORLD_COUNTER_COUNT)
+#define SHADER_TYPES_GI_STATISTIC_WORLD_LIVE (SHADER_TYPES_GI_STATISTIC_WORLD_HELD + 1u)
+#define SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT 32u
+#define SHADER_TYPES_GI_STATISTIC_COUNT (SHADER_TYPES_GI_STATISTIC_WORLD_LIVE + 1u)
 // the world cache's storage (gGiWorld, uints): its counters of the frame (from 0, cleared each frame: the slots of sums
 // taken, the samples added, the cells made, the cells taken back from what wasn't added to lately, the samples a level
 // found no cell for (every one probed added to this frame: a policy's, reported), that found no slot (the slots'
-// capacity) and that a cell's sums couldn't hold (more than GI_WORLD_SLOT_SAMPLE_COUNT a frame), the last two failing
-// hard), then the cells (GI_WORLD_CELL_WORD_COUNT each), then the slots
-// (GI_WORLD_SLOT_WORD_COUNT each)
-#define GI_WORLD_COUNTER_SLOTS 0u
-#define GI_WORLD_COUNTER_SAMPLES 1u
-#define GI_WORLD_COUNTER_CELLS_MADE 2u
-#define GI_WORLD_COUNTER_CELLS_TAKEN 3u
-#define GI_WORLD_COUNTER_NO_CELL 4u
-#define GI_WORLD_COUNTER_NO_SLOT 5u
-#define GI_WORLD_COUNTER_SLOT_FULL 6u
-#define GI_WORLD_COUNTER_COUNT 8u
-#define GI_WORLD_CELL_WORD_COUNT 37u
-#define GI_WORLD_SLOT_WORD_COUNT 28u
+// capacity) and that a cell's sums couldn't hold (more than SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT a frame), the last two failing
+// hard), then the cells (SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT each), then the slots
+// (SHADER_TYPES_GI_WORLD_SLOT_WORD_COUNT each)
+#define SHADER_TYPES_GI_WORLD_COUNTER_SLOTS 0u
+#define SHADER_TYPES_GI_WORLD_COUNTER_SAMPLES 1u
+#define SHADER_TYPES_GI_WORLD_COUNTER_CELLS_MADE 2u
+#define SHADER_TYPES_GI_WORLD_COUNTER_CELLS_TAKEN 3u
+#define SHADER_TYPES_GI_WORLD_COUNTER_NO_CELL 4u
+#define SHADER_TYPES_GI_WORLD_COUNTER_NO_SLOT 5u
+#define SHADER_TYPES_GI_WORLD_COUNTER_SLOT_FULL 6u
+#define SHADER_TYPES_GI_WORLD_COUNTER_COUNT 8u
+#define SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT 37u
+#define SHADER_TYPES_GI_WORLD_SLOT_WORD_COUNT 28u
 // the most samples a slot's sums hold in a frame (each at most GI_WORLD_SAMPLE_MAX of 32 bits' fixed point)
-#define GI_WORLD_SLOT_SAMPLE_COUNT 4096u
+#define SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT 4096u
 // a probe dumped for debugging (SPEEDO_GI_DUMP=<x,y,z>: per clip the probe nearest the point writes its state after
-// gGiStatistics[frame]'s statistics, GI_DUMP_FLOAT_COUNT floats per clip: its position (3), offset (3), age, inside, the
+// gGiStatistics[frame]'s statistics, SHADER_TYPES_GI_DUMP_FLOAT_COUNT floats per clip: its position (3), offset (3), age, inside, the
 // rays that met a surface's back, the rays, then its depth map's texels' means; the resolve at the point's voxel; and
-// from GI_DUMP_CACHE_FIRST the point's voxel's surface cache entry, see GiCacheUpdate: its samples and inside rays, its
+// from SHADER_TYPES_GI_DUMP_CACHE_FIRST the point's voxel's surface cache entry, see GiCacheUpdate: its samples and inside rays, its
 // rays' origin, the voxel's center, open side and light per face, and the frame's first 8 rays; and from
-// GI_DUMP_AROUND_FIRST the 27 voxels around the point's, x then y then z, GI_DUMP_AROUND_FLOAT_COUNT floats each: what
+// SHADER_TYPES_GI_DUMP_AROUND_FIRST the 27 voxels around the point's, x then y then z, SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT floats each: what
 // wrote it, its normal (3), the volumes' light along +x, -x, +y, -y, +z, -z (luminance, by its weight), the share of
 // far sides and the weight, and the voxel's own radiance (luminance) and its fourth component)
-#define GI_DUMP_FLOAT_COUNT 918u
-#define GI_DUMP_CACHE_FIRST 451u
-#define GI_DUMP_AROUND_FIRST 540u
-#define GI_DUMP_AROUND_FLOAT_COUNT 14u
+#define SHADER_TYPES_GI_DUMP_FLOAT_COUNT 918u
+#define SHADER_TYPES_GI_DUMP_CACHE_FIRST 451u
+#define SHADER_TYPES_GI_DUMP_AROUND_FIRST 540u
+#define SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT 14u
 
 struct GiVoxel
 {
@@ -1629,8 +1629,8 @@ struct GiVoxel
 // GiData::nearGather's bits: the final gather on; and the main pass's composite holding the last frame's (the light the
 // scene's surfaces sent the eye, linear and before exposure), which what the gather's rays meet that no voxel can light
 // takes its light from (see GiNearTrace)
-#define GI_NEAR_GATHER_ON 1u
-#define GI_NEAR_GATHER_SCREEN 2u
+#define SHADER_TYPES_GI_NEAR_GATHER_ON 1u
+#define SHADER_TYPES_GI_NEAR_GATHER_SCREEN 2u
 
 struct GiData
 {
@@ -1660,13 +1660,13 @@ struct GiData
 	alignas(16) FLOAT4(fadeExtent);
 	alignas(4) UINT1(enabled); // whether the shading takes its diffuse indirect light from the probes
 	alignas(4) UINT1(lightCount); // of gLights, which light the voxels
-	// the debug view (PushConstants::debugView from DEBUG_VIEW_GI_FIRST, + 1; SPEEDO_GI_DEBUG): 1 shades with the
+	// the debug view (PushConstants::debugView from SHADER_TYPES_DEBUG_VIEW_GI_FIRST, + 1; SPEEDO_GI_DEBUG): 1 shades with the
 	// indirect diffuse light alone (a white surface's), 2 with the probes' visibility (the weight of the probes around a
 	// point, see ComputeGiResolve), 3 with the radiance of the voxel behind the point (4: in front of it), 5 with its
 	// albedo (magenta where there is none, cyan outside the volume), 6 the probes' reference (see ComputeGiProbeUpdate),
 	// 7 the clip a point is lit by, 8 the indirect diffuse with the clip's voxel and probe cells drawn, 9 to 11 the first
 	// voxel each pixel's ray meets (its radiance, albedo, normal), 12 the probes' irradiance unmasked, 13 the surface
-	// reference, 14 the probes' state: DEBUG_VIEW_GI_FIRST to DEBUG_VIEW_GI_END above
+	// reference, 14 the probes' state: SHADER_TYPES_DEBUG_VIEW_GI_FIRST to SHADER_TYPES_DEBUG_VIEW_GI_END above
 	alignas(4) UINT1(debug);
 	// the clip's first voxel in gGiVoxels and first cell in gGiLightCells; the clipmap's clip count, and this clip's index
 	// (the coarser levels follow it in gGi, see SHADER_TYPES_GI_CLIP_COUNT), its level (0 the finest) and the next coarser
@@ -1741,7 +1741,7 @@ struct GiData
 	// whether anything moving is voxelized this frame (a static voxel's kept light is made again where a moving block
 	// lies between it and a light, see ComputeGiLight)
 	alignas(4) UINT1(moving);
-	// the probe of this clip dumped for debugging (its index among the clip's, or ~0: see GI_DUMP_FLOAT_COUNT), and the
+	// the probe of this clip dumped for debugging (its index among the clip's, or ~0: see SHADER_TYPES_GI_DUMP_FLOAT_COUNT), and the
 	// point it was asked for (xyz)
 	alignas(4) UINT1(dumpProbe);
 	// how near an emitter a probe's ray takes its emission as from that far away, in probe spacings (see GiMarch's
@@ -1749,12 +1749,12 @@ struct GiData
 	alignas(4) FLOAT1(emissionReach);
 	alignas(16) FLOAT4(dumpPoint);
 	// the pixel the point is under (SPEEDO_GI_DUMP=pixel:<x>,<y>): xy, and w 1 if so: ComputeMain writes the world
-	// position under it to GI_STATISTIC_DUMP_POINT, which the next frame dumps at
+	// position under it to SHADER_TYPES_GI_STATISTIC_DUMP_POINT, which the next frame dumps at
 	alignas(16) FLOAT4(dumpPixel);
 	// the surface reference's rays per pixel (SPEEDO_GI_REFERENCE_RAYS, 256: fewer where a frame of it runs past Metal's
 	// command queue timeout, Bistro's long walks to the sky)
 	alignas(4) UINT1(referenceRayCount);
-	// how the rays find what they meet (GI_TRACE_*): GI_TRACE_BVH only where the model has a BVH; and whether it has one
+	// how the rays find what they meet (SHADER_TYPES_GI_TRACE_*): SHADER_TYPES_GI_TRACE_BVH only where the model has a BVH; and whether it has one
 	// of what moves (gBvhMovingNodes[frame], see gfx::bvh::Moving)
 	alignas(4) UINT1(trace);
 	alignas(4) UINT1(bvhMoving);
@@ -1830,7 +1830,7 @@ struct GiData
 	// GiNearRay): the near field's rays go as far as there is anything to meet, and what they gather is all of the main
 	// pass's opaque fragments' indirect light, in place of the volumes' lookup (see Shade), which those fragments then
 	// make only where the rays know nothing; the stride is then the gather's (SPEEDO_GI_GATHER_STRIDE: 1, 2 or 4).
-	// GI_NEAR_GATHER_ON and GI_NEAR_GATHER_SCREEN bits: 0 off
+	// SHADER_TYPES_GI_NEAR_GATHER_ON and SHADER_TYPES_GI_NEAR_GATHER_SCREEN bits: 0 off
 	alignas(4) UINT1(nearGather);
 	// the finest level the lookups take, + 1 (SPEEDO_GI_LOOKUP_LEVEL, to judge how the levels agree: the same frame shaded
 	// through each level's light, see GiClipWeight); 0: every level, as shaded
@@ -1879,7 +1879,7 @@ struct GiData
 	alignas(4) UINT1(worldFrame);
 	// and every how many of a clip's updates a cell takes its samples (1: every one; by its place, see GiWorldAdd): the
 	// frame's slots are a budget, a quarter of the cells, and where the frames take most of them the cells take turns
-	// (Renderer, from the counters: GI_WORLD_COUNTER_SLOTS)
+	// (Renderer, from the counters: SHADER_TYPES_GI_WORLD_COUNTER_SLOTS)
 	alignas(4) UINT1(worldStride);
 	// the frames the GI Sides pass has run, whose parity says which of its history's images is the frame's
 	// (SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE), and every how many frames a pixel's masks are made again whatever the
@@ -1909,7 +1909,7 @@ struct PushConstants
 	// per frame: the order independent transparency's (see OitNode)
 	alignas(4) UINT1(framebufferWidth);
 	alignas(4) UINT1(oitNodeCapacity);
-	// per frame, for ComputeMain: which tonemapper (TONEMAPPER_*)
+	// per frame, for ComputeMain: which tonemapper (SHADER_TYPES_TONEMAPPER_*)
 	alignas(4) UINT1(tonemapper);
 	// per draw: the shadow view (gShadowViews[frame]) a draw of the shadow pass is seen from, else SHADER_TYPES_NO_SHADOW
 	// (the view of viewId). per frame: whether lights cast their shadows (bit 0), and whether transmissive surfaces tint
@@ -1933,97 +1933,97 @@ struct PushConstants
 	// per dispatch: the indirect lighting's level, and its clip (see GiData)
 	alignas(4) UINT1(giStep);
 	alignas(4) UINT1(giClip);
-	// per frame: what the main pass's fragments show (DEBUG_VIEW_*: their light, or a debug view of the surface or the
+	// per frame: what the main pass's fragments show (SHADER_TYPES_DEBUG_VIEW_*: their light, or a debug view of the surface or the
 	// lighting), and so how ComputeMain maps it (see DebugViewIsData)
 	alignas(4) UINT1(debugView);
 	// per frame: the output's image the frame is drawn into (gRWTextures', see SHADER_TYPES_OUTPUT_IMAGE_COUNT): a
 	// window's swapchain image, which needn't follow the frame's slot (mailbox hands back whichever is free)
 	alignas(4) UINT1(outputIndex);
-	// per pass: which of the images made from the pre-pass's depth its fragments take (PREPASS_IMAGE_*): the main pass's
+	// per pass: which of the images made from the pre-pass's depth its fragments take (SHADER_TYPES_PREPASS_IMAGE_*): the main pass's
 	// opaque ones, at the depth the pre-pass drew
 	alignas(4) UINT1(prepassImages);
-	// per frame: temporal upscaling (UPSCALE_*, see upscale.slang)
+	// per frame: temporal upscaling (SHADER_TYPES_UPSCALE_*, see upscale.slang)
 	alignas(4) UINT1(upscale);
-	// per dispatch: which tiles the visibility buffer's shading shades (VISIBILITY_TILES_*, see ComputeMainVisibility)
+	// per dispatch: which tiles the visibility buffer's shading shades (SHADER_TYPES_VISIBILITY_TILES_*, see ComputeMainVisibility)
 	alignas(4) UINT1(visibilityTiles);
-	// per frame: what the shading traces through the device's ray queries (TRACED_*, see traced.slang): View > Rendering Features > Ray Traced
+	// per frame: what the shading traces through the device's ray queries (SHADER_TYPES_TRACED_*, see traced.slang): View > Rendering Features > Ray Traced
 	// Reflections and Refractions, where the device has them
 	alignas(4) UINT1(traced);
 	// per frame: the scene's unit in meters (View > Units, see gfx::SceneUnit): the lights' inverse square falloff and the
 	// ground plane's checker, squares of a meter, go by it, as the air does (AerialPerspectiveData::metersPerUnit)
 	alignas(4) FLOAT1(metersPerUnit);
-	// per frame: the camera's lens (LENS_*, see LensData): whether the Lens pass ran, so the final pass takes its image
+	// per frame: the camera's lens (SHADER_TYPES_LENS_*, see LensData): whether the Lens pass ran, so the final pass takes its image
 	alignas(4) UINT1(lens);
 };
-#define LENS_ACTIVE 1u
+#define SHADER_TYPES_LENS_ACTIVE 1u
 // PushConstants::visibilityTiles: the dispatch's, every tile; gVisibilityTiles' list of the tiles without a material with an
 // extended layer (the specialized kernel's); its list of those with (the generic kernel's)
-#define VISIBILITY_TILES_ALL 0u
-#define VISIBILITY_TILES_SPECIALIZED 1u
-#define VISIBILITY_TILES_GENERIC 2u
+#define SHADER_TYPES_VISIBILITY_TILES_ALL 0u
+#define SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED 1u
+#define SHADER_TYPES_VISIBILITY_TILES_GENERIC 2u
 // PushConstants::traced: the reflections of the surfaces smooth enough are traced (TracedReflection; the visibility
 // buffer's, glossy, filtered: TracedGlossyReflection), and the light through transmissive ones (TracedRefraction); whether
 // the glossy reflections' history holds the last frame's (the Reflection passes ran, at this size); whether nothing but
 // the view and what moves may change what they see (the lights neither changed nor are being followed: a still view's
 // history then grows unclamped where the rays met nothing that moves, see ComputeReflectionTemporal); and above
-// TRACED_FRAME_SHIFT the frames they have run (their rays' sampling, their history's parity)
-#define TRACED_REFLECTIONS 1u
-#define TRACED_REFRACTIONS 2u
-#define TRACED_REFLECTION_HISTORY 4u
-#define TRACED_SETTLED 8u
+// SHADER_TYPES_TRACED_FRAME_SHIFT the frames they have run (their rays' sampling, their history's parity)
+#define SHADER_TYPES_TRACED_REFLECTIONS 1u
+#define SHADER_TYPES_TRACED_REFRACTIONS 2u
+#define SHADER_TYPES_TRACED_REFLECTION_HISTORY 4u
+#define SHADER_TYPES_TRACED_SETTLED 8u
 // transmission without KHR_materials_volume is a solid, refracting into it and out of it, not an infinitely thin wall
 // (see TransmissionSolid; Scene::Settings::solidTransmission). in this word whatever the ray queries: the screen space
 // lookup's direction takes it too
-#define TRACED_SOLID_TRANSMISSION 16u
+#define SHADER_TYPES_TRACED_SOLID_TRANSMISSION 16u
 // the rough glass's history holds the last frame's light, and nothing but the view may have changed what the glass
 // shows since (the model doesn't move, the lights neither changed nor are being followed): where the view is still too,
 // a rough transmissive fragment's traced refraction is averaged over the frames (see GlassLight)
-#define TRACED_GLASS_STILL 32u
+#define SHADER_TYPES_TRACED_GLASS_STILL 32u
 // the model has a moving BVH (gBvhMovingNodes), which the glossy reflections' rays traverse too where the device has no
 // ray queries (see TracedRadiance)
-#define TRACED_MOVING_BVH 64u
-// the glossy reflections' ray budget, two bits from TRACED_STRIDE_SHIFT: the log2 of their stride (0 to 2: a ray every
+#define SHADER_TYPES_TRACED_MOVING_BVH 64u
+// the glossy reflections' ray budget, two bits from SHADER_TYPES_TRACED_STRIDE_SHIFT: the log2 of their stride (0 to 2: a ray every
 // pixel, every 2nd each way or every 4th, the traced one of each square another every frame; see ReflectionStride,
 // Scene::Settings::reflectionStride)
-#define TRACED_STRIDE_SHIFT 7u
+#define SHADER_TYPES_TRACED_STRIDE_SHIFT 7u
 // the fragments' sharp reflections are traced too (the blended and transmissive surfaces', every surface's without the
 // visibility buffer: see SharpReflections; Scene::Settings::fragmentReflections), a ray every pixel of them
-#define TRACED_FRAGMENT_REFLECTIONS 512u
+#define SHADER_TYPES_TRACED_FRAGMENT_REFLECTIONS 512u
 // how many transmissive surfaces a refraction's path and a caustic's photon go through at most, four bits from
-// TRACED_GLASS_SURFACE_SHIFT (1 to SHADER_TYPES_CAUSTIC_SURFACE_COUNT; 0, a kernel whose constants don't say, the most:
+// SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT (1 to SHADER_TYPES_CAUSTIC_SURFACE_COUNT; 0, a kernel whose constants don't say, the most:
 // see GlassSurfaceCount, Scene::Settings::glassSurfaceCount)
-#define TRACED_GLASS_SURFACE_SHIFT 10u
+#define SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT 10u
 // how many metals a reflection's path goes on off along their lobes (see TracedMirror), at
-// TRACED_REFLECTION_METAL_BOUNCE_SHIFT, and a refraction's, at TRACED_REFRACTION_METAL_BOUNCE_SHIFT (0 to
+// SHADER_TYPES_TRACED_REFLECTION_METAL_BOUNCE_SHIFT, and a refraction's, at SHADER_TYPES_TRACED_REFRACTION_METAL_BOUNCE_SHIFT (0 to
 // SHADER_TYPES_METAL_BOUNCE_MOST each; Scene::Settings::reflectionMetalBounceCount, refractionMetalBounceCount)
-#define TRACED_REFLECTION_METAL_BOUNCE_SHIFT 14u
-#define TRACED_REFRACTION_METAL_BOUNCE_SHIFT 16u
+#define SHADER_TYPES_TRACED_REFLECTION_METAL_BOUNCE_SHIFT 14u
+#define SHADER_TYPES_TRACED_REFRACTION_METAL_BOUNCE_SHIFT 16u
 #define SHADER_TYPES_METAL_BOUNCE_MOST 3u
-#define TRACED_FRAME_SHIFT 18u
+#define SHADER_TYPES_TRACED_FRAME_SHIFT 18u
 // the visibility buffer's first word's top bit: the draw record's material has an extended layer (see FragmentPrepass; the record
 // is the bits below)
-#define VISIBILITY_EXTENDED 0x80000000u
+#define SHADER_TYPES_VISIBILITY_EXTENDED 0x80000000u
 // the visibility buffer's tiles with something drawn in them, as its sorting counted them (gVisibilityStatistics, see
 // ComputeMainVisibilityClassify): without a material with an extended layer, and with
-#define VISIBILITY_STATISTIC_PLAIN 0u
-#define VISIBILITY_STATISTIC_EXTENDED 1u
-#define VISIBILITY_STATISTIC_COUNT 2u
+#define SHADER_TYPES_VISIBILITY_STATISTIC_PLAIN 0u
+#define SHADER_TYPES_VISIBILITY_STATISTIC_EXTENDED 1u
+#define SHADER_TYPES_VISIBILITY_STATISTIC_COUNT 2u
 // PushConstants::prepassImages: the traced shadows (SHADER_TYPES_SHADOW_MASK_TEXTURE, see ShadowTraceData), the
 // indirect lighting's near field (SHADER_TYPES_GI_NEAR_TEXTURE, see GiData::nearReach) and the emissive surfaces' light
 // (SHADER_TYPES_EMITTER_HISTORY_TEXTURE, see EmitterData)
-#define PREPASS_IMAGE_SHADOW_MASK 1u
-#define PREPASS_IMAGE_GI_NEAR 2u
-#define PREPASS_IMAGE_EMITTERS 4u
+#define SHADER_TYPES_PREPASS_IMAGE_SHADOW_MASK 1u
+#define SHADER_TYPES_PREPASS_IMAGE_GI_NEAR 2u
+#define SHADER_TYPES_PREPASS_IMAGE_EMITTERS 4u
 // and the indirect lighting's lookups' sides (SHADER_TYPES_GI_SIDES_TEXTURE)
-#define PREPASS_IMAGE_GI_SIDES 8u
+#define SHADER_TYPES_PREPASS_IMAGE_GI_SIDES 8u
 // PushConstants::upscale: ComputeMain composites into SHADER_TYPES_COMPOSITE_TEXTURE at the render size rather than into
 // the output (the Upscale passes then reconstruct it at the output's); the last frame's history holds a frame at this size;
 // which of each pair of images kept from frame to frame is the frame's (the first, or the second if set)
-#define UPSCALE_COMPOSITE 1u
-#define UPSCALE_HISTORY 2u
-#define UPSCALE_PARITY 4u
+#define SHADER_TYPES_UPSCALE_COMPOSITE 1u
+#define SHADER_TYPES_UPSCALE_HISTORY 2u
+#define SHADER_TYPES_UPSCALE_PARITY 4u
 // and the final pass sharpens (RCAS: the frame was reconstructed), which a frame composited for the lens alone isn't
-#define UPSCALE_SHARPEN 8u
+#define SHADER_TYPES_UPSCALE_SHARPEN 8u
 
 #ifdef __cplusplus
 }

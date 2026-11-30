@@ -13,7 +13,7 @@
 float3 MultiscatterColor(MaterialData material, float4 texCoord01)
 {
 	float3 multiscatter = material.multiscatterColor.rgb;
-	if ((material.flags & MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE) != 0u)
 		multiscatter *= SampleView(material.multiscatterColorView, texCoord01).rgb;
 	return multiscatter;
 }

@@ -85,12 +85,12 @@ float TransmittedInView(float3 exit, ViewData viewData, out float2 local)
 
 // whether a transmissive surface of a thickness (KHR_materials_volume's, 0 without) is a solid, refracting into it and out
 // of it, rather than an infinitely thin wall, which bends nothing (glTF's reading of transmission without a volume):
-// a volume's, and every one where TRACED_SOLID_TRANSMISSION says (Scene::Settings::solidTransmission: the glTF research
+// a volume's, and every one where SHADER_TYPES_TRACED_SOLID_TRANSMISSION says (Scene::Settings::solidTransmission: the glTF research
 // set's dielectrics, pbrt's solids, which its references refract as solids). a solid without a thickness absorbs
 // nothing, and the screen space lookup reads at the surface itself (where its ray leaves isn't known)
 bool TransmissionSolid(float thickness)
 {
-	return thickness > 0.0 || (gPushConstants.traced & TRACED_SOLID_TRANSMISSION) != 0u;
+	return thickness > 0.0 || (gPushConstants.traced & SHADER_TYPES_TRACED_SOLID_TRANSMISSION) != 0u;
 }
 
 // how much of the light from behind a surface its traced refraction gives (see TransmittedLight): all of it where the
@@ -142,7 +142,7 @@ float3 TransmittedLobeRay(float3 normal, float3 view, float roughness, float ior
 // research set's spaceship's display, a bar of emission 20 behind its dome's glass (roughness 0.1), drew red single
 // pixel specks around itself for good, the lobe's rare rays that meet it, each a frame's (the user's report,
 // 2026-11-23). while nothing but the view may have changed what the glass shows and the view is still
-// (TRACED_GLASS_STILL, EmitterViewStill) the fragment's rays' light is the mean of the frames', at most
+// (SHADER_TYPES_TRACED_GLASS_STILL, EmitterViewStill) the fragment's rays' light is the mean of the frames', at most
 // kGlassFrameCount of them: the last frame's mean at its pixel (SHADER_TYPES_GLASS_HISTORY_TEXTURE, its alpha the
 // frames it is of) with this frame's, written beside the color (gFragmentGlass, the transmissive phase's second
 // attachment, which the depth test keeps the nearest fragment's of) for the Glass History pass to keep. the rays'
@@ -171,7 +171,7 @@ void GlassLight(float roughness, bool dispersion, inout float4 traced[kTracedFra
 	float3 light = float3(red.r, green.g, blue.b);
 	float count = 1.0;
 	ViewData view = gViewData[gPushConstants.frameIndex][gShadingViewId];
-	if ((gPushConstants.traced & TRACED_GLASS_STILL) != 0u && view.previousEyePosition.w > 1.5)
+	if ((gPushConstants.traced & SHADER_TYPES_TRACED_GLASS_STILL) != 0u && view.previousEyePosition.w > 1.5)
 	{
 		float4 kept = gTextures[SHADER_TYPES_GLASS_HISTORY_TEXTURE].Load(int3(int2(gFragmentPixel), 0));
 		if (kept.a >= 1.0)

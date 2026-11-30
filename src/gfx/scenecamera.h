@@ -23,7 +23,7 @@ struct SceneCamera
 	// width / height (gltf aspectRatio, or xmag / ymag): the views letterbox to it. 0: none given, the view's own
 	float aspectRatio = 0.0F;
 	// its node's transform is a reflection (pbrt's Scale -1 1 1 in a converted scene, the glTF research set's bmw-m6): the
-	// image is mirrored across, as Blender and pbrt render it (see VIEW_FLAG_MIRRORED); without, the scene came out the
+	// image is mirrored across, as Blender and pbrt render it (see SHADER_TYPES_VIEW_FLAG_MIRRORED); without, the scene came out the
 	// wrong way round
 	bool mirrored = false;
 	// the file's node and camera (gltf indices), for animations to find. animated: an animation moves its node (or one

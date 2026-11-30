@@ -299,7 +299,7 @@ ShadowPlan Plan(std::span<const LightData> lights, std::span<const ShadowCamera>
 	{
 		const auto& light = lights[index];
 		float luminance = Luminance(light.intensity);
-		if (light.type == LIGHT_TYPE_DIRECTIONAL)
+		if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 			return 1e30F + luminance;
 		glm::vec3 position(light.positionRange[0], light.positionRange[1], light.positionRange[2]);
 		float nearest = std::numeric_limits<float>::max();
@@ -326,7 +326,7 @@ ShadowPlan Plan(std::span<const LightData> lights, std::span<const ShadowCamera>
 		const auto& light = lights[index];
 		if (Luminance(light.intensity) <= 0.0F)
 			continue;
-		uint32_t tileCount = light.type == LIGHT_TYPE_DIRECTIONAL ? SHADER_TYPES_SHADOW_CASCADE_COUNT * cameraCount : light.type == LIGHT_TYPE_POINT ? 6 : 1;
+		uint32_t tileCount = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? SHADER_TYPES_SHADOW_CASCADE_COUNT * cameraCount : light.type == SHADER_TYPES_LIGHT_TYPE_POINT ? 6 : 1;
 		if (viewTotal + tileCount > SHADER_TYPES_SHADOW_VIEW_COUNT)
 			continue;
 
@@ -339,7 +339,7 @@ ShadowPlan Plan(std::span<const LightData> lights, std::span<const ShadowCamera>
 		if (light.positionRange[3] > 0.0F)
 			reach = std::min(reach, light.positionRange[3]);
 		uint32_t cells = cascadeCells;
-		if (light.type != LIGHT_TYPE_DIRECTIONAL)
+		if (light.type != SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 		{
 			if (reach <= 0.0F)
 				continue;
@@ -356,7 +356,7 @@ ShadowPlan Plan(std::span<const LightData> lights, std::span<const ShadowCamera>
 				{
 					inView = true;
 					cells = std::max(
-						cells, CellsFor(view.projection, view.view, sphere.center, sphere.radius, light.type == LIGHT_TYPE_POINT ? kPointFaceCells : kSpotCells));
+						cells, CellsFor(view.projection, view.view, sphere.center, sphere.radius, light.type == SHADER_TYPES_LIGHT_TYPE_POINT ? kPointFaceCells : kSpotCells));
 				}
 			if (!inView)
 				continue;
@@ -374,7 +374,7 @@ ShadowPlan Plan(std::span<const LightData> lights, std::span<const ShadowCamera>
 			total += candidate.tileCount * candidate.cells * candidate.cells;
 		return total;
 	};
-	auto local = [&lights](const Candidate& candidate) { return lights[candidate.index].type != LIGHT_TYPE_DIRECTIONAL; };
+	auto local = [&lights](const Candidate& candidate) { return lights[candidate.index].type != SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL; };
 	while (!candidates.empty() && cellTotal() > kCellsPerRow * kCellsPerRow)
 	{
 		uint32_t biggest = 0;
@@ -409,7 +409,7 @@ ShadowPlan Plan(std::span<const LightData> lights, std::span<const ShadowCamera>
 		const auto& light = lights[index];
 		const auto& lightTiles = *tiles[candidateIt];
 		auto first = static_cast<uint32_t>(plan.views.size());
-		if (light.type == LIGHT_TYPE_DIRECTIONAL)
+		if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 		{
 			// each camera's cascades, then all of them finest first (by texel size, then cascade): the shader takes the first
 			// that covers a point (see PlaceInShadowMap), which is then the finest any view has. one camera's are in that
@@ -434,7 +434,7 @@ ShadowPlan Plan(std::span<const LightData> lights, std::span<const ShadowCamera>
 				plan.tiles.push_back(tile);
 			}
 		}
-		else if (light.type == LIGHT_TYPE_POINT)
+		else if (light.type == SHADER_TYPES_LIGHT_TYPE_POINT)
 		{
 			// each face a little wider than 90 degrees, so that the filter of a point near a face's edge stays inside it
 			float faceTexels = static_cast<float>(lightTiles.front().size);
@@ -457,7 +457,7 @@ ShadowPlan Plan(std::span<const LightData> lights, std::span<const ShadowCamera>
 			float fov = std::min((2.0F * outer) + glm::radians(4.0F), glm::radians(170.0F));
 			plan.views.push_back(PerspectiveView(position, direction, UpFor(direction), fov, reach, lightTiles.front()));
 		}
-		if (light.type != LIGHT_TYPE_DIRECTIONAL)
+		if (light.type != SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 			plan.tiles.insert(plan.tiles.end(), lightTiles.begin(), lightTiles.end());
 		auto count = static_cast<uint32_t>(plan.views.size()) - first;
 		for (auto viewIt = first; viewIt < first + count; viewIt++)

@@ -15,9 +15,9 @@ void ComputeMain(
 	uint frameIndex = gPushConstants.frameIndex;
 
 	Texture2D src = gTextures[SHADER_TYPES_RENDER_TARGET_TEXTURE];
-	// with temporal upscaling (UPSCALE_COMPOSITE), the composite at the render size, linear and before exposure, which the
+	// with temporal upscaling (SHADER_TYPES_UPSCALE_COMPOSITE), the composite at the render size, linear and before exposure, which the
 	// Upscale passes reconstruct at the output's size (see upscale.slang)
-	bool composite = (gPushConstants.upscale & UPSCALE_COMPOSITE) != 0u;
+	bool composite = (gPushConstants.upscale & SHADER_TYPES_UPSCALE_COMPOSITE) != 0u;
 	RWTexture2D dst = gRWTextures[composite ? SHADER_TYPES_COMPOSITE_RW_TEXTURE : gPushConstants.outputIndex];
 
 	uint2 dstDim;
@@ -70,9 +70,9 @@ void ComputeMain(
 			}
 		}
 
-		// the voxel world (DEBUG_VIEW_GI_VOXEL_WORLD*): every pixel's ray through the voxels, in place of what was drawn
+		// the voxel world (SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD*): every pixel's ray through the voxels, in place of what was drawn
 		uint debugView = gPushConstants.debugView;
-		bool voxelWorld = debugView >= DEBUG_VIEW_GI_VOXEL_WORLD && debugView <= DEBUG_VIEW_GI_VOXEL_WORLD_NORMAL;
+		bool voxelWorld = debugView >= SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD && debugView <= SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD_NORMAL;
 		if (voxelWorld)
 		{
 			ViewData view;
@@ -88,7 +88,7 @@ void ComputeMain(
 		// the aerial perspective (see AerialPerspectiveData): the air between the eye and what was drawn, which the sky's
 		// own (the backdrop) has already but for the fog near the ground; the light alone, not the debug views
 		AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
-		bool aerialOn = aerial.enabled != 0u && inView && debugView == DEBUG_VIEW_NONE && !voxelWorld;
+		bool aerialOn = aerial.enabled != 0u && inView && debugView == SHADER_TYPES_DEBUG_VIEW_NONE && !voxelWorld;
 		if (aerialOn && color.a != 0.0)
 		{
 			float3 light;
@@ -186,10 +186,10 @@ void ComputeMain(
 				if (dumpPixel.w != 0.0 && all(xy == uint2(dumpPixel.xy)))
 				{
 					float3 at = world.xyz / world.w;
-					gGiStatistics[frameIndex][GI_STATISTIC_DUMP_POINT] = asuint(at.x);
-					gGiStatistics[frameIndex][GI_STATISTIC_DUMP_POINT + 1] = asuint(at.y);
-					gGiStatistics[frameIndex][GI_STATISTIC_DUMP_POINT + 2] = asuint(at.z);
-					gGiStatistics[frameIndex][GI_STATISTIC_DUMP_POINT + 3] = 1u;
+					gGiStatistics[frameIndex][SHADER_TYPES_GI_STATISTIC_DUMP_POINT] = asuint(at.x);
+					gGiStatistics[frameIndex][SHADER_TYPES_GI_STATISTIC_DUMP_POINT + 1] = asuint(at.y);
+					gGiStatistics[frameIndex][SHADER_TYPES_GI_STATISTIC_DUMP_POINT + 2] = asuint(at.z);
+					gGiStatistics[frameIndex][SHADER_TYPES_GI_STATISTIC_DUMP_POINT + 3] = 1u;
 				}
 				// the indirect lighting's blocks the pixel's lookup reads, for its surface cache (see GiMarkSeen)
 				float3 normal = gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(xy, 0)).xyz * 2.0 - 1.0;

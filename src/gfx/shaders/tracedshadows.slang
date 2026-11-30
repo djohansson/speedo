@@ -121,7 +121,7 @@ float ShadowViewDistance(ShadowData view, float depth)
 // d tan(a); a sphere of radius r, r d / (s - d)
 float ShadowPenumbraHalfWidth(LightData light, float d, float s)
 {
-	return light.type == LIGHT_TYPE_DIRECTIONAL ? d * tan(light.size) : light.size * d / max(s - d, 1e-3);
+	return light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? d * tan(light.size) : light.size * d / max(s - d, 1e-3);
 }
 
 // whether a point's way to a light (toLight, a unit vector) passes what casts shadows (ShadowTraceData::casterMin and
@@ -131,7 +131,7 @@ float ShadowPenumbraHalfWidth(LightData light, float d, float s)
 bool ShadowPathMeetsCasters(LightData light, float3 position, float3 toLight)
 {
 	ShadowTraceData trace = gShadowTrace[gPushConstants.frameIndex][0];
-	float reach = light.type == LIGHT_TYPE_DIRECTIONAL ? 3.4e38 : length(light.positionRange.xyz - position);
+	float reach = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? 3.4e38 : length(light.positionRange.xyz - position);
 	float3 safe = select(abs(toLight) < 1e-8, float3(1e-8), toLight);
 	float3 inverse = 1.0 / safe;
 	float3 t0 = (trace.casterMin.xyz - position) * inverse;
@@ -172,7 +172,7 @@ float ShadowMapClassify(uint lightIndex, LightData light, ShadowSurface surface,
 	float2 atlasSize;
 	atlas.GetDimensions(atlasSize.x, atlasSize.y);
 	float2 texel = 1.0 / atlasSize;
-	float toLightDistance = light.type == LIGHT_TYPE_DIRECTIONAL ? 1e9 : length(light.positionRange.xyz - surface.position);
+	float toLightDistance = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? 1e9 : length(light.positionRange.xyz - surface.position);
 	float texelSize = ShadowTexelSize(place.view, toLightDistance);
 	float2 gradient = ShadowReceiverGradient(place, surface.position, surface.normal, texelSize);
 	float slack = abs(dot(abs(gradient), texel)) * 2.0 + 1e-5; // a texel's depth of slack, as the filter's normal offset
@@ -269,7 +269,7 @@ float ShadowRay(LightData light, ShadowSurface surface, float3 toLight, float si
 	float3 direction;
 	float tmax;
 	ShadowBasis(toLight, t, b);
-	if (light.type == LIGHT_TYPE_DIRECTIONAL)
+	if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 	{
 		direction = normalize(toLight + tan(light.size) * (disk.x * t + disk.y * b));
 		tmax = 1e9;
@@ -339,7 +339,7 @@ bool ShadowTracePixel(int2 pixel, bool traceUnsure, out float4 lit, out float4 b
 			return false;
 
 		bool moving = trace.movingBvh != 0u;
-		if (slot == 0u && gPushConstants.debugView == DEBUG_VIEW_TRACED_SHADOW_REFERENCE)
+		if (slot == 0u && gPushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_REFERENCE)
 		{
 			// the reference: rays to a Vogel spiral of points over the whole disk, turned per pixel
 			float turn = float(ShadowHash(uint2(pixel)) & 0xffffu) / 65536.0 * 6.28318530718;
@@ -500,7 +500,7 @@ float ShadowFootprint(ViewData view, int2 pixel, int2 step, ShadowSurface surfac
 // (ShadowPenumbraHalfWidths) and at least the step's footprint on the surface (ShadowFootprint: a surface seen at a
 // slant is blurred no further across than along it), up to 16 pixels away, and by how much the neighbor is on the
 // pixel's surface (its distance off the pixel's tangent plane, against a pixel's width, and how its normal agrees),
-// leaving out where the light doesn't reach. against the reference (DEBUG_VIEW_TRACED_SHADOW_REFERENCE, 256 rays a
+// leaving out where the light doesn't reach. against the reference (SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_REFERENCE, 256 rays a
 // pixel), ShadowScene's penumbrae under a sun of 2 degrees were 8 of 255 off on average: at a deviation of 0.7 of the
 // half width, in pixels of the step facing the eye, as it was, 15 (a ramp of the penumbra's width widened by three
 // fifths, sqrt(1/12 + 1/8) over sqrt(1/12), where a third widens it by a sixth), and at a quarter or two fifths of it
@@ -518,7 +518,7 @@ float4 ShadowDenoise(int2 pixel, int2 step, uint source, uint target)
 	// the rays' and the reference's debug views: passed through to the mask, which the main pass reads (the raw
 	// visibility's memory is the mask's, being a transient whose last use is the filter's)
 	uint debugView = gPushConstants.debugView;
-	if (!ShadowTileFlag(pixel, size) || debugView == DEBUG_VIEW_TRACED_SHADOW_RAW || debugView == DEBUG_VIEW_TRACED_SHADOW_REFERENCE)
+	if (!ShadowTileFlag(pixel, size) || debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_RAW || debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_REFERENCE)
 		return input.Load(int3(pixel, 0));
 	ViewData view;
 	ShadowSurface center;

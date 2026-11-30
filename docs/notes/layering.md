@@ -114,6 +114,7 @@ File > Open... (`client/browser.cpp`, `InternalDrawBrowser`) lists a folder's su
 Shaders are gfx's: the slang sources and the C header they share with the C++ (`gfx/shaders/`, `capi.h`), and `gfx::ShaderLoader`, which compiles them for `rhi::kShaderFormat` and reflects their bindings into a neutral `rhi::ShaderSet` (`rhi/shaderset.h`). rhi does not link slang. `Pipeline::CreateLayout` turns a `ShaderSet` into descriptor set layouts, and `RHIInitializationData::descriptorPoolSizes` carries the app's pool needs.
 
 - The main layout's module `shaders.slang` is parts by area (`bindings`, `common`, `shading`, `shadows`, `gi`, `tonemap`, ...), included textually after `capi.h` and `sky.h` as one translation unit. Do not make a part a slang module (`__include`, `implementing`): the header's structs would be declared again, ambiguously.
+- `capi.h`'s constants are named `SHADER_TYPES_*`, its slots' enums' too (unscoped, so their names are global in every file that includes it): what the header gives both languages is told apart from the names of the files that include it, `windows.h`'s macros among them. Not its language shims (`FLOAT4`, `UINT1`, `alignas`, ...), nor `HARDWARE_RAY_QUERY` and `HARDWARE_RAY_QUERY_WATCH`, the switches the shader compiler sets.
 - Entry points are chosen by name and stage, not by `[shader(...)]` attributes.
 
 ### The shaders compile in the background

@@ -135,7 +135,7 @@ void SharpReflections(Surface surface, float3 view, out float3 base, out float b
 	base = DominantDirection(reflectionNormal, reflect(-view, reflectionNormal), surface.roughness);
 	float coatStrength;
 	coat = ClearcoatReflected(surface, view, coatStrength);
-	bool traced = TracedReflectionsOn() && !TracedGlossyHere() && (gPushConstants.traced & TRACED_FRAGMENT_REFLECTIONS) != 0u;
+	bool traced = TracedReflectionsOn() && !TracedGlossyHere() && (gPushConstants.traced & SHADER_TYPES_TRACED_FRAGMENT_REFLECTIONS) != 0u;
 	baseShare = traced ? TracedShare(surface.roughness, dot(EnvironmentSpecular(surface, view), float3(0.2126, 0.7152, 0.0722)) * surface.occlusion) : 0.0;
 	coatShare = traced && surface.clearcoat > 0.0 ? TracedShare(surface.clearcoatRoughness, coatStrength) : 0.0;
 }
@@ -235,11 +235,11 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	// the emissive surfaces' light (the main pass's opaque fragments, see EmitterIrradiance): what a white surface reflects
 	// of it, -1 where it isn't gathered
 	float3 emitted = EmitterIrradiance();
-	if (debugView == DEBUG_VIEW_EMITTERS || debugView == DEBUG_VIEW_EMITTERS_RAW || debugView == DEBUG_VIEW_EMITTERS_REFERENCE)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_EMITTERS || debugView == SHADER_TYPES_DEBUG_VIEW_EMITTERS_RAW || debugView == SHADER_TYPES_DEBUG_VIEW_EMITTERS_REFERENCE)
 		return emitted.x >= 0.0 ? emitted : float3(1.0, 0.0, 1.0);
 	// the debug views of the ambient light: a white surface's diffuse, whatever lights it (the indirect lighting where
 	// it covers the point, else the environment)
-	if (debugView == DEBUG_VIEW_INDIRECT_DIFFUSE)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_DIFFUSE)
 		return indirect.x >= 0.0 ? indirect : EnvironmentIrradiance(environment, normal);
 	// and the specular: the environment as much as the indirect light sees of it (its share of the environment's
 	// irradiance, which is all of it unoccluded), and, as the surface gets rough, the indirect light's radiance around the
@@ -275,8 +275,8 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		float strength = dot(environmentSpecular, float3(0.2126, 0.7152, 0.0722)) * surface.occlusion;
 		if (TracedGlossyHere())
 		{
-			bool shown = debugView == DEBUG_VIEW_NONE || debugView == DEBUG_VIEW_INDIRECT || debugView == DEBUG_VIEW_INDIRECT_SPECULAR ||
-						 debugView == DEBUG_VIEW_TRACED_REFLECTIONS;
+			bool shown = debugView == SHADER_TYPES_DEBUG_VIEW_NONE || debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT || debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR ||
+						 debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS;
 			tracedShare = shown ? TracedGlossyShare(roughness, strength) : 0.0;
 			// a pixel traces one glossy ray: the clearcoat's where the coat is rougher than a sharp ray stands for (all of it
 			// traced sharp below kTracedRoughnessFull) and its traced light outweighs the base's, sampled from the coat's lobe
@@ -291,7 +291,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 			float3 coatReflected = 0.0;
 			if (surface.clearcoat > 0.0)
 				coatReflected = ClearcoatReflected(surface, view, coatStrength);
-			bool coatShown = debugView == DEBUG_VIEW_NONE || debugView == DEBUG_VIEW_INDIRECT || debugView == DEBUG_VIEW_TRACED_REFLECTIONS;
+			bool coatShown = debugView == SHADER_TYPES_DEBUG_VIEW_NONE || debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT || debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS;
 			float coatShare = coatShown && surface.clearcoat > 0.0 ? TracedGlossyShare(surface.clearcoatRoughness, coatStrength) : 0.0;
 			// (on a ray budget, ReflectionStride, a smooth coat takes the pixel's ray too where it outweighs the base: its
 			// own sharp ray, whose light goes straight to the main color every pixel, isn't recorded then, see below, and
@@ -311,7 +311,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 								  : environmentRadiance;
 				float3 specular = coat ? float3(coatStrength) : surface.occlusion * environmentSpecular;
 				float least = kReflectionPredictionLeast / max(gViewData[gPushConstants.frameIndex][gShadingViewId].exposure, 1e-6);
-				float3 weight = (debugView == DEBUG_VIEW_TRACED_REFLECTIONS ? float3(share) : specular * share) * (own + least);
+				float3 weight = (debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS ? float3(share) : specular * share) * (own + least);
 				TracedReflectionRecord(
 					gFragmentPixel, direction, glossyNormal, float4(expected, 0.0),
 					float4(weight, ReflectionPackRoughness(glossyRoughness, dot(glossyNormal, surface.geometryNormal) < 0.995)));
@@ -335,9 +335,9 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 				tracedShare = 0.0;
 		}
 	}
-	if (debugView == DEBUG_VIEW_TRACED_REFLECTIONS)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS)
 		return tracedShare > 0.0 || coatGlossyShare > 0.0 ? (TracedGlossyHere() ? float3(0.0) : environmentRadiance) : float3(1.0, 0.0, 1.0);
-	if (debugView == DEBUG_VIEW_INDIRECT_SPECULAR)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR)
 		return surface.occlusion * environmentSpecular * environmentRadiance;
 	float3 diffuseEnvironment = surface.diffuseColor * (indirect.x >= 0.0 ? indirect : EnvironmentIrradiance(environment, normal));
 	if (surface.diffuseTransmission > 0.0)
@@ -383,7 +383,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 			if (coatGlossyShare > 0.0)
 				coatRadiance *= 1.0 - coatGlossyShare;
 			// (not on a ray budget, ReflectionStride: its light goes straight to the main color, every pixel's own)
-			else if (coatTraced > 0.0 && ReflectionStride() == 1u && (debugView == DEBUG_VIEW_NONE || debugView == DEBUG_VIEW_INDIRECT))
+			else if (coatTraced > 0.0 && ReflectionStride() == 1u && (debugView == SHADER_TYPES_DEBUG_VIEW_NONE || debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT))
 				TracedCoatRecord(gFragmentPixel, coatReflected, surface.clearcoatRoughness, coatTraced * coatStrength);
 		}
 		else if (tracedCoat.a > 0.0)
@@ -394,9 +394,9 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 				 surface.occlusion * surface.clearcoat * EnvironmentBrdf(float3(0.04), 1.0, surface.clearcoatRoughness, coatNDotV) *
 					 coatRadiance;
 	}
-	if (debugView == DEBUG_VIEW_INDIRECT)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT)
 		return result;
-	if (debugView == DEBUG_VIEW_DIRECT)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_DIRECT)
 		result = 0.0;
 	// the emitters' light on the diffuse, as the indirect light's; and on the specular where the glossy rays don't take
 	// it (their untraced share, and all of it past kTracedGlossyRoughnessEnd: see EmitterSpecular), over frames
@@ -416,11 +416,11 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	bool clustered = ClusterLights(position, clusterFirst, clusterCount);
 	// the debug view of the lights looped over: a heat map of their count, by its log (1 a dark blue, 15 cyan to green,
 	// 255 and more red)
-	if (debugView == DEBUG_VIEW_LIGHT_COUNT)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_LIGHT_COUNT)
 		return clusterCount == 0u ? float3(0.0) : DebugHeat(log2(1.0 + float(clusterCount)) / 8.0);
 	// the debug view of the shadows: of the direct light that would reach the point unshadowed (each light's luminance,
 	// falloff and n.l), the share that does
-	if (debugView == DEBUG_VIEW_SHADOWS)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_SHADOWS)
 	{
 		float reaching = 0.0;
 		float unshadowed = 0.0;

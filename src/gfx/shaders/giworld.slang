@@ -10,7 +10,7 @@
 // rays are done. included by gi.slang after the surface cache's packing (GiCachePackFaces, GiHalfDithered), before
 // what reads it (GiIrradiance's debug view)
 
-// a cell's words (GI_WORLD_CELL_WORD_COUNT): its key (0: empty), the frame it was last added to (GiData::worldFrame), the
+// a cell's words (SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT): its key (0: empty), the frame it was last added to (GiData::worldFrame), the
 // samples its mean is of, the samples its filtered light stands for (see ComputeGiWorldFilter), its faces as halves (9
 // words, as a cache entry's: an ambient cube's light along the axes, GiCachePackFaces), its slot of the frame's sums + 1
 // (0: none), the samples its second filter pass's faces stand for, a spare, its filtered faces (9 words, the last pass's,
@@ -36,7 +36,7 @@ static const uint kGiWorldMoment = 15u;
 // surface it is where a lookup marches to, to tell whether the cell's light is of its side of what is between
 // (GiWorldReach)
 static const uint kGiWorldWhere = 34u;
-// a slot's (GI_WORLD_SLOT_WORD_COUNT): face f's color c's sum at f * 3 + c, then the samples, its cell + 1, and the cell's
+// a slot's (SHADER_TYPES_GI_WORLD_SLOT_WORD_COUNT): face f's color c's sum at f * 3 + c, then the samples, its cell + 1, and the cell's
 // place (3 words, ints) and its level and bucket (level << 8 | bucket), for the filter to find its neighbours
 static const uint kGiWorldSlotSamples = 18u;
 static const uint kGiWorldSlotCell = 19u;
@@ -57,7 +57,7 @@ static const uint kGiWorldFromRayCount = 16u;
 // the sums' fixed point: a sample's value at the frame's exposure (PushConstants::exposure, about what the screen shows
 // as white) in steps of 1 / kGiWorldFixedScale, at most kGiWorldSampleMax of them (a thousand times white: what the
 // cache's rays meet is bounced light; the emitters' reaches the cache through their samples, not its rays' hits), so
-// that GI_WORLD_SLOT_SAMPLE_COUNT samples a frame fill 32 bits at most
+// that SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT samples a frame fill 32 bits at most
 static const float kGiWorldFixedScale = 1024.0;
 static const float kGiWorldSampleMax = 1048576.0;
 // the samples a cell holds before a lookup takes it rather than the coarser level's (the debug view's, GiWorldIrradiance)
@@ -65,12 +65,12 @@ static const uint kGiWorldShownSampleCount = 16u;
 
 uint GiWorldCellWord(uint cell, uint word)
 {
-	return GI_WORLD_COUNTER_COUNT + cell * GI_WORLD_CELL_WORD_COUNT + word;
+	return SHADER_TYPES_GI_WORLD_COUNTER_COUNT + cell * SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT + word;
 }
 
 uint GiWorldSlotWord(uint slot, uint word)
 {
-	return GI_WORLD_COUNTER_COUNT + gGi[gPushConstants.frameIndex][0].worldCellCount * GI_WORLD_CELL_WORD_COUNT + slot * GI_WORLD_SLOT_WORD_COUNT + word;
+	return SHADER_TYPES_GI_WORLD_COUNTER_COUNT + gGi[gPushConstants.frameIndex][0].worldCellCount * SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT + slot * SHADER_TYPES_GI_WORLD_SLOT_WORD_COUNT + word;
 }
 
 uint GiWorldMix(uint h)
@@ -178,7 +178,7 @@ void GiWorldSeed(uint cell, int3 place, uint level, uint bucket)
 
 // a cell's index in the table, ~0 where there is none: found by its key along the probe from its hash, or made (insert)
 // in the first empty one, or in the stalest probed if none is empty and that wasn't added to this frame (emptied: its
-// mean was another place's, GI_WORLD_COUNTER_CELLS_TAKEN); none, counted (GI_WORLD_COUNTER_NO_CELL: the sample isn't
+// mean was another place's, SHADER_TYPES_GI_WORLD_COUNTER_CELLS_TAKEN); none, counted (SHADER_TYPES_GI_WORLD_COUNTER_NO_CELL: the sample isn't
 // added at that level), where every one probed was added to this frame
 uint GiWorldFind(int3 place, uint level, uint bucket, bool insert)
 {
@@ -204,7 +204,7 @@ uint GiWorldFind(int3 place, uint level, uint bucket, bool insert)
 			InterlockedCompareExchange(gGiWorld[keyWord], 0u, key, previous);
 			if (previous == 0u)
 			{
-				InterlockedAdd(gGiWorld[GI_WORLD_COUNTER_CELLS_MADE], 1u);
+				InterlockedAdd(gGiWorld[SHADER_TYPES_GI_WORLD_COUNTER_CELLS_MADE], 1u);
 				GiWorldSeed(index, place, level, bucket);
 				return index;
 			}
@@ -238,14 +238,14 @@ uint GiWorldFind(int3 place, uint level, uint bucket, bool insert)
 				gGiWorld[GiWorldCellWord(stalest, kGiWorldWhere + axisIt)] = 0u;
 			for (uint wordIt = 0; wordIt < 9u; wordIt++)
 				gGiWorld[GiWorldCellWord(stalest, kGiWorldFaces + wordIt)] = 0u;
-			InterlockedAdd(gGiWorld[GI_WORLD_COUNTER_CELLS_TAKEN], 1u);
+			InterlockedAdd(gGiWorld[SHADER_TYPES_GI_WORLD_COUNTER_CELLS_TAKEN], 1u);
 			GiWorldSeed(stalest, place, level, bucket);
 			return stalest;
 		}
 		if (previous == key)
 			return stalest;
 	}
-	InterlockedAdd(gGiWorld[GI_WORLD_COUNTER_NO_CELL], 1u);
+	InterlockedAdd(gGiWorld[SHADER_TYPES_GI_WORLD_COUNTER_NO_CELL], 1u);
 	return ~0u;
 }
 
@@ -258,7 +258,7 @@ uint GiWorldFind(int3 place, uint level, uint bucket, bool insert)
 // turn: its clip's updates' count (GiData::frameStamp).
 //
 // what a frame may add is a budget, not a capacity to fail on (as the table's cells are): a cell's sums fit
-// GI_WORLD_SLOT_SAMPLE_COUNT samples a frame, and the frame's slots a quarter of the cells. a cell of a level above the
+// SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT samples a frame, and the frame's slots a quarter of the cells. a cell of a level above the
 // voxel's takes the samples of about 4 voxels a level, so one 4 levels up took 256 times the voxel's rays: with 16 rays
 // a voxel (the cache's warm up's, where the user asks for them) that was the sums' 4096, and the frame stopped
 // ("went to a cell that had 4096 a frame already"). where that would be more than kGiWorldCellSampleCount, the level
@@ -267,7 +267,7 @@ uint GiWorldFind(int3 place, uint level, uint bucket, bool insert)
 // a cell takes a clip's samples every GiData::worldStride-th of the clip's updates, by its place: every sample of its
 // turn's update, none between (by the clip's updates, not the frames: a settled clip updates every other frame, and by
 // the frames half the cells' turns never came). a frame that runs out of either all the same leaves the samples past
-// it out, counted (GI_WORLD_COUNTER_NO_SLOT, GI_WORLD_COUNTER_SLOT_FULL), which the next frames' stride takes care of
+// it out, counted (SHADER_TYPES_GI_WORLD_COUNTER_NO_SLOT, SHADER_TYPES_GI_WORLD_COUNTER_SLOT_FULL), which the next frames' stride takes care of
 static const float kGiWorldCellSampleCount = 1024.0;
 
 void GiWorldAdd(float3 position, float3 normal, float3 direction, float3 radiance, float estimate, uint random, uint firstLevel, uint rays, uint turn)
@@ -296,7 +296,7 @@ void GiWorldAdd(float3 position, float3 normal, float3 direction, float3 radianc
 			float threshold = float(GiWorldMix(random + channel * 0x9E3779B9u) & 0xFFFFFFu) / 16777216.0;
 			values[channel] = uint(whole) + (value - whole > threshold ? 1u : 0u);
 		}
-	InterlockedAdd(gGiWorld[GI_WORLD_COUNTER_SAMPLES], 1u);
+	InterlockedAdd(gGiWorld[SHADER_TYPES_GI_WORLD_COUNTER_SAMPLES], 1u);
 	uint bucket = GiWorldBucket(normal);
 	// its light along the bucket's face, squared (for the cells' variance: kGiWorldMoment), rounded at random as the values
 	uint square = 0u;
@@ -335,10 +335,10 @@ void GiWorldAdd(float3 position, float3 normal, float3 direction, float3 radianc
 		if (slot == 0u)
 		{
 			uint taken;
-			InterlockedAdd(gGiWorld[GI_WORLD_COUNTER_SLOTS], 1u, taken);
+			InterlockedAdd(gGiWorld[SHADER_TYPES_GI_WORLD_COUNTER_SLOTS], 1u, taken);
 			if (taken >= slotCount)
 			{
-				InterlockedAdd(gGiWorld[GI_WORLD_COUNTER_NO_SLOT], 1u);
+				InterlockedAdd(gGiWorld[SHADER_TYPES_GI_WORLD_COUNTER_NO_SLOT], 1u);
 				continue;
 			}
 			uint previous;
@@ -356,9 +356,9 @@ void GiWorldAdd(float3 position, float3 normal, float3 direction, float3 radianc
 		}
 		uint before;
 		InterlockedAdd(gGiWorld[GiWorldSlotWord(slot - 1u, kGiWorldSlotSamples)], 1u, before);
-		if (before >= GI_WORLD_SLOT_SAMPLE_COUNT)
+		if (before >= SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT)
 		{
-			InterlockedAdd(gGiWorld[GI_WORLD_COUNTER_SLOT_FULL], 1u);
+			InterlockedAdd(gGiWorld[SHADER_TYPES_GI_WORLD_COUNTER_SLOT_FULL], 1u);
 			continue;
 		}
 		for (uint channelIt = 0; channelIt < 3u * SHADER_TYPES_GI_IRRADIANCE_COUNT; channelIt++)
@@ -384,7 +384,7 @@ void GiWorldLoadFaces(uint cell, out float3 faces[SHADER_TYPES_GI_IRRADIANCE_COU
 // the samples is the frame's mean, which moves the cell's by the samples' share of its window (GiData::worldWindow;
 // all of it where the frame had more), its faces stored rounded at random (GiHalfDithered: rounded to the nearest, a
 // long window's means climbed); the slot is kept for the filter (ComputeGiWorldFilter), which empties it. and the
-// frame's counters copied for the cpu (gGiStatistics, GI_STATISTIC_WORLD_FIRST)
+// frame's counters copied for the cpu (gGiStatistics, SHADER_TYPES_GI_STATISTIC_WORLD_FIRST)
 [shader("compute")]
 [numthreads(SHADER_TYPES_GI_GROUP_SIZE, 1, 1)]
 void ComputeGiWorldFold(uint3 dispatchId: SV_DispatchThreadID)
@@ -392,19 +392,19 @@ void ComputeGiWorldFold(uint3 dispatchId: SV_DispatchThreadID)
 	uint slot = GiThread(dispatchId).x;
 	uint frameIndex = gPushConstants.frameIndex;
 	if (slot == 0u)
-		for (uint counterIt = 0; counterIt < GI_WORLD_COUNTER_COUNT; counterIt++)
-			gGiStatistics[frameIndex][GI_STATISTIC_WORLD_FIRST + counterIt] = gGiWorld[counterIt];
+		for (uint counterIt = 0; counterIt < SHADER_TYPES_GI_WORLD_COUNTER_COUNT; counterIt++)
+			gGiStatistics[frameIndex][SHADER_TYPES_GI_STATISTIC_WORLD_FIRST + counterIt] = gGiWorld[counterIt];
 	uint slotCount = gGi[frameIndex][0].worldSlotCount;
-	// and the table's occupancy (see GI_STATISTIC_WORLD_HELD): a 32nd of the cells, a thread each, counted a wave at a
+	// and the table's occupancy (see SHADER_TYPES_GI_STATISTIC_WORLD_HELD): a 32nd of the cells, a thread each, counted a wave at a
 	// time
 	{
-		uint share = gGi[frameIndex][0].worldCellCount / GI_WORLD_OCCUPANCY_SWEEP_COUNT;
+		uint share = gGi[frameIndex][0].worldCellCount / SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT;
 		uint frame = gGi[frameIndex][0].worldFrame;
 		bool held = false;
 		bool live = false;
 		if (slot < share)
 		{
-			uint cell = (frame % GI_WORLD_OCCUPANCY_SWEEP_COUNT) * share + slot;
+			uint cell = (frame % SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT) * share + slot;
 			held = gGiWorld[GiWorldCellWord(cell, kGiWorldKey)] != 0u;
 			live = held && float(frame - gGiWorld[GiWorldCellWord(cell, kGiWorldStamp)]) < kGiWorldStaleReach;
 		}
@@ -412,14 +412,14 @@ void ComputeGiWorldFold(uint3 dispatchId: SV_DispatchThreadID)
 		uint liveCount = WaveActiveCountBits(live);
 		if (WaveGetLaneIndex() == WaveActiveMin(WaveGetLaneIndex()) && heldCount != 0u)
 		{
-			InterlockedAdd(gGiStatistics[frameIndex][GI_STATISTIC_WORLD_HELD], heldCount);
-			InterlockedAdd(gGiStatistics[frameIndex][GI_STATISTIC_WORLD_LIVE], liveCount);
+			InterlockedAdd(gGiStatistics[frameIndex][SHADER_TYPES_GI_STATISTIC_WORLD_HELD], heldCount);
+			InterlockedAdd(gGiStatistics[frameIndex][SHADER_TYPES_GI_STATISTIC_WORLD_LIVE], liveCount);
 		}
 	}
-	if (slot >= min(gGiWorld[GI_WORLD_COUNTER_SLOTS], slotCount))
+	if (slot >= min(gGiWorld[SHADER_TYPES_GI_WORLD_COUNTER_SLOTS], slotCount))
 		return;
 	uint cellPlus = gGiWorld[GiWorldSlotWord(slot, kGiWorldSlotCell)];
-	uint sampleCount = min(gGiWorld[GiWorldSlotWord(slot, kGiWorldSlotSamples)], GI_WORLD_SLOT_SAMPLE_COUNT);
+	uint sampleCount = min(gGiWorld[GiWorldSlotWord(slot, kGiWorldSlotSamples)], SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT);
 	if (cellPlus != 0u && sampleCount != 0u)
 	{
 		uint cell = cellPlus - 1u;
@@ -527,7 +527,7 @@ void ComputeGiWorldFilter(uint3 dispatchId: SV_DispatchThreadID)
 	uint slot = GiThread(dispatchId).x;
 	uint frameIndex = gPushConstants.frameIndex;
 	uint slotCount = gGi[frameIndex][0].worldSlotCount;
-	if (slot >= min(gGiWorld[GI_WORLD_COUNTER_SLOTS], slotCount))
+	if (slot >= min(gGiWorld[SHADER_TYPES_GI_WORLD_COUNTER_SLOTS], slotCount))
 		return;
 	uint pass = gPushConstants.giStep;
 	bool last = pass + 1u >= kGiWorldFilterPassCount;
@@ -600,12 +600,12 @@ void ComputeGiWorldFilter(uint3 dispatchId: SV_DispatchThreadID)
 			gGiWorld[GiWorldCellWord(cell, kGiWorldSlot)] = 0u;
 	}
 	if (last)
-		for (uint wordIt = 0; wordIt < GI_WORLD_SLOT_WORD_COUNT; wordIt++)
+		for (uint wordIt = 0; wordIt < SHADER_TYPES_GI_WORLD_SLOT_WORD_COUNT; wordIt++)
 			gGiWorld[GiWorldSlotWord(slot, wordIt)] = 0u;
 }
 
 // the world cache's light about a point, as a white surface facing normal reflects it (as GiEvaluate's), for the debug
-// view (DEBUG_VIEW_GI_WORLD): from the level whose cell is about a 64th of the distance from the eye, or the first
+// view (SHADER_TYPES_DEBUG_VIEW_GI_WORLD): from the level whose cell is about a 64th of the distance from the eye, or the first
 // coarser one holding kGiWorldShownSampleCount samples (the last whatever it holds); -1 where none holds any
 float3 GiWorldIrradiance(float3 position, float3 normal, float distance)
 {

@@ -97,7 +97,7 @@ ClusterPlan Plan(std::span<const LightData> lights, std::span<const glm::mat4> v
 			reaches[lightIt] = true;
 			// what it can light: a point light's range, a spot light's cone in it (see LightReach). without a range (infinite),
 			// as far as the scene's farthest corner: nothing beyond the scene is lit (as the shadows' reach)
-			if (light.type == LIGHT_TYPE_DIRECTIONAL)
+			if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 				continue;
 			glm::vec3 position(light.positionRange[0], light.positionRange[1], light.positionRange[2]);
 			float range = light.positionRange[3];

@@ -96,14 +96,14 @@ EmitterPoint EmitterPointAt(uint triangle, float2 barycentrics)
 	point.normal = across / twiceArea;
 	point.area = 0.5 * twiceArea;
 	uint flags = asuint(emitter.edge2.w);
-	point.doubleSided = (flags & EMITTER_FLAG_DOUBLE_SIDED) != 0u;
+	point.doubleSided = (flags & SHADER_TYPES_EMITTER_FLAG_DOUBLE_SIDED) != 0u;
 	MaterialData material = gMaterialData[asuint(emitter.corner.w)];
 	point.emission = material.emissive.rgb;
-	if (any(point.emission > 0.0) && (material.flags & MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
+	if (any(point.emission > 0.0) && (material.flags & SHADER_TYPES_MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
 	{
 		uint first = asuint(emitter.edge1.w);
-		// a mirroring instance's edges are swapped (see EMITTER_FLAG_MIRRORED): its barycentrics weigh the other corners
-		float2 weights = (flags & EMITTER_FLAG_MIRRORED) != 0u ? barycentrics.yx : barycentrics;
+		// a mirroring instance's edges are swapped (see SHADER_TYPES_EMITTER_FLAG_MIRRORED): its barycentrics weigh the other corners
+		float2 weights = (flags & SHADER_TYPES_EMITTER_FLAG_MIRRORED) != 0u ? barycentrics.yx : barycentrics;
 		float4 texCoord01 = gVertexBuffer[gIndexBuffer[first]].texCoord01 * (1.0 - weights.x - weights.y) +
 							gVertexBuffer[gIndexBuffer[first + 1]].texCoord01 * weights.x +
 							gVertexBuffer[gIndexBuffer[first + 2]].texCoord01 * weights.y;
@@ -144,7 +144,7 @@ float EmitterImportance(EmitterNode node, float3 position, float3 normal)
 	float cosCone = node.high.w;
 	float sinCone = sqrt(max(1.0 - cosCone * cosCone, 0.0));
 	float cosAxis = dot(node.axis.xyz, toSurface);
-	if ((asuint(node.axis.w) & EMITTER_NODE_DOUBLE_SIDED) != 0u)
+	if ((asuint(node.axis.w) & SHADER_TYPES_EMITTER_NODE_DOUBLE_SIDED) != 0u)
 		cosAxis = abs(cosAxis);
 	float sinAxis = sqrt(max(1.0 - cosAxis * cosAxis, 0.0));
 	float cosOutside = EmitterCosineLess(sinAxis, cosAxis, sinCone, cosCone);
@@ -167,12 +167,12 @@ uint EmitterPick(inout EmitterRandom random, float3 position, float3 normal, out
 {
 	probability = 1.0;
 	uint node = 0;
-	for (uint depthIt = 0; depthIt < EMITTER_NODE_DEPTH_MOST; depthIt++)
+	for (uint depthIt = 0; depthIt < SHADER_TYPES_EMITTER_NODE_DEPTH_MOST; depthIt++)
 	{
 		uint bits = asuint(gEmitterTree[node].axis.w);
-		if ((bits & EMITTER_NODE_LEAF) != 0u)
-			return bits & EMITTER_NODE_INDEX_MASK;
-		uint second = bits & EMITTER_NODE_INDEX_MASK;
+		if ((bits & SHADER_TYPES_EMITTER_NODE_LEAF) != 0u)
+			return bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
+		uint second = bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
 		float first = EmitterImportance(gEmitterTree[node + 1u], position, normal);
 		float other = EmitterImportance(gEmitterTree[second], position, normal);
 		if (!(first + other > 0.0))
@@ -346,15 +346,15 @@ float EmitterWalk(float3 position, float3 normal, float3 point, out uint triangl
 	triangle = ~0u;
 	float probability = 1.0;
 	uint node = 0;
-	for (uint depthIt = 0; depthIt < EMITTER_NODE_DEPTH_MOST; depthIt++)
+	for (uint depthIt = 0; depthIt < SHADER_TYPES_EMITTER_NODE_DEPTH_MOST; depthIt++)
 	{
 		uint bits = asuint(gEmitterTree[node].axis.w);
-		if ((bits & EMITTER_NODE_LEAF) != 0u)
+		if ((bits & SHADER_TYPES_EMITTER_NODE_LEAF) != 0u)
 		{
-			triangle = bits & EMITTER_NODE_INDEX_MASK;
+			triangle = bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
 			return probability;
 		}
-		uint second = bits & EMITTER_NODE_INDEX_MASK;
+		uint second = bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
 		EmitterNode firstNode = gEmitterTree[node + 1u];
 		EmitterNode secondNode = gEmitterTree[second];
 		float first = EmitterImportance(firstNode, position, normal);
@@ -387,7 +387,7 @@ float EmitterDensity(float3 position, float3 normal, float3 point)
 	float3 offset = point - position;
 	float distance2 = dot(offset, offset);
 	float cosine = -dot(across / twiceArea, offset * rsqrt(max(distance2, 1e-30)));
-	if ((asuint(emitter.edge2.w) & EMITTER_FLAG_DOUBLE_SIDED) != 0u)
+	if ((asuint(emitter.edge2.w) & SHADER_TYPES_EMITTER_FLAG_DOUBLE_SIDED) != 0u)
 		cosine = abs(cosine);
 	return cosine > 0.0 ? probability / (0.5 * twiceArea) * distance2 / cosine : 0.0;
 }
@@ -457,7 +457,7 @@ EmitterGlassWalk EmitterGlassWalkStart()
 bool EmitterGlassWalkStep(inout EmitterGlassWalk walk, BvhHit hit, float step, uint frameIndex)
 {
 	walk.thickness += step;
-	if (!TransmissionSolid(gMaterialData[hit.flags >> BVH_TRIANGLE_MATERIAL_SHIFT].transmission.y))
+	if (!TransmissionSolid(gMaterialData[hit.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT].transmission.y))
 		return false;
 	bool flat;
 	float radius;
@@ -1052,7 +1052,7 @@ void ComputeEmitterShade(uint3 dispatchThreadId : SV_DispatchThreadID)
 	// the samples the light is the mean of go with it (the raw image's alpha), which the filter and the frames weigh it
 	// by: one, but a newly seen traced pixel's (see EmitterNew), marked here for the Emitter New pass to take more
 	float sampleCount = data.raw == 0u && data.newSampleCount > 1u && EmitterNew(view, surface, pixel, data.stride, data.frame & 1u) ? kEmitterNewPending : 1.0;
-	// the reference (DEBUG_VIEW_EMITTERS_REFERENCE): the mean of SHADER_TYPES_EMITTER_REFERENCE_SAMPLE_COUNT independent
+	// the reference (SHADER_TYPES_DEBUG_VIEW_EMITTERS_REFERENCE): the mean of SHADER_TYPES_EMITTER_REFERENCE_SAMPLE_COUNT independent
 	// estimates, each its own candidates resampled and its own shadow ray, nothing reused or filtered
 	if (data.raw == 2u)
 	{
@@ -1497,12 +1497,12 @@ uint EmitterPickByPower(inout EmitterRandom random, out float probability)
 {
 	probability = 1.0;
 	uint node = 0;
-	for (uint depthIt = 0; depthIt < EMITTER_NODE_DEPTH_MOST; depthIt++)
+	for (uint depthIt = 0; depthIt < SHADER_TYPES_EMITTER_NODE_DEPTH_MOST; depthIt++)
 	{
 		uint bits = asuint(gEmitterTree[node].axis.w);
-		if ((bits & EMITTER_NODE_LEAF) != 0u)
-			return bits & EMITTER_NODE_INDEX_MASK;
-		uint second = bits & EMITTER_NODE_INDEX_MASK;
+		if ((bits & SHADER_TYPES_EMITTER_NODE_LEAF) != 0u)
+			return bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
+		uint second = bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
 		float first = gEmitterTree[node + 1u].low.w;
 		float other = gEmitterTree[second].low.w;
 		if (!(first + other > 0.0))

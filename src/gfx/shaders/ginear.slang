@@ -101,7 +101,7 @@ float4 GiNearRay(int2 pixel)
 	GiScreen screen = GiScreenNone();
 	if (gather)
 	{
-		screen.valid = (gi.nearGather & GI_NEAR_GATHER_SCREEN) != 0u;
+		screen.valid = (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_SCREEN) != 0u;
 		screen.view = view;
 		screen.pixel = pixel;
 		screen.position = surface.position;
@@ -139,7 +139,7 @@ static const float kGiGatherCloseVoxelCount = 1.5;
 
 // what the final gather's rays read of the screen, from the screen's own light rather than the voxels', so that it
 // holds whatever their size: the last frame's composite (what the scene's surfaces sent the eye, linear and before
-// exposure: GI_NEAR_GATHER_SCREEN where it holds it) and the light that reached the ray's own surface as its pixel
+// exposure: SHADER_TYPES_GI_NEAR_GATHER_SCREEN where it holds it) and the light that reached the ray's own surface as its pixel
 // gathered it the frame before (around: its history; none below 0). a hit that no voxel can light, where the screen
 // shows it, sent what the composite holds there; where it doesn't (a desk's underside, a slot's wall), it is lit by
 // what leaves the ray's own surface around the pixel, as far as it faces that surface (a desk's underside the floor
@@ -265,7 +265,7 @@ float4 GiNearTrace<let kTests : int>(
 		float clear = gather || hit.t >= gi.nearContact * voxel ? 1.0 : 0.0;
 		// a single sided surface seen from behind: the ray is inside what it bounds, where no light is. the gather's: not
 		// known, as the surface cache's rays leave such a hit out (GiCacheUpdate)
-		if (!hit.frontFace && (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u)
+		if (!hit.frontFace && (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u)
 			return float4(0.0, 0.0, 0.0, gather ? 0.0 : clear);
 		if (gi.nearShow == 4u)
 			return float4(0.0, 0.0, 0.0, clear);

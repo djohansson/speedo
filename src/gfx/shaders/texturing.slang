@@ -201,7 +201,7 @@ float3 NormalFromMap(uint viewId, float scale, float3 normal, float4 tangent, fl
 	TextureView normalView = gTextureViews[viewId];
 	float2 uv = ViewTexCoord(normalView, texCoord01);
 	float2 xy = SampleView(normalView, uv).rg * 2.0 - 1.0;
-	if ((normalView.flags & TEXTURE_VIEW_FLAG_NORMAL_Y_UP) != 0u)
+	if ((normalView.flags & SHADER_TYPES_TEXTURE_VIEW_FLAG_NORMAL_Y_UP) != 0u)
 		xy.y = -xy.y;
 	// z is reconstructed from the stored (unit length) normal, then x and y are scaled, as gltf defines
 	// normalTexture.scale: normalize(normal * (scale, scale, 1))

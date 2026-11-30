@@ -124,12 +124,12 @@ static double Cost(const Bounds& bounds, const glm::vec3& extent, int axis)
 
 // the tree over leaves[first, last) (each a triangle's bounds and index), its nodes appended depth first: split by the
 // cost of 12 buckets along each axis, at the median by count from depth 32 on (a run of uneven splits would otherwise go
-// past EMITTER_NODE_DEPTH_MOST) or where every centroid is the same
+// past SHADER_TYPES_EMITTER_NODE_DEPTH_MOST) or where every centroid is the same
 static Bounds BuildTree(
 	std::vector<std::pair<Bounds, uint32_t>>& leaves, size_t first, size_t last, uint32_t depth, std::vector<EmitterNode>& nodes)
 {
-	ENSUREF(depth < EMITTER_NODE_DEPTH_MOST, "the emitters' tree goes deeper than {}", EMITTER_NODE_DEPTH_MOST);
-	ENSUREF(nodes.size() <= EMITTER_NODE_INDEX_MASK, "the emitters' tree holds at most {} nodes", EMITTER_NODE_INDEX_MASK);
+	ENSUREF(depth < SHADER_TYPES_EMITTER_NODE_DEPTH_MOST, "the emitters' tree goes deeper than {}", SHADER_TYPES_EMITTER_NODE_DEPTH_MOST);
+	ENSUREF(nodes.size() <= SHADER_TYPES_EMITTER_NODE_INDEX_MASK, "the emitters' tree holds at most {} nodes", SHADER_TYPES_EMITTER_NODE_INDEX_MASK);
 	size_t node = nodes.size();
 	nodes.emplace_back();
 	auto write = [&nodes, node](const Bounds& bounds, uint32_t bits)
@@ -143,11 +143,11 @@ static Bounds BuildTree(
 		}
 		written.low[3] = static_cast<float>(bounds.power);
 		written.high[3] = bounds.cosine;
-		written.axis[3] = std::bit_cast<float>(bits | (bounds.doubleSided ? EMITTER_NODE_DOUBLE_SIDED : 0U));
+		written.axis[3] = std::bit_cast<float>(bits | (bounds.doubleSided ? SHADER_TYPES_EMITTER_NODE_DOUBLE_SIDED : 0U));
 	};
 	if (last - first == 1)
 	{
-		write(leaves[first].first, EMITTER_NODE_LEAF | leaves[first].second);
+		write(leaves[first].first, SHADER_TYPES_EMITTER_NODE_LEAF | leaves[first].second);
 		return leaves[first].first;
 	}
 
@@ -261,7 +261,7 @@ Data Build(const ModelDesc& desc, std::span<const uint32_t> indices, std::span<c
 		ENSUREF(
 			static_cast<uint64_t>(submesh.material + 1) < (1ULL << 31U),
 			"an emitter's material index must fit in 31 bits, not {}", submesh.material + 1);
-		uint32_t flags = material.doubleSided ? EMITTER_FLAG_DOUBLE_SIDED : 0U;
+		uint32_t flags = material.doubleSided ? SHADER_TYPES_EMITTER_FLAG_DOUBLE_SIDED : 0U;
 		for (uint32_t instanceIt = 0; instanceIt < submesh.instanceCount; instanceIt++)
 		{
 			const glm::mat4& transform = desc.instances[submesh.firstInstance + instanceIt];
@@ -283,7 +283,7 @@ Data Build(const ModelDesc& desc, std::span<const uint32_t> indices, std::span<c
 				double area = 0.5 * static_cast<double>(glm::length(across));
 				if (!(area > 0.0))
 					continue;
-				ENSUREF(data.triangles.size() < EMITTER_NODE_INDEX_MASK, "at most {} emitter triangles", EMITTER_NODE_INDEX_MASK);
+				ENSUREF(data.triangles.size() < SHADER_TYPES_EMITTER_NODE_INDEX_MASK, "at most {} emitter triangles", SHADER_TYPES_EMITTER_NODE_INDEX_MASK);
 				auto index = static_cast<uint32_t>(data.triangles.size());
 				// the texture's coordinates are read by the triangle's first index: a mirrored one's are swapped too
 				EmitterTriangle& triangle = data.triangles.emplace_back();
@@ -298,7 +298,7 @@ Data Build(const ModelDesc& desc, std::span<const uint32_t> indices, std::span<c
 				triangle.edge2[0] = edge2.x;
 				triangle.edge2[1] = edge2.y;
 				triangle.edge2[2] = edge2.z;
-				triangle.edge2[3] = std::bit_cast<float>(flags | (mirrored ? EMITTER_FLAG_MIRRORED : 0U));
+				triangle.edge2[3] = std::bit_cast<float>(flags | (mirrored ? SHADER_TYPES_EMITTER_FLAG_MIRRORED : 0U));
 				detail::Bounds bounds;
 				bounds.low = glm::min(corners[0], glm::min(corners[1], corners[2]));
 				bounds.high = glm::max(corners[0], glm::max(corners[1], corners[2]));

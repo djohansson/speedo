@@ -211,7 +211,7 @@ void WriteDrawRecords(std::span<DrawList* const> lists, std::span<DrawRecord> re
 		for (auto& item : list->items)
 		{
 			ENSUREF(next < records.size(), "more than {} draws in a frame (SHADER_TYPES_DRAW_RECORD_COUNT)", records.size());
-			ENSUREF(next < VISIBILITY_EXTENDED, "more than {} draws in a frame (the visibility buffer's record bits)", VISIBILITY_EXTENDED);
+			ENSUREF(next < SHADER_TYPES_VISIBILITY_EXTENDED, "more than {} draws in a frame (the visibility buffer's record bits)", SHADER_TYPES_VISIBILITY_EXTENDED);
 			// its primitive and instance in the visibility buffer's one word (see DrawRecord::primitiveBits): the instance at
 			// least a bit, so that neither is shifted by 32
 			uint32_t primitiveBits = 32 - std::max<uint32_t>(std::bit_width(std::max(item.instanceCount, 1U) - 1U), 1);
@@ -230,7 +230,7 @@ void WriteDrawRecords(std::span<DrawList* const> lists, std::span<DrawRecord> re
 					.morphDeltaBase = item.morphDeltaBase,
 					.morphFirstVertex = item.morphFirstVertex,
 				.morphWeightBase = item.morphWeightBase,
-				.flags = (item.moves ? DRAW_FLAG_MOVES : 0U) | (item.variant.topology == PrimitiveTopology::kTriangleList ? DRAW_FLAG_TRIANGLES : 0U),
+				.flags = (item.moves ? SHADER_TYPES_DRAW_FLAG_MOVES : 0U) | (item.variant.topology == PrimitiveTopology::kTriangleList ? SHADER_TYPES_DRAW_FLAG_TRIANGLES : 0U),
 				.firstIndex = item.firstIndex,
 				.primitiveBits = primitiveBits};
 		}

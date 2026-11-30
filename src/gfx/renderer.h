@@ -75,7 +75,7 @@ struct FrameInputs
 	// whether the indirect lighting runs (see gfx/indirectlight.h): turned off, its volumes are dropped, and turned on
 	// again they are voxelized again
 	bool indirectLighting = false;
-	// whether its rays trace the model's BVHs (GI_TRACE_BVH, where it has them) or walk the voxels (GI_TRACE_VOXELS)
+	// whether its rays trace the model's BVHs (SHADER_TYPES_GI_TRACE_BVH, where it has them) or walk the voxels (SHADER_TYPES_GI_TRACE_VOXELS)
 	bool traceTriangles = true;
 	// its voxels along the scene's longest axis (see gi::MakeClipmap): a change makes the clipmap again
 	uint32_t giResolution = gi::kDefaultResolution;
@@ -114,18 +114,18 @@ struct FrameInputs
 	// traced.slang), where the model has what its rays trace (the device's ray queries' structures, or gfx's BVHs)
 	bool tracedReflections = true;
 	bool tracedRefractions = true;
-	// the glossy reflections' ray budget: a ray every n-th pixel each way, 1, 2 or 4 (TRACED_STRIDE_SHIFT)
+	// the glossy reflections' ray budget: a ray every n-th pixel each way, 1, 2 or 4 (SHADER_TYPES_TRACED_STRIDE_SHIFT)
 	uint32_t reflectionStride = 1;
-	// whether the fragments' sharp reflections are traced too (TRACED_FRAGMENT_REFLECTIONS)
+	// whether the fragments' sharp reflections are traced too (SHADER_TYPES_TRACED_FRAGMENT_REFLECTIONS)
 	bool fragmentReflections = true;
 	// how many transmissive surfaces a refraction's path, the visibility buffer's glossy reflection's and a caustic's photon
-	// go through at most (TRACED_GLASS_SURFACE_SHIFT), 1 to SHADER_TYPES_GLASS_SURFACE_MOST
+	// go through at most (SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT), 1 to SHADER_TYPES_GLASS_SURFACE_MOST
 	uint32_t glassSurfaceCount = SHADER_TYPES_CAUSTIC_SURFACE_COUNT;
-	// how many metals a reflection's path goes on off (TRACED_REFLECTION_METAL_BOUNCE_SHIFT), and a refraction's
-	// (TRACED_REFRACTION_METAL_BOUNCE_SHIFT), 0 to SHADER_TYPES_METAL_BOUNCE_MOST each
+	// how many metals a reflection's path goes on off (SHADER_TYPES_TRACED_REFLECTION_METAL_BOUNCE_SHIFT), and a refraction's
+	// (SHADER_TYPES_TRACED_REFRACTION_METAL_BOUNCE_SHIFT), 0 to SHADER_TYPES_METAL_BOUNCE_MOST each
 	uint32_t reflectionMetalBounceCount = 1;
 	uint32_t refractionMetalBounceCount = 0;
-	// whether transmission without a volume is a solid (TRACED_SOLID_TRANSMISSION, see Scene::Settings::solidTransmission)
+	// whether transmission without a volume is a solid (SHADER_TYPES_TRACED_SOLID_TRANSMISSION, see Scene::Settings::solidTransmission)
 	bool solidTransmission = false;
 	// whether the transmissive surfaces refract the lights' light into caustics (see ComputeCaustics), where the model has
 	// what its rays trace (the ray queries' structures, or the BVHs), else they tint it as it goes straight through
@@ -196,10 +196,10 @@ struct FrameStatistics
 	static constexpr std::array<const char*, 5> kListNames{"Main", "Main Transmissive", "Shadow", "Scatter", "Scatter Back"};
 	std::array<uint32_t, kListNames.size()> listDraws{};
 	std::array<uint64_t, kListNames.size()> listTriangles{};
-	// what the gpu's culling tested per group (CULL_STATISTIC_MAIN and _SHADOW): each list it culls by the views it is
+	// what the gpu's culling tested per group (SHADER_TYPES_CULL_STATISTIC_MAIN and _SHADOW): each list it culls by the views it is
 	// drawn in (the counts the gpu's decisions, Renderer::GetCullStatistics, are out of)
-	std::array<uint64_t, CULL_STATISTIC_GROUP_COUNT> testedDraws{};
-	std::array<uint64_t, CULL_STATISTIC_GROUP_COUNT> testedTriangles{};
+	std::array<uint64_t, SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT> testedDraws{};
+	std::array<uint64_t, SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT> testedTriangles{};
 	bool culling = false; // whether the views cull at all (View > Rendering Features > Culling)
 	bool gpuCulling = false; // else the cpu culls by the frustum, and the gpu's statistics stay as they were
 	bool occlusion = false; // the main views' occlusion culling ran this frame (see Renderer::GetOcclusionModeName)
@@ -279,9 +279,9 @@ public:
 	// the lights and shadow views of the last frame recorded with FrameInputs::captureLights, for debugging. any thread.
 	[[nodiscard]] LightCapture GetLightCapture() const;
 
-	// what the occlusion culling decided in the last frame the gpu finished (CULL_STATISTIC_*), and the occlusion mode's
+	// what the occlusion culling decided in the last frame the gpu finished (SHADER_TYPES_CULL_STATISTIC_*), and the occlusion mode's
 	// name. any thread.
-	[[nodiscard]] std::array<uint32_t, CULL_STATISTIC_COUNT * CULL_STATISTIC_GROUP_COUNT> GetCullStatistics() const;
+	[[nodiscard]] std::array<uint32_t, SHADER_TYPES_CULL_STATISTIC_COUNT * SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT> GetCullStatistics() const;
 	[[nodiscard]] std::string_view GetOcclusionModeName() const noexcept;
 	// what the cpu planned for the last frame recorded. any thread.
 	[[nodiscard]] FrameStatistics GetFrameStatistics() const;
@@ -335,7 +335,7 @@ private:
 	// plans the gpu's culling of the frame's draw lists (see CullCandidate), and writes it
 	void InternalPlanCulling(Pipeline& pipeline, const FrameInputs& frame);
 	// where the gpu's culling put a list's draws for a view (of the views of its pass: the main views, or the shadow
-	// views), if it culled them: the first draws (or all), or the late ones (see CULL_JOB_LATE)
+	// views), if it culled them: the first draws (or all), or the late ones (see SHADER_TYPES_CULL_JOB_LATE)
 	[[nodiscard]] std::optional<CulledDraws> InternalCulledDraws(ListId list, uint32_t view, bool late = false) const;
 	// whether the gpu culls a list this frame (else the cpu does, by the frustum)
 	[[nodiscard]] bool InternalCullsOnGpu(ListId list, const FrameInputs& frame) const noexcept;
@@ -526,7 +526,7 @@ private:
 	FrameGraph::PassId myTransmissivePhase;
 	// the rough glass's light (SHADER_TYPES_GLASS_LIGHT_TEXTURE: the transmissive phase's second color attachment) and
 	// its history, kept from frame to frame (the Glass History pass's copy of it); whether the history holds the last
-	// frame's (the passes ran), and what that frame was drawn with (see TRACED_GLASS_STILL)
+	// frame's (the passes ran), and what that frame was drawn with (see SHADER_TYPES_TRACED_GLASS_STILL)
 	FrameGraph::ImageId myGlassLight;
 	FrameGraph::ImageId myGlassHistory;
 	FrameGraph::PassId myGlassHistoryPass;
@@ -648,8 +648,8 @@ private:
 	// the last frame's kept, and with SPEEDO_GPU_TIMINGS=1 summed for the destructor's averages
 	std::vector<Buffer> myCullStatisticsBuffers;
 	FrameGraph::BufferId myCullStatisticsId;
-	core::ConcurrentAccess<std::array<uint32_t, CULL_STATISTIC_COUNT * CULL_STATISTIC_GROUP_COUNT>> myCullStatistics;
-	std::array<uint64_t, CULL_STATISTIC_COUNT * CULL_STATISTIC_GROUP_COUNT> myCullStatisticSums{};
+	core::ConcurrentAccess<std::array<uint32_t, SHADER_TYPES_CULL_STATISTIC_COUNT * SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT>> myCullStatistics;
+	std::array<uint64_t, SHADER_TYPES_CULL_STATISTIC_COUNT * SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT> myCullStatisticSums{};
 	uint64_t myCullStatisticFrameCount = 0;
 	FrameStatistics myFrameStatisticsThisFrame; // filled in while recording, then published
 	core::ConcurrentAccess<FrameStatistics> myFrameStatistics;
@@ -750,7 +750,7 @@ private:
 	};
 	std::vector<GiClipClock> myGiClipClocks;
 	// which clips each frame index's frame updated (a bit each), and what each counted the last time it was (its probes
-	// traced and its cache's blocks wanting a page, see GI_STATISTIC_CLIP_FIRST): the ray budget and the cache's pool go
+	// traced and its cache's blocks wanting a page, see SHADER_TYPES_GI_STATISTIC_CLIP_FIRST): the ray budget and the cache's pool go
 	// by every clip's
 	std::array<uint32_t, SHADER_TYPES_FRAME_COUNT> myGiClipsUpdated{};
 	std::array<uint32_t, SHADER_TYPES_GI_CLIP_COUNT> myGiClipProbeCounts{};
@@ -776,7 +776,7 @@ private:
 	bool myGiDump = false; // SPEEDO_GI_DUMP: a probe per clip dumped at exit
 	glm::vec3 myGiDumpPoint{0.0F};
 	std::optional<glm::ivec2> myGiDumpPixel; // SPEEDO_GI_DUMP=pixel:<x>,<y>: the point is what is under the pixel
-	std::array<float, SHADER_TYPES_GI_CLIP_COUNT * GI_DUMP_FLOAT_COUNT> myGiDumpValues{};
+	std::array<float, SHADER_TYPES_GI_CLIP_COUNT * SHADER_TYPES_GI_DUMP_FLOAT_COUNT> myGiDumpValues{};
 	bool myGiReset = true;
 	bool myGiRestart = false; // the next frame as if the scene had changed (RestartSequences)
 	// whether the indirect lighting's buffers are new this frame, and so cleared before anything reads them (see the GI
@@ -843,7 +843,7 @@ private:
 	// (SPEEDO_GI_CACHE_FILTER_PASSES, SPEEDO_GI_CACHE_SIGMA: see GiData::cacheFilterPassCount)
 	// its storage (see GiCachePopPage), only while it is on: the pages (gGiCache), the filter's records (gGiCacheRecords),
 	// the blocks' page and record tables (gGiCacheBlocks) and the free pages (gGiCacheFree); the pages and records they
-	// hold (0: none made), grown to what the resolve counted (GI_STATISTIC_CACHE_*, a frame or two behind), and the
+	// hold (0: none made), grown to what the resolve counted (SHADER_TYPES_GI_STATISTIC_CACHE_*, a frame or two behind), and the
 	// blocks of the clipmap they were made for
 	Buffer myGiCacheBuffer;
 	FrameGraph::BufferId myGiCache;
@@ -856,8 +856,8 @@ private:
 	uint32_t myGiCachePageCapacity = 0;
 	uint32_t myGiCacheRecordCapacity = 0;
 	uint32_t myGiCacheBlockCount = 0;
-	uint32_t myGiCacheBlocksCounted = 0; // the resolve's GI_STATISTIC_CACHE_BLOCKS
-	uint32_t myGiCacheActiveBlocksCounted = 0; // and GI_STATISTIC_CACHE_ACTIVE_BLOCKS
+	uint32_t myGiCacheBlocksCounted = 0; // the resolve's SHADER_TYPES_GI_STATISTIC_CACHE_BLOCKS
+	uint32_t myGiCacheActiveBlocksCounted = 0; // and SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS
 	// this frame: whether the storage is made anew (GiData::cacheInit), the threads the prepare runs, and the pages and
 	// free list the pool grew from (copied by the GI Cache Grow pass, then retired: GiData::cacheGrowFirst their count)
 	bool myGiCacheInit = false;
@@ -869,7 +869,7 @@ private:
 	// the world cache (docs/world-cache-plan.md; GiData::worldOn): on (SPEEDO_GI_WORLD=1), its storage (gGiWorld, only while
 	// it is on), its cells (SPEEDO_GI_WORLD_CELLS, a power of two), the frame's slots of sums and its levels
 	// (SPEEDO_GI_WORLD_LEVELS); whether it is made anew this frame (all of it zeroed: GI World Clear), its frame count
-	// (the cells' stamps), and over the frames timed, what it counted (GI_WORLD_COUNTER_*): summed, and the most slots a
+	// (the cells' stamps), and over the frames timed, what it counted (SHADER_TYPES_GI_WORLD_COUNTER_*): summed, and the most slots a
 	// frame took
 	bool myGiWorldOn = false;
 	Buffer myGiWorldBuffer;
@@ -885,13 +885,13 @@ private:
 	uint32_t myGiWorldStrideHoldFrameCount = 0;
 	FrameGraph::PassId myGiWorldClearPass;
 	FrameGraph::PassId myGiWorldFoldPass;
-	std::array<uint64_t, GI_WORLD_COUNTER_COUNT> myGiWorldCounterSums{};
+	std::array<uint64_t, SHADER_TYPES_GI_WORLD_COUNTER_COUNT> myGiWorldCounterSums{};
 	uint32_t myGiWorldMostSlots = 0;
 	uint32_t myGiWorldFrameCount = 0;
-	// the table's occupancy, the last GI_WORLD_OCCUPANCY_SWEEP_COUNT frames' parts of it (their sum a sweep of the whole),
+	// the table's occupancy, the last SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT frames' parts of it (their sum a sweep of the whole),
 	// and the most live cells a sweep counted
-	std::array<uint32_t, GI_WORLD_OCCUPANCY_SWEEP_COUNT> myGiWorldHeld{};
-	std::array<uint32_t, GI_WORLD_OCCUPANCY_SWEEP_COUNT> myGiWorldLive{};
+	std::array<uint32_t, SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT> myGiWorldHeld{};
+	std::array<uint32_t, SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT> myGiWorldLive{};
 	uint32_t myGiWorldSweepFrameCount = 0;
 	uint32_t myGiWorldMostLive = 0;
 	uint32_t myGiCacheRayCount = 1;
@@ -920,7 +920,7 @@ private:
 	uint32_t myGiProbes = 1; // SPEEDO_GI_PROBES: see GiData::probes
 	uint32_t myGiProbeAirInterval = 8; // SPEEDO_GI_PROBE_AIR_INTERVAL: its upper bits, while the lights are still
 	bool myGiSurfaceCacheOn = false; // this frame (FrameInputs::giSurfaceCache), for the GI pass's filter
-	bool myGiTraceBvh = false; // this frame: the rays trace the BVHs (GI_TRACE_BVH, see ComputeGiResolveTraced)
+	bool myGiTraceBvh = false; // this frame: the rays trace the BVHs (SHADER_TYPES_GI_TRACE_BVH, see ComputeGiResolveTraced)
 	// the near field (see GiData::nearReach): its rays' reach in voxels (SPEEDO_GI_NEAR_REACH), the power of the share that
 	// met no contact the volume's lookup is weighed by (SPEEDO_GI_NEAR_POWER), what the shading shows of it
 	// (SPEEDO_GI_NEAR_SHOW), whether it runs this frame (FrameInputs::giNearField, where the rays trace the BVHs), and its
@@ -987,7 +987,7 @@ private:
 	uint32_t myGiNearFrame = 0;
 	// the traced glossy reflections (see traced.slang, ComputeReflectionTemporal): the visibility buffer's shading's rays'
 	// samples and the specular's weight of them (transients), filtered along rows and columns, and over frames: the
-	// history and its pixels' surfaces, two of each (by the frame's parity, see TRACED_FRAME_SHIFT); whether last frame's
+	// history and its pixels' surfaces, two of each (by the frame's parity, see SHADER_TYPES_TRACED_FRAME_SHIFT); whether last frame's
 	// holds anything (the passes ran, at this size), and the frames they have run
 	FrameGraph::ImageId myReflectionRaw;
 	FrameGraph::ImageId myReflectionWeight;
@@ -1114,7 +1114,7 @@ private:
 	bool myEmittersOn = false;
 	bool myEmitterHistoryValid = false;
 	uint32_t myEmitterFrame = 0;
-	uint32_t myEmitterReferenceFrameCount = 0; // the frames the reference (DEBUG_VIEW_EMITTERS_REFERENCE) has accumulated
+	uint32_t myEmitterReferenceFrameCount = 0; // the frames the reference (SHADER_TYPES_DEBUG_VIEW_EMITTERS_REFERENCE) has accumulated
 	// whether the static voxels' kept light (see ComputeGiLightStatic) has the emitters' in it: it is made again when
 	// that changes
 	bool myGiEmittersLit = false;

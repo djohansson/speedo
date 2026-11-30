@@ -191,11 +191,11 @@ public:
 		// SharpenLens; View > Cameras... > Grain, SPEEDO_GRAIN=0 without), each with a real lens, which Copy Scene writes
 		std::atomic<bool> motionBlur = true;
 		std::atomic<bool> grain = true;
-		// the tonemapper (TONEMAPPER_*)
-		std::atomic<uint32_t> tonemapper = TONEMAPPER_PBR_NEUTRAL;
-		// what the views show (DEBUG_VIEW_*: the light, or a debug view of the surfaces or the lighting; View > Debug
+		// the tonemapper (SHADER_TYPES_TONEMAPPER_*)
+		std::atomic<uint32_t> tonemapper = SHADER_TYPES_TONEMAPPER_PBR_NEUTRAL;
+		// what the views show (SHADER_TYPES_DEBUG_VIEW_*: the light, or a debug view of the surfaces or the lighting; View > Debug
 		// View, SPEEDO_DEBUG_VIEW)
-		std::atomic<uint32_t> debugView = DEBUG_VIEW_NONE;
+		std::atomic<uint32_t> debugView = SHADER_TYPES_DEBUG_VIEW_NONE;
 		// whether the indirect lighting runs (see FrameInputs::indirectLighting; View > Rendering Features > Global Illumination... > Indirect Lighting; on by default
 		// since 2026-10-22, SPEEDO_GI=0 to start without it)
 		std::atomic<bool> indirectLighting = true;

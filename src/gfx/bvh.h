@@ -29,10 +29,10 @@ struct ModelDesc;
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::bvh
 {
 
-// a CWBVH as the shaders read it (gBvhNodes, gBvhTriangles): nodes of 5 float4 (BVH_NODE_FLOAT4_COUNT), and
-// triangles of 4 (BVH_TRIANGLE_FLOAT4_COUNT): Baldwin and Weber's transform to the triangle's space (3 rows), then x the
+// a CWBVH as the shaders read it (gBvhNodes, gBvhTriangles): nodes of 5 float4 (SHADER_TYPES_BVH_NODE_FLOAT4_COUNT), and
+// triangles of 4 (SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT): Baldwin and Weber's transform to the triangle's space (3 rows), then x the
 // sign of the normal's largest component (which the transform divides by, so its rows lose which way the triangle
-// faces), y its BVH_TRIANGLE_FLAG_* bits (and material), z its first index and w its index among the triangles built,
+// faces), y its SHADER_TYPES_BVH_TRIANGLE_FLAG_* bits (and material), z its first index and w its index among the triangles built,
 // as float bits. empty if there were
 // no triangles
 struct Data
@@ -42,8 +42,8 @@ struct Data
 	uint32_t triangleCount = 0;
 };
 
-// a triangle to build over: its corners (world space), its BVH_TRIANGLE_FLAG_* bits (and material, see
-// BVH_TRIANGLE_MATERIAL_SHIFT) and its first index in the model's index buffer
+// a triangle to build over: its corners (world space), its SHADER_TYPES_BVH_TRIANGLE_FLAG_* bits (and material, see
+// SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT) and its first index in the model's index buffer
 struct Triangle
 {
 	std::array<glm::vec3, 3> corners{};
@@ -55,7 +55,7 @@ struct Triangle
 
 // what of a model the BVH holds: its triangle lists' triangles that don't move and aren't blended, at each of their
 // instances: what the voxels hold of its static draws (see ComputeGiVoxelize), and its transmissive surfaces, flagged as
-// glass (BVH_TRIANGLE_FLAG_GLASS), which the rays through glass alone meet (see BvhTraceInstances in bvhtrace.slang:
+// glass (SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS), which the rays through glass alone meet (see BvhTraceInstances in bvhtrace.slang:
 // where the device's ray queries trace instead, the glass is a structure of its own); not those of untraced, a
 // material drawn alone (the ground plane's horizon, see ModelGround: triangles a million times the model's size, which
 // made every ray of KosmicKrisp's structures ten times as dear)
@@ -74,7 +74,7 @@ struct Triangle
 // opaque: the shaders test them); and per geometry what the shaders read of a hit (HARDWARE_RAY_QUERY_GEOMETRY_*)
 struct RayQueryGeometry
 {
-	uint32_t flags = 0; // BVH_TRIANGLE_FLAG_* and the material
+	uint32_t flags = 0; // SHADER_TYPES_BVH_TRIANGLE_FLAG_* and the material
 	uint32_t firstIndex = 0;
 	uint32_t triangleCount = 0;
 	uint32_t instance = 0; // what doesn't move: its instance; what moves: its first corner in a frame's corners
@@ -85,11 +85,11 @@ struct RayQueryGeometry
 [[nodiscard]] std::vector<RayQueryGeometry> RayQueryGeometries(const ModelDesc& desc, std::optional<size_t> untraced = std::nullopt);
 // and of its transmissive surfaces that don't move (not blended), which the caustics' photons, the traced refractions and
 // reflections go through (see GlassPath): a structure of their own, which the other rays don't query
-// (BVH_TRACE_MASK_GLASS)
+// (SHADER_TYPES_BVH_TRACE_MASK_GLASS)
 [[nodiscard]] std::vector<RayQueryGeometry> RayQueryGlassGeometries(const ModelDesc& desc);
 
-// the same in the moving BVH's layout (tinybvh's BVH_GPU, see Moving; BVH2_NODE_FLOAT4_COUNT and
-// BVH2_TRIANGLE_FLOAT4_COUNT), for assettest's check of its traversal (BvhTraverse2)
+// the same in the moving BVH's layout (tinybvh's BVH_GPU, see Moving; SHADER_TYPES_BVH2_NODE_FLOAT4_COUNT and
+// SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT), for assettest's check of its traversal (BvhTraverse2)
 [[nodiscard]] Data BuildBinary(std::span<const Triangle> triangles, core::TaskExecutor& executor);
 
 // a BVH of what of a model moves (skinned, morphed, or following animated nodes: ModelSubmesh::moves), which the static
@@ -99,7 +99,7 @@ struct RayQueryGeometry
 // where encoding a CWBVH again took BrainStem's 61000 triangles 3 ms a frame). one BVH rather than one per submesh: a ray
 // then traverses it once, where with a BVH each BrainStem's dozens of overlapping parts each took one. the shaders read
 // it from a frame's buffers (gBvhMovingNodes, gBvhMovingTriangles). with a tree it holds the transmissive surfaces that
-// move too (not blended), flagged as glass (BVH_TRIANGLE_FLAG_GLASS, as Triangles'). glass: of those alone instead, for
+// move too (not blended), flagged as glass (SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS, as Triangles'). glass: of those alone instead, for
 // the device's ray queries (no tree: their glass is a structure of its own), as RayQueryGlassGeometries' that don't move
 class Moving
 {

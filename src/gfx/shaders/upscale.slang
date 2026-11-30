@@ -108,13 +108,13 @@ int2 UpscaleTextureSize(uint slot)
 
 uint UpscaleParity()
 {
-	return (gPushConstants.upscale & UPSCALE_PARITY) != 0u ? 1u : 0u;
+	return (gPushConstants.upscale & SHADER_TYPES_UPSCALE_PARITY) != 0u ? 1u : 0u;
 }
 
 // whether the last frame's images hold a frame at this size (FSR's FrameIndex() != 0)
 bool UpscaleHasHistory()
 {
-	return (gPushConstants.upscale & UPSCALE_HISTORY) != 0u;
+	return (gPushConstants.upscale & SHADER_TYPES_UPSCALE_HISTORY) != 0u;
 }
 
 // FSR's Exposure(): the pixel's view's (1 for a debug view of values, shown as they are, see DebugViewIsData)
@@ -1296,8 +1296,8 @@ void ComputeSharpen(uint3 dispatchThreadId : SV_DispatchThreadID)
 		return;
 	// the frame: the lens's image of it (the Lens pass ran, see LensData), else reconstructed at the output's size (the
 	// parity's), or composited at it without temporal upscaling
-	bool lensed = (gPushConstants.lens & LENS_ACTIVE) != 0u;
-	bool upscaled = (gPushConstants.upscale & UPSCALE_SHARPEN) != 0u;
+	bool lensed = (gPushConstants.lens & SHADER_TYPES_LENS_ACTIVE) != 0u;
+	bool upscaled = (gPushConstants.upscale & SHADER_TYPES_UPSCALE_SHARPEN) != 0u;
 	Texture2D resolved = gTextures[lensed ? SHADER_TYPES_LENSED_TEXTURE : upscaled ? SHADER_TYPES_UPSCALE_COLOR_TEXTURE + UpscaleParity() : SHADER_TYPES_COMPOSITE_TEXTURE];
 	bool data = DebugViewIsData(gPushConstants.debugView);
 	int2 last = int2(size) - 1;
@@ -1315,10 +1315,10 @@ void ComputeSharpen(uint3 dispatchThreadId : SV_DispatchThreadID)
 	}
 	// the lens's glare over its image (see SharpenGlare), within the views (not over a letterbox)
 	lensed = lensed && inView;
-	// where the image is read: the pixel's own, or across its view where the view is mirrored (VIEW_FLAG_MIRRORED: a scene
+	// where the image is read: the pixel's own, or across its view where the view is mirrored (SHADER_TYPES_VIEW_FLAG_MIRRORED: a scene
 	// camera that is a reflection, which Blender and pbrt render mirrored)
 	int2 at = xy;
-	if (inView && (view.flags & VIEW_FLAG_MIRRORED) != 0u)
+	if (inView && (view.flags & SHADER_TYPES_VIEW_FLAG_MIRRORED) != 0u)
 	{
 		float2 renderSize = float2(UpscaleRenderSize());
 		float left = view.viewport.x / renderSize.x * float(size.x);

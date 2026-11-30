@@ -25,9 +25,9 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 namespace
 {
 
-constexpr size_t kWordCount = RAY_QUERY_WATCH_HEADER_COUNT + (static_cast<size_t>(RAY_QUERY_WATCH_SLOT_COUNT) * RAY_QUERY_WATCH_SLOT_WORD_COUNT);
+constexpr size_t kWordCount = SHADER_TYPES_RAY_QUERY_WATCH_HEADER_COUNT + (static_cast<size_t>(SHADER_TYPES_RAY_QUERY_WATCH_SLOT_COUNT) * SHADER_TYPES_RAY_QUERY_WATCH_SLOT_WORD_COUNT);
 
-// a slot's words (see RAY_QUERY_WATCH_SLOT_WORD_COUNT), as RayQueryWatchBegin writes them
+// a slot's words (see SHADER_TYPES_RAY_QUERY_WATCH_SLOT_WORD_COUNT), as RayQueryWatchBegin writes them
 constexpr size_t kSlotState = 0;
 constexpr size_t kSlotFrame = 1;
 constexpr size_t kSlotCandidates = 2;
@@ -36,7 +36,7 @@ constexpr size_t kSlotDirection = 6;
 constexpr size_t kSlotTmax = 9;
 constexpr size_t kSlotDispatch = 10;
 constexpr size_t kSlotStage = 11;
-static_assert(kSlotStage + 1 == RAY_QUERY_WATCH_SLOT_WORD_COUNT);
+static_assert(kSlotStage + 1 == SHADER_TYPES_RAY_QUERY_WATCH_SLOT_WORD_COUNT);
 constexpr uint32_t kLowByte = 0xFFU;
 constexpr uint32_t kByteBits = 8;
 constexpr uint32_t kAnyHitBit = 1U << kByteBits;
@@ -66,9 +66,9 @@ std::string_view StageName(uint32_t stage)
 {
 	switch (stage)
 	{
-	case RAY_QUERY_WATCH_STAGE_BEGUN: return "begun";
-	case RAY_QUERY_WATCH_STAGE_TRACED: return "traced";
-	case RAY_QUERY_WATCH_STAGE_CANDIDATES: return "candidates";
+	case SHADER_TYPES_RAY_QUERY_WATCH_STAGE_BEGUN: return "begun";
+	case SHADER_TYPES_RAY_QUERY_WATCH_STAGE_TRACED: return "traced";
+	case SHADER_TYPES_RAY_QUERY_WATCH_STAGE_CANDIDATES: return "candidates";
 	default: return "?";
 	}
 }
@@ -191,8 +191,8 @@ RayQueryWatch::~RayQueryWatch()
 	auto words = Snapshot(myMemory);
 	std::println(
 		"{}: {} begun, {} ended, at most {} candidates a query, {} unrecorded, {} replayed rays hit", mySection,
-		words[RAY_QUERY_WATCH_BEGUN], words[RAY_QUERY_WATCH_ENDED], words[RAY_QUERY_WATCH_MAX_CANDIDATES],
-		words[RAY_QUERY_WATCH_UNRECORDED], words[RAY_QUERY_WATCH_REPLAY_HITS]);
+		words[SHADER_TYPES_RAY_QUERY_WATCH_BEGUN], words[SHADER_TYPES_RAY_QUERY_WATCH_ENDED], words[SHADER_TYPES_RAY_QUERY_WATCH_MAX_CANDIDATES],
+		words[SHADER_TYPES_RAY_QUERY_WATCH_UNRECORDED], words[SHADER_TYPES_RAY_QUERY_WATCH_REPLAY_HITS]);
 	myBuffer.Unmap();
 }
 
@@ -202,12 +202,12 @@ std::string RayQueryWatchJson(std::span<const std::byte> memory)
 	const auto* words = snapshot.data();
 	auto json = std::format(
 		"{{\n    \"begun\": {}, \"ended\": {}, \"maxCandidates\": {}, \"unrecorded\": {},\n    \"inFlight\": [",
-		words[RAY_QUERY_WATCH_BEGUN], words[RAY_QUERY_WATCH_ENDED], words[RAY_QUERY_WATCH_MAX_CANDIDATES],
-		words[RAY_QUERY_WATCH_UNRECORDED]);
+		words[SHADER_TYPES_RAY_QUERY_WATCH_BEGUN], words[SHADER_TYPES_RAY_QUERY_WATCH_ENDED], words[SHADER_TYPES_RAY_QUERY_WATCH_MAX_CANDIDATES],
+		words[SHADER_TYPES_RAY_QUERY_WATCH_UNRECORDED]);
 	bool first = true;
-	for (uint32_t slotIt = 0; slotIt < RAY_QUERY_WATCH_SLOT_COUNT; slotIt++)
+	for (uint32_t slotIt = 0; slotIt < SHADER_TYPES_RAY_QUERY_WATCH_SLOT_COUNT; slotIt++)
 	{
-		const auto* slot = words + RAY_QUERY_WATCH_HEADER_COUNT + (static_cast<size_t>(slotIt) * RAY_QUERY_WATCH_SLOT_WORD_COUNT);
+		const auto* slot = words + SHADER_TYPES_RAY_QUERY_WATCH_HEADER_COUNT + (static_cast<size_t>(slotIt) * SHADER_TYPES_RAY_QUERY_WATCH_SLOT_WORD_COUNT);
 		uint32_t state = slot[kSlotState];
 		if (state == 0)
 			continue;

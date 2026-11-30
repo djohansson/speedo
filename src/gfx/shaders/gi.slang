@@ -430,18 +430,18 @@ float4 GiMarch(GiData gi, float3 origin, float3 direction, float end, bool skipE
 			// walk, one with side effects, so its early depth test was off and Sponza's Main took 10 ms rather than 4)
 			if (skipEmptyBlocks && ++steps > 4096u)
 			{
-				InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_RAYS], 1u);
+				InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_RAYS], 1u);
 				for (uint axisIt = 0; axisIt < 3; axisIt++)
 				{
-					gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_ORIGIN + axisIt] = asuint(origin[axisIt]);
-					gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_DIRECTION + axisIt] = asuint(direction[axisIt]);
-					gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_STATE + 4 + axisIt] = asuint(float(voxel[axisIt]));
+					gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_ORIGIN + axisIt] = asuint(origin[axisIt]);
+					gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_DIRECTION + axisIt] = asuint(direction[axisIt]);
+					gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 4 + axisIt] = asuint(float(voxel[axisIt]));
 				}
-				gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_STATE] = asuint(float(clipIt));
-				gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_STATE + 1] = asuint(t);
-				gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_STATE + 2] = asuint(endHere);
-				gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_STATE + 3] = asuint(boxExit);
-				gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_STATE + 7] = asuint(travelled);
+				gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_STATE] = asuint(float(clipIt));
+				gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 1] = asuint(t);
+				gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 2] = asuint(endHere);
+				gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 3] = asuint(boxExit);
+				gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 7] = asuint(travelled);
 				return float4(0.0, 0.0, 0.0, 0.0);
 			}
 			if (!GiInside(voxel, size) || t > boxExit)
@@ -686,35 +686,35 @@ float4 GiOccluderHitDebug(GiData gi, float3 origin, float3 direction, float dist
 // what moves another, placed each frame (gBvhMovingNodes[frame], see gfx::bvh::Moving)
 bool GiTracesBvh(GiData gi)
 {
-	return gi.trace == GI_TRACE_BVH;
+	return gi.trace == SHADER_TYPES_GI_TRACE_BVH;
 }
 
 // the BVH's alpha masked triangles cut out as the main pass's alpha test does (FragmentShadow): the base color's alpha or
-// the mask's red below the material's cutoff, at the hit's texcoords (BVH_ALPHA_LEVEL), so that light passes through
-// foliage's gaps (the voxels hold such a triangle whole). and the BVHs' glass passed (BVH_TRIANGLE_FLAG_GLASS: the
+// the mask's red below the material's cutoff, at the hit's texcoords (SHADER_TYPES_BVH_ALPHA_LEVEL), so that light passes through
+// foliage's gaps (the voxels hold such a triangle whole). and the BVHs' glass passed (SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS: the
 // transmissive surfaces are in them for the rays through glass, see BvhMasked; these rays never stopped at them)
 struct GiAlphaMask : IBvhFilter
 {
 	bool Accept(uint flags, uint firstIndex, float2 barycentrics)
 	{
-		if ((flags & BVH_TRIANGLE_FLAG_GLASS) != 0u)
+		if ((flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS) != 0u)
 			return false;
-		if ((flags & BVH_TRIANGLE_FLAG_ALPHA_MASKED) == 0u)
+		if ((flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED) == 0u)
 			return true;
-		MaterialData material = gMaterialData[flags >> BVH_TRIANGLE_MATERIAL_SHIFT];
+		MaterialData material = gMaterialData[flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT];
 		float4 texCoord01 = gVertexBuffer[gIndexBuffer[firstIndex]].texCoord01 * (1.0 - barycentrics.x - barycentrics.y) +
 							gVertexBuffer[gIndexBuffer[firstIndex + 1]].texCoord01 * barycentrics.x +
 							gVertexBuffer[gIndexBuffer[firstIndex + 2]].texCoord01 * barycentrics.y;
-		if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u)
 		{
 			TextureView view = gTextureViews[material.baseColorView];
-			if (SampleViewLevel(view, ViewTexCoord(view, texCoord01), BVH_ALPHA_LEVEL).a < material.alphaCutoff)
+			if (SampleViewLevel(view, ViewTexCoord(view, texCoord01), SHADER_TYPES_BVH_ALPHA_LEVEL).a < material.alphaCutoff)
 				return false;
 		}
-		if ((material.flags & MATERIAL_FLAG_ALPHA_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_ALPHA_TEXTURE) != 0u)
 		{
 			TextureView view = gTextureViews[material.alphaView];
-			if (SampleViewLevel(view, ViewTexCoord(view, texCoord01), BVH_ALPHA_LEVEL).r < material.alphaCutoff)
+			if (SampleViewLevel(view, ViewTexCoord(view, texCoord01), SHADER_TYPES_BVH_ALPHA_LEVEL).r < material.alphaCutoff)
 				return false;
 		}
 		return true;
@@ -724,7 +724,7 @@ struct GiAlphaMask : IBvhFilter
 // what a ray from origin meets of the model's triangles before tmax (the nearest, or with anyHit any): the static BVH's,
 // then with moving the moving BVH's, nearer than what it met. capped if either traversal hit its step cap, which with
 // count (compute only: a write in the main pass's fragment shader, which the surface reference traces from, turned its
-// early depth test off, see GiMarch) is counted (GI_STATISTIC_CAPPED_BVH_RAYS)
+// early depth test off, see GiMarch) is counted (SHADER_TYPES_GI_STATISTIC_CAPPED_BVH_RAYS)
 BvhHit GiTraceTriangles(GiData gi, float3 origin, float3 direction, float tmax, bool anyHit, bool moving, bool count)
 {
 #if HARDWARE_RAY_QUERY
@@ -741,7 +741,7 @@ BvhHit GiTraceTriangles(GiData gi, float3 origin, float3 direction, float tmax, 
 		hit.capped = capped;
 	}
 	if (count && hit.capped)
-		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CAPPED_BVH_RAYS], 1u);
+		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CAPPED_BVH_RAYS], 1u);
 	return hit;
 #endif
 }
@@ -897,7 +897,7 @@ bool GiHitVoxel<let kTests : int>(GiClipView clip, float3 coordinate, float3 nor
 	float3 nearness = abs(within);
 	// the hit a tenth of a voxel off the triangle on the ray's side, for the voxels' apexes to see (GiApexSees), where the cache's
 	// entries are anchored (GiCacheAnchored), whose apexes they are
-	bool anchored = gGi[gPushConstants.frameIndex][0].trace == GI_TRACE_BVH && gGi[gPushConstants.frameIndex][0].cacheRayCount != 0u;
+	bool anchored = gGi[gPushConstants.frameIndex][0].trace == SHADER_TYPES_GI_TRACE_BVH && gGi[gPushConstants.frameIndex][0].cacheRayCount != 0u;
 	float3 seenAt = clip.volumeOrigin.xyz + (coordinate + normal * 0.1) * clip.volumeOrigin.w;
 	// (a voxel back along the ray, or where it started if nearer: from far off, the plane of many a voxel's surface is
 	// between)
@@ -1069,16 +1069,16 @@ bool GiHitKnown(float3 radiance)
 // (the user's report, 2026-11-29)
 float3 GiDiffuseColor(MaterialData material, float3 color, float4 texCoord01)
 {
-	if ((material.flags & MATERIAL_FLAG_VOLUME_SCATTER) == 0u || (material.flags & MATERIAL_FLAG_DIFFUSE_TRANSMISSION) == 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER) == 0u || (material.flags & SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION) == 0u)
 		return color;
 	float share = material.diffuseTransmission.a;
-	if ((material.flags & MATERIAL_FLAG_DIFFUSE_TRANSMISSION_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION_TEXTURE) != 0u)
 	{
 		TextureView view = gTextureViews[material.diffuseTransmissionView];
 		share *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).r;
 	}
 	float3 multiscatter = material.multiscatterColor.rgb;
-	if ((material.flags & MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE) != 0u)
 	{
 		TextureView view = gTextureViews[material.multiscatterColorView];
 		multiscatter *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).rgb;
@@ -1091,7 +1091,7 @@ float3 GiReflectance(MaterialData material, float3 color, float metallic)
 	float3 f0;
 	float3 f90;
 	float3 diffuse;
-	if ((material.flags & MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
 	{
 		f0 = material.specularColor.rgb;
 		f90 = 1.0;
@@ -1116,7 +1116,7 @@ float3 GiReflectance(MaterialData material, float3 color, float metallic)
 // (no voxel, gap and close hits: GiNearTrace) reflected as white surfaces
 float3 GiHitAlbedo(BvhHit hit)
 {
-	MaterialData material = gMaterialData[hit.flags >> BVH_TRIANGLE_MATERIAL_SHIFT];
+	MaterialData material = gMaterialData[hit.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT];
 	float2 weights = hit.barycentrics;
 	VertexP3fN3fTa4fT014fC4f corners[3] = {
 		gVertexBuffer[gIndexBuffer[hit.firstIndex]],
@@ -1127,14 +1127,14 @@ float3 GiHitAlbedo(BvhHit hit)
 				   material.color.rgb;
 	float metallic = material.metallic;
 	float4 texCoord01 = corners[0].texCoord01 * (1.0 - weights.x - weights.y) + corners[1].texCoord01 * weights.x + corners[2].texCoord01 * weights.y;
-	if ((material.flags & (MATERIAL_FLAG_TEXTURE | MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE)) != 0u)
+	if ((material.flags & (SHADER_TYPES_MATERIAL_FLAG_TEXTURE | SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE)) != 0u)
 	{
-		if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u)
 		{
 			TextureView view = gTextureViews[material.baseColorView];
 			color *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).rgb;
 		}
-		if ((material.flags & MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 		{
 			TextureView view = gTextureViews[material.metallicRoughnessView];
 			metallic *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).g;
@@ -1165,16 +1165,16 @@ float3 GiHitEmission(BvhHit hit)
 {
 	if (EmittersLight())
 		return 0.0;
-	MaterialData material = gMaterialData[hit.flags >> BVH_TRIANGLE_MATERIAL_SHIFT];
+	MaterialData material = gMaterialData[hit.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT];
 	float3 emission = material.emissive.rgb;
-	if (any(emission > 0.0) && (material.flags & MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
+	if (any(emission > 0.0) && (material.flags & SHADER_TYPES_MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
 	{
 		float2 weights = hit.barycentrics;
 		float4 texCoord01 = gVertexBuffer[gIndexBuffer[hit.firstIndex]].texCoord01 * (1.0 - weights.x - weights.y) +
 							gVertexBuffer[gIndexBuffer[hit.firstIndex + 1]].texCoord01 * weights.x +
 							gVertexBuffer[gIndexBuffer[hit.firstIndex + 2]].texCoord01 * weights.y;
 		TextureView view = gTextureViews[material.emissiveView];
-		emission *= EmissiveTexel(SampleViewLevel(view, ViewTexCoord(view, texCoord01), BVH_ALPHA_LEVEL).rgb);
+		emission *= EmissiveTexel(SampleViewLevel(view, ViewTexCoord(view, texCoord01), SHADER_TYPES_BVH_ALPHA_LEVEL).rgb);
 	}
 	return emission;
 }
@@ -1224,7 +1224,7 @@ float3 GiHitIrradiance(GiData gi, float3 position, float3 normal, float random, 
 		float3 toLight;
 		float distance = 1.0e30;
 		float attenuation = 1.0;
-		if (light.type == LIGHT_TYPE_DIRECTIONAL)
+		if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 			toLight = -light.direction.xyz;
 		else
 		{
@@ -1239,7 +1239,7 @@ float3 GiHitIrradiance(GiData gi, float3 position, float3 normal, float random, 
 				float window = saturate(1.0 - ratio * ratio * ratio * ratio);
 				attenuation *= window * window;
 			}
-			if (light.type == LIGHT_TYPE_SPOT)
+			if (light.type == SHADER_TYPES_LIGHT_TYPE_SPOT)
 			{
 				float cone = saturate(dot(light.direction.xyz, -toLight) * light.spotScale + light.spotOffset);
 				attenuation *= cone * cone;
@@ -1337,7 +1337,7 @@ float3 GiHitLitAt<let kTests : int>(
 	float3 voxelEmission = float3(GiUnpackHalf2(voxel.emissionRG), GiUnpackHalf2(voxel.emissionB).x);
 	float3 voxelAlbedo = GiUnpackRgba8(voxel.albedo).rgb;
 	float3 reflected = max(radiance.rgb - voxelEmission, 0.0);
-	bool back = !hit.frontFace && (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u;
+	bool back = !hit.frontFace && (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u;
 	GiVoxel kept = gGiStaticVoxels[index];
 	if (lit && !back && kept.albedo == voxel.albedo && kept.normal == voxel.normal)
 	{
@@ -1397,7 +1397,7 @@ bool GiTraceBvh<let kTests : int>(GiData walk, float3 origin, float3 direction, 
 	if (hit.t < emissionReach)
 		radiance = max(radiance - emission * (1.0 - (hit.t * hit.t) / (emissionReach * emissionReach)), 0.0);
 	result.radiance = float4(radiance, 0.0);
-	result.backface = !hit.frontFace && (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u;
+	result.backface = !hit.frontFace && (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u;
 	return true;
 }
 
@@ -1755,7 +1755,7 @@ void ComputeGiVoxelize(uint3 dispatchId: SV_DispatchThreadID)
 			VertexP3fN3fTa4fT014fC4f vertices[3] = {gVertexBuffer[indices[0]], gVertexBuffer[indices[1]], gVertexBuffer[indices[2]]};
 			float4 color = (vertices[0].color + vertices[1].color + vertices[2].color) / 3.0 * material.color;
 			float4 texCoord01 = (vertices[0].texCoord01 + vertices[1].texCoord01 + vertices[2].texCoord01) / 3.0;
-			if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u)
+			if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u)
 			{
 				TextureView view = gTextureViews[material.baseColorView];
 				color *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0);
@@ -1763,14 +1763,14 @@ void ComputeGiVoxelize(uint3 dispatchId: SV_DispatchThreadID)
 			// metallic is the factor times the texture's (its green, see image::Usage::kMetallicRoughness), as the shading
 			// has it: by the factor alone (1 by default, the texture saying where), Sponza's voxels were all black
 			float metallic = material.metallic;
-			if ((material.flags & MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+			if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 			{
 				TextureView view = gTextureViews[material.metallicRoughnessView];
 				metallic *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).g;
 			}
 			albedo = GiReflectance(material, GiDiffuseColor(material, color.rgb, texCoord01), metallic);
 			emission = material.emissive.rgb;
-			if ((material.flags & MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
+			if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
 			{
 				TextureView view = gTextureViews[material.emissiveView];
 				emission *= EmissiveTexel(SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).rgb);
@@ -1871,7 +1871,7 @@ float GiOpenAlong(GiData gi, float3 position, float3 normal)
 		BvhHit hit = GiTraceTriangles(gi, position + normal * from, normal, reach - from, false, false, false);
 		if (!BvhHitSomething(hit))
 			return reach;
-		bool twoSided = (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u;
+		bool twoSided = (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u;
 		if (twoSided && !hit.frontFace && from + hit.t <= 0.5 * gi.volumeOrigin.w && abs(dot(hit.normal, normal)) > 0.5)
 		{
 			from += hit.t + kGiFarSideMargin * gi.volumeOrigin.w;
@@ -1907,7 +1907,7 @@ bool GiLightPointApart(GiData gi, uint3 at, GiVoxel voxel, float open)
 	float push = GiLightPush(gi, open);
 	float3 position = gi.volumeOrigin.xyz + (float3(at) + 0.5) * gi.volumeOrigin.w + normal * push;
 	BvhHit hit = GiTraceTriangles(gi, position, -normal, push + 1.5 * gi.volumeOrigin.w, false, false, false);
-	return !(BvhHitSomething(hit) && (hit.frontFace || (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u));
+	return !(BvhHitSomething(hit) && (hit.frontFace || (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u));
 }
 
 // the emissive surfaces' light off a voxel where they are lights (see EmitterVoxelIrradiance): its albedo over pi times
@@ -2018,7 +2018,7 @@ float3 GiDirectRadiance(GiData gi, uint3 at, GiVoxel voxel, float4 albedo, bool 
 		float3 toLight;
 		float distance = 1.0e30;
 		float attenuation = 1.0;
-		if (light.type == LIGHT_TYPE_DIRECTIONAL)
+		if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 			toLight = -light.direction.xyz;
 		else
 		{
@@ -2033,7 +2033,7 @@ float3 GiDirectRadiance(GiData gi, uint3 at, GiVoxel voxel, float4 albedo, bool 
 				float window = saturate(1.0 - ratio * ratio * ratio * ratio);
 				attenuation *= window * window;
 			}
-			if (light.type == LIGHT_TYPE_SPOT)
+			if (light.type == SHADER_TYPES_LIGHT_TYPE_SPOT)
 			{
 				float cone = saturate(dot(light.direction.xyz, -toLight) * light.spotScale + light.spotOffset);
 				attenuation *= cone * cone;
@@ -2374,7 +2374,7 @@ bool GiMovingShadows(GiData gi, uint3 at, GiVoxel voxel)
 		LightData light = gLights[gGiLightIndices[frameIndex][lightIt]];
 		float3 toLight;
 		float distance = 1.0e30;
-		if (light.type == LIGHT_TYPE_DIRECTIONAL)
+		if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 			toLight = -light.direction.xyz;
 		else
 		{
@@ -2731,12 +2731,12 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 	// and how much its frames' light differs from what it holds, frame to frame (face 1's w: its noise)
 	float noise = shifted ? gGiIrradiance[(gi.probePreviousFirst + fromIndex) * SHADER_TYPES_GI_IRRADIANCE_COUNT + 1].w : 0.0;
 
-	// one more probe traced this frame (see GI_STATISTIC_ACTIVE_PROBES; one holding what it has too, as the budget's rays
+	// one more probe traced this frame (see SHADER_TYPES_GI_STATISTIC_ACTIVE_PROBES; one holding what it has too, as the budget's rays
 	// a probe are of the probes that trace in turn)
 	if (texelIndex == 0u)
 	{
-		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_ACTIVE_PROBES], 1u);
-		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CLIP_FIRST + GI_STATISTIC_CLIP_WORD_COUNT * gi.clip], 1u);
+		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_ACTIVE_PROBES], 1u);
+		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CLIP_FIRST + SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT * gi.clip], 1u);
 	}
 	// holding what it has this frame (see GiProbeFrozen): copied over from its place last frame, its light, place, depth
 	// and cycle as they were
@@ -3085,10 +3085,10 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 		float kept = shIt == 0u ? min(age + 1.0, 65535.0) : (shIt == 1u ? noise : (shIt == 2u ? offset.x : (shIt == 3u ? offset.y : (shIt == 4u ? offset.z : (shIt == 5u ? inside : 0.0)))));
 		gGiIrradiance[first + shIt] = float4(lerp(held[shIt], target[shIt], alpha), kept);
 	}
-	// the probe dumped for debugging (see GI_DUMP_FLOAT_COUNT)
+	// the probe dumped for debugging (see SHADER_TYPES_GI_DUMP_FLOAT_COUNT)
 	if (probeIndex == gi.dumpProbe)
 	{
-		uint dumpFirst = GI_STATISTIC_COUNT + gi.clip * GI_DUMP_FLOAT_COUNT;
+		uint dumpFirst = SHADER_TYPES_GI_STATISTIC_COUNT + gi.clip * SHADER_TYPES_GI_DUMP_FLOAT_COUNT;
 		float3 position = GiProbeLatticePosition(gi, probe) + offset;
 		// and the lattice point in voxels, and the occupancy of the column of 8 voxels through it (from 4 below, bit 0)
 		float3 latticeVoxels = GiVoxelCoordinate(gi, GiProbeLatticePosition(gi, probe), 0);
@@ -3142,13 +3142,13 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 			gGiStatistics[gPushConstants.frameIndex][dumpFirst + 16 + kTexelCount + 52 + stepIt * 3] = asuint(gGiVolumeImages[0][texel].x);
 			gGiStatistics[gPushConstants.frameIndex][dumpFirst + 16 + kTexelCount + 53 + stepIt * 3] = asuint(gGiVolumeImages[4][texel].w);
 		}
-		// and the 27 voxels around the point's (GI_DUMP_AROUND_FIRST): what wrote each, its normal, the volumes' light along
+		// and the 27 voxels around the point's (SHADER_TYPES_GI_DUMP_AROUND_FIRST): what wrote each, its normal, the volumes' light along
 		// each face (luminance, by its weight), the share of far sides and the weight: what a lookup there reads
 		for (uint aroundIt = 0; aroundIt < 27u; aroundIt++)
 		{
 			int3 at = int3(floor(GiVoxelCoordinate(gi, gi.dumpPoint.xyz, 0))) + int3(aroundIt % 3u, (aroundIt / 3u) % 3u, aroundIt / 9u) - 1;
-			float around[GI_DUMP_AROUND_FLOAT_COUNT];
-			for (uint valueIt = 0; valueIt < GI_DUMP_AROUND_FLOAT_COUNT; valueIt++)
+			float around[SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT];
+			for (uint valueIt = 0; valueIt < SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT; valueIt++)
 				around[valueIt] = 0.0;
 			if (GiInside(at, GiLevelSize(gi, 0)))
 			{
@@ -3175,8 +3175,8 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 				around[12] = dot(lit.rgb, kLuminance);
 				around[13] = lit.a;
 			}
-			for (uint valueIt = 0; valueIt < GI_DUMP_AROUND_FLOAT_COUNT; valueIt++)
-				gGiStatistics[gPushConstants.frameIndex][dumpFirst + GI_DUMP_AROUND_FIRST + aroundIt * GI_DUMP_AROUND_FLOAT_COUNT + valueIt] = asuint(around[valueIt]);
+			for (uint valueIt = 0; valueIt < SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT; valueIt++)
+				gGiStatistics[gPushConstants.frameIndex][dumpFirst + SHADER_TYPES_GI_DUMP_AROUND_FIRST + aroundIt * SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT + valueIt] = asuint(around[valueIt]);
 		}
 		// and after the depth map, the first 16 rays' directions' y and depths
 		for (uint rayIt = 0; rayIt < 16u && rayIt < gi.rayCount; rayIt++)
@@ -3223,7 +3223,7 @@ float3 GiVoxelDebug(GiData gi, float3 position, float3 normal, uint debug)
 
 // the finest clip that holds the point well inside (more than a probe spacing from its edges, where its probes are
 // clamped), blended into the next over the 8 voxels after that, so the clips meet without a seam
-// the surface reference (DEBUG_VIEW_GI_SURFACE_REFERENCE): the irradiance at the point itself over pi, 256 cosine weighted
+// the surface reference (SHADER_TYPES_DEBUG_VIEW_GI_SURFACE_REFERENCE): the irradiance at the point itself over pi, 256 cosine weighted
 // rays from it (off it two voxels along its normal, past the voxels of its back face in front of it) through the finest
 // clip's voxels that holds it and the coarser ones', the environment past them
 // the surface reference's ray origin in a clip: off the point two voxels along its normal, and out of the voxels of an
@@ -3253,7 +3253,7 @@ float3 GiReferenceOrigin(GiData gi, float3 position, float3 normal, float3 view)
 	return origin;
 }
 
-// the surface reference (DEBUG_VIEW_GI_SURFACE_REFERENCE): the irradiance at the point itself over pi, 256 cosine weighted
+// the surface reference (SHADER_TYPES_DEBUG_VIEW_GI_SURFACE_REFERENCE): the irradiance at the point itself over pi, 256 cosine weighted
 // rays from it (see GiReferenceOrigin) through the clips' voxels, the environment past them. the clips blended as the
 // shading blends them (GiSampleAt: each by its weight of what the finer ones leave): each ray is one clip's, the rays
 // shared out by the clips' weights, so a pixel costs the same however many clips hold it (tracing all of the rays in
@@ -3667,7 +3667,7 @@ uint GiCachePageAt(GiData gi, uint3 at, uint3 blocks)
 // the free pages (gGiCacheFree: their count, the records taken this frame, then the pages), pushed by the release and
 // by the pool's growth (ComputeGiCachePrepare) and popped by the resolve, never both in one dispatch: a pop that finds
 // none gives back what it took. a page + 1, 0 when none is free (the block keeps no cache this frame, and the pool grows
-// by what the resolve counted, GI_STATISTIC_CACHE_BLOCKS)
+// by what the resolve counted, SHADER_TYPES_GI_STATISTIC_CACHE_BLOCKS)
 uint GiCachePopPage()
 {
 	uint count;
@@ -3688,7 +3688,7 @@ void GiCachePushPage(uint page)
 }
 
 // the filter's records of a block a lookup read (see ComputeGiCacheFilter), this frame's only: a record + 1, 0 when the
-// GiData::cacheRecordCapacity are taken (the block isn't filtered, and the records grow by GI_STATISTIC_CACHE_ACTIVE_BLOCKS)
+// GiData::cacheRecordCapacity are taken (the block isn't filtered, and the records grow by SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS)
 uint GiCacheTakeRecord(GiData gi)
 {
 	uint taken;
@@ -3847,7 +3847,7 @@ bool GiCacheAnchor(GiData gi, float3 voxelCenter, float3 facing, float open, int
 	BvhHit found = GiTraceTriangles(gi, apex, toward, 2.5 * voxel, false, true, false);
 	if (!BvhHitSomething(found))
 		return false;
-	bool twoSided = (found.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u;
+	bool twoSided = (found.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u;
 	if (!found.frontFace && !twoSided)
 	{
 		inside = true;
@@ -3977,12 +3977,12 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 		uint hash = uint(world.x) * 73856093u ^ uint(world.y) * 19349663u ^ uint(world.z) * 83492791u;
 		rayCount = ((hash + gi.frameStamp) & 1u) == 0u ? rayCount : 0u;
 	}
-	// the dumped point's voxel's entry (SPEEDO_GI_DUMP, see GI_DUMP_CACHE_FIRST): its counts, its rays' origin and the clip
+	// the dumped point's voxel's entry (SPEEDO_GI_DUMP, see SHADER_TYPES_GI_DUMP_CACHE_FIRST): its counts, its rays' origin and the clip
 	// they walk, its voxel, the light it holds per face, and the frame's first 8 rays (direction, distance or -1 where it
 	// met nothing, light, whether it met a surface's back): what found the slot behind salle_de_bain's bench lit (see
 	// GiOpenAlong)
 	bool dumped = gi.dumpProbe != ~0u && all(int3(at) == int3(floor(GiVoxelCoordinate(gi, gi.dumpPoint.xyz, 0))));
-	uint dumpFirst = GI_STATISTIC_COUNT + gi.clip * GI_DUMP_FLOAT_COUNT + GI_DUMP_CACHE_FIRST;
+	uint dumpFirst = SHADER_TYPES_GI_STATISTIC_COUNT + gi.clip * SHADER_TYPES_GI_DUMP_FLOAT_COUNT + SHADER_TYPES_GI_DUMP_CACHE_FIRST;
 	bool emitterSampled = false;
 	// (where its rays start, a running mean of the last few: see gGiAhead's word, GiAheadPlane. a new entry's first ray's
 	// is the mean)
@@ -5109,15 +5109,15 @@ void GiResolve<let kDepthMaps : bool>(uint3 groupId, uint groupIndex)
 		gGiCacheBlocks[word + 1u] = read ? gi.frameStamp : cacheLastRead;
 		if (cachePage != 0u || (cacheWanted != 0u && (read || everywhere)))
 		{
-			InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CACHE_BLOCKS], 1u);
-			InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CLIP_FIRST + GI_STATISTIC_CLIP_WORD_COUNT * gi.clip + 1u], 1u);
+			InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CACHE_BLOCKS], 1u);
+			InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CLIP_FIRST + SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT * gi.clip + 1u], 1u);
 		}
 		// filtered this frame where it was read lately and has a record (see GiCacheTakeRecord)
 		uint record = 0u;
 		if (lately && cachePage != 0u)
 		{
 			record = GiCacheTakeRecord(gi);
-			InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CACHE_ACTIVE_BLOCKS], 1u);
+			InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS], 1u);
 		}
 		gGiCacheBlocks[gi.cacheRecordTableFirst + blockIndex] = record;
 		uint flagIndex = GiFlagIndex(gi, blockIndex);
@@ -5225,7 +5225,7 @@ void GiResolve<let kDepthMaps : bool>(uint3 groupId, uint groupIndex)
 	bool keep = probeMode != 0u && !probes && !cacheAlone;
 	// (a sixteenth of the voxels counted, for the summary: an atomic a voxel is the pass's time)
 	if (probes && (voxelIndex & 15u) == 0u)
-		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][GI_STATISTIC_CLIP_FIRST + GI_STATISTIC_CLIP_WORD_COUNT * gi.clip + 2u], 16u);
+		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CLIP_FIRST + SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT * gi.clip + 2u], 16u);
 	for (uint axisIt = 0; axisIt < 3 && (probes || !anchoredCache); axisIt++)
 	{
 		int3 step = int3(axisIt == 0u, axisIt == 1u, axisIt == 2u);
@@ -5355,7 +5355,7 @@ void GiResolve<let kDepthMaps : bool>(uint3 groupId, uint groupIndex)
 				// lit a streak along the ceiling's edge at the back
 				BvhHit hit = GiTraceTriangles(gi, probePosition, toPoint / max(pointDistance, 1e-6), max(pointDistance - 0.05 * gi.volumeOrigin.w, 0.0), false, false, true);
 				state = !BvhHitSomething(hit) && !hit.capped ? kGiVisible
-						: (!BvhHitSomething(hit) || hit.frontFace || (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u ? kGiHidden : kGiBehind);
+						: (!BvhHitSomething(hit) || hit.frontFace || (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u ? kGiHidden : kGiBehind);
 				visibilityBits |= state << (cornerIt * 2u);
 			}
 			else
@@ -5426,11 +5426,11 @@ void GiResolve<let kDepthMaps : bool>(uint3 groupId, uint groupIndex)
 				sh[shIt] += weight * gGiSharedIrradiance[slot * SHADER_TYPES_GI_IRRADIANCE_COUNT + shIt].rgb;
 		}
 		seen += weight;
-		// the resolve at the dumped point's voxel, per probe (see GI_DUMP_FLOAT_COUNT): its position, the facing weight,
+		// the resolve at the dumped point's voxel, per probe (see SHADER_TYPES_GI_DUMP_FLOAT_COUNT): its position, the facing weight,
 		// the visibility, the distance in spacings, the texel's mean and nearest, and the weight it ends with
 		if (gi.dumpProbe != ~0u && all(int3(at) == int3(floor(GiVoxelCoordinate(gi, gi.dumpPoint.xyz, 0)))))
 		{
-			uint dumpFirst = GI_STATISTIC_COUNT + gi.clip * GI_DUMP_FLOAT_COUNT + 16 + kTexelCount + 99 + cornerIt * 10;
+			uint dumpFirst = SHADER_TYPES_GI_STATISTIC_COUNT + gi.clip * SHADER_TYPES_GI_DUMP_FLOAT_COUNT + 16 + kTexelCount + 99 + cornerIt * 10;
 			float values[10] = {probePosition.x, probePosition.y, probePosition.z, facingWeight, visibility, d, moments.x, nearest, weight, gGiSharedIrradiance[slot * SHADER_TYPES_GI_IRRADIANCE_COUNT].r};
 			for (uint valueIt = 0; valueIt < 10; valueIt++)
 				gGiStatistics[gPushConstants.frameIndex][dumpFirst + valueIt] = asuint(values[valueIt]);
@@ -5875,7 +5875,7 @@ uint GiSidesMaskFacing(GiClipView clip, float3 position, float3 normal)
 	// 60 degrees of the normal as the test, veach-ajar's door kept one square by its handle, the handle's voxels left out
 	// that face the door's way within 84
 	uint frameIndex = gPushConstants.frameIndex;
-	bool facings = gGi[frameIndex][0].trace == GI_TRACE_BVH && gGi[frameIndex][0].cacheRayCount != 0u && dot(normal, normal) > 0.5;
+	bool facings = gGi[frameIndex][0].trace == SHADER_TYPES_GI_TRACE_BVH && gGi[frameIndex][0].cacheRayCount != 0u && dot(normal, normal) > 0.5;
 	if (!marked && !facings)
 		return GiSidesPlain(clip);
 	// (the 8 the lookup reads off the surface along its normal, GiSurfaceBias's, and no others: all 27 around the point's
@@ -6062,7 +6062,7 @@ void GiSidesClips(float3 position, float3 normal, out uint clips[2])
 }
 
 // whether the fragment being shaded has its lookups' sides (the main pass's opaque fragments, where the pass ran:
-// PREPASS_IMAGE_GI_SIDES), set by the fragment entry points
+// SHADER_TYPES_PREPASS_IMAGE_GI_SIDES), set by the fragment entry points
 static bool gFragmentGiSides = false;
 
 // which of the voxels around a surface's point may give it light, for its lookups (GiSampleAt, GiSidesHidden): the rule
@@ -6430,7 +6430,7 @@ bool GiMovingSurface(float3 position, float3 normal)
 float3 GiSurfaceBias(float3 normal, float3 view, bool moving)
 {
 	uint frameIndex = gPushConstants.frameIndex;
-	bool anchored = gGi[frameIndex][0].trace == GI_TRACE_BVH && gGi[frameIndex][0].cacheRayCount != 0u;
+	bool anchored = gGi[frameIndex][0].trace == SHADER_TYPES_GI_TRACE_BVH && gGi[frameIndex][0].cacheRayCount != 0u;
 	return anchored && !moving ? normal * 0.5 : normal * 0.75 + view * 1.5;
 }
 
@@ -6684,7 +6684,7 @@ bool GiTraceVoxels(float3 origin, float3 direction, out uint hitClip, out uint h
 	return false;
 }
 
-// the debug views of the voxel world (DEBUG_VIEW_GI_VOXEL_WORLD*): a ray of a pixel's, from the eye, and what the first
+// the debug views of the voxel world (SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD*): a ray of a pixel's, from the eye, and what the first
 // voxel it meets holds (its radiance as the rays read it; its albedo; its normal); the
 // environment where it meets none
 float3 GiVoxelWorldDebug(float3 eye, float3 direction, uint debugView)
@@ -6692,11 +6692,11 @@ float3 GiVoxelWorldDebug(float3 eye, float3 direction, uint debugView)
 	uint clip;
 	uint index;
 	if (!GiTraceVoxels(eye, direction, clip, index))
-		return debugView == DEBUG_VIEW_GI_VOXEL_WORLD ? EnvironmentRadiance(gEnvironment[0], direction, 0.0) : float3(0.05, 0.1, 0.2);
+		return debugView == SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD ? EnvironmentRadiance(gEnvironment[0], direction, 0.0) : float3(0.05, 0.1, 0.2);
 	GiVoxel voxel = gGiVoxels[index];
-	if (debugView == DEBUG_VIEW_GI_VOXEL_WORLD_ALBEDO)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD_ALBEDO)
 		return GiUnpackRgba8(voxel.albedo).rgb;
-	if (debugView == DEBUG_VIEW_GI_VOXEL_WORLD_NORMAL)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD_NORMAL)
 	{
 		float3 normal = GiVoxelNormal(voxel.normal);
 		// facing the eye or away from it (a voxel lit from behind what the eye sees): dimmed
@@ -6707,7 +6707,7 @@ float3 GiVoxelWorldDebug(float3 eye, float3 direction, uint debugView)
 	return GiUnpackRgba16(gGiRadiance[gi.voxelFirst + local]).rgb;
 }
 
-// the debug view of the probes' state (DEBUG_VIEW_GI_PROBE_STATE): of the 8 probes around the point of the finest clip
+// the debug view of the probes' state (SHADER_TYPES_DEBUG_VIEW_GI_PROBE_STATE): of the 8 probes around the point of the finest clip
 // that holds it, trilinear, the share marked inside something (red), the share whose depth map toward the point is empty
 // (green) and the share failing the visibility test for it (blue), the point out along the normal as the resolve's is.
 // where the rays trace the triangles the probes keep no depth maps (see ComputeGiProbeUpdate), and the resolve tests a
@@ -6748,7 +6748,7 @@ float3 GiProbeStateDebug(float3 position, float3 normal)
 				float pointDistance = length(toPoint);
 				BvhHit hit = GiTraceTriangles(gi, probePosition, toPoint / max(pointDistance, 1e-6), max(pointDistance - 0.05 * gi.volumeOrigin.w, 0.0), false, false, false);
 				uint state = !BvhHitSomething(hit) && !hit.capped ? kGiVisible
-							 : (!BvhHitSomething(hit) || hit.frontFace || (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u ? kGiHidden : kGiBehind);
+							 : (!BvhHitSomething(hit) || hit.frontFace || (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u ? kGiHidden : kGiBehind);
 				// (each of the probes not marked inside: one inside a wall is behind its back too, which drew the walls' feet
 				// yellow)
 				result += weight * float3(inside, inside == 0.0 && state == kGiBehind ? 1.0 : 0.0, inside == 0.0 && state == kGiHidden ? 1.0 : 0.0);
@@ -6788,7 +6788,7 @@ float3 GiProbeStateDebug(float3 position, float3 normal)
 	return -1.0;
 }
 
-// the debug view of the probes (DEBUG_VIEW_GI_PROBES): the 8 probes around the point of the finest clip that holds it,
+// the debug view of the probes (SHADER_TYPES_DEBUG_VIEW_GI_PROBES): the 8 probes around the point of the finest clip that holds it,
 // trilinear, each its irradiance along the normal as GiEvaluate has it (the cosine lobe over pi)
 float3 GiProbesDebug(float3 position, float3 normal)
 {

@@ -409,7 +409,7 @@ struct Staged
 			"{}: a BVH of {} triangles, {} nodes ({:.1f} MB), built in {:.0f} ms",
 			name,
 			data.triangleCount,
-			data.nodes.size() / BVH_NODE_FLOAT4_COUNT,
+			data.nodes.size() / SHADER_TYPES_BVH_NODE_FLOAT4_COUNT,
 			static_cast<double>((data.nodes.size() + data.triangles.size()) * sizeof(glm::vec4)) / (1024.0 * 1024.0),
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 	return data;
@@ -1369,7 +1369,7 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 					rayQueryGeometries->movingGeometries.push_back(AccelerationStructures::Geometry{
 						.first = geometry.instance,
 						.triangleCount = geometry.triangleCount,
-						.opaque = (geometry.flags & BVH_TRIANGLE_FLAG_ALPHA_MASKED) == 0U});
+						.opaque = (geometry.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED) == 0U});
 			}
 			if (movingGlass)
 			{
@@ -1469,7 +1469,7 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 				rayQueryGeometries->staticGeometries.push_back(AccelerationStructures::Geometry{
 					.first = geometry.firstIndex,
 					.triangleCount = geometry.triangleCount,
-					.opaque = (geometry.flags & BVH_TRIANGLE_FLAG_ALPHA_MASKED) == 0U});
+					.opaque = (geometry.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED) == 0U});
 				table.emplace_back(geometry.flags, geometry.firstIndex, geometry.instance, geometry.normalInstance);
 				place(geometry);
 			}

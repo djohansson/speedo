@@ -66,7 +66,7 @@ namespace ui
 	return ImGui::BeginMenu(label, enabled);
 }
 
-// View > Debug View's views (DEBUG_VIEW_*), by group: SPEEDO_DEBUG_VIEW takes their keys (or numbers)
+// View > Debug View's views (SHADER_TYPES_DEBUG_VIEW_*), by group: SPEEDO_DEBUG_VIEW takes their keys (or numbers)
 struct DebugView
 {
 	const char* key;
@@ -86,43 +86,43 @@ struct DebugViewEntry
 	DebugView view;
 };
 constexpr std::array kDebugViews{
-	DebugViewEntry{DebugViewGroup::kSurface, {"base-color", "Base Color", DEBUG_VIEW_BASE_COLOR, "The base color, textures and vertex colors applied."}},
-	DebugViewEntry{DebugViewGroup::kSurface, {"normal", "Normal", DEBUG_VIEW_NORMAL, "The shading normal, normal mapped, in world space (x red, y green, z blue)."}},
-	DebugViewEntry{DebugViewGroup::kSurface, {"geometry-normal", "Geometry Normal", DEBUG_VIEW_GEOMETRY_NORMAL, "The interpolated vertex normal, facing the viewer, in world space."}},
-	DebugViewEntry{DebugViewGroup::kSurface, {"roughness", "Roughness", DEBUG_VIEW_ROUGHNESS, "Perceptual roughness: black is a mirror, white fully rough."}},
-	DebugViewEntry{DebugViewGroup::kSurface, {"metallic", "Metallic", DEBUG_VIEW_METALLIC, "Metallic: white is metal."}},
-	DebugViewEntry{DebugViewGroup::kSurface, {"occlusion", "Occlusion", DEBUG_VIEW_OCCLUSION, "The material's ambient occlusion (its texture, by its strength)."}},
-	DebugViewEntry{DebugViewGroup::kSurface, {"material", "Material", DEBUG_VIEW_MATERIAL, "A color per material."}},
-	DebugViewEntry{DebugViewGroup::kSurface, {"texcoord", "Texcoord", DEBUG_VIEW_TEXCOORD, "Texcoord set 0 (u red, v green), repeated."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"emissive", "Emissive", DEBUG_VIEW_EMISSIVE, "The light the surfaces give off."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"direct", "Direct Light", DEBUG_VIEW_DIRECT, "The direct light alone: the lights' (with their shadows) and the emissive surfaces'."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"indirect", "Ambient Light", DEBUG_VIEW_INDIRECT, "The ambient light alone, diffuse and specular: the indirect lighting's where it covers a point, else the environment's."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"indirect-diffuse", "Ambient Diffuse (white)", DEBUG_VIEW_INDIRECT_DIFFUSE, "The ambient light a white surface would reflect."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"indirect-specular", "Ambient Specular", DEBUG_VIEW_INDIRECT_SPECULAR, "The ambient light's specular reflection alone."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"traced-reflections", "Traced Reflections", DEBUG_VIEW_TRACED_REFLECTIONS, "What the ray traced reflections see. Magenta where none is traced (too rough)."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"shadows", "Shadows", DEBUG_VIEW_SHADOWS, "The share of the direct light that reaches a point unshadowed: white lit, black shadowed, dark blue where no light faces it."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"traced-shadow", "Traced Shadow", DEBUG_VIEW_TRACED_SHADOW, "The first ray traced light's shadow, filtered. Magenta where none is traced."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"traced-shadow-raw", "Traced Shadow (rays)", DEBUG_VIEW_TRACED_SHADOW_RAW, "The first ray traced light's shadow before it is filtered: noisy."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"traced-shadow-reference", "Traced Shadow (reference)", DEBUG_VIEW_TRACED_SHADOW_REFERENCE, "The first ray traced light's shadow with many rays a pixel: what the filtered shadow should look like. Slow."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"emitters", "Emissive Light (white)", DEBUG_VIEW_EMITTERS, "The emissive surfaces' light a white surface would reflect. Magenta where it isn't gathered."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"emitters-raw", "Emissive Light (rays)", DEBUG_VIEW_EMITTERS_RAW, "The emissive surfaces' light as gathered this frame, before it is filtered: noisy."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"emitters-reference", "Emissive Light (reference)", DEBUG_VIEW_EMITTERS_REFERENCE, "The emissive surfaces' light with many rays a pixel, refined while the camera is still: what the filtered light should look like. Slow."}},
-	DebugViewEntry{DebugViewGroup::kLighting, {"light-count", "Light Count", DEBUG_VIEW_LIGHT_COUNT, "The lights each pixel loops over (its cluster's): blue 1, cyan to green about 15, red 255 or more."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-irradiance", "Irradiance", DEBUG_VIEW_GI_IRRADIANCE, "The indirect lighting's diffuse alone, a white surface's. Magenta where no clip covers a point."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-visibility", "Probe Visibility", DEBUG_VIEW_GI_VISIBILITY, "The weight of the probes around a point: how much of them it sees (by their depth maps). Dark where it sees little (inside walls, in corners)."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-behind", "Voxel Radiance (behind)", DEBUG_VIEW_GI_VOXEL_BEHIND, "The radiance of the voxel behind a point: its back face's, lit from behind the surface. Magenta where there is none, cyan outside the clip."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-front", "Voxel Radiance (in front)", DEBUG_VIEW_GI_VOXEL_FRONT, "The radiance of the voxel in front of a point: what a ray toward the surface meets first. Magenta where there is none, cyan outside the clip."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-albedo", "Voxel Albedo", DEBUG_VIEW_GI_VOXEL_ALBEDO, "The albedo voxelized behind a point. Magenta where there is none, cyan outside the clip."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-clip", "Clips", DEBUG_VIEW_GI_CLIP, "Which clip lights a point, finest first: red, green, blue, yellow (blended where they meet). Dark outside them all."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-grid", "Voxel and Probe Grid", DEBUG_VIEW_GI_GRID, "The irradiance with the finest clip's voxels (thin lines, in its color) and probe cells (white) drawn over it."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-world", "Voxel World", DEBUG_VIEW_GI_VOXEL_WORLD, "The voxels themselves, lit, as the indirect lighting's rays see them."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-world-albedo", "Voxel World Albedo", DEBUG_VIEW_GI_VOXEL_WORLD_ALBEDO, "The albedo of the first voxel each pixel's ray meets (dark blue where it meets none)."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-world-normal", "Voxel World Normal", DEBUG_VIEW_GI_VOXEL_WORLD_NORMAL, "The normal of the first voxel each pixel's ray meets, dimmed where it faces away from the eye (lit from behind what is seen)."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-surface-reference", "Surface Reference (slow)", DEBUG_VIEW_GI_SURFACE_REFERENCE, "The indirect light at each point with many rays a pixel: what the probes should give there. Seconds a frame."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-probe-state", "Probe State", DEBUG_VIEW_GI_PROBE_STATE, "Why the probes around a point don't light it: red inside something, green behind a surface, blue hidden by one. Black where every probe sees the point."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-world", "World Cache", DEBUG_VIEW_GI_WORLD, "The world grid's light a white surface would reflect (Light Store: World Grid). Magenta where it has none yet."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-probes", "Probes (unmasked)", DEBUG_VIEW_GI_PROBES, "The light of the probes around a point, blended without regard to what they can see of it."}},
-	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-reference", "Reference (slow)", DEBUG_VIEW_GI_REFERENCE, "Each probe's light with many rays: what the probes should settle to. Seconds a frame."}},
+	DebugViewEntry{DebugViewGroup::kSurface, {"base-color", "Base Color", SHADER_TYPES_DEBUG_VIEW_BASE_COLOR, "The base color, textures and vertex colors applied."}},
+	DebugViewEntry{DebugViewGroup::kSurface, {"normal", "Normal", SHADER_TYPES_DEBUG_VIEW_NORMAL, "The shading normal, normal mapped, in world space (x red, y green, z blue)."}},
+	DebugViewEntry{DebugViewGroup::kSurface, {"geometry-normal", "Geometry Normal", SHADER_TYPES_DEBUG_VIEW_GEOMETRY_NORMAL, "The interpolated vertex normal, facing the viewer, in world space."}},
+	DebugViewEntry{DebugViewGroup::kSurface, {"roughness", "Roughness", SHADER_TYPES_DEBUG_VIEW_ROUGHNESS, "Perceptual roughness: black is a mirror, white fully rough."}},
+	DebugViewEntry{DebugViewGroup::kSurface, {"metallic", "Metallic", SHADER_TYPES_DEBUG_VIEW_METALLIC, "Metallic: white is metal."}},
+	DebugViewEntry{DebugViewGroup::kSurface, {"occlusion", "Occlusion", SHADER_TYPES_DEBUG_VIEW_OCCLUSION, "The material's ambient occlusion (its texture, by its strength)."}},
+	DebugViewEntry{DebugViewGroup::kSurface, {"material", "Material", SHADER_TYPES_DEBUG_VIEW_MATERIAL, "A color per material."}},
+	DebugViewEntry{DebugViewGroup::kSurface, {"texcoord", "Texcoord", SHADER_TYPES_DEBUG_VIEW_TEXCOORD, "Texcoord set 0 (u red, v green), repeated."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"emissive", "Emissive", SHADER_TYPES_DEBUG_VIEW_EMISSIVE, "The light the surfaces give off."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"direct", "Direct Light", SHADER_TYPES_DEBUG_VIEW_DIRECT, "The direct light alone: the lights' (with their shadows) and the emissive surfaces'."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"indirect", "Ambient Light", SHADER_TYPES_DEBUG_VIEW_INDIRECT, "The ambient light alone, diffuse and specular: the indirect lighting's where it covers a point, else the environment's."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"indirect-diffuse", "Ambient Diffuse (white)", SHADER_TYPES_DEBUG_VIEW_INDIRECT_DIFFUSE, "The ambient light a white surface would reflect."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"indirect-specular", "Ambient Specular", SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR, "The ambient light's specular reflection alone."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"traced-reflections", "Traced Reflections", SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS, "What the ray traced reflections see. Magenta where none is traced (too rough)."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"shadows", "Shadows", SHADER_TYPES_DEBUG_VIEW_SHADOWS, "The share of the direct light that reaches a point unshadowed: white lit, black shadowed, dark blue where no light faces it."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"traced-shadow", "Traced Shadow", SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW, "The first ray traced light's shadow, filtered. Magenta where none is traced."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"traced-shadow-raw", "Traced Shadow (rays)", SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_RAW, "The first ray traced light's shadow before it is filtered: noisy."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"traced-shadow-reference", "Traced Shadow (reference)", SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_REFERENCE, "The first ray traced light's shadow with many rays a pixel: what the filtered shadow should look like. Slow."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"emitters", "Emissive Light (white)", SHADER_TYPES_DEBUG_VIEW_EMITTERS, "The emissive surfaces' light a white surface would reflect. Magenta where it isn't gathered."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"emitters-raw", "Emissive Light (rays)", SHADER_TYPES_DEBUG_VIEW_EMITTERS_RAW, "The emissive surfaces' light as gathered this frame, before it is filtered: noisy."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"emitters-reference", "Emissive Light (reference)", SHADER_TYPES_DEBUG_VIEW_EMITTERS_REFERENCE, "The emissive surfaces' light with many rays a pixel, refined while the camera is still: what the filtered light should look like. Slow."}},
+	DebugViewEntry{DebugViewGroup::kLighting, {"light-count", "Light Count", SHADER_TYPES_DEBUG_VIEW_LIGHT_COUNT, "The lights each pixel loops over (its cluster's): blue 1, cyan to green about 15, red 255 or more."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-irradiance", "Irradiance", SHADER_TYPES_DEBUG_VIEW_GI_IRRADIANCE, "The indirect lighting's diffuse alone, a white surface's. Magenta where no clip covers a point."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-visibility", "Probe Visibility", SHADER_TYPES_DEBUG_VIEW_GI_VISIBILITY, "The weight of the probes around a point: how much of them it sees (by their depth maps). Dark where it sees little (inside walls, in corners)."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-behind", "Voxel Radiance (behind)", SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_BEHIND, "The radiance of the voxel behind a point: its back face's, lit from behind the surface. Magenta where there is none, cyan outside the clip."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-front", "Voxel Radiance (in front)", SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_FRONT, "The radiance of the voxel in front of a point: what a ray toward the surface meets first. Magenta where there is none, cyan outside the clip."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-albedo", "Voxel Albedo", SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_ALBEDO, "The albedo voxelized behind a point. Magenta where there is none, cyan outside the clip."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-clip", "Clips", SHADER_TYPES_DEBUG_VIEW_GI_CLIP, "Which clip lights a point, finest first: red, green, blue, yellow (blended where they meet). Dark outside them all."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-grid", "Voxel and Probe Grid", SHADER_TYPES_DEBUG_VIEW_GI_GRID, "The irradiance with the finest clip's voxels (thin lines, in its color) and probe cells (white) drawn over it."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-world", "Voxel World", SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD, "The voxels themselves, lit, as the indirect lighting's rays see them."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-world-albedo", "Voxel World Albedo", SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD_ALBEDO, "The albedo of the first voxel each pixel's ray meets (dark blue where it meets none)."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-voxel-world-normal", "Voxel World Normal", SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD_NORMAL, "The normal of the first voxel each pixel's ray meets, dimmed where it faces away from the eye (lit from behind what is seen)."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-surface-reference", "Surface Reference (slow)", SHADER_TYPES_DEBUG_VIEW_GI_SURFACE_REFERENCE, "The indirect light at each point with many rays a pixel: what the probes should give there. Seconds a frame."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-probe-state", "Probe State", SHADER_TYPES_DEBUG_VIEW_GI_PROBE_STATE, "Why the probes around a point don't light it: red inside something, green behind a surface, blue hidden by one. Black where every probe sees the point."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-world", "World Cache", SHADER_TYPES_DEBUG_VIEW_GI_WORLD, "The world grid's light a white surface would reflect (Light Store: World Grid). Magenta where it has none yet."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-probes", "Probes (unmasked)", SHADER_TYPES_DEBUG_VIEW_GI_PROBES, "The light of the probes around a point, blended without regard to what they can see of it."}},
+	DebugViewEntry{DebugViewGroup::kIndirectLighting, {"gi-reference", "Reference (slow)", SHADER_TYPES_DEBUG_VIEW_GI_REFERENCE, "Each probe's light with many rays: what the probes should settle to. Seconds a frame."}},
 };
 
 [[nodiscard]] const DebugView* FindDebugView(uint32_t view)
@@ -135,11 +135,11 @@ constexpr std::array kDebugViews{
 
 // the tonemappers by the names SPEEDO_TONEMAPPER takes
 constexpr std::array<std::pair<std::string_view, uint32_t>, 5> kTonemappers{{
-	{"pbr-neutral", TONEMAPPER_PBR_NEUTRAL},
-	{"aces", TONEMAPPER_ACES},
-	{"agx", TONEMAPPER_AGX},
-	{"reinhard", TONEMAPPER_REINHARD},
-	{"linear", TONEMAPPER_LINEAR},
+	{"pbr-neutral", SHADER_TYPES_TONEMAPPER_PBR_NEUTRAL},
+	{"aces", SHADER_TYPES_TONEMAPPER_ACES},
+	{"agx", SHADER_TYPES_TONEMAPPER_AGX},
+	{"reinhard", SHADER_TYPES_TONEMAPPER_REINHARD},
+	{"linear", SHADER_TYPES_TONEMAPPER_LINEAR},
 }};
 
 // a pose as Copy Scene writes it (NAME=value ..., a value in quotes where it has spaces, then "# window <width>x<height>",
@@ -498,7 +498,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 					return entry.view.view;
 			char* end = nullptr;
 			auto view = static_cast<uint32_t>(std::strtoul(value, &end, 10));
-			return end != value && *end == '\0' && view < DEBUG_VIEW_COUNT ? std::optional<uint32_t>(view) : std::nullopt;
+			return end != value && *end == '\0' && view < SHADER_TYPES_DEBUG_VIEW_COUNT ? std::optional<uint32_t>(view) : std::nullopt;
 		});
 	// the environment's rotation (degrees) and intensity (as View > Environment sets them)
 	apply(settings.environmentRotationDegrees, kDefaults.environmentRotationDegrees, "SPEEDO_ENVIRONMENT_ROTATION", number(-kAny, kAny));
@@ -1133,7 +1133,7 @@ void WindowedApplication::InternalCopyScene()
 	}
 	else if (std::abs(myViews->GetFieldOfView() - CameraCreateDesc{}.fovY) > 1e-4F)
 		text += std::format(" SPEEDO_FOCAL_LENGTH={:.4g}", static_cast<double>(myViews->GetFocalLength()));
-	if (uint32_t tonemapper = settings.tonemapper.load(std::memory_order_relaxed); tonemapper != TONEMAPPER_PBR_NEUTRAL)
+	if (uint32_t tonemapper = settings.tonemapper.load(std::memory_order_relaxed); tonemapper != SHADER_TYPES_TONEMAPPER_PBR_NEUTRAL)
 		for (auto [name, value] : ui::kTonemappers)
 			if (value == tonemapper)
 				text += std::format(" SPEEDO_TONEMAPPER={}", name);
@@ -1278,7 +1278,7 @@ void WindowedApplication::PrepareDraw()
 			PushTextWrapPos(kOverlayWrapWidth);
 			TextDisabled("%s", debugView->description);
 			PopTextWrapPos();
-			if (debugView->view >= DEBUG_VIEW_GI_FIRST && debugView->view < DEBUG_VIEW_GI_END &&
+			if (debugView->view >= SHADER_TYPES_DEBUG_VIEW_GI_FIRST && debugView->view < SHADER_TYPES_DEBUG_VIEW_GI_END &&
 				!App().GetScene().GetSettings().indirectLighting.load(std::memory_order_relaxed))
 				TextColored(ImVec4(1.0F, 0.6F, 0.2F, 1.0F), "Indirect lighting is off (View > Rendering Features > Global Illumination... > Indirect Lighting)");
 			TextDisabled(SHORTCUT_LABEL("0") " to go back to the light, " SHORTCUT_LABEL("[") " and " SHORTCUT_LABEL("]") " to step");
@@ -1564,32 +1564,32 @@ void WindowedApplication::PrepareDraw()
 								TableNextRow();
 								TableNextColumn();
 								TextUnformatted(label);
-								for (uint32_t groupIt = 0; groupIt < CULL_STATISTIC_GROUP_COUNT; groupIt++)
+								for (uint32_t groupIt = 0; groupIt < SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT; groupIt++)
 								{
 									TableNextColumn();
-									cell(groupIt, &decisions[groupIt * CULL_STATISTIC_COUNT]);
+									cell(groupIt, &decisions[groupIt * SHADER_TYPES_CULL_STATISTIC_COUNT]);
 								}
 							};
 							row("Tested", [&](uint32_t group, const uint32_t*) { Text("%s", compact(frame.testedDraws[group]).c_str()); });
 							row("Outside frustum", [&](uint32_t group, const uint32_t* d)
-								{ Text("%u (%.0f%%)", d[CULL_STATISTIC_FRUSTUM], percent(d[CULL_STATISTIC_FRUSTUM], frame.testedDraws[group])); });
+								{ Text("%u (%.0f%%)", d[SHADER_TYPES_CULL_STATISTIC_FRUSTUM], percent(d[SHADER_TYPES_CULL_STATISTIC_FRUSTUM], frame.testedDraws[group])); });
 							row("Occluded", [&](uint32_t group, const uint32_t* d)
-								{ Text("%u (%.0f%%)", d[CULL_STATISTIC_HIDDEN], percent(d[CULL_STATISTIC_HIDDEN], frame.testedDraws[group])); });
-							row("Drawn early", [&](uint32_t, const uint32_t* d) { Text("%u", d[CULL_STATISTIC_EARLY]); });
+								{ Text("%u (%.0f%%)", d[SHADER_TYPES_CULL_STATISTIC_HIDDEN], percent(d[SHADER_TYPES_CULL_STATISTIC_HIDDEN], frame.testedDraws[group])); });
+							row("Drawn early", [&](uint32_t, const uint32_t* d) { Text("%u", d[SHADER_TYPES_CULL_STATISTIC_EARLY]); });
 							row("Drawn late", [&](uint32_t, const uint32_t* d)
-								{ Text("%u (%u blended)", d[CULL_STATISTIC_LATE] + d[CULL_STATISTIC_LATE_BLENDED], d[CULL_STATISTIC_LATE_BLENDED]); });
+								{ Text("%u (%u blended)", d[SHADER_TYPES_CULL_STATISTIC_LATE] + d[SHADER_TYPES_CULL_STATISTIC_LATE_BLENDED], d[SHADER_TYPES_CULL_STATISTIC_LATE_BLENDED]); });
 							row("Drawn", [&](uint32_t group, const uint32_t* d)
 								{
-									uint64_t drawn = uint64_t{d[CULL_STATISTIC_EARLY]} + d[CULL_STATISTIC_LATE] + d[CULL_STATISTIC_LATE_BLENDED];
+									uint64_t drawn = uint64_t{d[SHADER_TYPES_CULL_STATISTIC_EARLY]} + d[SHADER_TYPES_CULL_STATISTIC_LATE] + d[SHADER_TYPES_CULL_STATISTIC_LATE_BLENDED];
 									Text("%s (%.0f%%)", compact(drawn).c_str(), percent(drawn, frame.testedDraws[group]));
 								});
 							row("Triangles drawn", [&](uint32_t group, const uint32_t* d)
 								{
 									Text(
 										"%s of %s (%.0f%%)",
-										compact(d[CULL_STATISTIC_TRIANGLES]).c_str(),
+										compact(d[SHADER_TYPES_CULL_STATISTIC_TRIANGLES]).c_str(),
 										compact(frame.testedTriangles[group]).c_str(),
-										percent(d[CULL_STATISTIC_TRIANGLES], frame.testedTriangles[group]));
+										percent(d[SHADER_TYPES_CULL_STATISTIC_TRIANGLES], frame.testedTriangles[group]));
 								});
 							EndTable();
 						}
@@ -1597,9 +1597,9 @@ void WindowedApplication::PrepareDraw()
 						// from behind something (two-phase): a lot of it means the early phase guesses badly
 						if (frame.occlusion)
 						{
-							const auto* main = &decisions[CULL_STATISTIC_MAIN * CULL_STATISTIC_COUNT];
-							uint64_t drawn = uint64_t{main[CULL_STATISTIC_EARLY]} + main[CULL_STATISTIC_LATE] + main[CULL_STATISTIC_LATE_BLENDED];
-							TextDisabled("Late share of the main draws: %.1f%% (opaque %u)", percent(main[CULL_STATISTIC_LATE], drawn), main[CULL_STATISTIC_LATE]);
+							const auto* main = &decisions[SHADER_TYPES_CULL_STATISTIC_MAIN * SHADER_TYPES_CULL_STATISTIC_COUNT];
+							uint64_t drawn = uint64_t{main[SHADER_TYPES_CULL_STATISTIC_EARLY]} + main[SHADER_TYPES_CULL_STATISTIC_LATE] + main[SHADER_TYPES_CULL_STATISTIC_LATE_BLENDED];
+							TextDisabled("Late share of the main draws: %.1f%% (opaque %u)", percent(main[SHADER_TYPES_CULL_STATISTIC_LATE], drawn), main[SHADER_TYPES_CULL_STATISTIC_LATE]);
 						}
 					}
 
@@ -1700,7 +1700,7 @@ void WindowedApplication::PrepareDraw()
 					type,
 					lightIt < capture.modelLightCount ? "model" : "environment",
 					luminance,
-					light.type == LIGHT_TYPE_DIRECTIONAL ? "lux" : "cd",
+					light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? "lux" : "cd",
 					first == SHADER_TYPES_NO_SHADOW ? std::string("no shadows") : std::format("{} shadow views", gfx::ShadowViewCount(light.type, capture.cascadeSets)));
 				PushID(static_cast<int>(lightIt));
 				float brightest = std::max({light.intensity[0], light.intensity[1], light.intensity[2], 1e-6F});
@@ -1719,7 +1719,7 @@ void WindowedApplication::PrepareDraw()
 			if (gSelectedLight && *gSelectedLight < capture.lights.size())
 			{
 				const auto& light = capture.lights[*gSelectedLight];
-				bool directional = light.type == LIGHT_TYPE_DIRECTIONAL;
+				bool directional = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL;
 				float shown = directional ? glm::degrees(light.size) : light.size;
 				Separator();
 				if (*gSelectedLight < capture.modelLightCount)
@@ -1799,7 +1799,7 @@ void WindowedApplication::PrepareDraw()
 				{
 					// a directional light where it is in the sky (at infinity), kept at the view's edge when it is out of
 					// it, dimmed if behind the camera
-					bool directional = marker.type == LIGHT_TYPE_DIRECTIONAL;
+					bool directional = marker.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL;
 					glm::vec4 clip = viewProjection * glm::vec4(marker.position, directional ? 0.0F : 1.0F);
 					float alpha = 1.0F;
 					if (directional)
@@ -1823,7 +1823,7 @@ void WindowedApplication::PrepareDraw()
 					constexpr ImU32 kOutline = IM_COL32(0, 0, 0, 220);
 					constexpr float kRadius = 7.0F;
 					// a sun with rays, a bulb, or a spot's cone
-					if (marker.type == LIGHT_TYPE_DIRECTIONAL)
+					if (marker.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 						for (int rayIt = 0; rayIt < 8; rayIt++)
 						{
 							float angle = static_cast<float>(rayIt) * std::numbers::pi_v<float> / 4.0F;
@@ -1834,7 +1834,7 @@ void WindowedApplication::PrepareDraw()
 								color,
 								2.0F);
 						}
-					else if (marker.type == LIGHT_TYPE_SPOT)
+					else if (marker.type == SHADER_TYPES_LIGHT_TYPE_SPOT)
 						drawList->AddTriangleFilled(
 							ImVec2(at.x, at.y + kRadius * 0.4F), ImVec2(at.x - kRadius * 1.3F, at.y + kRadius * 2.2F),
 							ImVec2(at.x + kRadius * 1.3F, at.y + kRadius * 2.2F), color);
@@ -2962,8 +2962,8 @@ void WindowedApplication::PrepareDraw()
 		// sky's sun), as View sets them; SPEEDO_GI_DEBUG=<n> first, the indirect lighting's n-th debug view, as GiData::debug
 		// numbers them, which SPEEDO_DEBUG_VIEW takes over from
 		if (const char* giDebug = std::getenv("SPEEDO_GI_DEBUG"); giDebug != nullptr && *giDebug != '\0')
-			if (auto index = static_cast<uint32_t>(std::strtoul(giDebug, nullptr, 10)); index > 0 && DEBUG_VIEW_GI_FIRST + index - 1 < DEBUG_VIEW_GI_END)
-				App().GetScene().GetSettings().debugView.store(DEBUG_VIEW_GI_FIRST + index - 1, std::memory_order_relaxed);
+			if (auto index = static_cast<uint32_t>(std::strtoul(giDebug, nullptr, 10)); index > 0 && SHADER_TYPES_DEBUG_VIEW_GI_FIRST + index - 1 < SHADER_TYPES_DEBUG_VIEW_GI_END)
+				App().GetScene().GetSettings().debugView.store(SHADER_TYPES_DEBUG_VIEW_GI_FIRST + index - 1, std::memory_order_relaxed);
 		// (what the model's conditions set kept, to put back as another model is opened: see UndoModelConditions)
 		ui::ConditionsRecord autoRecord{.conditions = autoConditions ? &*autoConditions : nullptr, .toDefaults = true};
 		ui::ApplyPoseSettings(App().GetScene().GetSettings(), autoLookup, false, &autoRecord);
@@ -3652,14 +3652,14 @@ void WindowedApplication::PrepareDraw()
 	{
 		auto& settings = App().GetScene().GetSettings();
 		if (Shortcut(ImGuiMod_Ctrl | ImGuiKey_0, ImGuiInputFlags_RouteGlobal))
-			settings.debugView.store(DEBUG_VIEW_NONE, std::memory_order_relaxed);
+			settings.debugView.store(SHADER_TYPES_DEBUG_VIEW_NONE, std::memory_order_relaxed);
 		int step = Shortcut(ImGuiMod_Ctrl | ImGuiKey_RightBracket, ImGuiInputFlags_RouteGlobal) ? 1
 				   : Shortcut(ImGuiMod_Ctrl | ImGuiKey_LeftBracket, ImGuiInputFlags_RouteGlobal) ? -1
 																								  : 0;
 		if (step != 0)
 		{
 			bool gi = settings.indirectLighting.load(std::memory_order_relaxed);
-			std::vector<uint32_t> order{DEBUG_VIEW_NONE};
+			std::vector<uint32_t> order{SHADER_TYPES_DEBUG_VIEW_NONE};
 			for (const auto& entry : ui::kDebugViews)
 				if (gi || entry.group != ui::DebugViewGroup::kIndirectLighting)
 					order.push_back(entry.view.view);
@@ -4055,11 +4055,11 @@ void WindowedApplication::PrepareDraw()
 				{
 					// (as tonemap.slang has them)
 					static constexpr std::array<std::tuple<const char*, uint32_t, const char*>, 5> kTonemappers{{
-						{"Khronos PBR Neutral", TONEMAPPER_PBR_NEUTRAL, "Keeps colors true, compressing only the brightest toward white (the default)."},
-						{"ACES", TONEMAPPER_ACES, "The film industry's look: more contrast and saturation."},
-						{"AgX", TONEMAPPER_AGX, "A filmic look that fades bright colors smoothly to white without shifting their hues."},
-						{"Reinhard", TONEMAPPER_REINHARD, "Simple, and flat in the highlights."},
-						{"Linear (clamped)", TONEMAPPER_LINEAR, "No curve: what is brighter than 1 clips, to judge the exposure itself."},
+						{"Khronos PBR Neutral", SHADER_TYPES_TONEMAPPER_PBR_NEUTRAL, "Keeps colors true, compressing only the brightest toward white (the default)."},
+						{"ACES", SHADER_TYPES_TONEMAPPER_ACES, "The film industry's look: more contrast and saturation."},
+						{"AgX", SHADER_TYPES_TONEMAPPER_AGX, "A filmic look that fades bright colors smoothly to white without shifting their hues."},
+						{"Reinhard", SHADER_TYPES_TONEMAPPER_REINHARD, "Simple, and flat in the highlights."},
+						{"Linear (clamped)", SHADER_TYPES_TONEMAPPER_LINEAR, "No curve: what is brighter than 1 clips, to judge the exposure itself."},
 					}};
 					auto current = App().GetScene().GetSettings().tonemapper.load(std::memory_order_relaxed);
 					for (auto [name, tonemapper, tooltip] : kTonemappers)
@@ -4090,12 +4090,12 @@ void WindowedApplication::PrepareDraw()
 				SeparatorText("Diagnostics");
 				if (ui::BeginMenu("Debug View"))
 				{
-					// what the views show instead of their light (see DEBUG_VIEW_*): values (base color, normals, ...) as they
+					// what the views show instead of their light (see SHADER_TYPES_DEBUG_VIEW_*): values (base color, normals, ...) as they
 					// are, light exposed and tonemapped
 					auto& settings = App().GetScene().GetSettings();
 					auto current = settings.debugView.load(std::memory_order_relaxed);
-					if (MenuItem("Lit", SHORTCUT_LABEL("0"), current == DEBUG_VIEW_NONE))
-						settings.debugView.store(DEBUG_VIEW_NONE, std::memory_order_relaxed);
+					if (MenuItem("Lit", SHORTCUT_LABEL("0"), current == SHADER_TYPES_DEBUG_VIEW_NONE))
+						settings.debugView.store(SHADER_TYPES_DEBUG_VIEW_NONE, std::memory_order_relaxed);
 					SetItemTooltip("The scene's light, as rendered. " SHORTCUT_LABEL("[") " and " SHORTCUT_LABEL("]") " step through the debug views.");
 					auto group = [&](ui::DebugViewGroup kind, const char* label, bool enabled)
 					{

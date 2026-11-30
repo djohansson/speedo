@@ -1,4 +1,4 @@
-// the traced reflections and refractions (PushConstants::traced, TRACED_*; View > Rendering Features > Ray Traced Reflections and
+// the traced reflections and refractions (PushConstants::traced, SHADER_TYPES_TRACED_*; View > Rendering Features > Ray Traced Reflections and
 // Refractions; through the device's ray queries or gfx's BVHs, see bvhtrace.slang): the radiance along a smooth surface's reflection
 // (TracedReflection, see Shade) and the light through a transmissive one (see TransmittedLight), traced
 // through the model's structures (BvhTraceScene) and shaded where the ray meets something
@@ -123,7 +123,7 @@ static const float kTracedMissDistance = 60000.0;
 static const float kReflectionFramesSharp = 2.0;
 static const float kReflectionFramesRough = 24.0;
 // and where what the surface reflects didn't slide across it (a still view, or one turned about the eye) and nothing
-// else may change what the reflections see (TRACED_SETTLED, and no ray around met what moves), unclamped: the frame's
+// else may change what the reflections see (SHADER_TYPES_TRACED_SETTLED, and no ray around met what moves), unclamped: the frame's
 // filtered 3x3 is smooth, so its box held the history to the frame's own noise, and ChronographWatch's strap, its rays
 // meeting the sky in some weave cells and the case in others, changed by ten times as much as untraced every frame
 static const float kReflectionFramesStill = 64.0;
@@ -185,32 +185,32 @@ float TracedGlossyShare(float roughness, float strength)
 
 bool TracedReflectionsOn()
 {
-	return (gPushConstants.traced & TRACED_REFLECTIONS) != 0u;
+	return (gPushConstants.traced & SHADER_TYPES_TRACED_REFLECTIONS) != 0u;
 }
 
 bool TracedRefractionsOn()
 {
-	return (gPushConstants.traced & TRACED_REFRACTIONS) != 0u;
+	return (gPushConstants.traced & SHADER_TYPES_TRACED_REFRACTIONS) != 0u;
 }
 
 // the frames the glossy reflections have run (their rays' sampling, their history's parity)
 uint TracedFrame()
 {
-	return gPushConstants.traced >> TRACED_FRAME_SHIFT;
+	return gPushConstants.traced >> SHADER_TYPES_TRACED_FRAME_SHIFT;
 }
 
 // how many transmissive surfaces a refraction's path, the visibility buffer's glossy reflection's, a caustic's photon and an
-// emitter's ray through glass go through at most (TRACED_GLASS_SURFACE_SHIFT; View > Ray Tracing..., Glass Surfaces, 1 to
+// emitter's ray through glass go through at most (SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT; View > Ray Tracing..., Glass Surfaces, 1 to
 // SHADER_TYPES_GLASS_SURFACE_MOST): past them a path keeps what it would have taken untraced, a photon is dropped. the
 // default's SHADER_TYPES_CAUSTIC_SURFACE_COUNT where the constants don't say
 uint GlassSurfaceCount()
 {
-	uint count = (gPushConstants.traced >> TRACED_GLASS_SURFACE_SHIFT) & 15u;
+	uint count = (gPushConstants.traced >> SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT) & 15u;
 	return count == 0u ? SHADER_TYPES_CAUSTIC_SURFACE_COUNT : min(count, SHADER_TYPES_GLASS_SURFACE_MOST);
 }
 
 // how many metals a reflection's (reflection) or a refraction's path goes on off along their lobes
-// (TRACED_REFLECTION_METAL_BOUNCE_SHIFT, TRACED_REFRACTION_METAL_BOUNCE_SHIFT; View > Ray Tracing..., Metal Bounces under
+// (SHADER_TYPES_TRACED_REFLECTION_METAL_BOUNCE_SHIFT, SHADER_TYPES_TRACED_REFRACTION_METAL_BOUNCE_SHIFT; View > Ray Tracing..., Metal Bounces under
 // each; see TracedMirror), 0 to SHADER_TYPES_METAL_BOUNCE_MOST: what a metal shows is its own reflection, which the lookups
 // along it gave as the voxels' blur of the room, and an enclosed metal's as the room's light where it mirrors what is
 // around it: the metal trays under the desks of the glTF research set's classroom, whose floors at a grazing view mirror
@@ -227,17 +227,17 @@ bool PathSamples()
 
 uint MetalBounceCount(bool reflection)
 {
-	uint shift = reflection ? TRACED_REFLECTION_METAL_BOUNCE_SHIFT : TRACED_REFRACTION_METAL_BOUNCE_SHIFT;
+	uint shift = reflection ? SHADER_TYPES_TRACED_REFLECTION_METAL_BOUNCE_SHIFT : SHADER_TYPES_TRACED_REFRACTION_METAL_BOUNCE_SHIFT;
 	return min((gPushConstants.traced >> shift) & 3u, SHADER_TYPES_METAL_BOUNCE_MOST);
 }
 
-// the glossy reflections' ray budget (TRACED_STRIDE_SHIFT; View > Ray Tracing...): a ray every stride-th pixel each way,
+// the glossy reflections' ray budget (SHADER_TYPES_TRACED_STRIDE_SHIFT; View > Ray Tracing...): a ray every stride-th pixel each way,
 // 1, 2 or 4. the traced pixel of each stride's square is another every frame (ReflectionOffset), so that a still view's
 // history holds a ray of every pixel in the end; the pixels between take the traced ones' around them
 // (ReflectionFilter), which their history trusts as far as their lobe blurs that much anyway (ComputeReflectionTemporal)
 uint ReflectionStride()
 {
-	return 1u << ((gPushConstants.traced >> TRACED_STRIDE_SHIFT) & 3u);
+	return 1u << ((gPushConstants.traced >> SHADER_TYPES_TRACED_STRIDE_SHIFT) & 3u);
 }
 
 // the pixel of each stride's square traced this frame: in an order that puts a frame's far from the last's (a Bayer
@@ -377,7 +377,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 {
 	indirect = TracedIndirectNone();
 	uint frameIndex = gPushConstants.frameIndex;
-	MaterialData material = gMaterialData[hit.flags >> BVH_TRIANGLE_MATERIAL_SHIFT];
+	MaterialData material = gMaterialData[hit.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT];
 	VertexP3fN3fTa4fT014fC4f corners[3] = {
 		gVertexBuffer[gIndexBuffer[hit.firstIndex]],
 		gVertexBuffer[gIndexBuffer[hit.firstIndex + 1u]],
@@ -405,12 +405,12 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 
 	// the material, as ShadeFragment takes it (the vertex colors hold the diffuse color)
 	float4 color = (corners[0].color * weights.x + corners[1].color * weights.y + corners[2].color * weights.z) * material.color;
-	if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u)
 		color *= TracedSample(material.baseColorView, texCoords, weights, worldArea, coneWidth);
 	float3 emission = material.emissive.rgb;
-	if (any(emission > 0.0) && (material.flags & MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
+	if (any(emission > 0.0) && (material.flags & SHADER_TYPES_MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
 		emission *= EmissiveTexel(TracedSample(material.emissiveView, texCoords, weights, worldArea, coneWidth).rgb);
-	if ((material.flags & MATERIAL_FLAG_UNLIT) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_UNLIT) != 0u)
 		return color.rgb;
 	Surface surface;
 	surface.occlusion = 1.0;
@@ -431,7 +431,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 	surface.diffuseTransmissionColor = 0.0;
 	surface.retroreflection = 0.0;
 	float4 specularColor = float4(material.specularColor.rgb, 1.0);
-	if ((material.flags & MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
 	{
 		surface.f0 = specularColor.rgb;
 		surface.f90 = 1.0;
@@ -442,7 +442,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 	{
 		float metallic = material.metallic;
 		float roughness = material.roughness;
-		if ((material.flags & MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 		{
 			float2 sample = TracedSample(material.metallicRoughnessView, texCoords, weights, worldArea, coneWidth).rg;
 			roughness *= sample.r;
@@ -501,7 +501,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 		if (falloff <= 0.0 || nDotL <= 0.0)
 			continue;
 		float side = dot(hit.normal, toLight) >= 0.0 ? 1.0 : -1.0;
-		float reach = light.type == LIGHT_TYPE_DIRECTIONAL ? kTracedFar : distance(light.positionRange.xyz, position) - push;
+		float reach = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? kTracedFar : distance(light.positionRange.xyz, position) - push;
 		if (ShadowOccluder(position + hit.normal * side * push, toLight, reach, true) >= 0.0)
 			continue;
 		float3 through = 1.0;
@@ -631,7 +631,7 @@ void TracedIndirect(
 	// the bathroom's mirror blown out. the fragments' hits too, the sharp reflections' and the refractions': Main
 	// Transmissive 36.2 ms for 47.7 in vintage-car, 22.0 for 34.4 in crown, 17.0 for 25.5 in coffee-maker, 19.9 for 27.8
 	// in cornell-caustic, 14.3 for 22.3 in bmw-m6, the images within 0.3 of 255 of what they were)
-	bool single = gi.enabled != 0u && gi.trace == GI_TRACE_BVH && gi.cacheRayCount != 0u;
+	bool single = gi.enabled != 0u && gi.trace == SHADER_TYPES_GI_TRACE_BVH && gi.cacheRayCount != 0u;
 	GiSample sample;
 	if (!(single && GiHitSample(gi, position, nearNormal, position - direction, sample)))
 	{
@@ -710,8 +710,8 @@ bool TracedScreenSeen(float3 position, float3 normal, float3 direction, uint mat
 	radiance = 0.0;
 	ViewData view = gViewData[gPushConstants.frameIndex][gShadingViewId];
 	MaterialData material = gMaterialData[materialIndex];
-	bool metal = (material.flags & MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u || material.metallic >= 0.5;
-	bool textured = (material.flags & (MATERIAL_FLAG_SPECULAR_GLOSSINESS | MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE)) != 0u;
+	bool metal = (material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u || material.metallic >= 0.5;
+	bool textured = (material.flags & (SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS | SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE)) != 0u;
 	float alpha = textured ? 0.0 : material.roughness * material.roughness;
 	float allowed = max(alpha, metal ? 0.035 : 0.52);
 	if (dot(direction, normalize(position - view.eyePosition.xyz)) < cos(allowed))
@@ -951,10 +951,10 @@ float3 TracedRadiance(
 bool TracedMirror(inout GlassPath path, BvhHit hit, uint bounce, out TracedLobe lobe)
 {
 	lobe = TracedLobeNone();
-	if (!BvhHitSomething(hit) || hit.capped || (!hit.frontFace && (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u))
+	if (!BvhHitSomething(hit) || hit.capped || (!hit.frontFace && (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u))
 		return false;
-	MaterialData material = gMaterialData[hit.flags >> BVH_TRIANGLE_MATERIAL_SHIFT];
-	if (material.metallic < 0.5 || material.roughness > kTracedMirrorRoughnessMost || (material.flags & MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
+	MaterialData material = gMaterialData[hit.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT];
+	if (material.metallic < 0.5 || material.roughness > kTracedMirrorRoughnessMost || (material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
 		return false;
 	float2 weights = hit.barycentrics;
 	float3 color = (gVertexBuffer[gIndexBuffer[hit.firstIndex]].color.rgb * (1.0 - weights.x - weights.y) +
@@ -1080,7 +1080,7 @@ float3 TracedPath(
 				if (!path.inside)
 				{
 					float glassRoughness = surface.material.roughness;
-					if ((surface.material.flags & MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+					if ((surface.material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 					{
 						TextureView textureView = gTextureViews[surface.material.metallicRoughnessView];
 						glassRoughness *= SampleViewLevel(textureView, ViewTexCoord(textureView, surface.texCoord01), 0.0).r;
@@ -1109,7 +1109,7 @@ float3 TracedPath(
 	// (a refraction's hit the view shows: the light the main pass gave it, TracedScreenSeen, and no shading of its own; not
 	// once the path went on off a metal, whose lobe's light sample the hit's emission would then be counted beside)
 	float3 seen;
-	if (reached && !reflection && lobeCount == 1u && BvhHitSomething(hit) && !hit.capped && TracedScreenSeen(path.origin + path.direction * hit.t, hit.normal, path.direction, hit.flags >> BVH_TRIANGLE_MATERIAL_SHIFT, seen))
+	if (reached && !reflection && lobeCount == 1u && BvhHitSomething(hit) && !hit.capped && TracedScreenSeen(path.origin + path.direction * hit.t, hit.normal, path.direction, hit.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT, seen))
 	{
 		valid = true;
 		moving = moving || hit.moves;
@@ -1227,7 +1227,7 @@ float3 TracedShade(
 	}
 	t = hit.t;
 	moving = hit.moves;
-	if (!fromGlass && !hit.frontFace && (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u)
+	if (!fromGlass && !hit.frontFace && (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u)
 	{
 		valid = false;
 		return 0.0;
@@ -1844,7 +1844,7 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float count = fresh ? 1.0 : 0.0; // the frames the history holds
 	float4 result = fresh ? now : kReflectionUnknown;
 	bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
-	if ((gPushConstants.traced & TRACED_REFLECTION_HISTORY) != 0u && view.previousEyePosition.w > 0.0 && !moves)
+	if ((gPushConstants.traced & SHADER_TYPES_TRACED_REFLECTION_HISTORY) != 0u && view.previousEyePosition.w > 0.0 && !moves)
 	{
 		Texture2D lastHistory = gTextures[SHADER_TYPES_REFLECTION_HISTORY_TEXTURE + (current ^ 1u)];
 		Texture2D lastSurfaces = gTextures[SHADER_TYPES_REFLECTION_SURFACE_TEXTURE + (current ^ 1u)];
@@ -1871,7 +1871,7 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		float hitDistance = fresh ? now.a : (weights > 1e-3 ? total.a / weights : kTracedMissDistance);
 		float slide = travel * hitDistance / ((length(toEye) + hitDistance) * max(surface.metersPerPixel, 1e-6)) /
 					  max(ReflectionBlurPixels(roughness, hitDistance, surface.metersPerPixel), 1.0);
-		bool settled = (gPushConstants.traced & TRACED_SETTLED) != 0u && !movingSeen;
+		bool settled = (gPushConstants.traced & SHADER_TYPES_TRACED_SETTLED) != 0u && !movingSeen;
 		float clamping = settled ? saturate(slide) : 1.0;
 		// where it slid, the history where it was seen last frame instead (ReflectionVirtualHistory), unclamped: clamped,
 		// a step aside close to the watch's case slid the strap's reflection across it by tens of pixels a frame, and it

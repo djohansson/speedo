@@ -39,7 +39,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		color.rgb *= GroundChecker(v.texCoord01.xy, material.checker);
 
 	// cutouts (foliage, fences) keep their mask in the diffuse texture's alpha channel, or in a separate texture
-	if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u)
 	{
 		float4 sample = SampleView(material.baseColorView, v.texCoord01);
 		if (sample.a < material.alphaCutoff)
@@ -48,7 +48,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		color *= sample;
 	}
 
-	if ((material.flags & MATERIAL_FLAG_ALPHA_TEXTURE) != 0u && SampleView(material.alphaView, v.texCoord01).r < material.alphaCutoff)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_ALPHA_TEXTURE) != 0u && SampleView(material.alphaView, v.texCoord01).r < material.alphaCutoff)
 		CutOutFragment();
 
 	// a back face (only drawn for double sided materials) is lit as seen from behind, as gltf defines it: its normal,
@@ -56,41 +56,41 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	float faceSign = isFrontFace ? 1.0 : -1.0;
 	// lines and points without normals (zero ones, see mesh::Submesh::topology) are unlit: gltf draws them in their base
 	// color plus emissive
-	bool unlit = dot(v.normal, v.normal) == 0.0 || (material.flags & MATERIAL_FLAG_UNLIT) != 0u;
+	bool unlit = dot(v.normal, v.normal) == 0.0 || (material.flags & SHADER_TYPES_MATERIAL_FLAG_UNLIT) != 0u;
 	float3 normal = unlit ? float3(0.0, 0.0, 1.0) : normalize(v.normal);
 	float3 geometryNormal = faceSign * normal;
-	if (!unlit && (material.flags & MATERIAL_FLAG_NORMAL_TEXTURE) != 0u)
+	if (!unlit && (material.flags & SHADER_TYPES_MATERIAL_FLAG_NORMAL_TEXTURE) != 0u)
 		normal = NormalFromMap(material.normalView, material.normalScale, normal, v.tangent, v.position, v.texCoord01, faceSign);
 	else
 		normal = geometryNormal;
 
 	// light the surface gives off, unaffected by the lighting
 	float3 emissive = material.emissive.rgb;
-	if ((material.flags & MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
 		emissive *= EmissiveTexel(SampleView(material.emissiveView, v.texCoord01).rgb);
 
 	// the debug views (not the scatter pass's: what it draws is only seen lit)
-	uint debugView = scatterPass ? DEBUG_VIEW_NONE : DebugView();
+	uint debugView = scatterPass ? SHADER_TYPES_DEBUG_VIEW_NONE : DebugView();
 
 	// KHR_materials_unlit: the base color alone. lines and points without normals: plus emissive
 	if (unlit)
 	{
 		if (scatterPass)
 			return float4(0.0, 0.0, 0.0, float(materialId + 1u));
-		bool unlitMaterial = (material.flags & MATERIAL_FLAG_UNLIT) != 0u;
+		bool unlitMaterial = (material.flags & SHADER_TYPES_MATERIAL_FLAG_UNLIT) != 0u;
 		float3 unlitEmissive = unlitMaterial ? float3(0.0) : emissive;
 		float3 value;
 		if (DebugSurfaceValue(debugView, color.rgb, normal, geometryNormal, 1.0, 0.0, 1.0, materialId, v.texCoord01.xy, value))
 			return float4(value, color.a);
 		// the views of the light: what it shows is unaffected by the lighting, as emission is
-		if (debugView != DEBUG_VIEW_NONE)
-			return float4(debugView == DEBUG_VIEW_EMISSIVE ? color.rgb + unlitEmissive : float3(0.0), color.a);
+		if (debugView != SHADER_TYPES_DEBUG_VIEW_NONE)
+			return float4(debugView == SHADER_TYPES_DEBUG_VIEW_EMISSIVE ? color.rgb + unlitEmissive : float3(0.0), color.a);
 		return float4(color.rgb + unlitEmissive, color.a);
 	}
 
 	float metallic = material.metallic;
 	float roughness = material.roughness;
-	if ((material.flags & MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 	{
 		float2 sample = SampleView(material.metallicRoughnessView, v.texCoord01).rg;
 		roughness *= sample.r;
@@ -99,15 +99,15 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 
 	// ambient occlusion only darkens the ambient light, the stand-in for indirect light, which is what gltf applies it to
 	float occlusion = 1.0;
-	if ((material.flags & MATERIAL_FLAG_OCCLUSION_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_OCCLUSION_TEXTURE) != 0u)
 		occlusion = lerp(1.0, SampleView(material.occlusionView, v.texCoord01).r, material.emissive.w);
 
 	// the specular (KHR_materials_specular and KHR_materials_ior, or specular-glossiness)
 	float specular = material.specular;
-	if ((material.flags & MATERIAL_FLAG_SPECULAR_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_TEXTURE) != 0u)
 		specular *= SampleView(material.specularView, v.texCoord01).r;
 	float4 specularColor = float4(material.specularColor.rgb, 1.0);
-	if ((material.flags & MATERIAL_FLAG_SPECULAR_COLOR_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_COLOR_TEXTURE) != 0u)
 		specularColor *= SampleView(material.specularColorView, v.texCoord01);
 
 	Surface surface;
@@ -119,15 +119,15 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	surface.clearcoat = 0.0;
 	surface.clearcoatRoughness = 0.0;
 	surface.clearcoatNormal = geometryNormal;
-	if (Layer(material, MATERIAL_FLAG_CLEARCOAT))
+	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT))
 	{
 		surface.clearcoat = material.clearcoat.x;
-		if ((material.flags & MATERIAL_FLAG_CLEARCOAT_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT_TEXTURE) != 0u)
 			surface.clearcoat *= SampleView(material.clearcoatView, v.texCoord01).r;
 		surface.clearcoatRoughness = material.clearcoat.y;
-		if ((material.flags & MATERIAL_FLAG_CLEARCOAT_ROUGHNESS_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT_ROUGHNESS_TEXTURE) != 0u)
 			surface.clearcoatRoughness *= SampleView(material.clearcoatRoughnessView, v.texCoord01).r;
-		if ((material.flags & MATERIAL_FLAG_CLEARCOAT_NORMAL_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT_NORMAL_TEXTURE) != 0u)
 			surface.clearcoatNormal = NormalFromMap(
 				material.clearcoatNormalView, material.clearcoat.z, normalize(v.normal), v.tangent, v.position, v.texCoord01, faceSign);
 	}
@@ -135,16 +135,16 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	// KHR_materials_sheen
 	surface.sheenColor = 0.0;
 	surface.sheenRoughness = 0.0;
-	if (Layer(material, MATERIAL_FLAG_SHEEN))
+	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_SHEEN))
 	{
 		surface.sheenColor = material.sheen.rgb;
-		if ((material.flags & MATERIAL_FLAG_SHEEN_COLOR_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SHEEN_COLOR_TEXTURE) != 0u)
 			surface.sheenColor *= SampleView(material.sheenColorView, v.texCoord01).rgb;
 		surface.sheenRoughness = material.sheen.a;
-		if ((material.flags & MATERIAL_FLAG_SHEEN_ROUGHNESS_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SHEEN_ROUGHNESS_TEXTURE) != 0u)
 			surface.sheenRoughness *= SampleView(material.sheenRoughnessView, v.texCoord01).r;
 	}
-	if ((material.flags & MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
 	{
 		// the specular color is f0, and the diffuse keeps what it leaves
 		surface.f0 = specularColor.rgb;
@@ -175,14 +175,14 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	float transmissionIor = 1.0;
 	float transmissionSpread = 0.0; // KHR_materials_dispersion: each color refracted by its own ior, spread around it
 	gShadingTransmissive = false;
-	if (Layer(material, MATERIAL_FLAG_TRANSMISSION))
+	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION))
 	{
 		transmission = material.transmission.x;
 		gShadingTransmissive = transmission > 0.0;
-		if ((material.flags & MATERIAL_FLAG_TRANSMISSION_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION_TEXTURE) != 0u)
 			transmission *= SampleView(material.transmissionView, v.texCoord01).r;
 		transmissionThickness = material.transmission.y;
-		if ((material.flags & MATERIAL_FLAG_THICKNESS_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_THICKNESS_TEXTURE) != 0u)
 			transmissionThickness *= SampleView(material.thicknessView, v.texCoord01).r;
 		transmissionThickness *= input.modelScale;
 		transmissionIor = material.specularColor.a;
@@ -195,7 +195,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	surface.anisotropy = 0.0;
 	surface.anisotropyT = 0.0;
 	surface.anisotropyB = 0.0;
-	if (Layer(material, MATERIAL_FLAG_ANISOTROPY))
+	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_ANISOTROPY))
 	{
 		TextureView frameView;
 		frameView.uTransform = float4(1.0, 0.0, 0.0, 0.0);
@@ -206,7 +206,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		frameView.flags = 0;
 		float2 direction = float2(1.0, 0.0);
 		float strength = material.anisotropy.x;
-		if ((material.flags & MATERIAL_FLAG_ANISOTROPY_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_ANISOTROPY_TEXTURE) != 0u)
 		{
 			frameView = gTextureViews[material.anisotropyView];
 			float3 sample = SampleView(frameView, ViewTexCoord(frameView, v.texCoord01)).rgb;
@@ -230,13 +230,13 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	// KHR_materials_iridescence: the film's fresnel over the surface's f0, at the view's angle
 	surface.iridescence = 0.0;
 	surface.iridescenceFresnel = 0.0;
-	if (Layer(material, MATERIAL_FLAG_IRIDESCENCE))
+	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE))
 	{
 		surface.iridescence = material.iridescence.x;
-		if ((material.flags & MATERIAL_FLAG_IRIDESCENCE_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE_TEXTURE) != 0u)
 			surface.iridescence *= SampleView(material.iridescenceView, v.texCoord01).r;
 		float thickness = material.iridescence.w;
-		if ((material.flags & MATERIAL_FLAG_IRIDESCENCE_THICKNESS_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE_THICKNESS_TEXTURE) != 0u)
 			thickness = lerp(material.iridescence.z, material.iridescence.w, SampleView(material.iridescenceThicknessView, v.texCoord01).r);
 		surface.iridescenceFresnel =
 			IridescenceFresnel(1.0, material.iridescence.y, max(dot(normal, view), 1e-4), thickness, surface.f0);
@@ -245,13 +245,13 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	// KHR_materials_diffuse_transmission
 	surface.diffuseTransmission = 0.0;
 	surface.diffuseTransmissionColor = 0.0;
-	if (Layer(material, MATERIAL_FLAG_DIFFUSE_TRANSMISSION))
+	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION))
 	{
 		surface.diffuseTransmission = material.diffuseTransmission.a;
-		if ((material.flags & MATERIAL_FLAG_DIFFUSE_TRANSMISSION_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION_TEXTURE) != 0u)
 			surface.diffuseTransmission *= SampleView(material.diffuseTransmissionView, v.texCoord01).r;
 		surface.diffuseTransmissionColor = material.diffuseTransmission.rgb;
-		if ((material.flags & MATERIAL_FLAG_DIFFUSE_TRANSMISSION_COLOR_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION_COLOR_TEXTURE) != 0u)
 			surface.diffuseTransmissionColor *= SampleView(material.diffuseTransmissionColorView, v.texCoord01).rgb;
 	}
 	// the light through the volume (KHR_materials_volume) from behind, attenuated over its thickness
@@ -259,17 +259,17 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	if (surface.diffuseTransmission > 0.0)
 	{
 		float thickness = material.transmission.y;
-		if ((material.flags & MATERIAL_FLAG_THICKNESS_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_THICKNESS_TEXTURE) != 0u)
 			thickness *= SampleView(material.thicknessView, v.texCoord01).r;
 		throughVolume = VolumeAttenuation(material.attenuationColor.rgb, material.transmission.z, thickness * input.modelScale);
 	}
 
 	// KHR_materials_retroreflection
 	surface.retroreflection = 0.0;
-	if (Layer(material, MATERIAL_FLAG_RETROREFLECTION))
+	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_RETROREFLECTION))
 	{
 		surface.retroreflection = material.retroreflection;
-		if ((material.flags & MATERIAL_FLAG_RETROREFLECTION_TEXTURE) != 0u)
+		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_RETROREFLECTION_TEXTURE) != 0u)
 			surface.retroreflection *= SampleView(material.retroreflectionView, v.texCoord01).r;
 	}
 
@@ -284,7 +284,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	// KHR_materials_volume_scatter: what enters the surface comes out blurred (see SubsurfaceScattering), and of what
 	// comes through it from behind, only what isn't scattered
 	float3 scattered = 0.0;
-	if (Layer(material, MATERIAL_FLAG_VOLUME_SCATTER) && surface.diffuseTransmission > 0.0)
+	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER) && surface.diffuseTransmission > 0.0)
 	{
 		float3 multiscatter = MultiscatterColor(material, v.texCoord01);
 		if (scatterPass)
@@ -312,7 +312,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	emissive *= 1.0 - ClearcoatFresnel(surface, view);
 	// the debug views of the light: what it gives off, or Shade's (its light, its debug views: see Shade), without the
 	// scattering's (which is lights' and ambient alike)
-	if (debugView == DEBUG_VIEW_EMISSIVE)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_EMISSIVE)
 		return float4(emissive, color.a);
 
 	// a fragment's sharp rays, all traced in one loop (TracedFragmentRays): its reflections (see Shade) and its refraction,
@@ -361,10 +361,10 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	}
 
 	float3 shaded = Shade(surface, view, v.position, traced[kTracedFragmentBase], traced[kTracedFragmentCoat]);
-	return float4(debugView != DEBUG_VIEW_NONE ? shaded : shaded + scattered + emissive, color.a);
+	return float4(debugView != SHADER_TYPES_DEBUG_VIEW_NONE ? shaded : shaded + scattered + emissive, color.a);
 }
 
-// the debug views of a surface's values (DEBUG_VIEW_BASE_COLOR to DEBUG_VIEW_TEXCOORD): true and the value if debugView
+// the debug views of a surface's values (SHADER_TYPES_DEBUG_VIEW_BASE_COLOR to SHADER_TYPES_DEBUG_VIEW_TEXCOORD): true and the value if debugView
 // is one of them
 bool DebugSurfaceValue(
 	uint debugView,
@@ -381,15 +381,15 @@ bool DebugSurfaceValue(
 	value = 0.0;
 	switch (debugView)
 	{
-	case DEBUG_VIEW_BASE_COLOR: value = baseColor; return true;
+	case SHADER_TYPES_DEBUG_VIEW_BASE_COLOR: value = baseColor; return true;
 	// shown as they are: the srgb curve then makes 0.5 + 0.5 n come out as the usual normal colors
-	case DEBUG_VIEW_NORMAL: value = pow(normal * 0.5 + 0.5, 2.2); return true;
-	case DEBUG_VIEW_GEOMETRY_NORMAL: value = pow(geometryNormal * 0.5 + 0.5, 2.2); return true;
-	case DEBUG_VIEW_ROUGHNESS: value = pow(saturate(roughness), 2.2); return true;
-	case DEBUG_VIEW_METALLIC: value = pow(saturate(metallic), 2.2); return true;
-	case DEBUG_VIEW_OCCLUSION: value = pow(saturate(occlusion), 2.2); return true;
-	case DEBUG_VIEW_MATERIAL: value = DebugIndexColor(materialId); return true;
-	case DEBUG_VIEW_TEXCOORD: value = pow(float3(frac(texCoord), 0.0), 2.2); return true;
+	case SHADER_TYPES_DEBUG_VIEW_NORMAL: value = pow(normal * 0.5 + 0.5, 2.2); return true;
+	case SHADER_TYPES_DEBUG_VIEW_GEOMETRY_NORMAL: value = pow(geometryNormal * 0.5 + 0.5, 2.2); return true;
+	case SHADER_TYPES_DEBUG_VIEW_ROUGHNESS: value = pow(saturate(roughness), 2.2); return true;
+	case SHADER_TYPES_DEBUG_VIEW_METALLIC: value = pow(saturate(metallic), 2.2); return true;
+	case SHADER_TYPES_DEBUG_VIEW_OCCLUSION: value = pow(saturate(occlusion), 2.2); return true;
+	case SHADER_TYPES_DEBUG_VIEW_MATERIAL: value = DebugIndexColor(materialId); return true;
+	case SHADER_TYPES_DEBUG_VIEW_TEXCOORD: value = pow(float3(frac(texCoord), 0.0), 2.2); return true;
 	default: return false;
 	}
 }
@@ -428,14 +428,14 @@ float4 MainColor(VertexOutput input, bool isFrontFace, uint2 pixel, uint viewId)
 {
 	gShadingViewId = viewId;
 	gFragmentPixel = pixel;
-	gFragmentShadowMask = (gPushConstants.prepassImages & PREPASS_IMAGE_SHADOW_MASK) != 0u;
-	gFragmentGiNear = (gPushConstants.prepassImages & PREPASS_IMAGE_GI_NEAR) != 0u;
-	gFragmentGiSides = (gPushConstants.prepassImages & PREPASS_IMAGE_GI_SIDES) != 0u;
-	gFragmentEmitters = (gPushConstants.prepassImages & PREPASS_IMAGE_EMITTERS) != 0u;
+	gFragmentShadowMask = (gPushConstants.prepassImages & SHADER_TYPES_PREPASS_IMAGE_SHADOW_MASK) != 0u;
+	gFragmentGiNear = (gPushConstants.prepassImages & SHADER_TYPES_PREPASS_IMAGE_GI_NEAR) != 0u;
+	gFragmentGiSides = (gPushConstants.prepassImages & SHADER_TYPES_PREPASS_IMAGE_GI_SIDES) != 0u;
+	gFragmentEmitters = (gPushConstants.prepassImages & SHADER_TYPES_PREPASS_IMAGE_EMITTERS) != 0u;
 	// the traced shadows' views: the first traced light's, as filtered or as traced
 	uint debugView = DebugView();
-	if (debugView == DEBUG_VIEW_TRACED_SHADOW || debugView == DEBUG_VIEW_TRACED_SHADOW_RAW ||
-		debugView == DEBUG_VIEW_TRACED_SHADOW_REFERENCE)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW || debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_RAW ||
+		debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_REFERENCE)
 	{
 		uint4 traced = gShadowTrace[gPushConstants.frameIndex][0].lights;
 		if (!gFragmentShadowMask || traced.x == SHADER_TYPES_NO_SHADOW)
@@ -445,7 +445,7 @@ float4 MainColor(VertexOutput input, bool isFrontFace, uint2 pixel, uint viewId)
 		return float4(pow(float3(visibility), 2.2), 1.0);
 	}
 	float4 color = ShadeFragment(input, isFrontFace);
-	if (gMaterialData[input.materialId].checker != 0.0 && debugView == DEBUG_VIEW_NONE)
+	if (gMaterialData[input.materialId].checker != 0.0 && debugView == SHADER_TYPES_DEBUG_VIEW_NONE)
 		color.rgb = GroundHorizonHaze(color.rgb, input.vertex.position, viewId);
 
 	// alpha 1: the color target is cleared to alpha 0, so ComputeMain draws the backdrop where nothing opaque is
@@ -554,9 +554,9 @@ void ShadeVisibility(int2 pixel)
 		return;
 	}
 	uint2 visibility = gVisibility.Load(int3(pixel, 0));
-	uint record = visibility.x & ~VISIBILITY_EXTENDED;
+	uint record = visibility.x & ~SHADER_TYPES_VISIBILITY_EXTENDED;
 	DrawRecord draw = gDrawRecords[frameIndex][record];
-	if ((draw.flags & DRAW_FLAG_TRIANGLES) == 0u)
+	if ((draw.flags & SHADER_TYPES_DRAW_FLAG_TRIANGLES) == 0u)
 		return;
 	uint primitive = visibility.y & ((1u << draw.primitiveBits) - 1u);
 	uint instanceIndex = visibility.y >> draw.primitiveBits;
@@ -601,25 +601,25 @@ void ShadeVisibility(int2 pixel)
 }
 
 // what is drawn at a pixel for the visibility buffer's sorting: bit 0 something, bit 1 of a material with an extended
-// layer (MATERIAL_FLAGS_EXTENDED), which a kernel specialized without them can't shade, as the pre-pass marked its
-// record (VISIBILITY_EXTENDED)
+// layer (SHADER_TYPES_MATERIAL_FLAGS_EXTENDED), which a kernel specialized without them can't shade, as the pre-pass marked its
+// record (SHADER_TYPES_VISIBILITY_EXTENDED)
 uint VisibilityDrawn(int2 pixel)
 {
 	uint2 extent;
 	gMainColor.GetDimensions(extent.x, extent.y);
 	if (any(pixel >= int2(extent)) || gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r <= 0.0)
 		return 0u;
-	return (gVisibility.Load(int3(pixel, 0)).x & VISIBILITY_EXTENDED) != 0u ? 3u : 1u;
+	return (gVisibility.Load(int3(pixel, 0)).x & SHADER_TYPES_VISIBILITY_EXTENDED) != 0u ? 3u : 1u;
 }
 
-// where a list of gVisibilityTiles starts (VISIBILITY_TILES_*): after both dispatches' thread group counts, the tiles
+// where a list of gVisibilityTiles starts (SHADER_TYPES_VISIBILITY_TILES_*): after both dispatches' thread group counts, the tiles
 // without a material with an extended layer, then those with, as many as the frame has tiles each
 uint VisibilityTileFirst(uint list)
 {
 	uint2 extent;
 	gMainColor.GetDimensions(extent.x, extent.y);
 	uint2 tiles = (extent + SHADER_TYPES_VISIBILITY_TILE_SIZE - 1u) / SHADER_TYPES_VISIBILITY_TILE_SIZE;
-	return 6u + (list - VISIBILITY_TILES_SPECIALIZED) * tiles.x * tiles.y;
+	return 6u + (list - SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED) * tiles.x * tiles.y;
 }
 
 groupshared uint gsVisibilityDrawn;
@@ -644,13 +644,13 @@ void ComputeMainVisibilityClassify(uint3 threadId: SV_DispatchThreadID, uint3 gr
 	if (groupIndex == 0u)
 	{
 		bool extended = (gsVisibilityDrawn & 2u) != 0u;
-		uint list = extended ? VISIBILITY_TILES_GENERIC : VISIBILITY_TILES_SPECIALIZED;
+		uint list = extended ? SHADER_TYPES_VISIBILITY_TILES_GENERIC : SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED;
 		uint tile;
-		InterlockedAdd(gVisibilityTiles[3u * (list - VISIBILITY_TILES_SPECIALIZED)], 1u, tile);
+		InterlockedAdd(gVisibilityTiles[3u * (list - SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED)], 1u, tile);
 		gVisibilityTiles[VisibilityTileFirst(list) + tile] = groupId.x | (groupId.y << 16);
 		if (gsVisibilityDrawn != 0u)
 			InterlockedAdd(
-				gVisibilityStatistics[gPushConstants.frameIndex][extended ? VISIBILITY_STATISTIC_EXTENDED : VISIBILITY_STATISTIC_PLAIN], 1u);
+				gVisibilityStatistics[gPushConstants.frameIndex][extended ? SHADER_TYPES_VISIBILITY_STATISTIC_EXTENDED : SHADER_TYPES_VISIBILITY_STATISTIC_PLAIN], 1u);
 	}
 }
 
@@ -665,7 +665,7 @@ void ComputeMainVisibility(uint3 threadId: SV_DispatchThreadID, uint3 groupId: S
 {
 	uint2 pixel = threadId.xy;
 	uint list = gPushConstants.visibilityTiles;
-	if (list != VISIBILITY_TILES_ALL)
+	if (list != SHADER_TYPES_VISIBILITY_TILES_ALL)
 	{
 		uint tile = gVisibilityTiles[VisibilityTileFirst(list) + groupId.x];
 		pixel = uint2(tile & 0xffffu, tile >> 16) * SHADER_TYPES_VISIBILITY_TILE_SIZE + localId.xy;
@@ -704,9 +704,9 @@ void CutOut(VertexOutput input, MaterialData material)
 	VertexP3fN3fTa4fT014fC4f v = input.vertex;
 	if (material.alphaCutoff <= 0.0)
 		return;
-	if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u && SampleView(material.baseColorView, v.texCoord01).a < material.alphaCutoff)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u && SampleView(material.baseColorView, v.texCoord01).a < material.alphaCutoff)
 		discard;
-	if ((material.flags & MATERIAL_FLAG_ALPHA_TEXTURE) != 0u && SampleView(material.alphaView, v.texCoord01).r < material.alphaCutoff)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_ALPHA_TEXTURE) != 0u && SampleView(material.alphaView, v.texCoord01).r < material.alphaCutoff)
 		discard;
 }
 
@@ -731,16 +731,16 @@ float4 FragmentShadowTransmittance(VertexOutput input) : SV_Target
 	CutOut(input, material);
 	VertexP3fN3fTa4fT014fC4f v = input.vertex;
 	float3 color = v.color.rgb * material.color.rgb;
-	if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u)
 		color *= SampleView(material.baseColorView, v.texCoord01).rgb;
 	float metallic = material.metallic;
-	if ((material.flags & MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 		metallic *= SampleView(material.metallicRoughnessView, v.texCoord01).g;
-	float transmission = (material.flags & MATERIAL_FLAG_TRANSMISSION) != 0u ? material.transmission.x : 0.0;
-	if ((material.flags & MATERIAL_FLAG_TRANSMISSION_TEXTURE) != 0u)
+	float transmission = (material.flags & SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION) != 0u ? material.transmission.x : 0.0;
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION_TEXTURE) != 0u)
 		transmission *= SampleView(material.transmissionView, v.texCoord01).r;
 	float thickness = material.transmission.y;
-	if ((material.flags & MATERIAL_FLAG_THICKNESS_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_THICKNESS_TEXTURE) != 0u)
 		thickness *= SampleView(material.thicknessView, v.texCoord01).r;
 	thickness *= input.modelScale;
 	float ior = material.specularColor.a;
@@ -782,7 +782,7 @@ PrepassOutput FragmentPrepass(VertexOutput input, bool isFrontFace : SV_IsFrontF
 		float3 eye = gViewData[gPushConstants.frameIndex][gPushConstants.viewId].eyePosition.xyz;
 		normal = normalize(eye - v.position);
 	}
-	bool fromBehind = (material.flags & (MATERIAL_FLAG_DIFFUSE_TRANSMISSION | MATERIAL_FLAG_VOLUME_SCATTER)) != 0u;
+	bool fromBehind = (material.flags & (SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION | SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER)) != 0u;
 	PrepassOutput output;
 	output.normal = float4(normal * 0.5 + 0.5, fromBehind ? 1.0 : 0.0);
 	ViewData view = gViewData[gPushConstants.frameIndex][gPushConstants.viewId];
@@ -791,7 +791,7 @@ PrepassOutput FragmentPrepass(VertexOutput input, bool isFrontFace : SV_IsFrontF
 	float2 motion = previous.w > 0.0 ? ((previous.xy / previous.w - view.jitter.zw) - (current.xy / current.w - view.jitter.xy)) * 0.5 * view.viewport.zw : 0.0;
 	output.motion = float4(motion, 0.0, 0.0);
 	// (the record marked where its material has an extended layer, which sorts its tile for the generic kernel)
-	uint extended = (material.flags & MATERIAL_FLAGS_EXTENDED) != 0u ? VISIBILITY_EXTENDED : 0u;
+	uint extended = (material.flags & SHADER_TYPES_MATERIAL_FLAGS_EXTENDED) != 0u ? SHADER_TYPES_VISIBILITY_EXTENDED : 0u;
 	output.visibility = uint2(input.drawRecord | extended, primitive | input.visibilityInstance);
 	return output;
 }

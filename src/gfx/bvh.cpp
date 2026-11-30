@@ -89,7 +89,7 @@ static void FatalError(const char* message)
 	ENSUREF(false, "tinybvh: {}", message);
 }
 
-// the binary layout's triangles in its leaves' order (BVH2_TRIANGLE_FLOAT4_COUNT each: the first corner, w its index, then
+// the binary layout's triangles in its leaves' order (SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT each: the first corner, w its index, then
 // the edges from it): tinybvh's, except where the whole tree is one leaf, which BVH_GPU::ConvertFrom wraps in a root
 // without ordering them (orderedVerts null: a mesh of one triangle, the moving BVH of AnimatedTriangle); those in the tree's
 // primitive order, as it would
@@ -98,7 +98,7 @@ static void CopyOrderedTriangles(
 {
 	if (layout.orderedVerts.data != nullptr)
 	{
-		std::memcpy(triangles, layout.orderedVerts.data, static_cast<size_t>(layout.idxCount) * BVH2_TRIANGLE_FLOAT4_COUNT * sizeof(glm::vec4));
+		std::memcpy(triangles, layout.orderedVerts.data, static_cast<size_t>(layout.idxCount) * SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT * sizeof(glm::vec4));
 		return;
 	}
 	for (uint32_t indexIt = 0; indexIt < layout.idxCount; indexIt++)
@@ -124,20 +124,20 @@ static float FacingSign(const glm::vec4& normalRow, const glm::vec3& normal)
 	return glm::dot(glm::vec3(normalRow), normal) < 0.0F ? -1.0F : 1.0F;
 }
 
-// a triangle's flags (BVH_TRIANGLE_FLAG_*) and its material's index in gMaterialData (the model's materials are 1 and up,
+// a triangle's flags (SHADER_TYPES_BVH_TRIANGLE_FLAG_*) and its material's index in gMaterialData (the model's materials are 1 and up,
 // 0 the default's, for none), which a ray reads of what it meets: its alpha mask (cut out as the main pass's alpha test
 // does, by the base color's or the mask's texture), and its emission (see GiHitRadiance: only the alpha masked triangles
 // carried it, and every other one met had the default material's, black, so an emitter gave the rays nothing)
 static uint32_t TriangleFlags(const ModelSubmesh& submesh, const ModelMaterial* material)
 {
 	ENSUREF(
-		static_cast<uint64_t>(submesh.material + 1) < (1ULL << (32U - BVH_TRIANGLE_MATERIAL_SHIFT)),
-		"a BVH triangle's flags hold material indices below {}, not {}", 1ULL << (32U - BVH_TRIANGLE_MATERIAL_SHIFT), submesh.material + 1);
-	uint32_t flags = static_cast<uint32_t>(submesh.material + 1) << BVH_TRIANGLE_MATERIAL_SHIFT;
+		static_cast<uint64_t>(submesh.material + 1) < (1ULL << (32U - SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT)),
+		"a BVH triangle's flags hold material indices below {}, not {}", 1ULL << (32U - SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT), submesh.material + 1);
+	uint32_t flags = static_cast<uint32_t>(submesh.material + 1) << SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT;
 	if (material != nullptr && material->doubleSided)
-		flags |= BVH_TRIANGLE_FLAG_DOUBLE_SIDED;
+		flags |= SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED;
 	if (material != nullptr && material->alphaCutoff > 0.0F && (!material->diffuseTexture.empty() || !material->alphaTexture.empty()))
-		flags |= BVH_TRIANGLE_FLAG_ALPHA_MASKED;
+		flags |= SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED;
 	return flags;
 }
 
@@ -154,11 +154,11 @@ std::vector<Triangle> Triangles(
 		const ModelMaterial* material = submesh.material >= 0 ? &desc.materials[static_cast<size_t>(submesh.material)] : nullptr;
 		if (material != nullptr && material->blend)
 			continue;
-		// the transmissive ones as glass (BVH_TRIANGLE_FLAG_GLASS: whole, as the ray queries' glass structure holds them,
+		// the transmissive ones as glass (SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS: whole, as the ray queries' glass structure holds them,
 		// their alpha mask not tested), which only the rays through glass meet
 		uint32_t flags = detail::TriangleFlags(submesh, material);
 		if (material != nullptr && material->transmission > 0.0F)
-			flags = (flags & ~BVH_TRIANGLE_FLAG_ALPHA_MASKED) | BVH_TRIANGLE_FLAG_GLASS;
+			flags = (flags & ~SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED) | SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS;
 		for (uint32_t instanceIt = 0; instanceIt < submesh.instanceCount; instanceIt++)
 		{
 			const glm::mat4& transform = desc.instances[submesh.firstInstance + instanceIt];
@@ -229,10 +229,10 @@ Data Build(std::span<const Triangle> triangles, core::TaskExecutor& executor)
 	data.triangles.resize(cwbvh.usedTriBlocks);
 	std::memcpy(data.triangles.data(), cwbvh.bvh8Tris, data.triangles.size() * sizeof(glm::vec4));
 	// each triangle's facing, flags and first index in its last float4's unused x, y and z
-	ENSURE(data.triangles.size() % BVH_TRIANGLE_FLOAT4_COUNT == 0);
-	for (size_t triangleIt = 0; triangleIt < data.triangles.size(); triangleIt += BVH_TRIANGLE_FLOAT4_COUNT)
+	ENSURE(data.triangles.size() % SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT == 0);
+	for (size_t triangleIt = 0; triangleIt < data.triangles.size(); triangleIt += SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT)
 	{
-		auto& last = data.triangles[triangleIt + BVH_TRIANGLE_FLOAT4_COUNT - 1];
+		auto& last = data.triangles[triangleIt + SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT - 1];
 		auto primitive = std::bit_cast<uint32_t>(last.w);
 		ENSURE(primitive < data.triangleCount);
 		const auto& p = triangles[primitive].corners;
@@ -299,7 +299,7 @@ Moving::Moving(
 			continue;
 		uint32_t flags = detail::TriangleFlags(submesh, material);
 		if (transmissive)
-			flags = (flags & ~BVH_TRIANGLE_FLAG_ALPHA_MASKED) | (impl.buildsTree ? BVH_TRIANGLE_FLAG_GLASS : 0U);
+			flags = (flags & ~SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED) | (impl.buildsTree ? SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS : 0U);
 		uint32_t jointBase = submesh.skin >= 0 ? desc.animation.skins[static_cast<size_t>(submesh.skin)].jointBase : SHADER_TYPES_NOT_SKINNED;
 		for (uint32_t instanceIt = 0; instanceIt < submesh.instanceCount; instanceIt++)
 		{
@@ -333,12 +333,12 @@ bool Moving::Empty() const noexcept
 
 size_t Moving::NodeFloat4Count() const noexcept
 {
-	return myImpl->layout ? static_cast<size_t>(myImpl->layout->usedNodes) * BVH2_NODE_FLOAT4_COUNT : 0;
+	return myImpl->layout ? static_cast<size_t>(myImpl->layout->usedNodes) * SHADER_TYPES_BVH2_NODE_FLOAT4_COUNT : 0;
 }
 
 size_t Moving::TriangleFloat4Count() const noexcept
 {
-	return myImpl->layout ? static_cast<size_t>(myImpl->layout->idxCount) * BVH2_TRIANGLE_FLOAT4_COUNT : 0;
+	return myImpl->layout ? static_cast<size_t>(myImpl->layout->idxCount) * SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT : 0;
 }
 
 void Moving::Place(std::span<const SceneMatrix> joints, std::span<const float> morphWeights, std::span<const ModelInstance> instances)
@@ -412,12 +412,12 @@ void Moving::Write(std::span<std::byte> nodes, std::span<std::byte> triangles) c
 
 	const auto& impl = *myImpl;
 	ENSURE(impl.layout && nodes.size() >= NodeFloat4Count() * sizeof(glm::vec4) && triangles.size() >= TriangleFloat4Count() * sizeof(glm::vec4));
-	static_assert(sizeof(tinybvh::BVH_GPU::BVHNode) == BVH2_NODE_FLOAT4_COUNT * sizeof(glm::vec4));
+	static_assert(sizeof(tinybvh::BVH_GPU::BVHNode) == SHADER_TYPES_BVH2_NODE_FLOAT4_COUNT * sizeof(glm::vec4));
 	std::memcpy(nodes.data(), impl.layout->bvhNode, NodeFloat4Count() * sizeof(glm::vec4));
 	auto* triangleData = reinterpret_cast<glm::vec4*>(triangles.data());
 	detail::CopyOrderedTriangles(*impl.tree, *impl.layout, impl.corners, triangleData);
 	// each triangle's flags and first index in its edges' w (its corner's holds its index)
-	for (size_t triangleIt = 0; triangleIt < TriangleFloat4Count(); triangleIt += BVH2_TRIANGLE_FLOAT4_COUNT)
+	for (size_t triangleIt = 0; triangleIt < TriangleFloat4Count(); triangleIt += SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT)
 	{
 		auto primitive = std::bit_cast<uint32_t>(triangleData[triangleIt].w);
 		const auto& part = impl.parts[impl.partOfTriangle[primitive]];
@@ -475,11 +475,11 @@ Data BuildBinary(std::span<const Triangle> triangles, core::TaskExecutor& execut
 	tree.Refit();
 	tinybvh::BVH_GPU layout;
 	layout.ConvertFrom(tree, true);
-	data.nodes.resize(static_cast<size_t>(layout.usedNodes) * BVH2_NODE_FLOAT4_COUNT);
+	data.nodes.resize(static_cast<size_t>(layout.usedNodes) * SHADER_TYPES_BVH2_NODE_FLOAT4_COUNT);
 	std::memcpy(data.nodes.data(), layout.bvhNode, data.nodes.size() * sizeof(glm::vec4));
-	data.triangles.resize(static_cast<size_t>(layout.idxCount) * BVH2_TRIANGLE_FLOAT4_COUNT);
+	data.triangles.resize(static_cast<size_t>(layout.idxCount) * SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT);
 	detail::CopyOrderedTriangles(tree, layout, corners, data.triangles.data());
-	for (size_t triangleIt = 0; triangleIt < data.triangles.size(); triangleIt += BVH2_TRIANGLE_FLOAT4_COUNT)
+	for (size_t triangleIt = 0; triangleIt < data.triangles.size(); triangleIt += SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT)
 	{
 		auto primitive = std::bit_cast<uint32_t>(data.triangles[triangleIt].w);
 		data.triangles[triangleIt + 1].w = std::bit_cast<float>(triangles[primitive].flags);
@@ -521,7 +521,7 @@ std::vector<RayQueryGeometry> RayQueryGlassGeometries(const ModelDesc& desc)
 		const ModelMaterial& material = desc.materials[static_cast<size_t>(submesh.material)];
 		if (material.blend || material.transmission <= 0.0F)
 			continue;
-		uint32_t flags = detail::TriangleFlags(submesh, &material) & ~BVH_TRIANGLE_FLAG_ALPHA_MASKED;
+		uint32_t flags = detail::TriangleFlags(submesh, &material) & ~SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED;
 		for (uint32_t instanceIt = 0; instanceIt < submesh.instanceCount; instanceIt++)
 			geometries.push_back(RayQueryGeometry{
 				.flags = flags,

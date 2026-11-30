@@ -48,7 +48,7 @@ struct LightGizmos
 	{
 		glm::vec3 position;
 		glm::vec3 color; // the light's, normalized to its brightest channel
-		uint32_t type = LIGHT_TYPE_DIRECTIONAL;
+		uint32_t type = SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL;
 		size_t light = 0;
 	};
 	std::vector<Line> lines;

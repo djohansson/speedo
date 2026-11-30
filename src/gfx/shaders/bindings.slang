@@ -10,7 +10,7 @@
 // implicit constant buffer of the global uniforms first, at b0, and the push constants after it, but a specialization
 // compiled with the constant a literal has none; so that every binary of the layout has them where its root signature
 // does. Vulkan's and Metal's code ignore it)
-[[vk::binding(0, DESCRIPTOR_SET_CATEGORY_GLOBAL)]]
+[[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL)]]
 [[vk::push_constant]]
 ConstantBuffer<PushConstants> gPushConstants : register(b0);
 
@@ -76,7 +76,7 @@ struct GlobalBuffersSet
 	RWStructuredBuffer<uint> gLensSourceCount;
 	RWStructuredBuffer<LensSource> gLensSources;
 };
-[[vk::binding(0, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS)]]
+[[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS)]]
 ParameterBlock<GlobalBuffersSet> gSetGlobalBuffers;
 #define gVertexBuffer gSetGlobalBuffers.gVertexBuffer
 #define gSkinVertices gSetGlobalBuffers.gSkinVertices
@@ -104,7 +104,7 @@ struct GlobalTexturesSet
 	// and -z, then blue's and the weight: see GiSample). sampled trilinearly, and
 	// written as storage images (gGiVolumeImages), always in the general layout
 	Texture3D<float4> gGiVolumes[SHADER_TYPES_GI_VOLUME_COUNT];
-	// the visibility buffer (see FragmentPrepass): per pixel the draw record (marked VISIBILITY_EXTENDED), and the triangle
+	// the visibility buffer (see FragmentPrepass): per pixel the draw record (marked SHADER_TYPES_VISIBILITY_EXTENDED), and the triangle
 	// (SV_PrimitiveID) and the instance (by DrawRecord::primitiveBits) the pre-pass drew there, which the main pass's shading reconstructs the
 	// surface from (ComputeMainVisibility)
 	Texture2D<uint2> gVisibility;
@@ -116,7 +116,7 @@ struct GlobalTexturesSet
 	// frames, the frame's and the last's (AerialPerspectiveData::historySlot), the views' stacked along z as the volume's
 	Texture3D<float4> gAerialPerspectiveHistory[2];
 };
-[[vk::binding(0, DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES)]]
+[[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES)]]
 ParameterBlock<GlobalTexturesSet> gSetGlobalTextures;
 #define gTextures gSetGlobalTextures.gTextures
 #define gMainStencil gSetGlobalTextures.gMainStencil
@@ -143,7 +143,7 @@ struct GlobalRwTexturesSet
 	// the bloom's levels (see ComputeBloomDown), a storage view per level of its chain (SHADER_TYPES_BLOOM_TEXTURE sampled)
 	[[vk::image_format("rgba16f")]] RWTexture2D<float4> gBloomLevels[SHADER_TYPES_BLOOM_LEVEL_COUNT];
 };
-[[vk::binding(0, DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES)]]
+[[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES)]]
 ParameterBlock<GlobalRwTexturesSet> gSetGlobalRwTextures;
 #define gRWTextures gSetGlobalRwTextures.gRWTextures
 #define gDepthPyramid gSetGlobalRwTextures.gDepthPyramid
@@ -159,7 +159,7 @@ struct GlobalSamplersSet
 {
 	SamplerState gSamplers[SHADER_TYPES_GLOBAL_SAMPLER_COUNT];
 };
-[[vk::binding(0, DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS)]]
+[[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS)]]
 ParameterBlock<GlobalSamplersSet> gSetGlobalSamplers;
 #define gSamplers gSetGlobalSamplers.gSamplers
 
@@ -167,7 +167,7 @@ struct ViewSet
 {
 	StructuredBuffer<ViewData> gViewData[SHADER_TYPES_FRAME_COUNT];
 };
-[[vk::binding(0, DESCRIPTOR_SET_CATEGORY_VIEW)]]
+[[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW)]]
 ParameterBlock<ViewSet> gSetView;
 #define gViewData gSetView.gViewData
 
@@ -176,7 +176,7 @@ struct MaterialSet
 	StructuredBuffer<MaterialData> gMaterialData;
 	StructuredBuffer<TextureView> gTextureViews;
 };
-[[vk::binding(0, DESCRIPTOR_SET_CATEGORY_MATERIAL)]]
+[[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL)]]
 ParameterBlock<MaterialSet> gSetMaterial;
 #define gMaterialData gSetMaterial.gMaterialData
 #define gTextureViews gSetMaterial.gTextureViews
@@ -214,7 +214,7 @@ struct ModelInstancesSet
 	// order as they do)
 	RWStructuredBuffer<float> gPreviousDepth;
 	RWStructuredBuffer<uint> gReprojectedDepth;
-	// what the occlusion culling decided (CULL_STATISTIC_*), host visible, per frame index
+	// what the occlusion culling decided (SHADER_TYPES_CULL_STATISTIC_*), host visible, per frame index
 	RWStructuredBuffer<uint> gCullStatistics[SHADER_TYPES_FRAME_COUNT];
 	// the indirect lighting (see GiData): its parameters per frame index, the voxels, their radiance (rgba16f: radiance times
 	// occupancy, and occupancy) by level, the probes' rays of the frame (rgba16f: the radiance along each, and the distance
@@ -248,7 +248,7 @@ struct ModelInstancesSet
 	RWStructuredBuffer<GiVoxel> gGiStaticVoxels;
 	// per block of voxels of each clip, whether anything is voxelized near it (see SHADER_TYPES_GI_FLAG_LEVEL)
 	RWStructuredBuffer<uint> gGiFlags;
-	// what the probes' update counts (GI_STATISTIC_*), host visible, per frame index
+	// what the probes' update counts (SHADER_TYPES_GI_STATISTIC_*), host visible, per frame index
 	RWStructuredBuffer<uint> gGiStatistics[SHADER_TYPES_FRAME_COUNT];
 	// the BVH of what of the model moves (see gfx::bvh::Moving), per frame index: its nodes and triangles (GiData::bvhMoving)
 	StructuredBuffer<float4> gBvhMovingNodes[SHADER_TYPES_FRAME_COUNT];
@@ -280,7 +280,7 @@ struct ModelInstancesSet
 	// of the points that were there the last frame, a float's bits (an atomic maximum: the depth reversed), cleared to the
 	// far plane each frame
 	RWStructuredBuffer<uint> gUpscaleDepth;
-	// how the visibility buffer's tiles were sorted (VISIBILITY_STATISTIC_*), host visible, per frame index: what decides whether
+	// how the visibility buffer's tiles were sorted (SHADER_TYPES_VISIBILITY_STATISTIC_*), host visible, per frame index: what decides whether
 	// the next frames sort them (see Renderer::myVisibilityPlainShare)
 	RWStructuredBuffer<uint> gVisibilityStatistics[SHADER_TYPES_FRAME_COUNT];
 	// the caustics' photons' light as they land, per texel of the shadow transmittance and channel, in fixed point (see
@@ -301,14 +301,14 @@ struct ModelInstancesSet
 	// the watch's, so that the other bindings are the same with ray queries and without
 	RaytracingAccelerationStructure gBvhScene[SHADER_TYPES_FRAME_COUNT];
 #if HARDWARE_RAY_QUERY_WATCH
-	// diagnostic: what the ray queries do, host visible (see RAY_QUERY_WATCH_BEGUN)
+	// diagnostic: what the ray queries do, host visible (see SHADER_TYPES_RAY_QUERY_WATCH_BEGUN)
 	RWStructuredBuffer<uint> gRayQueryWatch;
 	// diagnostic: the rays replayed (see ComputeRayQueryReplay): their count in the first's x, then two a ray
 	StructuredBuffer<float4> gRayQueryReplay;
 #endif
 #endif
 };
-[[vk::binding(0, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES)]]
+[[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES)]]
 ParameterBlock<ModelInstancesSet> gSetModelInstances;
 #define gModelInstances gSetModelInstances.gModelInstances
 #define gLights gSetModelInstances.gLights

@@ -1032,7 +1032,7 @@ struct Scene::Impl
 			.environmentBackdrop = mySettings.environmentBackdrop.load(std::memory_order_relaxed) ? 1U : 0U,
 			.tonemapper = mySettings.tonemapper.load(std::memory_order_relaxed),
 			.shadowView = SHADER_TYPES_NO_SHADOW,
-			.debugView = std::min(mySettings.debugView.load(std::memory_order_relaxed), DEBUG_VIEW_COUNT - 1),
+			.debugView = std::min(mySettings.debugView.load(std::memory_order_relaxed), SHADER_TYPES_DEBUG_VIEW_COUNT - 1),
 			.outputIndex = outputIndex,
 			.metersPerUnit = std::max(mySettings.metersPerUnit.load(std::memory_order_relaxed), 1e-6F)};
 	}
@@ -1072,7 +1072,7 @@ struct Scene::Impl
 		buffer->Flush(0, bytes.size());
 		buffer->Unmap();
 
-		myPipeline.SetDescriptorData("gMaterialData", BufferBinding{.buffer = *buffer, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MATERIAL);
+		myPipeline.SetDescriptorData("gMaterialData", BufferBinding{.buffer = *buffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
 		RetireAfterGraphicsWork(graphics, std::exchange(myMaterials, buffer));
 		myMaterialCapacity = capacity;
 	}
@@ -1100,16 +1100,16 @@ struct Scene::Impl
 			std::copy_n(glm::value_ptr(sceneLight.direction), 3, light.direction);
 			auto intensity = sceneLight.color * sceneLight.intensity;
 			std::copy_n(glm::value_ptr(intensity), 3, light.intensity);
-			light.type = sceneLight.type == SceneLight::Type::kPoint  ? LIGHT_TYPE_POINT
-					   : sceneLight.type == SceneLight::Type::kSpot ? LIGHT_TYPE_SPOT
-																	  : LIGHT_TYPE_DIRECTIONAL;
+			light.type = sceneLight.type == SceneLight::Type::kPoint  ? SHADER_TYPES_LIGHT_TYPE_POINT
+					   : sceneLight.type == SceneLight::Type::kSpot ? SHADER_TYPES_LIGHT_TYPE_SPOT
+																	  : SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL;
 			// KHR_lights_punctual's cone attenuation
 			auto cosOuter = core::Cos(sceneLight.outerConeAngle);
 			light.spotScale = 1.0F / std::max(0.001F, core::Cos(sceneLight.innerConeAngle) - cosOuter);
 			light.spotOffset = -cosOuter * light.spotScale;
 		}
 		myModelOutdoorLights.store(
-			std::ranges::any_of(lights, [](const LightData& light) { return light.type == LIGHT_TYPE_DIRECTIONAL; }), std::memory_order_relaxed);
+			std::ranges::any_of(lights, [](const LightData& light) { return light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL; }), std::memory_order_relaxed);
 		mySceneLightData = std::move(lights);
 	}
 
@@ -1225,7 +1225,7 @@ struct Scene::Impl
 		{
 			const auto& light = myLightData[lightIt];
 			glm::vec3 toward(-light.direction[0], -light.direction[1], -light.direction[2]);
-			if (light.type != LIGHT_TYPE_DIRECTIONAL || !(glm::length(toward) > 0.0F))
+			if (light.type != SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL || !(glm::length(toward) > 0.0F))
 				continue;
 			if (float cosine = glm::dot(glm::normalize(toward), sun); cosine >= best)
 			{
@@ -1390,9 +1390,9 @@ struct Scene::Impl
 			for (size_t lightIt = 0; lightIt < lights.size(); lightIt++)
 			{
 				auto& light = lights[lightIt];
-				float size = light.type == LIGHT_TYPE_DIRECTIONAL ? environment::kSkySunRadius : 0.0F;
+				float size = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? environment::kSkySunRadius : 0.0F;
 				if (lightIt < set.size() && !std::isnan(set[lightIt]))
-					size = std::max(light.type == LIGHT_TYPE_DIRECTIONAL ? glm::radians(set[lightIt]) : set[lightIt], 0.0F);
+					size = std::max(light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? glm::radians(set[lightIt]) : set[lightIt], 0.0F);
 				light.size = size;
 			}
 		}
@@ -1416,7 +1416,7 @@ struct Scene::Impl
 			light.direction[2] = -((-s * d[0]) + (c * d[2]));
 			for (size_t channel = 0; channel < 3; channel++)
 				light.intensity[channel] = dominant.irradiance[channel] * intensity;
-			light.type = LIGHT_TYPE_DIRECTIONAL;
+			light.type = SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL;
 			light.size = dominant.angularRadius;
 
 			glm::vec3 direction(light.direction[0], light.direction[1], light.direction[2]);
@@ -1425,7 +1425,7 @@ struct Scene::Impl
 									   [&direction, cosMerge](const LightData& sceneLight)
 									   {
 										   glm::vec3 sceneDirection(sceneLight.direction[0], sceneLight.direction[1], sceneLight.direction[2]);
-										   return sceneLight.type == LIGHT_TYPE_DIRECTIONAL && glm::length(sceneDirection) > 0.0F &&
+										   return sceneLight.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL && glm::length(sceneDirection) > 0.0F &&
 												  glm::dot(glm::normalize(sceneDirection), glm::normalize(direction)) >= cosMerge;
 									   });
 			// a model's lights leave room for the dominant lights (see UpdateLights)
@@ -1779,7 +1779,7 @@ struct Scene::Impl
 			myPipeline.SetDescriptorData(
 				"gBvhScene",
 				static_cast<::AccelerationStructureHandle<kGraphicsApi>>(structures.GetTopLevel(frameIt)),
-				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 	}
 
@@ -1896,7 +1896,7 @@ struct Scene::Impl
 				pipeline.SetDescriptorData(
 					"gTextures",
 					ImageBinding{.sampler = {}, .imageView = *view, .layout = image->GetDesc().layout},
-					DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					slot);
 
 				modelTextures.emplace_back(image, view);
@@ -1944,7 +1944,7 @@ struct Scene::Impl
 						.texCoord = ref.texCoord,
 						.transform = std::bit_cast<std::array<uint32_t, 6>>(ref.transform),
 						.animated = static_cast<uint32_t>(ref.animatedTransform + 1),
-						.flags = texture.normalYUp ? TEXTURE_VIEW_FLAG_NORMAL_Y_UP : 0U},
+						.flags = texture.normalYUp ? SHADER_TYPES_TEXTURE_VIEW_FLAG_NORMAL_Y_UP : 0U},
 					0U);
 				if (inserted)
 				{
@@ -1953,7 +1953,7 @@ struct Scene::Impl
 						"more than {} texture views in a model (SHADER_TYPES_TEXTURE_VIEW_COUNT)",
 						SHADER_TYPES_TEXTURE_VIEW_COUNT - 1);
 					viewIdIt->second = static_cast<uint32_t>(1 + views.size());
-					views.push_back(MakeTextureView(*textureSlot, samplerSlot, ref, texture.normalYUp ? TEXTURE_VIEW_FLAG_NORMAL_Y_UP : 0U));
+					views.push_back(MakeTextureView(*textureSlot, samplerSlot, ref, texture.normalYUp ? SHADER_TYPES_TEXTURE_VIEW_FLAG_NORMAL_Y_UP : 0U));
 					if (ref.animatedTransform >= 0)
 						animatedViews.push_back({.view = viewIdIt->second, .target = static_cast<uint32_t>(ref.animatedTransform), .data = views.back()});
 				}
@@ -1977,30 +1977,30 @@ struct Scene::Impl
 				material.specularColor[3] = desc.ior;
 				if (desc.specularGlossiness)
 				{
-					material.flags |= MATERIAL_FLAG_SPECULAR_GLOSSINESS;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS;
 					material.roughness = desc.glossiness;
 				}
 				if (auto view = viewOf(textures[materialIt].specular, desc.specularTexture))
 				{
 					material.specularView = *view;
-					material.flags |= MATERIAL_FLAG_SPECULAR_TEXTURE;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_SPECULAR_TEXTURE;
 				}
 				if (auto view = viewOf(textures[materialIt].specularColor, desc.specularColorTexture))
 				{
 					material.specularColorView = *view;
-					material.flags |= MATERIAL_FLAG_SPECULAR_COLOR_TEXTURE;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_SPECULAR_COLOR_TEXTURE;
 				}
 				auto layers = LayersOf(model->GetDesc(), materialIt);
 				if (layers.clearcoat)
 				{
-					material.flags |= MATERIAL_FLAG_CLEARCOAT;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT;
 					material.clearcoat[0] = desc.clearcoat;
 					material.clearcoat[1] = desc.clearcoatRoughness;
 					material.clearcoat[2] = desc.clearcoatNormalScale;
 					for (auto [texture, ref, view, flag] : std::array{
-							 std::tuple{&textures[materialIt].clearcoat, &desc.clearcoatTexture, &material.clearcoatView, MATERIAL_FLAG_CLEARCOAT_TEXTURE},
-							 std::tuple{&textures[materialIt].clearcoatRoughness, &desc.clearcoatRoughnessTexture, &material.clearcoatRoughnessView, MATERIAL_FLAG_CLEARCOAT_ROUGHNESS_TEXTURE},
-							 std::tuple{&textures[materialIt].clearcoatNormal, &desc.clearcoatNormalTexture, &material.clearcoatNormalView, MATERIAL_FLAG_CLEARCOAT_NORMAL_TEXTURE}})
+							 std::tuple{&textures[materialIt].clearcoat, &desc.clearcoatTexture, &material.clearcoatView, SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT_TEXTURE},
+							 std::tuple{&textures[materialIt].clearcoatRoughness, &desc.clearcoatRoughnessTexture, &material.clearcoatRoughnessView, SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT_ROUGHNESS_TEXTURE},
+							 std::tuple{&textures[materialIt].clearcoatNormal, &desc.clearcoatNormalTexture, &material.clearcoatNormalView, SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT_NORMAL_TEXTURE}})
 						if (auto id = viewOf(*texture, *ref))
 						{
 							*view = *id;
@@ -2009,12 +2009,12 @@ struct Scene::Impl
 				}
 				if (layers.sheen)
 				{
-					material.flags |= MATERIAL_FLAG_SHEEN;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_SHEEN;
 					std::copy_n(glm::value_ptr(desc.sheenColor), 3, material.sheen);
 					material.sheen[3] = desc.sheenRoughness;
 					for (auto [texture, ref, view, flag] : std::array{
-							 std::tuple{&textures[materialIt].sheenColor, &desc.sheenColorTexture, &material.sheenColorView, MATERIAL_FLAG_SHEEN_COLOR_TEXTURE},
-							 std::tuple{&textures[materialIt].sheenRoughness, &desc.sheenRoughnessTexture, &material.sheenRoughnessView, MATERIAL_FLAG_SHEEN_ROUGHNESS_TEXTURE}})
+							 std::tuple{&textures[materialIt].sheenColor, &desc.sheenColorTexture, &material.sheenColorView, SHADER_TYPES_MATERIAL_FLAG_SHEEN_COLOR_TEXTURE},
+							 std::tuple{&textures[materialIt].sheenRoughness, &desc.sheenRoughnessTexture, &material.sheenRoughnessView, SHADER_TYPES_MATERIAL_FLAG_SHEEN_ROUGHNESS_TEXTURE}})
 						if (auto id = viewOf(*texture, *ref))
 						{
 							*view = *id;
@@ -2023,13 +2023,13 @@ struct Scene::Impl
 				}
 				if (layers.transmission)
 				{
-					material.flags |= MATERIAL_FLAG_TRANSMISSION;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION;
 					material.transmission[0] = desc.transmission;
 					material.transmission[3] = desc.dispersion;
 					if (auto id = viewOf(textures[materialIt].transmission, desc.transmissionTexture))
 					{
 						material.transmissionView = *id;
-						material.flags |= MATERIAL_FLAG_TRANSMISSION_TEXTURE;
+						material.flags |= SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION_TEXTURE;
 					}
 				}
 				// the volume: what transmission refracts through, and what diffuse transmission and scattering light through
@@ -2041,31 +2041,31 @@ struct Scene::Impl
 					if (auto id = viewOf(textures[materialIt].thickness, desc.thicknessTexture))
 					{
 						material.thicknessView = *id;
-						material.flags |= MATERIAL_FLAG_THICKNESS_TEXTURE;
+						material.flags |= SHADER_TYPES_MATERIAL_FLAG_THICKNESS_TEXTURE;
 					}
 				}
 				if (layers.anisotropy)
 				{
-					material.flags |= MATERIAL_FLAG_ANISOTROPY;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_ANISOTROPY;
 					material.anisotropy[0] = desc.anisotropy;
 					material.anisotropy[1] = core::Cos(desc.anisotropyRotation);
 					material.anisotropy[2] = core::Sin(desc.anisotropyRotation);
 					if (auto id = viewOf(textures[materialIt].anisotropy, desc.anisotropyTexture))
 					{
 						material.anisotropyView = *id;
-						material.flags |= MATERIAL_FLAG_ANISOTROPY_TEXTURE;
+						material.flags |= SHADER_TYPES_MATERIAL_FLAG_ANISOTROPY_TEXTURE;
 					}
 				}
 				if (layers.iridescence)
 				{
-					material.flags |= MATERIAL_FLAG_IRIDESCENCE;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE;
 					material.iridescence[0] = desc.iridescence;
 					material.iridescence[1] = desc.iridescenceIor;
 					material.iridescence[2] = desc.iridescenceThicknessMin;
 					material.iridescence[3] = desc.iridescenceThicknessMax;
 					for (auto [texture, ref, view, flag] : std::array{
-							 std::tuple{&textures[materialIt].iridescence, &desc.iridescenceTexture, &material.iridescenceView, MATERIAL_FLAG_IRIDESCENCE_TEXTURE},
-							 std::tuple{&textures[materialIt].iridescenceThickness, &desc.iridescenceThicknessTexture, &material.iridescenceThicknessView, MATERIAL_FLAG_IRIDESCENCE_THICKNESS_TEXTURE}})
+							 std::tuple{&textures[materialIt].iridescence, &desc.iridescenceTexture, &material.iridescenceView, SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE_TEXTURE},
+							 std::tuple{&textures[materialIt].iridescenceThickness, &desc.iridescenceThicknessTexture, &material.iridescenceThicknessView, SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE_THICKNESS_TEXTURE}})
 						if (auto id = viewOf(*texture, *ref))
 						{
 							*view = *id;
@@ -2074,12 +2074,12 @@ struct Scene::Impl
 				}
 				if (layers.diffuseTransmission)
 				{
-					material.flags |= MATERIAL_FLAG_DIFFUSE_TRANSMISSION;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION;
 					std::copy_n(glm::value_ptr(desc.diffuseTransmissionColor), 3, material.diffuseTransmission);
 					material.diffuseTransmission[3] = desc.diffuseTransmission;
 					for (auto [texture, ref, view, flag] : std::array{
-							 std::tuple{&textures[materialIt].diffuseTransmission, &desc.diffuseTransmissionTexture, &material.diffuseTransmissionView, MATERIAL_FLAG_DIFFUSE_TRANSMISSION_TEXTURE},
-							 std::tuple{&textures[materialIt].diffuseTransmissionColor, &desc.diffuseTransmissionColorTexture, &material.diffuseTransmissionColorView, MATERIAL_FLAG_DIFFUSE_TRANSMISSION_COLOR_TEXTURE}})
+							 std::tuple{&textures[materialIt].diffuseTransmission, &desc.diffuseTransmissionTexture, &material.diffuseTransmissionView, SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION_TEXTURE},
+							 std::tuple{&textures[materialIt].diffuseTransmissionColor, &desc.diffuseTransmissionColorTexture, &material.diffuseTransmissionColorView, SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION_COLOR_TEXTURE}})
 						if (auto id = viewOf(*texture, *ref))
 						{
 							*view = *id;
@@ -2093,59 +2093,59 @@ struct Scene::Impl
 						materialIt + 2 <= 2048,
 						"scattering material {} is past the 2047 the scatter texture tells apart",
 						materialIt + 1);
-					material.flags |= MATERIAL_FLAG_VOLUME_SCATTER;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER;
 					std::copy_n(glm::value_ptr(desc.multiscatterColor), 3, material.multiscatterColor);
 					if (auto id = viewOf(textures[materialIt].multiscatterColor, desc.multiscatterColorTexture))
 					{
 						material.multiscatterColorView = *id;
-						material.flags |= MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE;
+						material.flags |= SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE;
 					}
 				}
 				if (layers.retroreflection)
 				{
-					material.flags |= MATERIAL_FLAG_RETROREFLECTION;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_RETROREFLECTION;
 					material.retroreflection = desc.retroreflection;
 					if (auto id = viewOf(textures[materialIt].retroreflection, desc.retroreflectionTexture))
 					{
 						material.retroreflectionView = *id;
-						material.flags |= MATERIAL_FLAG_RETROREFLECTION_TEXTURE;
+						material.flags |= SHADER_TYPES_MATERIAL_FLAG_RETROREFLECTION_TEXTURE;
 					}
 				}
 				if (desc.unlit)
-					material.flags |= MATERIAL_FLAG_UNLIT;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_UNLIT;
 				if (auto view = viewOf(textures[materialIt].metallicRoughness, desc.metallicRoughnessTexture))
 				{
 					material.metallicRoughnessView = *view;
-					material.flags |= MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE;
 				}
 
 				if (auto view = viewOf(textures[materialIt].diffuse, desc.diffuseTexture))
 				{
 					material.baseColorView = *view;
-					material.flags |= MATERIAL_FLAG_TEXTURE;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_TEXTURE;
 				}
 				if (auto view = viewOf(textures[materialIt].alpha, desc.alphaTexture))
 				{
 					material.alphaView = *view;
-					material.flags |= MATERIAL_FLAG_ALPHA_TEXTURE;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_ALPHA_TEXTURE;
 				}
 				// the normal map, or a bump texture turned into one (see LoadAndInstallModels)
 				if (auto view = viewOf(textures[materialIt].normal, desc.normalTexture.empty() ? desc.bumpTexture : desc.normalTexture))
 				{
 					material.normalView = *view;
 					material.normalScale = desc.normalScale;
-					material.flags |= MATERIAL_FLAG_NORMAL_TEXTURE;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_NORMAL_TEXTURE;
 				}
 				if (auto view = viewOf(textures[materialIt].emissive, desc.emissiveTexture))
 				{
 					material.emissiveView = *view;
-					material.flags |= MATERIAL_FLAG_EMISSIVE_TEXTURE;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_EMISSIVE_TEXTURE;
 				}
 				if (auto view = viewOf(textures[materialIt].occlusion, desc.occlusionTexture))
 				{
 					material.occlusionView = *view;
 					material.emissive[3] = desc.occlusionStrength;
-					material.flags |= MATERIAL_FLAG_OCCLUSION_TEXTURE;
+					material.flags |= SHADER_TYPES_MATERIAL_FLAG_OCCLUSION_TEXTURE;
 				}
 			}
 
@@ -2158,7 +2158,7 @@ struct Scene::Impl
 					pipeline.SetDescriptorData(
 						"gSamplers",
 						ImageBinding{.sampler = slotIt < samplerDescs.size() ? (*samplers)[slotIt] : defaultSampler},
-						DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
+						SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
 						kModelSamplerSlots[slotIt]);
 			RetireAfterGraphicsWork(graphics, std::exchange(myModelSamplers, std::move(samplers)));
 			myModelSamplerCount = samplerDescs.size();
@@ -2170,7 +2170,7 @@ struct Scene::Impl
 				pipeline.SetDescriptorData(
 					"gTextures",
 					ImageBinding{.sampler = {}, .imageView = blackView, .layout = ImageLayout::kShaderReadOnly},
-					DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					kModelTextureFirstSlot + slotIt);
 
 			// the previous model's textures retired together, once the gpu is done with them
@@ -2192,45 +2192,45 @@ struct Scene::Impl
 			pipeline.SetDescriptorData(
 				"gVertexBuffer",
 				BufferBinding{.buffer = model->GetVertexBuffer(), .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
-				"gIndexBuffer", BufferBinding{.buffer = model->GetIndexBuffer(), .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				"gIndexBuffer", BufferBinding{.buffer = model->GetIndexBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			const auto& defaultBvh = *myDefaultBvh;
 			pipeline.SetDescriptorData(
 				"gBvhNodes",
 				BufferBinding{.buffer = model->GetBvhNodeBuffer() != nullptr ? *model->GetBvhNodeBuffer() : defaultBvh, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
 				"gBvhTriangles",
 				BufferBinding{.buffer = model->GetBvhTriangleBuffer() != nullptr ? *model->GetBvhTriangleBuffer() : defaultBvh, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
 				"gEmitters",
 				BufferBinding{.buffer = model->GetEmitterBuffer() != nullptr ? *model->GetEmitterBuffer() : defaultBvh, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
 				"gEmitterTree",
 				BufferBinding{.buffer = model->GetEmitterTreeBuffer() != nullptr ? *model->GetEmitterTreeBuffer() : defaultBvh, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
 				"gSkinVertices",
 				BufferBinding{
 					.buffer = model->GetSkinBuffer() != nullptr ? *model->GetSkinBuffer() : *myDefaultSkinVertices,
 					.offset = 0,},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
 				"gMorphDeltas",
 				BufferBinding{
 					.buffer = model->GetMorphDeltaBuffer() != nullptr ? *model->GetMorphDeltaBuffer()
 																	  : *myDefaultMorphDeltas,
 					.offset = 0,},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 			{
 				pipeline.SetDescriptorData(
 					"gModelInstances",
 					BufferBinding{.buffer = model->GetInstanceBuffer(frameIt), .offset = 0},
-					DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 				pipeline.SetDescriptorData(
 					"gJointMatrices",
@@ -2238,7 +2238,7 @@ struct Scene::Impl
 						.buffer = model->GetJointBuffer(frameIt) != nullptr ? *model->GetJointBuffer(frameIt)
 																			: *myDefaultJoints,
 						.offset = 0,},
-					DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 				pipeline.SetDescriptorData(
 					"gMorphWeights",
@@ -2246,7 +2246,7 @@ struct Scene::Impl
 						.buffer = model->GetMorphWeightBuffer(frameIt) != nullptr ? *model->GetMorphWeightBuffer(frameIt)
 																				  : *myDefaultMorphWeights,
 						.offset = 0,},
-					DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 				for (auto [binding, buffer] : {
 						 std::pair{"gBvhMovingNodes", model->GetMovingBvhNodeBuffer(frameIt)},
@@ -2254,7 +2254,7 @@ struct Scene::Impl
 					pipeline.SetDescriptorData(
 						binding,
 						BufferBinding{.buffer = buffer != nullptr ? *buffer : *myDefaultBvh, .offset = 0},
-						DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+						SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 						frameIt);
 			}
 			// what the device's ray queries trace of it, built in a submission before the frames that trace it (the default's
@@ -2364,14 +2364,14 @@ struct Scene::Impl
 			pipeline.SetDescriptorData(
 				"gTextures",
 				ImageBinding{.sampler = {}, .imageView = *imageView, .layout = image->GetDesc().layout},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				kMaterialTextureId);
 
 			// the default material is untextured until an image is loaded. it samples it through view 0.
 			auto view = MakeTextureView(kMaterialTextureId, kDefaultSamplerId, TextureRef{});
 			UpdateTextureViews(rhi, graphics, 0, std::span(&view, 1));
 			MaterialData material = DefaultMaterialData();
-			material.flags = MATERIAL_FLAG_TEXTURE;
+			material.flags = SHADER_TYPES_MATERIAL_FLAG_TEXTURE;
 			material.alphaCutoff = 0.5F;
 			material.baseColorView = 0;
 			myDefaultMaterial = material;
@@ -2648,12 +2648,12 @@ struct Scene::Impl
 				pipeline.SetDescriptorData(
 					"gTextures",
 					ImageBinding{.sampler = {}, .imageView = *view, .layout = image->GetDesc().layout},
-					DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					SHADER_TYPES_ENVIRONMENT_TEXTURE);
 				pipeline.SetDescriptorData(
 					"gTextures",
 					ImageBinding{.sampler = {}, .imageView = *sheenView, .layout = sheenImage->GetDesc().layout},
-					DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE);
 
 				RetireAfterGraphicsWork(graphics, std::exchange(myEnvironmentImage, image));
@@ -2762,7 +2762,7 @@ struct Scene::Impl
 		pipeline.SetDescriptorData(
 			"gExposureHistogram",
 			BufferBinding{.buffer = *myExposureHistogram, .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		// every output slot: past the image count (fewer images than before) the first image's, never read, rather than
 		// the views of a swapchain since destroyed, which the whole set's next update handed the driver (validation's
 		// VUID-VkWriteDescriptorSet-descriptorType-02996 after going from 4 images to 3; NVIDIA's driver crashed reading
@@ -2774,7 +2774,7 @@ struct Scene::Impl
 					.sampler={},
 					.imageView=myOutput.GetImageView(imageIt < imageCount ? imageIt : 0),
 					.layout=ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				imageIt);
 
 		// the output's views and the frame graph's transients were destroyed and made again: a new one with a destroyed one's
@@ -3016,7 +3016,7 @@ struct Scene::Impl
 			myDefaultMorphDeltas = morphDeltas;
 			timelineCallbacks.emplace_back(morphDeltaTransfersDone.handle);
 
-			std::array<glm::vec4, BVH_NODE_FLOAT4_COUNT> defaultBvh{};
+			std::array<glm::vec4, SHADER_TYPES_BVH_NODE_FLOAT4_COUNT> defaultBvh{};
 			static_assert(sizeof(EmitterTriangle) <= sizeof(defaultBvh) && sizeof(EmitterNode) <= sizeof(defaultBvh)); // bound as gEmitters and gEmitterTree too
 			core::TaskCreateInfo<void> bvhTransfersDone;
 			auto bvh = std::make_shared<Buffer>(
@@ -3730,9 +3730,9 @@ struct Scene::Impl
 				myRayQueryWatch = std::make_unique<RayQueryWatch>(device);
 			if (myRayQueryWatch)
 			{
-				pipeline.SetDescriptorData("gRayQueryWatch", BufferBinding{.buffer = myRayQueryWatch->GetBuffer(), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+				pipeline.SetDescriptorData("gRayQueryWatch", BufferBinding{.buffer = myRayQueryWatch->GetBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 				pipeline.SetDescriptorData(
-					"gRayQueryReplay", BufferBinding{.buffer = myRayQueryWatch->GetReplayBuffer(), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+					"gRayQueryReplay", BufferBinding{.buffer = myRayQueryWatch->GetReplayBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 			}
 		}
 		InternalRequestPipelines();
@@ -3849,43 +3849,43 @@ struct Scene::Impl
 			pipeline.SetDescriptorData(
 				"gModelInstances",
 				BufferBinding{.buffer = *myModelInstances, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
 				"gJointMatrices",
 				BufferBinding{.buffer = *myDefaultJoints, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
 				"gMorphWeights",
 				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
 				pipeline.SetDescriptorData(
 					binding,
 					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
-					DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 		}
 		pipeline.SetDescriptorData(
 			"gSkinVertices",
 			BufferBinding{.buffer = *myDefaultSkinVertices, .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		pipeline.SetDescriptorData(
 			"gMorphDeltas",
 			BufferBinding{.buffer = *myDefaultMorphDeltas, .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree"})
 			pipeline.SetDescriptorData(
-				binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 
 		for (uint8_t i = 0; i < SHADER_TYPES_FRAME_COUNT; i++)
 		{
 			pipeline.SetDescriptorData(
 				"gViewData",
 				BufferBinding{.buffer = myViews.GetBuffer(i), .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_VIEW,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW,
 				i);
 		}
 
@@ -3912,99 +3912,99 @@ struct Scene::Impl
 			pipeline.SetDescriptorData(
 				"gTextures",
 				ImageBinding{.sampler = {}, .imageView = *view, .layout = ImageLayout::kShaderReadOnly}, // (as the filter leaves them)
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				slot);
 
 		pipeline.SetDescriptorData(
 			"gMaterialData",
 			BufferBinding{.buffer = *myMaterials, .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_MATERIAL);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
 
 		pipeline.SetDescriptorData(
 			"gLights",
 			BufferBinding{.buffer = *myLights, .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		if (myDefaultAccelerationStructures)
 			BindAccelerationStructures(*myDefaultAccelerationStructures);
 		if (myHardwareRayQueries.load(std::memory_order_relaxed) && RayQueryWatchOn())
 		{
 			myRayQueryWatch = std::make_unique<RayQueryWatch>(device);
 			pipeline.SetDescriptorData(
-				"gRayQueryWatch", BufferBinding{.buffer = myRayQueryWatch->GetBuffer(), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+				"gRayQueryWatch", BufferBinding{.buffer = myRayQueryWatch->GetBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 			pipeline.SetDescriptorData(
-				"gRayQueryReplay", BufferBinding{.buffer = myRayQueryWatch->GetReplayBuffer(), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+				"gRayQueryReplay", BufferBinding{.buffer = myRayQueryWatch->GetReplayBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		}
 
 		pipeline.SetDescriptorData(
 			"gEnvironment",
 			BufferBinding{.buffer = *myEnvironment, .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		pipeline.SetDescriptorData(
 			"gTextures",
 			ImageBinding{.sampler = {}, .imageView = *myBlackTextureView, .layout = ImageLayout::kShaderReadOnly},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_TEXTURE);
 		pipeline.SetDescriptorData(
 			"gTextures",
 			ImageBinding{.sampler = {}, .imageView = *myBlackTextureView, .layout = ImageLayout::kShaderReadOnly},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE);
 		pipeline.SetDescriptorData(
 			"gTextures",
 			ImageBinding{.sampler = {}, .imageView = *myEnvironmentBrdfView, .layout = ImageLayout::kShaderReadOnly},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE);
 
 		pipeline.SetDescriptorData(
 			"gTextureViews",
 			BufferBinding{.buffer = *myTextureViews, .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_MATERIAL);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
 
 		for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 		{
 			pipeline.SetDescriptorData(
 				"gModelInstances",
 				BufferBinding{.buffer = *myModelInstances, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
 				"gJointMatrices",
 				BufferBinding{.buffer = *myDefaultJoints, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
 				"gMorphWeights",
 				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
 				pipeline.SetDescriptorData(
 					binding,
 					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
-					DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 		}
 		pipeline.SetDescriptorData(
 			"gSkinVertices",
 			BufferBinding{.buffer = *myDefaultSkinVertices, .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		pipeline.SetDescriptorData(
 			"gMorphDeltas",
 			BufferBinding{.buffer = *myDefaultMorphDeltas, .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree"})
 			pipeline.SetDescriptorData(
-				binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 
 		pipeline.SetDescriptorData(
 			"gSamplers",
 			ImageBinding{.sampler = (*mySamplers)[0]},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
 			kDefaultSamplerId);
 		pipeline.SetDescriptorData(
 			"gSamplers",
 			ImageBinding{.sampler = (*mySamplers)[1]},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
 			SHADER_TYPES_CLAMP_SAMPLER);
 
 		for (uint8_t i = 0; i < SHADER_TYPES_FRAME_COUNT; i++)
@@ -4012,7 +4012,7 @@ struct Scene::Impl
 			pipeline.SetDescriptorData(
 				"gViewData",
 				BufferBinding{.buffer = myViews.GetBuffer(i), .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_VIEW,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW,
 				i);
 		}
 

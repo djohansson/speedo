@@ -81,7 +81,7 @@ The autoload and a pasted pose take them under their own variables; File > Open.
 
 ## Exposure and tonemapping
 
-- `ComputeMain` scales the `R16G16B16A16_SFLOAT` target by the exposure (View > Cameras... > Compensation, in stops), tonemaps it (View > Tonemapper or `SPEEDO_TONEMAPPER`) and the srgb curve is applied when copying to the swapchain. Tonemappers (`TONEMAPPER_*` in `capi.h`, implemented in `tonemap.slang`; names in `ui::kTonemappers`, `SPEEDO_TONEMAPPER=pbr-neutral|aces|agx|reinhard|linear`):
+- `ComputeMain` scales the `R16G16B16A16_SFLOAT` target by the exposure (View > Cameras... > Compensation, in stops), tonemaps it (View > Tonemapper or `SPEEDO_TONEMAPPER`) and the srgb curve is applied when copying to the swapchain. Tonemappers (`SHADER_TYPES_TONEMAPPER_*` in `capi.h`, implemented in `tonemap.slang`; names in `ui::kTonemappers`, `SPEEDO_TONEMAPPER=pbr-neutral|aces|agx|reinhard|linear`):
   - Khronos PBR Neutral (the default) leaves colors up to about 0.76 nearly as they are, so base colors show as themselves under a white light, and compresses brighter ones toward white.
   - ACES (Hill's fit) is the filmic look: more contrast and saturation, bright colors shifting toward white.
   - AgX (Wrensch's fit, Blender's) is a filmic curve over a wide range of stops that desaturates bright colors smoothly toward white without their hues shifting.

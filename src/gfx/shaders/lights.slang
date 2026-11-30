@@ -43,7 +43,7 @@ float LightFog(LightData light, float3 position, float3 toLight)
 	if (data.enabled == 0u || data.fog.x <= 0.0)
 		return 1.0;
 	float altitude = AerialPerspectiveAltitude(data, position.y);
-	if (light.type == LIGHT_TYPE_DIRECTIONAL)
+	if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 		return exp(-FogDepthToSky(data, altitude, toLight.y));
 	float km = distance(light.positionRange.xyz, position) * data.metersPerUnit * 1e-3;
 	return exp(-FogDepthAlong(data, altitude, AerialPerspectiveAltitude(data, light.positionRange.y), km));
@@ -54,7 +54,7 @@ float LightFog(LightData light, float3 position, float3 toLight)
 float LightFalloff(LightData light, float3 position, out float3 toLight)
 {
 	float attenuation = 1.0;
-	if (light.type == LIGHT_TYPE_DIRECTIONAL)
+	if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 	{
 		toLight = -light.direction.xyz;
 	}
@@ -73,7 +73,7 @@ float LightFalloff(LightData light, float3 position, out float3 toLight)
 			float window = saturate(1.0 - ratio * ratio * ratio * ratio);
 			attenuation *= window * window;
 		}
-		if (light.type == LIGHT_TYPE_SPOT)
+		if (light.type == SHADER_TYPES_LIGHT_TYPE_SPOT)
 		{
 			float cone = saturate(dot(light.direction.xyz, -toLight) * light.spotScale + light.spotOffset);
 			attenuation *= cone * cone;

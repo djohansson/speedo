@@ -29,11 +29,11 @@ struct LightSphere
 // wider than 45 degrees, else through the apex and the rim). none for a directional light, which reaches everywhere
 [[nodiscard]] inline std::optional<LightSphere> LightReach(const LightData& light, float reach) noexcept
 {
-	if (light.type == LIGHT_TYPE_DIRECTIONAL)
+	if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 		return std::nullopt;
 
 	glm::vec3 position(light.positionRange[0], light.positionRange[1], light.positionRange[2]);
-	if (light.type != LIGHT_TYPE_SPOT)
+	if (light.type != SHADER_TYPES_LIGHT_TYPE_SPOT)
 		return LightSphere{position, reach};
 
 	glm::vec3 direction = glm::normalize(glm::vec3(light.direction[0], light.direction[1], light.direction[2]));

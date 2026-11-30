@@ -192,7 +192,7 @@ GlassSurface GlassSurfaceAt(float3 origin, float3 direction, BvhHit glass, uint 
 {
 	GlassSurface surface;
 	surface.position = origin + direction * glass.t;
-	surface.material = gMaterialData[glass.flags >> BVH_TRIANGLE_MATERIAL_SHIFT];
+	surface.material = gMaterialData[glass.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT];
 	float3 barycentrics = float3(1.0 - glass.barycentrics.x - glass.barycentrics.y, glass.barycentrics);
 	surface.texCoord01 = 0.0;
 	float3 vertexNormal = 0.0;
@@ -270,19 +270,19 @@ bool GlassPathStep(inout GlassPath path, GlassSurface surface, uint frameIndex, 
 
 	// into a surface: what it lets through, at the point
 	float3 color = material.color.rgb * vertexColor;
-	if ((material.flags & MATERIAL_FLAG_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u)
 	{
 		TextureView textureView = gTextureViews[material.baseColorView];
 		color *= SampleViewLevel(textureView, ViewTexCoord(textureView, texCoord01), 0.0).rgb;
 	}
 	float metallic = material.metallic;
-	if ((material.flags & MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 	{
 		TextureView textureView = gTextureViews[material.metallicRoughnessView];
 		metallic *= SampleViewLevel(textureView, ViewTexCoord(textureView, texCoord01), 0.0).g;
 	}
-	float transmission = (material.flags & MATERIAL_FLAG_TRANSMISSION) != 0u ? material.transmission.x : 0.0;
-	if ((material.flags & MATERIAL_FLAG_TRANSMISSION_TEXTURE) != 0u)
+	float transmission = (material.flags & SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION) != 0u ? material.transmission.x : 0.0;
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION_TEXTURE) != 0u)
 	{
 		TextureView textureView = gTextureViews[material.transmissionView];
 		transmission *= SampleViewLevel(textureView, ViewTexCoord(textureView, texCoord01), 0.0).r;
@@ -303,7 +303,7 @@ bool GlassPathStep(inout GlassPath path, GlassSurface surface, uint frameIndex, 
 	// DragonAttenuation's dragon (an attenuation distance of 0.155 m in a body some 0.6 m across, where its thickness is up
 	// to 0.57) passed almost none, an orange dragon casting a black shadow
 	float thickness = material.transmission.y;
-	if ((material.flags & MATERIAL_FLAG_THICKNESS_TEXTURE) != 0u)
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_THICKNESS_TEXTURE) != 0u)
 	{
 		TextureView textureView = gTextureViews[material.thicknessView];
 		thickness *= SampleViewLevel(textureView, ViewTexCoord(textureView, texCoord01), 0.0).r;

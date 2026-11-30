@@ -61,8 +61,8 @@ uint32_t ShadowViewCount(uint32_t lightType, uint32_t cascadeSets)
 {
 	switch (lightType)
 	{
-	case LIGHT_TYPE_DIRECTIONAL: return SHADER_TYPES_SHADOW_CASCADE_COUNT * cascadeSets;
-	case LIGHT_TYPE_POINT: return 6;
+	case SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL: return SHADER_TYPES_SHADOW_CASCADE_COUNT * cascadeSets;
+	case SHADER_TYPES_LIGHT_TYPE_POINT: return 6;
 	default: return 1;
 	}
 }
@@ -110,7 +110,7 @@ LightGizmos BuildLightGizmos(const LightCapture& capture, const LightGizmoOption
 
 		switch (light.type)
 		{
-		case LIGHT_TYPE_DIRECTIONAL:
+		case SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL:
 		{
 			// no position: an arrow into the scene's center, along it (its marker is where it is in the sky, see Marker)
 			glm::vec3 from = center - (direction * radius);
@@ -119,7 +119,7 @@ LightGizmos BuildLightGizmos(const LightCapture& capture, const LightGizmoOption
 			position = -direction;
 			break;
 		}
-		case LIGHT_TYPE_SPOT:
+		case SHADER_TYPES_LIGHT_TYPE_SPOT:
 		{
 			// its outer cone, where the attenuation reaches 0, out to its range (or the scene's size)
 			if (light.spotScale > 0.0F)
@@ -136,7 +136,7 @@ LightGizmos BuildLightGizmos(const LightCapture& capture, const LightGizmoOption
 			}
 			break;
 		}
-		case LIGHT_TYPE_POINT:
+		case SHADER_TYPES_LIGHT_TYPE_POINT:
 		{
 			// its range, if it has one the scene's size can show
 			if (range > 0.0F && range < radius * 4.0F)

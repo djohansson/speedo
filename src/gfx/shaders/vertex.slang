@@ -73,7 +73,7 @@ struct VertexOutput : IInterpolants
 	float modelScale : MODEL_SCALE;
 	// the draw's material (see DrawRecord), for the fragment stage
 	nointerpolation uint materialId : MATERIAL_ID;
-	// where the point was in the last frame, in world space (where it moves, see DRAW_FLAG_MOVES; else where it is)
+	// where the point was in the last frame, in world space (where it moves, see SHADER_TYPES_DRAW_FLAG_MOVES; else where it is)
 	float3 previousPosition : PREVIOUS_POSITION;
 	// the draw's record (gDrawRecords') and its instance above the record's primitive bits, which the pre-pass writes to
 	// the visibility buffer with the triangle (see FragmentPrepass)
@@ -171,7 +171,7 @@ VertexMainOutput VertexMain(InputStream input)
 	// the last frame's buffers are its slot's, the one before (what moves writes its instances, joints and weights per
 	// frame slot; what doesn't binds one buffer in every slot)
 	output.previousPosition = worldPosition;
-	if ((draw.flags & DRAW_FLAG_MOVES) != 0u)
+	if ((draw.flags & SHADER_TYPES_DRAW_FLAG_MOVES) != 0u)
 		output.previousPosition = WorldPosition(draw, input.vertexId, input.instanceId, (frameIndex + SHADER_TYPES_FRAME_COUNT - 1u) % SHADER_TYPES_FRAME_COUNT);
 
 #if defined(SHADER_TARGET_NO_POINT_SIZE)

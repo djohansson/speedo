@@ -45,7 +45,7 @@ uint PlaceInShadowMap(uint lightIndex, LightData light, float3 position, float3 
 		return kShadowMapNone;
 
 	uint viewIndex = first;
-	if (light.type == LIGHT_TYPE_POINT)
+	if (light.type == SHADER_TYPES_LIGHT_TYPE_POINT)
 	{
 		// the cube face the point is in
 		float3 d = position - light.positionRange.xyz;
@@ -62,7 +62,7 @@ uint PlaceInShadowMap(uint lightIndex, LightData light, float3 position, float3 
 	// a directional light's cascades: each main view's (split screen's), finest first over all of them (see shadows::Plan),
 	// so the first that covers the point is the finest any view has (fitted to the first view alone, the other views'
 	// points were only where its far cascades reached)
-	uint viewCount = light.type == LIGHT_TYPE_DIRECTIONAL ? SHADER_TYPES_SHADOW_CASCADE_COUNT * max(gPushConstants.mainViewCount, 1u) : 1u;
+	uint viewCount = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? SHADER_TYPES_SHADOW_CASCADE_COUNT * max(gPushConstants.mainViewCount, 1u) : 1u;
 	for (uint cascade = 0; cascade < viewCount; cascade++)
 	{
 		ShadowData shadow = gShadowViews[frameIndex][viewIndex + cascade];
@@ -166,7 +166,7 @@ static const float kShadowSoftMostTexels = 16.0;
 // blockers' taps most of it
 float ShadowMapSoft(ShadowMapPlace place, LightData light, float3 position, float3 geometryNormal)
 {
-	float toLightDistance = light.type == LIGHT_TYPE_DIRECTIONAL ? 1e9 : length(light.positionRange.xyz - position);
+	float toLightDistance = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? 1e9 : length(light.positionRange.xyz - position);
 	float texelSize = ShadowTexelSize(place.view, toLightDistance);
 	float planeDistance = ShadowViewDistance(place.view, place.depth);
 	float widest = ShadowPenumbraHalfWidth(light, max(planeDistance - place.view.params.z, 0.0), toLightDistance) / texelSize;

@@ -84,7 +84,7 @@ struct Image
 	static constexpr uint8_t kZero = 4;
 	static constexpr uint8_t kOne = 5;
 	// kNormal: y as the file has it, up the image (a KTX2 normal map's blocks, kept as they are), not the usage's
-	// convention: the shader flips it (see TEXTURE_VIEW_FLAG_NORMAL_Y_UP in gfx/shaders/capi.h)
+	// convention: the shader flips it (see SHADER_TYPES_TEXTURE_VIEW_FLAG_NORMAL_Y_UP in gfx/shaders/capi.h)
 	bool normalYUp = false;
 	std::vector<MipLevel> mipLevels; // the full chain, down to 1x1
 	size_t size = 0; // in bytes, of all mip levels

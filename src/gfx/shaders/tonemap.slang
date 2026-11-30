@@ -81,14 +81,14 @@ float3 Tonemap(float3 color)
 {
 	switch (gPushConstants.tonemapper)
 	{
-	case TONEMAPPER_ACES: return TonemapAces(color);
-	case TONEMAPPER_AGX: return TonemapAgx(color);
-	case TONEMAPPER_REINHARD:
+	case SHADER_TYPES_TONEMAPPER_ACES: return TonemapAces(color);
+	case SHADER_TYPES_TONEMAPPER_AGX: return TonemapAgx(color);
+	case SHADER_TYPES_TONEMAPPER_REINHARD:
 	{
 		float luminance = dot(color, float3(0.2126, 0.7152, 0.0722));
 		return color / (1.0 + luminance);
 	}
-	case TONEMAPPER_LINEAR: return color;
+	case SHADER_TYPES_TONEMAPPER_LINEAR: return color;
 	default: return TonemapPbrNeutral(color);
 	}
 }

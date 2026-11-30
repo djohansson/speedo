@@ -163,7 +163,7 @@ bool LensViewOfViewport(float4 viewport, uint2 outputSize, out ViewData view)
 // upscaling (the gTextures slot)
 uint LensFrameTexture()
 {
-	bool upscaled = (gPushConstants.upscale & UPSCALE_SHARPEN) != 0u;
+	bool upscaled = (gPushConstants.upscale & SHADER_TYPES_UPSCALE_SHARPEN) != 0u;
 	return upscaled ? SHADER_TYPES_UPSCALE_COLOR_TEXTURE + UpscaleParity() : SHADER_TYPES_COMPOSITE_TEXTURE;
 }
 

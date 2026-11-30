@@ -106,13 +106,13 @@ void ComputeCull(uint3 threadId: SV_DispatchThreadID)
 	bool hidden = false; // in view, and hidden
 	switch (job.kind)
 	{
-	case CULL_JOB_FRUSTUM:
+	case SHADER_TYPES_CULL_JOB_FRUSTUM:
 		keep = inFrustum;
 		break;
-	case CULL_JOB_EARLY:
+	case SHADER_TYPES_CULL_JOB_EARLY:
 		keep = inFrustum && candidate.late == 0 && gCullVisibility[visibility] != 0;
 		break;
-	case CULL_JOB_LATE:
+	case SHADER_TYPES_CULL_JOB_LATE:
 	{
 		bool drawnEarly = candidate.late == 0 && gCullVisibility[visibility] != 0 && inFrustum;
 		bool seen = inFrustum && (!cullable || !CullOccluded(view, candidate.boundsMin.xyz, candidate.boundsMax.xyz));
@@ -121,15 +121,15 @@ void ComputeCull(uint3 threadId: SV_DispatchThreadID)
 		hidden = inFrustum && !seen;
 		break;
 	}
-	case CULL_JOB_PYRAMID:
+	case SHADER_TYPES_CULL_JOB_PYRAMID:
 		keep = inFrustum && (!cullable || !CullOccluded(view, candidate.boundsMin.xyz, candidate.boundsMax.xyz));
 		hidden = inFrustum && !keep;
 		break;
-	case CULL_JOB_HYBRID_EARLY:
+	case SHADER_TYPES_CULL_JOB_HYBRID_EARLY:
 		keep = inFrustum && candidate.late == 0 && (!cullable || !CullOccluded(view, candidate.boundsMin.xyz, candidate.boundsMax.xyz));
 		gCullVisibility[visibility] = keep ? 1 : 0;
 		break;
-	case CULL_JOB_HYBRID_LATE:
+	case SHADER_TYPES_CULL_JOB_HYBRID_LATE:
 		keep = inFrustum && gCullVisibility[visibility] == 0 &&
 			   (!cullable || !CullOccluded(view, candidate.boundsMin.xyz, candidate.boundsMax.xyz));
 		hidden = inFrustum && gCullVisibility[visibility] == 0 && !keep;
@@ -137,21 +137,21 @@ void ComputeCull(uint3 threadId: SV_DispatchThreadID)
 	}
 	if (keep || hidden)
 	{
-		bool late = job.kind == CULL_JOB_LATE || job.kind == CULL_JOB_HYBRID_LATE;
-		uint statistic = hidden ? CULL_STATISTIC_HIDDEN
-						 : !late ? CULL_STATISTIC_EARLY
-								 : (candidate.late != 0 ? CULL_STATISTIC_LATE_BLENDED : CULL_STATISTIC_LATE);
-		InterlockedAdd(gCullStatistics[frameIndex][job.statistics * CULL_STATISTIC_COUNT + statistic], 1);
+		bool late = job.kind == SHADER_TYPES_CULL_JOB_LATE || job.kind == SHADER_TYPES_CULL_JOB_HYBRID_LATE;
+		uint statistic = hidden ? SHADER_TYPES_CULL_STATISTIC_HIDDEN
+						 : !late ? SHADER_TYPES_CULL_STATISTIC_EARLY
+								 : (candidate.late != 0 ? SHADER_TYPES_CULL_STATISTIC_LATE_BLENDED : SHADER_TYPES_CULL_STATISTIC_LATE);
+		InterlockedAdd(gCullStatistics[frameIndex][job.statistics * SHADER_TYPES_CULL_STATISTIC_COUNT + statistic], 1);
 	}
 	// outside the frustum: counted by the job that decides last on each draw (the early ones see them again later)
-	bool decidesLast = job.kind == CULL_JOB_FRUSTUM || job.kind == CULL_JOB_LATE || job.kind == CULL_JOB_PYRAMID ||
-					   job.kind == CULL_JOB_HYBRID_LATE;
+	bool decidesLast = job.kind == SHADER_TYPES_CULL_JOB_FRUSTUM || job.kind == SHADER_TYPES_CULL_JOB_LATE || job.kind == SHADER_TYPES_CULL_JOB_PYRAMID ||
+					   job.kind == SHADER_TYPES_CULL_JOB_HYBRID_LATE;
 	if (decidesLast && !inFrustum)
-		InterlockedAdd(gCullStatistics[frameIndex][job.statistics * CULL_STATISTIC_COUNT + CULL_STATISTIC_FRUSTUM], 1);
+		InterlockedAdd(gCullStatistics[frameIndex][job.statistics * SHADER_TYPES_CULL_STATISTIC_COUNT + SHADER_TYPES_CULL_STATISTIC_FRUSTUM], 1);
 	// the triangles drawn (each draw is kept by one job of a view at most)
 	if (keep)
 		InterlockedAdd(
-			gCullStatistics[frameIndex][job.statistics * CULL_STATISTIC_COUNT + CULL_STATISTIC_TRIANGLES],
+			gCullStatistics[frameIndex][job.statistics * SHADER_TYPES_CULL_STATISTIC_COUNT + SHADER_TYPES_CULL_STATISTIC_TRIANGLES],
 			candidate.indexCount / 3u * candidate.instanceCount);
 	if (!keep && job.compact != 0)
 		return;

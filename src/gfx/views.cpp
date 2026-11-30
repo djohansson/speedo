@@ -583,7 +583,7 @@ std::vector<Camera> Views::Upload(
 		views[viewIt].textureLodBias = jitter ? core::Log2(std::min(viewportScale.x, viewportScale.y)) + views::kJitterTextureLodBias : 0.0F;
 		views[viewIt].exposure = viewIt < exposures.size() ? exposures[viewIt] : (exposures.empty() ? 1.0F : exposures.front());
 		views[viewIt].scotopic = viewIt < scotopics.size() ? scotopics[viewIt] : 0.0F;
-		views[viewIt].flags = mirrored ? VIEW_FLAG_MIRRORED : 0U;
+		views[viewIt].flags = mirrored ? SHADER_TYPES_VIEW_FLAG_MIRRORED : 0U;
 		if (myUploaded.size() <= viewIt)
 			myUploaded.resize(viewIt + 1);
 		myUploaded[viewIt] = uploaded;

@@ -497,7 +497,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// temporal upscaling (FSR 3.1's, see upscale.slang): the frame's composite at the render size, the Upscale passes'
 	// images of the frame, and what they keep from frame to frame (see myUpscaleImages). the composite persists: GI Near,
 	// before the frame's is made, reads the last frame's, the light the scene's surfaces sent the eye (see GiData's
-	// GI_NEAR_GATHER_SCREEN)
+	// SHADER_TYPES_GI_NEAR_GATHER_SCREEN)
 	myComposite = myGraph.CreateImage({.name = "Composite", .format = Format::kR16G16B16A16Sfloat, .persistent = true});
 	myUpscaleDilatedDepth = myGraph.CreateImage({.name = "Upscale Dilated Depth", .format = Format::kR32Sfloat});
 	myUpscaleDilatedMotion = myGraph.CreateImage({.name = "Upscale Dilated Motion", .format = Format::kR16G16Sfloat});
@@ -645,7 +645,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			MemoryProperty::kHostVisible});
 		myCullStatisticsBuffers.emplace_back(BufferCreateDesc{
 			device.CreateDeviceObjectCreateDesc(std::format("Cull Statistics {}", frameIt)),
-			CULL_STATISTIC_COUNT * CULL_STATISTIC_GROUP_COUNT * sizeof(uint32_t),
+			SHADER_TYPES_CULL_STATISTIC_COUNT * SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT * sizeof(uint32_t),
 			BufferUsage::kStorage,
 			MemoryProperty::kHostVisible});
 		if (myVisibilityBuffer)
@@ -653,17 +653,17 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// emptied from the start (the frames read and empty them after, see Record)
 			auto& buffer = myVisibilityStatisticsBuffers.emplace_back(BufferCreateDesc{
 				device.CreateDeviceObjectCreateDesc(std::format("Visibility Statistics {}", frameIt)),
-				VISIBILITY_STATISTIC_COUNT * sizeof(uint32_t),
+				SHADER_TYPES_VISIBILITY_STATISTIC_COUNT * sizeof(uint32_t),
 				BufferUsage::kStorage,
 				MemoryProperty::kHostVisible});
 			auto memory = buffer.Map();
-			std::memset(memory.data(), 0, VISIBILITY_STATISTIC_COUNT * sizeof(uint32_t));
-			buffer.Flush(0, VISIBILITY_STATISTIC_COUNT * sizeof(uint32_t));
+			std::memset(memory.data(), 0, SHADER_TYPES_VISIBILITY_STATISTIC_COUNT * sizeof(uint32_t));
+			buffer.Flush(0, SHADER_TYPES_VISIBILITY_STATISTIC_COUNT * sizeof(uint32_t));
 			buffer.Unmap();
 		}
 		myGiStatisticsBuffers.emplace_back(BufferCreateDesc{
 			device.CreateDeviceObjectCreateDesc(std::format("GI Statistics {}", frameIt)),
-			(GI_STATISTIC_COUNT + SHADER_TYPES_GI_CLIP_COUNT * GI_DUMP_FLOAT_COUNT) * sizeof(uint32_t),
+			(SHADER_TYPES_GI_STATISTIC_COUNT + SHADER_TYPES_GI_CLIP_COUNT * SHADER_TYPES_GI_DUMP_FLOAT_COUNT) * sizeof(uint32_t),
 			BufferUsage::kStorage,
 			MemoryProperty::kHostVisible});
 		myDrawStreams.emplace_back(device);
@@ -738,7 +738,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			 std::tuple{&myGiCacheRecordBuffer, "GI Cache Records", 3 * 4 * sizeof(uint32_t)},
 			 std::tuple{&myGiCacheTableBuffer, "GI Cache Tables", sizeof(uint32_t)},
 			 std::tuple{&myGiCacheFreeBuffer, "GI Cache Free", 2 * sizeof(uint32_t)},
-			 std::tuple{&myGiWorldBuffer, "GI World", GI_WORLD_COUNTER_COUNT * sizeof(uint32_t)}})
+			 std::tuple{&myGiWorldBuffer, "GI World", SHADER_TYPES_GI_WORLD_COUNTER_COUNT * sizeof(uint32_t)}})
 		*buffer = Buffer(BufferCreateDesc{
 			device.CreateDeviceObjectCreateDesc(name),
 			size,
@@ -794,17 +794,17 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 						  uint32_t giStep = 0,
 						  uint32_t giClip = 0,
 						  std::optional<uint32_t> prepassImages = std::nullopt,
-						  uint32_t visibilityTiles = VISIBILITY_TILES_ALL) -> Pipeline&
+						  uint32_t visibilityTiles = SHADER_TYPES_VISIBILITY_TILES_ALL) -> Pipeline&
 	{
 		auto& pipeline = *myFrame.pipeline;
 		pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kCompute);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_VIEW);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_MATERIAL);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		pipeline.BindPipelineAuto(cmd, variant);
 		auto pushConstants = myFrame.inputs->pushConstants;
 		pushConstants.cullJobBase = cullJobBase;
@@ -970,12 +970,12 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		if (missingCount > 0)
 			myShadowCacheStale = true;
 		encoder.BindIndexBuffer(*myShadowDrawList.indexBuffer, 0, IndexType::kUint32);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_VIEW);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_MATERIAL);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		if (missingCount == 0)
 			pipeline.BindPipelineAuto(cmd, shadowVariant);
 
@@ -1082,12 +1082,12 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			if (missingCount > 0)
 				myShadowCacheStale = true; // its tiles cleared too (see InternalPlanShadowCache)
 			encoder.BindIndexBuffer(*myShadowTransmittanceList.indexBuffer, 0, IndexType::kUint32);
-			pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-			pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
-			pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
-			pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_VIEW);
-			pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_MATERIAL);
-			pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+			pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+			pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
+			pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+			pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW);
+			pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
+			pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 			if (missingCount == 0)
 				pipeline.BindPipelineAuto(cmd, transmittanceVariant);
 
@@ -1513,7 +1513,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassContext& context)
 		{
 			CommandEncoder encoder(context.cmd);
-			encoder.FillBuffer(context.graph.GetBuffer(myGiWorld), 0, myGiWorldInit ? 0 : GI_WORLD_COUNTER_COUNT * sizeof(uint32_t), 0);
+			encoder.FillBuffer(context.graph.GetBuffer(myGiWorld), 0, myGiWorldInit ? 0 : SHADER_TYPES_GI_WORLD_COUNTER_COUNT * sizeof(uint32_t), 0);
 		});
 	myGiPass = myGraph.AddPass(
 		"GI",
@@ -2084,8 +2084,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		// what the main list's fragments take (see InternalDrawViews)
 		auto prepassImages = [this]
 		{
-			return (myShadowsTraced ? PREPASS_IMAGE_SHADOW_MASK : 0U) | (myGiNearOn ? PREPASS_IMAGE_GI_NEAR : 0U) |
-				   (myGiSidesOn ? PREPASS_IMAGE_GI_SIDES : 0U) | (myEmittersOn ? PREPASS_IMAGE_EMITTERS : 0U);
+			return (myShadowsTraced ? SHADER_TYPES_PREPASS_IMAGE_SHADOW_MASK : 0U) | (myGiNearOn ? SHADER_TYPES_PREPASS_IMAGE_GI_NEAR : 0U) |
+				   (myGiSidesOn ? SHADER_TYPES_PREPASS_IMAGE_GI_SIDES : 0U) | (myEmittersOn ? SHADER_TYPES_PREPASS_IMAGE_EMITTERS : 0U);
 		};
 		// a list of tiles' shading, by its kernel: its thread group counts the list's first three words or the next three
 		auto shadeList = [this, bindKernel, prepassImages](FrameGraph::PassContext& context, uint32_t list, uint16_t specialization)
@@ -2095,7 +2095,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				ComputePipelineVariant{.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(specialization | myShadingSkipped)},
 				0, 0, 0, 0, 0, prepassImages(), list);
 			CommandEncoder(context.cmd)
-				.DispatchIndirect(context.graph.GetBuffer(myVisibilityTiles), 3 * (list - VISIBILITY_TILES_SPECIALIZED) * sizeof(uint32_t));
+				.DispatchIndirect(context.graph.GetBuffer(myVisibilityTiles), 3 * (list - SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED) * sizeof(uint32_t));
 		};
 		myVisibilityClearPass = myGraph.AddPass(
 			"Main Visibility Clear",
@@ -2129,8 +2129,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				// passes of their own, the graph put one there, both writing the color)
 				if (myVisibilityTiered)
 				{
-					shadeList(context, VISIBILITY_TILES_SPECIALIZED, SHADER_TYPES_LAYERS_EXTENDED);
-					shadeList(context, VISIBILITY_TILES_GENERIC, 0);
+					shadeList(context, SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED, SHADER_TYPES_LAYERS_EXTENDED);
+					shadeList(context, SHADER_TYPES_VISIBILITY_TILES_GENERIC, 0);
 					return;
 				}
 				auto extent = myGraph.GetExtent();
@@ -2319,16 +2319,16 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					.sampler = {},
 					.imageView = myRenderOutput.GetTarget(inputs.outputIndex).GetAttachments()[0],
 					.layout = myRenderOutput.GetTarget(inputs.outputIndex).GetLayout(0)},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				inputs.outputIndex);
 
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
 		// the backdrop's: the views, the environment and its sampler; and the transparency lists
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_VIEW);
-		pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW);
+		pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		pipeline.BindPipelineAuto(cmd, variant);
 
 		auto pushConstants = inputs.pushConstants;
@@ -2373,7 +2373,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// (the dilated depth and motion, the depth pushed to where the points were, the farthest depth, the luma); the shading
 	// change's pyramid (and the farthest depth's mean) and the shading change; the reactivity (the dilated reactive masks,
 	// the accumulation, the new locks); the luma instability; and the accumulation at the output's size. what is kept from
-	// frame to frame, two of each, is declared both, read and written: the frame's parity picks which (see UPSCALE_PARITY)
+	// frame to frame, two of each, is declared both, read and written: the frame's parity picks which (see SHADER_TYPES_UPSCALE_PARITY)
 	auto useKept = [this](FrameGraph::PassBuilder& builder, std::span<const FrameGraph::ImageId> images)
 	{
 		for (auto image : images)
@@ -2977,7 +2977,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	if (const char* phases = std::getenv("SPEEDO_GI_RELIGHT_PHASE_COUNT"); phases != nullptr && *phases != '\0')
 		myGiRelightPhaseCount = static_cast<uint32_t>(std::clamp(std::strtol(phases, nullptr, 10), 1L, 64L));
 	// a probe dumped at exit for debugging (SPEEDO_GI_DUMP=<x,y,z>, or pixel:<x>,<y> for the point under a pixel: per
-	// clip the one nearest the point, see GI_DUMP_FLOAT_COUNT)
+	// clip the one nearest the point, see SHADER_TYPES_GI_DUMP_FLOAT_COUNT)
 	if (const char* dump = std::getenv("SPEEDO_GI_DUMP"); dump != nullptr && *dump != '\0')
 	{
 		std::string_view text(dump);
@@ -3051,24 +3051,24 @@ Renderer::~Renderer()
 	// what the occlusion culling decided, on average per frame (SPEEDO_GPU_TIMINGS=1)
 	if (myCollectTimings && myCullStatisticFrameCount > 0)
 	{
-		for (uint32_t groupIt = 0; groupIt < CULL_STATISTIC_GROUP_COUNT; groupIt++)
+		for (uint32_t groupIt = 0; groupIt < SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT; groupIt++)
 		{
 			auto mean = [this, groupIt](uint32_t statistic)
 			{
-				return static_cast<double>(myCullStatisticSums[(groupIt * CULL_STATISTIC_COUNT) + statistic]) /
+				return static_cast<double>(myCullStatisticSums[(groupIt * SHADER_TYPES_CULL_STATISTIC_COUNT) + statistic]) /
 					   static_cast<double>(myCullStatisticFrameCount);
 			};
 			std::println(
 				"culling of the {} (occlusion {}), draws per frame: {:.1f} early, {:.1f} late ({:.1f} blended), {:.1f} hidden, {:.1f} outside "
 				"the frustum, {:.0f} triangles drawn ({} frames)",
-				groupIt == CULL_STATISTIC_MAIN ? "main views" : "shadow views",
-				groupIt == CULL_STATISTIC_MAIN ? GetOcclusionModeName() : (myShadowOcclusionCulling ? "two-phase" : "off"),
-				mean(CULL_STATISTIC_EARLY),
-				mean(CULL_STATISTIC_LATE) + mean(CULL_STATISTIC_LATE_BLENDED),
-				mean(CULL_STATISTIC_LATE_BLENDED),
-				mean(CULL_STATISTIC_HIDDEN),
-				mean(CULL_STATISTIC_FRUSTUM),
-				mean(CULL_STATISTIC_TRIANGLES),
+				groupIt == SHADER_TYPES_CULL_STATISTIC_MAIN ? "main views" : "shadow views",
+				groupIt == SHADER_TYPES_CULL_STATISTIC_MAIN ? GetOcclusionModeName() : (myShadowOcclusionCulling ? "two-phase" : "off"),
+				mean(SHADER_TYPES_CULL_STATISTIC_EARLY),
+				mean(SHADER_TYPES_CULL_STATISTIC_LATE) + mean(SHADER_TYPES_CULL_STATISTIC_LATE_BLENDED),
+				mean(SHADER_TYPES_CULL_STATISTIC_LATE_BLENDED),
+				mean(SHADER_TYPES_CULL_STATISTIC_HIDDEN),
+				mean(SHADER_TYPES_CULL_STATISTIC_FRUSTUM),
+				mean(SHADER_TYPES_CULL_STATISTIC_TRIANGLES),
 				myCullStatisticFrameCount);
 		}
 	}
@@ -3130,13 +3130,13 @@ Renderer::~Renderer()
 				"{:.1f} cells made and {:.1f} taken back, {:.2f} samples' levels without a cell, {:.2f} without a slot and {:.2f} past a cell's {} (a cell "
 				"takes samples every {} frames at the end)",
 				static_cast<double>(bytes(myGiWorldBuffer)) / kMiB, myGiWorldCellCount, myGiWorldSlotCount, myGiWorldLevelCount,
-				static_cast<double>(myGiWorldCounterSums[GI_WORLD_COUNTER_SAMPLES]) / frames, static_cast<double>(myGiWorldCounterSums[GI_WORLD_COUNTER_SLOTS]) / frames,
-				myGiWorldMostSlots, static_cast<double>(myGiWorldCounterSums[GI_WORLD_COUNTER_CELLS_MADE]) / frames,
-				static_cast<double>(myGiWorldCounterSums[GI_WORLD_COUNTER_CELLS_TAKEN]) / frames,
-				static_cast<double>(myGiWorldCounterSums[GI_WORLD_COUNTER_NO_CELL]) / frames,
-				static_cast<double>(myGiWorldCounterSums[GI_WORLD_COUNTER_NO_SLOT]) / frames,
-				static_cast<double>(myGiWorldCounterSums[GI_WORLD_COUNTER_SLOT_FULL]) / frames, GI_WORLD_SLOT_SAMPLE_COUNT, myGiWorldStride);
-			if (myGiWorldSweepFrameCount >= GI_WORLD_OCCUPANCY_SWEEP_COUNT)
+				static_cast<double>(myGiWorldCounterSums[SHADER_TYPES_GI_WORLD_COUNTER_SAMPLES]) / frames, static_cast<double>(myGiWorldCounterSums[SHADER_TYPES_GI_WORLD_COUNTER_SLOTS]) / frames,
+				myGiWorldMostSlots, static_cast<double>(myGiWorldCounterSums[SHADER_TYPES_GI_WORLD_COUNTER_CELLS_MADE]) / frames,
+				static_cast<double>(myGiWorldCounterSums[SHADER_TYPES_GI_WORLD_COUNTER_CELLS_TAKEN]) / frames,
+				static_cast<double>(myGiWorldCounterSums[SHADER_TYPES_GI_WORLD_COUNTER_NO_CELL]) / frames,
+				static_cast<double>(myGiWorldCounterSums[SHADER_TYPES_GI_WORLD_COUNTER_NO_SLOT]) / frames,
+				static_cast<double>(myGiWorldCounterSums[SHADER_TYPES_GI_WORLD_COUNTER_SLOT_FULL]) / frames, SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT, myGiWorldStride);
+			if (myGiWorldSweepFrameCount >= SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT)
 			{
 				uint32_t held = std::accumulate(myGiWorldHeld.begin(), myGiWorldHeld.end(), 0U);
 				uint32_t live = std::accumulate(myGiWorldLive.begin(), myGiWorldLive.end(), 0U);
@@ -3150,7 +3150,7 @@ Renderer::~Renderer()
 	if (myGiDump)
 		for (size_t clipIt = 0; clipIt < myGiClipmap.clips.size(); clipIt++)
 		{
-			const float* values = myGiDumpValues.data() + clipIt * GI_DUMP_FLOAT_COUNT;
+			const float* values = myGiDumpValues.data() + clipIt * SHADER_TYPES_GI_DUMP_FLOAT_COUNT;
 			std::println(
 				"indirect lighting, clip {}'s probe nearest ({:.2f}, {:.2f}, {:.2f}): at ({:.3f}, {:.3f}, {:.3f}), offset ({:.3f}, {:.3f}, {:.3f}), age {:.0f}, inside {:.0f}, {:.0f} of {:.0f} rays met a back; depth map (rows from the map's bottom, spacings, negative provisional; none where the rays trace the triangles):",
 				clipIt, static_cast<double>(myGiDumpPoint.x), static_cast<double>(myGiDumpPoint.y), static_cast<double>(myGiDumpPoint.z),
@@ -3181,11 +3181,11 @@ Renderer::~Renderer()
 					line += std::format(" {}:{:x}/{:.3f}/{:.2f}", stepIt, static_cast<uint32_t>(values[16 + 256 + 51 + stepIt * 3]), static_cast<double>(values[16 + 256 + 52 + stepIt * 3]), static_cast<double>(values[16 + 256 + 53 + stepIt * 3]));
 				std::println("{}", line);
 			}
-			// the 27 voxels around the point's (see GI_DUMP_AROUND_FIRST): what a lookup there reads
+			// the 27 voxels around the point's (see SHADER_TYPES_GI_DUMP_AROUND_FIRST): what a lookup there reads
 			std::println("  the voxels around the point's (offset: what wrote it, its normal; the volumes' light along +x -x +y -y +z -z, the marks, the weight; the voxel's own radiance and its fourth component):");
 			for (int aroundIt = 0; aroundIt < 27; aroundIt++)
 			{
-				const float* v = &values[GI_DUMP_AROUND_FIRST + static_cast<size_t>(aroundIt) * GI_DUMP_AROUND_FLOAT_COUNT];
+				const float* v = &values[SHADER_TYPES_GI_DUMP_AROUND_FIRST + static_cast<size_t>(aroundIt) * SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT];
 				auto d = [](float value) { return static_cast<double>(value); };
 				std::println(
 					"    ({:+d}, {:+d}, {:+d}): {:5x} ({:+.2f}, {:+.2f}, {:+.2f}); {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f}, {:.2f}, {:.3f}; {:.4f} {:.3f}",
@@ -3203,8 +3203,8 @@ Renderer::~Renderer()
 				"  the walk straight down: distance {:.3f} m, ended in clip {:.0f} after {:.0f} steps, in voxel row {:.0f}",
 				static_cast<double>(values[16 + 256 + 32]), static_cast<double>(values[16 + 256 + 33]), static_cast<double>(values[16 + 256 + 34]), static_cast<double>(values[16 + 256 + 35]));
 			{
-				// the point's voxel's surface cache entry, where it has one this frame (see GI_DUMP_CACHE_FIRST)
-				const float* c = &values[GI_DUMP_CACHE_FIRST];
+				// the point's voxel's surface cache entry, where it has one this frame (see SHADER_TYPES_GI_DUMP_CACHE_FIRST)
+				const float* c = &values[SHADER_TYPES_GI_DUMP_CACHE_FIRST];
 				auto d = [](float value) { return static_cast<double>(value); };
 				if (c[0] == 0.0F && c[1] == 0.0F)
 					std::println("  no surface cache entry at the point's voxel");
@@ -3284,7 +3284,7 @@ LightCapture Renderer::GetLightCapture() const
 	return myLightCapture.Read().Get();
 }
 
-std::array<uint32_t, CULL_STATISTIC_COUNT * CULL_STATISTIC_GROUP_COUNT> Renderer::GetCullStatistics() const
+std::array<uint32_t, SHADER_TYPES_CULL_STATISTIC_COUNT * SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT> Renderer::GetCullStatistics() const
 {
 	return myCullStatistics.Read().Get();
 }
@@ -3393,44 +3393,44 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 	pipeline.SetDescriptorData(
 		"gTextures",
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myColor), .layout = ImageLayout::kShaderReadOnly},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 		SHADER_TYPES_RENDER_TARGET_TEXTURE);
 	pipeline.SetDescriptorData(
 		"gTextures",
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myTransmission), .layout = ImageLayout::kShaderReadOnly},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 		SHADER_TYPES_TRANSMISSION_TEXTURE);
 	pipeline.SetDescriptorData(
 		"gTextures",
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myGlassHistory), .layout = ImageLayout::kShaderReadOnly},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 		SHADER_TYPES_GLASS_HISTORY_TEXTURE);
 	pipeline.SetDescriptorData(
 		"gTextures",
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myGlassLight), .layout = ImageLayout::kShaderReadOnly},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 		SHADER_TYPES_GLASS_LIGHT_TEXTURE);
 	pipeline.SetDescriptorData(
 		"gRWTextures",
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myGlassHistory), .layout = ImageLayout::kGeneral},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 		SHADER_TYPES_GLASS_HISTORY_RW_TEXTURE);
 	for (uint32_t volumeIt = 0; volumeIt < myAerialPerspectiveImages.size(); volumeIt++)
 	{
 		ImageBinding binding{.sampler = {}, .imageView = *myAerialPerspectiveImages[volumeIt].view, .layout = ImageLayout::kGeneral};
-		pipeline.SetDescriptorData("gAerialPerspective", binding, DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, volumeIt);
-		pipeline.SetDescriptorData("gAerialPerspectiveImages", binding, DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, volumeIt);
+		pipeline.SetDescriptorData("gAerialPerspective", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, volumeIt);
+		pipeline.SetDescriptorData("gAerialPerspectiveImages", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, volumeIt);
 	}
 	for (uint32_t historyIt = 0; historyIt < myAerialPerspectiveHistoryImages.size(); historyIt++)
 	{
 		ImageBinding binding{.sampler = {}, .imageView = *myAerialPerspectiveHistoryImages[historyIt].view, .layout = ImageLayout::kGeneral};
-		pipeline.SetDescriptorData("gAerialPerspectiveHistory", binding, DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, historyIt);
-		pipeline.SetDescriptorData("gAerialPerspectiveHistoryImages", binding, DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, historyIt);
+		pipeline.SetDescriptorData("gAerialPerspectiveHistory", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, historyIt);
+		pipeline.SetDescriptorData("gAerialPerspectiveHistoryImages", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, historyIt);
 	}
 	{
 		ImageBinding binding{.sampler = {}, .imageView = *mySkyEyeViewImage.view, .layout = ImageLayout::kGeneral};
-		pipeline.SetDescriptorData("gTextures", binding, DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_SKY_EYE_VIEW_TEXTURE);
-		pipeline.SetDescriptorData("gRWTextures", binding, DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_SKY_EYE_VIEW_RW_TEXTURE);
+		pipeline.SetDescriptorData("gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_SKY_EYE_VIEW_TEXTURE);
+		pipeline.SetDescriptorData("gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_SKY_EYE_VIEW_RW_TEXTURE);
 	}
 	myTransmissionLevelView = std::make_unique<ImageView>(ImageViewCreateDesc{
 		device.CreateDeviceObjectCreateDesc("Transmission Level 0"),
@@ -3443,25 +3443,25 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 	pipeline.SetDescriptorData(
 		"gRWTextures",
 		ImageBinding{.sampler = {}, .imageView = *myTransmissionLevelView, .layout = ImageLayout::kGeneral},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 		SHADER_TYPES_TRANSMISSION_RW_TEXTURE);
 	pipeline.SetDescriptorData(
 		"gTextures",
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myShadowAtlas), .layout = ImageLayout::kShaderReadOnly},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 		SHADER_TYPES_SHADOW_ATLAS_TEXTURE);
 	pipeline.SetDescriptorData(
 		"gTextures",
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myShadowTransmittance), .layout = ImageLayout::kShaderReadOnly},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 		SHADER_TYPES_SHADOW_TRANSMITTANCE_TEXTURE);
 	// and as the caustics write it (see ComputeCausticsResolve), from their photons
 	pipeline.SetDescriptorData(
 		"gShadowTransmittanceImage",
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myShadowTransmittance), .layout = ImageLayout::kGeneral},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
 	pipeline.SetDescriptorData(
-		"gCausticPhotons", BufferBinding{.buffer = myGraph.GetBuffer(myCausticPhotons), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		"gCausticPhotons", BufferBinding{.buffer = myGraph.GetBuffer(myCausticPhotons), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	// (the pairs' type named: a slot is an enum's constant, or a range's later one a uint32_t)
 	for (auto [image, slot] : std::to_array<std::pair<FrameGraph::ImageId, uint32_t>>({
 			 std::pair{myScatter, SHADER_TYPES_SCATTER_TEXTURE},
@@ -3501,7 +3501,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData(
 			"gTextures",
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kShaderReadOnly},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			slot);
 	// the visibility buffer and the main color its shading writes (views only where the Main Visibility pass uses them)
 	if (myVisibilityBuffer)
@@ -3509,11 +3509,11 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData(
 			"gVisibility",
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myPrepassVisibility), .layout = ImageLayout::kShaderReadOnly},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
 		pipeline.SetDescriptorData(
 			"gMainColor",
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myColor), .layout = ImageLayout::kGeneral},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
 		// and the traced glossy reflections it samples, and their filter's
 		for (auto [image, slot, rwSlot] : std::array{
 				 std::tuple{myReflectionRaw, SHADER_TYPES_REFLECTION_RAW_TEXTURE, SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE},
@@ -3526,12 +3526,12 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			pipeline.SetDescriptorData(
 				"gTextures",
 				ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kShaderReadOnly},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				slot);
 			pipeline.SetDescriptorData(
 				"gRWTextures",
 				ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				rwSlot);
 		}
 	}
@@ -3567,39 +3567,39 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData(
 			"gRWTextures",
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kGeneral},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 			slot);
 	for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 	{
 		pipeline.SetDescriptorData(
 			"gShadowViews",
 			BufferBinding{.buffer = myShadowViewBuffers[frameIt], .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 			frameIt);
 		pipeline.SetDescriptorData(
 			"gLightShadows",
 			BufferBinding{.buffer = myLightShadowBuffers[frameIt], .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 			frameIt);
 		pipeline.SetDescriptorData(
 			"gShadowTrace",
 			BufferBinding{.buffer = myShadowTraceBuffers[frameIt], .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 			frameIt);
 		pipeline.SetDescriptorData(
 			"gEmitterData",
 			BufferBinding{.buffer = myEmitterDataBuffers[frameIt], .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 			frameIt);
 		pipeline.SetDescriptorData(
 			"gAerialPerspectiveData",
 			BufferBinding{.buffer = myAerialPerspectiveDataBuffers[frameIt], .offset = 0},
-			DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 			frameIt);
 		pipeline.SetDescriptorData(
-			"gLensData", BufferBinding{.buffer = myLensDataBuffers[frameIt], .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, frameIt);
+			"gLensData", BufferBinding{.buffer = myLensDataBuffers[frameIt], .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, frameIt);
 		pipeline.SetDescriptorData(
-			"gLensGhosts", BufferBinding{.buffer = myLensGhostBuffers[frameIt], .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, frameIt);
+			"gLensGhosts", BufferBinding{.buffer = myLensGhostBuffers[frameIt], .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, frameIt);
 		for (auto [name, buffers] : std::array{
 				 std::pair{"gClusterViews", &myClusterViewBuffers},
 				 std::pair{"gClusters", &myClusterBuffers},
@@ -3618,18 +3618,18 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 				 std::pair{"gCullCommands", &myCullCommandBuffers.buffers},
 				 std::pair{"gCullCounts", &myCullCountBuffers.buffers}})
 			pipeline.SetDescriptorData(
-				name, BufferBinding{.buffer = (*buffers)[frameIt], .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, frameIt);
+				name, BufferBinding{.buffer = (*buffers)[frameIt], .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, frameIt);
 		if (myVisibilityBuffer)
 			pipeline.SetDescriptorData(
 				"gVisibilityStatistics",
 				BufferBinding{.buffer = myVisibilityStatisticsBuffers[frameIt], .offset = 0},
-				DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 	}
 	pipeline.SetDescriptorData(
 		"gTextures",
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myDepth), .layout = ImageLayout::kShaderReadOnly},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 		SHADER_TYPES_MAIN_DEPTH_TEXTURE);
 	// a storage view per level of the depth pyramid, each of gDepthPyramid's slots past them the last level's (bound, so
 	// none names a view of an earlier size's pyramid)
@@ -3651,7 +3651,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 				"gDepthPyramid",
 				ImageBinding{
 					.sampler = {}, .imageView = *myDepthPyramidViews[std::min<size_t>(slotIt, levelCount - 1)], .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				slotIt);
 	}
 	// and the shadow atlas's pyramid, likewise
@@ -3675,11 +3675,11 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 					.sampler = {},
 					.imageView = *myShadowDepthPyramidViews[std::min<size_t>(slotIt, levelCount - 1)],
 					.layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				slotIt);
 	}
 	pipeline.SetDescriptorData(
-		"gCullVisibility", BufferBinding{.buffer = myCullVisibilityBuffer, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		"gCullVisibility", BufferBinding{.buffer = myCullVisibilityBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	for (auto [name, buffer] : std::array{
 			 std::pair{"gGiVoxels", &myGiVoxelBuffer},
 			 std::pair{"gGiRadiance", &myGiRadianceBuffer},
@@ -3697,7 +3697,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{"gGiCacheFree", &myGiCacheFreeBuffer},
 			 std::pair{"gGiWorld", &myGiWorldBuffer},
 			 std::pair{"gGiStaticVoxels", &myGiStaticVoxelBuffer}})
-		pipeline.SetDescriptorData(name, BufferBinding{.buffer = *buffer, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		pipeline.SetDescriptorData(name, BufferBinding{.buffer = *buffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	// a voxel each until a model is voxelized (a depth of 2: a volume)
 	if (!myGiVolumeImages[0].image)
 		InternalReplaceGiVolumes(pipeline, glm::uvec3(1, 1, 2));
@@ -3709,18 +3709,18 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData(
 			"gMainStencil",
 			ImageBinding{.sampler = {}, .imageView = *myStencilView, .layout = ImageLayout::kShaderReadOnly},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
 		myPreviousDepthBuffer = Buffer(BufferCreateDesc{
 			device.CreateDeviceObjectCreateDesc("Previous Depth"),
 			renderer::PixelCount(extent) * sizeof(float),
 			BufferUsage::kStorage,
 			MemoryProperty::kDeviceLocal});
 		pipeline.SetDescriptorData(
-			"gPreviousDepth", BufferBinding{.buffer = myPreviousDepthBuffer, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+			"gPreviousDepth", BufferBinding{.buffer = myPreviousDepthBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		pipeline.SetDescriptorData(
-			"gReprojectedDepth", BufferBinding{.buffer = myGraph.GetBuffer(myReprojectedDepth), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+			"gReprojectedDepth", BufferBinding{.buffer = myGraph.GetBuffer(myReprojectedDepth), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		pipeline.SetDescriptorData(
-			"gUpscaleDepth", BufferBinding{.buffer = myGraph.GetBuffer(myUpscaleDepth), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+			"gUpscaleDepth", BufferBinding{.buffer = myGraph.GetBuffer(myUpscaleDepth), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		myPreviousValid = false;
 	}
 	// the near field's history at this size (holding nothing yet), bound once, both of each: the frame's parity picks
@@ -3781,12 +3781,12 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			pipeline.SetDescriptorData(
 				"gTextures",
 				ImageBinding{.sampler = {}, .imageView = *image->view, .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				slot + historyIt);
 			pipeline.SetDescriptorData(
 				"gRWTextures",
 				ImageBinding{.sampler = {}, .imageView = *image->view, .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				rwSlot + historyIt);
 		}
 	}
@@ -3802,17 +3802,17 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			pipeline.SetDescriptorData(
 				"gTextures",
 				ImageBinding{.sampler = {}, .imageView = *image->view, .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				slot + historyIt);
 			pipeline.SetDescriptorData(
 				"gRWTextures",
 				ImageBinding{.sampler = {}, .imageView = *image->view, .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				rwSlot + historyIt);
 		}
 	}
 	// what temporal upscaling keeps from frame to frame (holding nothing yet: the first frame takes no history, see
-	// UPSCALE_HISTORY), bound once, both of each: the frame's parity picks. the luma, the accumulation (and the luma's
+	// SHADER_TYPES_UPSCALE_HISTORY), bound once, both of each: the frame's parity picks. the luma, the accumulation (and the luma's
 	// log mean and variance, see UpscaleGateShadingChange) and the luma history at the render size, the color at the output's
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
 	{
@@ -3829,12 +3829,12 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			pipeline.SetDescriptorData(
 				"gTextures",
 				ImageBinding{.sampler = {}, .imageView = *image->view, .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				slot + historyIt);
 			pipeline.SetDescriptorData(
 				"gRWTextures",
 				ImageBinding{.sampler = {}, .imageView = *image->view, .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				rwSlot + historyIt);
 		}
 	}
@@ -3844,24 +3844,24 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 	pipeline.SetDescriptorData(
 		"gTextures",
 		ImageBinding{.sampler = {}, .imageView = *myUpscaleImages.newLocks.view, .layout = ImageLayout::kGeneral},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 		SHADER_TYPES_UPSCALE_NEW_LOCKS_TEXTURE);
 	pipeline.SetDescriptorData(
 		"gRWTextures",
 		ImageBinding{.sampler = {}, .imageView = *myUpscaleImages.newLocks.view, .layout = ImageLayout::kGeneral},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 		SHADER_TYPES_UPSCALE_NEW_LOCKS_RW_TEXTURE);
 	// the lens pass's image at the output's size (see LensData), sampled by the final pass, written by the Lens pass
 	myLensedImage = screenImage("Lensed", Format::kR16G16B16A16Sfloat, outputExtent);
 	pipeline.SetDescriptorData(
 		"gTextures",
 		ImageBinding{.sampler = {}, .imageView = *myLensedImage.view, .layout = ImageLayout::kGeneral},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 		SHADER_TYPES_LENSED_TEXTURE);
 	pipeline.SetDescriptorData(
 		"gRWTextures",
 		ImageBinding{.sampler = {}, .imageView = *myLensedImage.view, .layout = ImageLayout::kGeneral},
-		DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 		SHADER_TYPES_LENSED_RW_TEXTURE);
 	// the bloom's chain (see ComputeBloomDown): sampled whole, and a storage view per level (the slots past them the
 	// last's, bound, so none names a view of an earlier size's chain); and the flares' image
@@ -3876,17 +3876,17 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			pipeline.SetDescriptorData(
 				"gBloomLevels",
 				ImageBinding{.sampler = {}, .imageView = *myBloomViews[std::min<size_t>(slotIt, levelCount - 1)], .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				slotIt);
 		pipeline.SetDescriptorData(
 			"gTextures",
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myBloom), .layout = ImageLayout::kShaderReadOnly},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_BLOOM_TEXTURE);
 		pipeline.SetDescriptorData(
 			"gTextures",
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myFlare), .layout = ImageLayout::kShaderReadOnly},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_FLARE_TEXTURE);
 		// and the depth of field's, each sampled by a later pass and written as a storage image by its own
 		for (auto [image, sampled, storage] : {
@@ -3907,12 +3907,12 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			pipeline.SetDescriptorData(
 				"gTextures",
 				ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kShaderReadOnly},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				sampled);
 			pipeline.SetDescriptorData(
 				"gRWTextures",
 				ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kGeneral},
-				DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				storage);
 		}
 	}
@@ -3949,7 +3949,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			BufferUsage::kStorage,
 			MemoryProperty::kDeviceLocal});
 		pipeline.SetDescriptorData(
-			"gEmitterReservoirs", BufferBinding{.buffer = myEmitterReservoirBuffer, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+			"gEmitterReservoirs", BufferBinding{.buffer = myEmitterReservoirBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		// the caustics' cells (made with the rest: what is bound stays put while frames are in flight), emptied before their
 		// first use (Emitter Caustic Cells Clear)
 		// as many as hold the cells of a frame of this size: a third of its pixels (the finest cells 4 pixels each, the two
@@ -3964,22 +3964,22 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			BufferUsage::kStorage | BufferUsage::kTransferDestination,
 			MemoryProperty::kDeviceLocal});
 		pipeline.SetDescriptorData(
-			"gEmitterCausticCells", BufferBinding{.buffer = myEmitterCausticCellBuffer, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+			"gEmitterCausticCells", BufferBinding{.buffer = myEmitterCausticCellBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		myEmitterCausticCellsValid = false;
 	}
 	for (auto [name, buffer] : std::array{
 			 std::pair{"gOitHeads", myOitHeads}, std::pair{"gOitNodes", myOitNodes}, std::pair{"gOitCounter", myOitCounter}})
 		pipeline.SetDescriptorData(
-			name, BufferBinding{.buffer = myGraph.GetBuffer(buffer), .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+			name, BufferBinding{.buffer = myGraph.GetBuffer(buffer), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 	if (myVisibilityBuffer)
 		pipeline.SetDescriptorData(
-			"gVisibilityTiles", BufferBinding{.buffer = myGraph.GetBuffer(myVisibilityTiles), .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-	pipeline.SetDescriptorData("gLensSourceCount", BufferBinding{.buffer = *myLensSourceCountBuffer, .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-	pipeline.SetDescriptorData("gLensSources", BufferBinding{.buffer = *myLensSourceBuffer, .offset = 0}, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+			"gVisibilityTiles", BufferBinding{.buffer = myGraph.GetBuffer(myVisibilityTiles), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+	pipeline.SetDescriptorData("gLensSourceCount", BufferBinding{.buffer = *myLensSourceCountBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+	pipeline.SetDescriptorData("gLensSources", BufferBinding{.buffer = *myLensSourceBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 	pipeline.SetDescriptorData(
-		"gShadowTraceList", BufferBinding{.buffer = myGraph.GetBuffer(myShadowTraceList), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		"gShadowTraceList", BufferBinding{.buffer = myGraph.GetBuffer(myShadowTraceList), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	pipeline.SetDescriptorData(
-		"gShadowTraceTiles", BufferBinding{.buffer = myGraph.GetBuffer(myShadowTraceTiles), .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		"gShadowTraceTiles", BufferBinding{.buffer = myGraph.GetBuffer(myShadowTraceTiles), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 }
 
 void Renderer::Prepare(CommandBufferHandle cmd)
@@ -4096,7 +4096,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	{
 		auto& buffer = myCullStatisticsBuffers[inputs.frameIndex];
 		auto memory = buffer.Map();
-		std::array<uint32_t, CULL_STATISTIC_COUNT * CULL_STATISTIC_GROUP_COUNT> statistics{};
+		std::array<uint32_t, SHADER_TYPES_CULL_STATISTIC_COUNT * SHADER_TYPES_CULL_STATISTIC_GROUP_COUNT> statistics{};
 		buffer.Invalidate(0, sizeof(statistics));
 		std::memcpy(statistics.data(), memory.data(), sizeof(statistics));
 		if (!staleStatistics && std::ranges::any_of(statistics, [](uint32_t count) { return count != 0; }))
@@ -4119,14 +4119,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	{
 		auto& buffer = myVisibilityStatisticsBuffers[inputs.frameIndex];
 		auto memory = buffer.Map();
-		std::array<uint32_t, VISIBILITY_STATISTIC_COUNT> statistics{};
+		std::array<uint32_t, SHADER_TYPES_VISIBILITY_STATISTIC_COUNT> statistics{};
 		buffer.Invalidate(0, sizeof(statistics));
 		std::memcpy(statistics.data(), memory.data(), sizeof(statistics));
-		if (!staleStatistics && statistics[VISIBILITY_STATISTIC_PLAIN] + statistics[VISIBILITY_STATISTIC_EXTENDED] != 0)
+		if (!staleStatistics && statistics[SHADER_TYPES_VISIBILITY_STATISTIC_PLAIN] + statistics[SHADER_TYPES_VISIBILITY_STATISTIC_EXTENDED] != 0)
 		{
 			auto extent = myGraph.GetExtent();
 			auto tiles = [](uint32_t pixels) { return (pixels + SHADER_TYPES_VISIBILITY_TILE_SIZE - 1) / SHADER_TYPES_VISIBILITY_TILE_SIZE; };
-			myVisibilityPlainShare = static_cast<float>(statistics[VISIBILITY_STATISTIC_PLAIN]) /
+			myVisibilityPlainShare = static_cast<float>(statistics[SHADER_TYPES_VISIBILITY_STATISTIC_PLAIN]) /
 									 static_cast<float>(std::max(tiles(extent.width) * tiles(extent.height), 1U));
 		}
 		std::memset(memory.data(), 0, sizeof(statistics));
@@ -4137,7 +4137,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	{
 		auto& buffer = myGiStatisticsBuffers[inputs.frameIndex];
 		auto memory = buffer.Map();
-		std::array<uint32_t, GI_STATISTIC_COUNT> statistics{};
+		std::array<uint32_t, SHADER_TYPES_GI_STATISTIC_COUNT> statistics{};
 		buffer.Invalidate(0, sizeof(statistics));
 		std::memcpy(statistics.data(), memory.data(), sizeof(statistics));
 		// per clip, of those that frame updated (see GiData::updated): the rays per probe are budgeted by every clip's
@@ -4146,16 +4146,16 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		{
 			if ((myGiClipsUpdated[inputs.frameIndex] & (1U << clipIt)) == 0)
 				continue;
-			myGiClipProbeCounts[clipIt] = statistics[GI_STATISTIC_CLIP_FIRST + (GI_STATISTIC_CLIP_WORD_COUNT * clipIt)];
-			myGiClipCacheBlockCounts[clipIt] = statistics[GI_STATISTIC_CLIP_FIRST + (GI_STATISTIC_CLIP_WORD_COUNT * clipIt) + 1];
-			myGiClipProbeVoxelCounts[clipIt] = statistics[GI_STATISTIC_CLIP_FIRST + (GI_STATISTIC_CLIP_WORD_COUNT * clipIt) + 2];
+			myGiClipProbeCounts[clipIt] = statistics[SHADER_TYPES_GI_STATISTIC_CLIP_FIRST + (SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT * clipIt)];
+			myGiClipCacheBlockCounts[clipIt] = statistics[SHADER_TYPES_GI_STATISTIC_CLIP_FIRST + (SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT * clipIt) + 1];
+			myGiClipProbeVoxelCounts[clipIt] = statistics[SHADER_TYPES_GI_STATISTIC_CLIP_FIRST + (SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT * clipIt) + 2];
 		}
 		myGiClipsUpdated[inputs.frameIndex] = 0;
 		myGiActiveProbeCount = std::accumulate(myGiClipProbeCounts.begin(), myGiClipProbeCounts.end(), 0U);
 		// what the surface cache's pools must hold (see InternalPlanGi)
 		myGiCacheBlocksCounted = std::accumulate(myGiClipCacheBlockCounts.begin(), myGiClipCacheBlockCounts.end(), 0U);
 		if (!staleStatistics)
-			myGiCacheActiveBlocksCounted = statistics[GI_STATISTIC_CACHE_ACTIVE_BLOCKS];
+			myGiCacheActiveBlocksCounted = statistics[SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS];
 		// the world cache's counters (GI World Fold's copy of them). what a frame adds is a budget (see GiWorldAdd): where
 		// a frame's cells take more than seven eighths of the slots, the cells take turns, every other update, then every
 		// fourth (GiData::worldStride), and every update again once they take less than three eighths (half of what
@@ -4166,13 +4166,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		// frame for 262 thousand slots), and 16 rays a voxel filled a coarse cell's sums
 		if (myGiWorldSlotCount != 0)
 		{
-			const uint32_t* world = &statistics[GI_STATISTIC_WORLD_FIRST];
+			const uint32_t* world = &statistics[SHADER_TYPES_GI_STATISTIC_WORLD_FIRST];
 			constexpr uint32_t kGiWorldStrideMost = 64;
 			constexpr uint32_t kGiWorldStrideHoldFrameCount = 8;
-			uint32_t taken = world[GI_WORLD_COUNTER_SLOTS];
+			uint32_t taken = world[SHADER_TYPES_GI_WORLD_COUNTER_SLOTS];
 			if (myGiWorldStrideHoldFrameCount > 0)
 				myGiWorldStrideHoldFrameCount--;
-			else if (world[GI_WORLD_COUNTER_SAMPLES] == 0)
+			else if (world[SHADER_TYPES_GI_WORLD_COUNTER_SAMPLES] == 0)
 				;
 			else if (taken > myGiWorldSlotCount / 8 * 7 && myGiWorldStride < kGiWorldStrideMost)
 			{
@@ -4184,48 +4184,48 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 				myGiWorldStride /= 2;
 				myGiWorldStrideHoldFrameCount = kGiWorldStrideHoldFrameCount;
 			}
-			if (myCollectTimings && world[GI_WORLD_COUNTER_SAMPLES] != 0)
+			if (myCollectTimings && world[SHADER_TYPES_GI_WORLD_COUNTER_SAMPLES] != 0)
 			{
-				for (uint32_t counterIt = 0; counterIt < GI_WORLD_COUNTER_COUNT; counterIt++)
+				for (uint32_t counterIt = 0; counterIt < SHADER_TYPES_GI_WORLD_COUNTER_COUNT; counterIt++)
 					myGiWorldCounterSums[counterIt] += world[counterIt];
-				myGiWorldMostSlots = std::max(myGiWorldMostSlots, world[GI_WORLD_COUNTER_SLOTS]);
+				myGiWorldMostSlots = std::max(myGiWorldMostSlots, world[SHADER_TYPES_GI_WORLD_COUNTER_SLOTS]);
 				myGiWorldFrameCount++;
 			}
 			if (myCollectTimings)
 			{
-				uint32_t part = myGiWorldSweepFrameCount++ % GI_WORLD_OCCUPANCY_SWEEP_COUNT;
-				myGiWorldHeld[part] = statistics[GI_STATISTIC_WORLD_HELD];
-				myGiWorldLive[part] = statistics[GI_STATISTIC_WORLD_LIVE];
-				if (myGiWorldSweepFrameCount >= GI_WORLD_OCCUPANCY_SWEEP_COUNT)
+				uint32_t part = myGiWorldSweepFrameCount++ % SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT;
+				myGiWorldHeld[part] = statistics[SHADER_TYPES_GI_STATISTIC_WORLD_HELD];
+				myGiWorldLive[part] = statistics[SHADER_TYPES_GI_STATISTIC_WORLD_LIVE];
+				if (myGiWorldSweepFrameCount >= SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT)
 					myGiWorldMostLive = std::max(myGiWorldMostLive, std::accumulate(myGiWorldLive.begin(), myGiWorldLive.end(), 0U));
 			}
 		}
-		if (statistics[GI_STATISTIC_CAPPED_RAYS] != 0)
+		if (statistics[SHADER_TYPES_GI_STATISTIC_CAPPED_RAYS] != 0)
 		{
 			auto f = [&](uint32_t index) { return std::bit_cast<float>(statistics[index]); };
 			std::println(stderr, "indirect lighting: {} rays hit the walk's step cap, one from ({:.4f}, {:.4f}, {:.4f}) along ({:.6f}, {:.6f}, {:.6f})",
-						 statistics[GI_STATISTIC_CAPPED_RAYS], f(GI_STATISTIC_CAPPED_ORIGIN), f(GI_STATISTIC_CAPPED_ORIGIN + 1), f(GI_STATISTIC_CAPPED_ORIGIN + 2),
-						 f(GI_STATISTIC_CAPPED_DIRECTION), f(GI_STATISTIC_CAPPED_DIRECTION + 1), f(GI_STATISTIC_CAPPED_DIRECTION + 2));
-			std::println(stderr, "  in clip {} at t {:.4f} of {:.4f} (box exit {:.4f}), voxel ({}, {}, {}), travelled {:.4f}", f(GI_STATISTIC_CAPPED_STATE),
-						 f(GI_STATISTIC_CAPPED_STATE + 1), f(GI_STATISTIC_CAPPED_STATE + 2), f(GI_STATISTIC_CAPPED_STATE + 3), f(GI_STATISTIC_CAPPED_STATE + 4),
-						 f(GI_STATISTIC_CAPPED_STATE + 5), f(GI_STATISTIC_CAPPED_STATE + 6), f(GI_STATISTIC_CAPPED_STATE + 7));
+						 statistics[SHADER_TYPES_GI_STATISTIC_CAPPED_RAYS], f(SHADER_TYPES_GI_STATISTIC_CAPPED_ORIGIN), f(SHADER_TYPES_GI_STATISTIC_CAPPED_ORIGIN + 1), f(SHADER_TYPES_GI_STATISTIC_CAPPED_ORIGIN + 2),
+						 f(SHADER_TYPES_GI_STATISTIC_CAPPED_DIRECTION), f(SHADER_TYPES_GI_STATISTIC_CAPPED_DIRECTION + 1), f(SHADER_TYPES_GI_STATISTIC_CAPPED_DIRECTION + 2));
+			std::println(stderr, "  in clip {} at t {:.4f} of {:.4f} (box exit {:.4f}), voxel ({}, {}, {}), travelled {:.4f}", f(SHADER_TYPES_GI_STATISTIC_CAPPED_STATE),
+						 f(SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 1), f(SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 2), f(SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 3), f(SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 4),
+						 f(SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 5), f(SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 6), f(SHADER_TYPES_GI_STATISTIC_CAPPED_STATE + 7));
 		}
-		if (statistics[GI_STATISTIC_CAPPED_BVH_RAYS] != 0)
+		if (statistics[SHADER_TYPES_GI_STATISTIC_CAPPED_BVH_RAYS] != 0)
 			std::println(
-				stderr, "indirect lighting: {} rays hit the BVH traversal's step cap (BVH_MAX_STEP_COUNT)", statistics[GI_STATISTIC_CAPPED_BVH_RAYS]);
+				stderr, "indirect lighting: {} rays hit the BVH traversal's step cap (BVH_MAX_STEP_COUNT)", statistics[SHADER_TYPES_GI_STATISTIC_CAPPED_BVH_RAYS]);
 		if (myGiDump)
 		{
-			constexpr size_t kDumpSize = SHADER_TYPES_GI_CLIP_COUNT * GI_DUMP_FLOAT_COUNT * sizeof(float);
+			constexpr size_t kDumpSize = SHADER_TYPES_GI_CLIP_COUNT * SHADER_TYPES_GI_DUMP_FLOAT_COUNT * sizeof(float);
 			buffer.Invalidate(sizeof(statistics), kDumpSize);
 			std::memcpy(myGiDumpValues.data(), memory.data() + sizeof(statistics), kDumpSize);
 			// the point under the pixel, as ComputeMain found it (see GiData::dumpPixel)
-			if (myGiDumpPixel && statistics[GI_STATISTIC_DUMP_POINT + 3] != 0)
+			if (myGiDumpPixel && statistics[SHADER_TYPES_GI_STATISTIC_DUMP_POINT + 3] != 0)
 				for (int axisIt = 0; axisIt < 3; axisIt++)
-					myGiDumpPoint[axisIt] = std::bit_cast<float>(statistics[GI_STATISTIC_DUMP_POINT + static_cast<uint32_t>(axisIt)]);
+					myGiDumpPoint[axisIt] = std::bit_cast<float>(statistics[SHADER_TYPES_GI_STATISTIC_DUMP_POINT + static_cast<uint32_t>(axisIt)]);
 		}
-		if (myCollectTimings && statistics[GI_STATISTIC_ACTIVE_PROBES] > 0)
+		if (myCollectTimings && statistics[SHADER_TYPES_GI_STATISTIC_ACTIVE_PROBES] > 0)
 		{
-			myGiActiveProbeSum += statistics[GI_STATISTIC_ACTIVE_PROBES];
+			myGiActiveProbeSum += statistics[SHADER_TYPES_GI_STATISTIC_ACTIVE_PROBES];
 			myGiRayCountSum += myGiRayCountThisFrame;
 			myGiProbeVoxelSum += std::accumulate(myGiClipProbeVoxelCounts.begin(), myGiClipProbeVoxelCounts.end(), 0U);
 			myGiStatisticFrameCount++;
@@ -4268,7 +4268,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// (the world cache on or off, as the frame says: its storage is made and given up as that changes, see InternalPlanGi)
 	myGiWorldOn = frame.giWorldGrid;
 	bool worldOff = !(myGiWorldOn && frame.giSurfaceCache);
-	myShadingSkipped = specializes && worldOff && frame.pushConstants.debugView == DEBUG_VIEW_NONE ? kShadingSkipped : uint16_t{0};
+	myShadingSkipped = specializes && worldOff && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE ? kShadingSkipped : uint16_t{0};
 	// and the fragments' pipelines alone without what their traced rays do at glass where the model has none, and without
 	// the emissive surfaces as lights where none lights the scene (as the resolve's kernel, myResolveSkipped). each is
 	// code a fragment's rays never reach then, and a copy or several of the BVHs' traversal with what shades its hit: the
@@ -4337,7 +4337,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 				float luminance = (0.2126F * light.intensity[0]) + (0.7152F * light.intensity[1]) + (0.0722F * light.intensity[2]);
 				if (luminance <= 0.0F)
 					continue;
-				if (light.type == LIGHT_TYPE_DIRECTIONAL)
+				if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 					candidates.emplace_back(std::numeric_limits<float>::max() / 2.0F + luminance, lightIt);
 				else if (myShadowPlan.lightShadows[lightIt] != SHADER_TYPES_NO_SHADOW)
 				{
@@ -4523,7 +4523,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 														   : myEmitterCausticFrameCount;
 		// fewer where something moves, which may come between a point and the pixel
 		data.visibilityFrameCount = data.movingBvh != 0U ? std::max(myEmitterVisibilityFrameCount / 4, 1U) : myEmitterVisibilityFrameCount;
-		data.raw = frame.pushConstants.debugView == DEBUG_VIEW_EMITTERS_RAW ? 1U : (frame.pushConstants.debugView == DEBUG_VIEW_EMITTERS_REFERENCE ? 2U : 0U);
+		data.raw = frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_EMITTERS_RAW ? 1U : (frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_EMITTERS_REFERENCE ? 2U : 0U);
 		// the reference accumulates every frame it is shown, evenly (a still camera's: the history is reprojected)
 		myEmitterReferenceFrameCount = data.raw == 2U && history ? myEmitterReferenceFrameCount + 1 : 0;
 		if (data.raw == 2U)
@@ -4602,20 +4602,20 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// the traced reflections and refractions, where the model has its structures (a model without, the file browser's
 	// preview, has the default ones of nothing bound: its reflections would all be the environment's)
 	bool traceable = frame.model != nullptr && frame.model->HasBvh();
-	frame.pushConstants.traced = (traceable && frame.tracedReflections ? TRACED_REFLECTIONS : 0U) |
-								 (traceable && frame.tracedRefractions ? TRACED_REFRACTIONS : 0U) |
-								 (frame.solidTransmission ? TRACED_SOLID_TRANSMISSION : 0U) |
-								 (traceable && frame.model->HasMovingBvh() ? TRACED_MOVING_BVH : 0U) |
-								 (frame.fragmentReflections ? TRACED_FRAGMENT_REFLECTIONS : 0U) |
-								 (std::clamp<uint32_t>(frame.glassSurfaceCount, 1, SHADER_TYPES_GLASS_SURFACE_MOST) << TRACED_GLASS_SURFACE_SHIFT) |
-								 (std::min<uint32_t>(frame.reflectionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << TRACED_REFLECTION_METAL_BOUNCE_SHIFT) |
-								 (std::min<uint32_t>(frame.refractionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << TRACED_REFRACTION_METAL_BOUNCE_SHIFT) |
-								 ((frame.reflectionStride >= 4 ? 2U : (frame.reflectionStride >= 2 ? 1U : 0U)) << TRACED_STRIDE_SHIFT);
+	frame.pushConstants.traced = (traceable && frame.tracedReflections ? SHADER_TYPES_TRACED_REFLECTIONS : 0U) |
+								 (traceable && frame.tracedRefractions ? SHADER_TYPES_TRACED_REFRACTIONS : 0U) |
+								 (frame.solidTransmission ? SHADER_TYPES_TRACED_SOLID_TRANSMISSION : 0U) |
+								 (traceable && frame.model->HasMovingBvh() ? SHADER_TYPES_TRACED_MOVING_BVH : 0U) |
+								 (frame.fragmentReflections ? SHADER_TYPES_TRACED_FRAGMENT_REFLECTIONS : 0U) |
+								 (std::clamp<uint32_t>(frame.glassSurfaceCount, 1, SHADER_TYPES_GLASS_SURFACE_MOST) << SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT) |
+								 (std::min<uint32_t>(frame.reflectionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << SHADER_TYPES_TRACED_REFLECTION_METAL_BOUNCE_SHIFT) |
+								 (std::min<uint32_t>(frame.refractionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << SHADER_TYPES_TRACED_REFRACTION_METAL_BOUNCE_SHIFT) |
+								 ((frame.reflectionStride >= 4 ? 2U : (frame.reflectionStride >= 2 ? 1U : 0U)) << SHADER_TYPES_TRACED_STRIDE_SHIFT);
 	// the visibility buffer's are glossy (see ComputeReflectionTemporal): their passes, whether the last frame's history holds
 	// a frame (they ran, at this size), and the frames they have run (their rays' sampling, their history's parity)
 	if (myVisibilityBuffer)
 	{
-		bool reflections = (frame.pushConstants.traced & TRACED_REFLECTIONS) != 0U;
+		bool reflections = (frame.pushConstants.traced & SHADER_TYPES_TRACED_REFLECTIONS) != 0U;
 		for (auto pass : {myReflectionTracePass, myReflectionXPass, myReflectionYPass, myReflectionTemporalPass})
 			myGraph.SetEnabled(pass, reflections);
 		if (reflections)
@@ -4623,17 +4623,17 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			// as the near field's still history (see GiData::nearStillBlend), but for what moves, which the reflections
 			// leave out where they meet it (see ReflectionPackDistance): ChronographWatch's seconds hand moves
 			bool settled = !myGiLightsChanged && myGiLightsFollowFrames == 0;
-			frame.pushConstants.traced |= (myReflectionHistoryValid ? TRACED_REFLECTION_HISTORY : 0U) | (settled ? TRACED_SETTLED : 0U);
+			frame.pushConstants.traced |= (myReflectionHistoryValid ? SHADER_TYPES_TRACED_REFLECTION_HISTORY : 0U) | (settled ? SHADER_TYPES_TRACED_SETTLED : 0U);
 		}
 		myReflectionHistoryValid = reflections;
 	}
 	// the frames the traced rays' sampling goes by (TracedFrame: the glossy reflections' rays and their history's parity,
 	// and the rough refractions' rays of their lobes): counted while either is traced. counted with the reflections
 	// alone, a rough refraction's ray was the same every frame without them, a pixel's grain standing still
-	if ((frame.pushConstants.traced & (TRACED_REFRACTIONS | (myVisibilityBuffer ? TRACED_REFLECTIONS : 0U))) != 0U)
+	if ((frame.pushConstants.traced & (SHADER_TYPES_TRACED_REFRACTIONS | (myVisibilityBuffer ? SHADER_TYPES_TRACED_REFLECTIONS : 0U))) != 0U)
 	{
-		frame.pushConstants.traced |= myReflectionFrame << TRACED_FRAME_SHIFT;
-		myReflectionFrame = (myReflectionFrame + 1) & ((1U << (32U - TRACED_FRAME_SHIFT)) - 1U);
+		frame.pushConstants.traced |= myReflectionFrame << SHADER_TYPES_TRACED_FRAME_SHIFT;
+		myReflectionFrame = (myReflectionFrame + 1) & ((1U << (32U - SHADER_TYPES_TRACED_FRAME_SHIFT)) - 1U);
 	}
 	// the rough glass's history (see GlassLight): averaged with while it holds the last frame's (the passes ran, the graph
 	// kept it) and nothing but the view may have changed what the glass shows: the model doesn't move, the lights neither
@@ -4641,16 +4641,16 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// drawn as the last one was (the debug view, what is traced and lit by what, and how far its paths go: a switch thrown
 	// would otherwise fade in over the history's frames, as what this leaves out does)
 	{
-		uint32_t counts = (frame.pushConstants.traced >> TRACED_GLASS_SURFACE_SHIFT) & ((1U << (TRACED_FRAME_SHIFT - TRACED_GLASS_SURFACE_SHIFT)) - 1U);
+		uint32_t counts = (frame.pushConstants.traced >> SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT) & ((1U << (SHADER_TYPES_TRACED_FRAME_SHIFT - SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT)) - 1U);
 		uint64_t key = (uint64_t{frame.pushConstants.debugView} << 32) |
-					   (frame.pushConstants.traced & (TRACED_REFLECTIONS | TRACED_REFRACTIONS | TRACED_SOLID_TRANSMISSION)) |
+					   (frame.pushConstants.traced & (SHADER_TYPES_TRACED_REFLECTIONS | SHADER_TYPES_TRACED_REFRACTIONS | SHADER_TYPES_TRACED_SOLID_TRANSMISSION)) |
 					   (frame.indirectLighting ? 1U << 8 : 0U) | (frame.caustics ? 1U << 9 : 0U) | (frame.emissiveLights ? 1U << 10 : 0U) |
 					   (frame.shadows ? 1U << 11 : 0U) | (frame.giSurfaceCache ? 1U << 12 : 0U) | (frame.giNearField ? 1U << 13 : 0U) |
 					   (frame.giGather ? 1U << 14 : 0U) | (uint64_t{counts} << 16);
 		bool still = myTwoPhases && myGlassHistoryValid && myGraph.IsPersistentValid(myGlassHistory) && key == myGlassHistoryKey &&
 					 frame.model != nullptr && !frame.model->Moves() && !myGiLightsChanged && myGiLightsFollowFrames == 0;
 		if (still)
-			frame.pushConstants.traced |= TRACED_GLASS_STILL;
+			frame.pushConstants.traced |= SHADER_TYPES_TRACED_GLASS_STILL;
 		myGlassHistoryValid = myTwoPhases;
 		myGlassHistoryKey = key;
 	}
@@ -4832,7 +4832,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	for (auto pass : {myMotionVelocityPass, myMotionTilesPass, myMotionTilesDilatePass, myMotionBlurPass})
 		myGraph.SetEnabled(pass, motionBlur);
 	myGraph.SetEnabled(mySharpenPass, composite);
-	frame.pushConstants.lens = lens ? LENS_ACTIVE : 0U;
+	frame.pushConstants.lens = lens ? SHADER_TYPES_LENS_ACTIVE : 0U;
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
 	{
 		myGraph.Bind(myUpscaleLuma[historyIt], *myUpscaleImages.luma[historyIt].image);
@@ -4842,10 +4842,10 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	}
 	myGraph.Bind(myUpscaleNewLocks, *myUpscaleImages.newLocks.image);
 	myGraph.Bind(myLensed, *myLensedImage.image);
-	frame.pushConstants.upscale = composite ? UPSCALE_COMPOSITE : 0U;
+	frame.pushConstants.upscale = composite ? SHADER_TYPES_UPSCALE_COMPOSITE : 0U;
 	if (upscale)
 	{
-		frame.pushConstants.upscale |= UPSCALE_SHARPEN | (myUpscaleHistoryValid ? UPSCALE_HISTORY : 0U) | ((myUpscaleFrame & 1U) != 0U ? UPSCALE_PARITY : 0U);
+		frame.pushConstants.upscale |= SHADER_TYPES_UPSCALE_SHARPEN | (myUpscaleHistoryValid ? SHADER_TYPES_UPSCALE_HISTORY : 0U) | ((myUpscaleFrame & 1U) != 0U ? SHADER_TYPES_UPSCALE_PARITY : 0U);
 		myUpscaleFrame++;
 	}
 	myUpscaleHistoryValid = upscale;
@@ -5032,7 +5032,7 @@ Buffer& Renderer::InternalReserve(GrowingBuffers& buffers, Pipeline& pipeline, u
 			buffers.usage,
 			buffers.memory});
 		pipeline.SetDescriptorData(
-			buffers.binding, BufferBinding{.buffer = grown, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, frameIndex);
+			buffers.binding, BufferBinding{.buffer = grown, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, frameIndex);
 		myRetiredBuffers.emplace_back(myFrameCount, std::exchange(buffers.buffers[frameIndex], std::move(grown)));
 		buffers.capacities[frameIndex] = capacity;
 	}
@@ -5297,7 +5297,7 @@ void Renderer::InternalPlanCulling(Pipeline& pipeline, const FrameInputs& frame)
 				.kind = kind,
 				.visibilityBase = visibilityBase + viewIt * itemCount,
 				.compact = myCountEmulated ? 0U : 1U,
-				.statistics = shadow ? CULL_STATISTIC_SHADOW : CULL_STATISTIC_MAIN});
+				.statistics = shadow ? SHADER_TYPES_CULL_STATISTIC_SHADOW : SHADER_TYPES_CULL_STATISTIC_MAIN});
 			commandCount += itemCount;
 			myCullCountCount += static_cast<uint32_t>(list.runs.size());
 		}
@@ -5313,7 +5313,7 @@ void Renderer::InternalPlanCulling(Pipeline& pipeline, const FrameInputs& frame)
 		{
 			bool shadow = listId == ListId::kShadow;
 			auto viewCount = shadow ? myShadowPlan.views.size() : mainViewCount;
-			auto group = shadow ? CULL_STATISTIC_SHADOW : CULL_STATISTIC_MAIN;
+			auto group = shadow ? SHADER_TYPES_CULL_STATISTIC_SHADOW : SHADER_TYPES_CULL_STATISTIC_MAIN;
 			const auto& list = InternalList(listId);
 			myFrameStatisticsThisFrame.testedDraws[group] += list.items.size() * viewCount;
 			for (const auto& item : list.items)
@@ -5326,39 +5326,39 @@ void Renderer::InternalPlanCulling(Pipeline& pipeline, const FrameInputs& frame)
 			// draws, by the last frame's depth; hybrid, those that doesn't hide (marked in the visibility)
 			switch (myOcclusionMode)
 			{
-			case OcclusionMode::kTwoPhase: addJobs(listId, CULL_JOB_EARLY, 0); break;
-			case OcclusionMode::kReprojected: addJobs(listId, CULL_JOB_PYRAMID, 0); break;
-			case OcclusionMode::kHybrid: addJobs(listId, CULL_JOB_HYBRID_EARLY, 0); break;
+			case OcclusionMode::kTwoPhase: addJobs(listId, SHADER_TYPES_CULL_JOB_EARLY, 0); break;
+			case OcclusionMode::kReprojected: addJobs(listId, SHADER_TYPES_CULL_JOB_PYRAMID, 0); break;
+			case OcclusionMode::kHybrid: addJobs(listId, SHADER_TYPES_CULL_JOB_HYBRID_EARLY, 0); break;
 			}
 			continue;
 		}
 		if (myShadowOcclusionThisFrame && listId == ListId::kShadow)
 		{
 			// the casters each shadow view saw last frame
-			addJobs(listId, CULL_JOB_EARLY, shadowVisibilityBase);
+			addJobs(listId, SHADER_TYPES_CULL_JOB_EARLY, shadowVisibilityBase);
 			continue;
 		}
 		if (myOcclusionThisFrame && listId == ListId::kMainTransmissive)
 		{
 			if (myOcclusionMode == OcclusionMode::kReprojected)
-				addJobs(listId, CULL_JOB_PYRAMID, 0);
+				addJobs(listId, SHADER_TYPES_CULL_JOB_PYRAMID, 0);
 			continue; // else after the pyramid of the main pass's depth
 		}
-		addJobs(listId, CULL_JOB_FRUSTUM, 0);
+		addJobs(listId, SHADER_TYPES_CULL_JOB_FRUSTUM, 0);
 	}
 	myCullEarlyJobCount = static_cast<uint32_t>(myCullJobs.size());
 	myCullShadowLateJobBase = myCullEarlyJobCount;
 	if (myShadowOcclusionThisFrame)
-		addJobs(ListId::kShadow, CULL_JOB_LATE, shadowVisibilityBase, JobSet::kShadowLate);
+		addJobs(ListId::kShadow, SHADER_TYPES_CULL_JOB_LATE, shadowVisibilityBase, JobSet::kShadowLate);
 	myCullShadowLateJobCount = static_cast<uint32_t>(myCullJobs.size()) - myCullShadowLateJobBase;
 	myCullMainLateJobBase = static_cast<uint32_t>(myCullJobs.size());
 	bool reprojected = myOcclusionThisFrame && myOcclusionMode != OcclusionMode::kTwoPhase;
 	bool lateDraws = myOcclusionThisFrame && myOcclusionMode != OcclusionMode::kReprojected;
 	if (lateDraws)
 	{
-		addJobs(ListId::kMain, myOcclusionMode == OcclusionMode::kHybrid ? CULL_JOB_HYBRID_LATE : CULL_JOB_LATE, 0, JobSet::kMainLate);
+		addJobs(ListId::kMain, myOcclusionMode == OcclusionMode::kHybrid ? SHADER_TYPES_CULL_JOB_HYBRID_LATE : SHADER_TYPES_CULL_JOB_LATE, 0, JobSet::kMainLate);
 		if (onGpu(ListId::kMainTransmissive))
-			addJobs(ListId::kMainTransmissive, CULL_JOB_PYRAMID, 0, JobSet::kMainLate);
+			addJobs(ListId::kMainTransmissive, SHADER_TYPES_CULL_JOB_PYRAMID, 0, JobSet::kMainLate);
 	}
 	ENSURE(myCullJobs.size() <= kCullJobCount && views.size() <= kCullViewCount);
 
@@ -5388,7 +5388,7 @@ void Renderer::InternalPlanCulling(Pipeline& pipeline, const FrameInputs& frame)
 			myCullVisibilityCapacity * sizeof(uint32_t),
 			BufferUsage::kStorage,
 			MemoryProperty::kDeviceLocal});
-		pipeline.SetDescriptorData("gCullVisibility", BufferBinding{.buffer = grown, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		pipeline.SetDescriptorData("gCullVisibility", BufferBinding{.buffer = grown, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		myRetiredBuffers.emplace_back(myFrameCount, std::exchange(myCullVisibilityBuffer, std::move(grown)));
 	}
 
@@ -5452,7 +5452,7 @@ void Renderer::InternalReplaceBuffer(
 	Buffer replacement(BufferCreateDesc{
 		device.CreateDeviceObjectCreateDesc(std::string(name)), std::max<size_t>(size, 16), usage, MemoryProperty::kDeviceLocal});
 	if (!binding.empty())
-		pipeline.SetDescriptorData(binding, BufferBinding{.buffer = replacement, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		pipeline.SetDescriptorData(binding, BufferBinding{.buffer = replacement, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	myRetiredBuffers.emplace_back(myFrameCount, std::exchange(buffer, std::move(replacement)));
 }
 
@@ -5476,12 +5476,12 @@ void Renderer::InternalReplaceGiVolumes(Pipeline& pipeline, const glm::uvec3& ex
 		pipeline.SetDescriptorData(
 			"gGiVolumes",
 			ImageBinding{.sampler = {}, .imageView = *volume.view, .layout = ImageLayout::kGeneral},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			volumeIt);
 		pipeline.SetDescriptorData(
 			"gGiVolumeImages",
 			ImageBinding{.sampler = {}, .imageView = *volume.view, .layout = ImageLayout::kGeneral},
-			DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 			volumeIt);
 		if (myGiVolumeImages[volumeIt].image)
 			myRetiredGiVolumes.emplace_back(myFrameCount, std::exchange(myGiVolumeImages[volumeIt], std::move(volume)));
@@ -5742,8 +5742,8 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	// the surface cache's storage (see GiCachePopPage), only while it is on: a page for each block that holds entries and
 	// was read lately, from a pool that starts at a thirty-second of the clipmap's blocks (all those near a surface were
 	// three quarters of them at resolution 128 in Sponza's corridor, a third at 384) and grows to a quarter more than the
-	// resolve counted wanting one (GI_STATISTIC_CACHE_BLOCKS), its pages copied over (the GI Cache Grow pass); the
-	// filter's records likewise, for the blocks a lookup read (GI_STATISTIC_CACHE_ACTIVE_BLOCKS), from a sixty-fourth of
+	// resolve counted wanting one (SHADER_TYPES_GI_STATISTIC_CACHE_BLOCKS), its pages copied over (the GI Cache Grow pass); the
+	// filter's records likewise, for the blocks a lookup read (SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS), from a sixty-fourth of
 	// the clipmap's blocks, made anew (they last a frame). made for another clipmap, or when the cache is turned on, it
 	// starts over (GiData::cacheInit). an entry for every voxel of every clip, as it was, took 6.4 GB at resolution 384;
 	// a page for every block near a surface 1.1 GB; this, 0.3 GB
@@ -5798,7 +5798,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 					auto& device = pipeline.GetDevice();
 					Buffer replacement(
 						BufferCreateDesc{device.CreateDeviceObjectCreateDesc(std::string(name)), size, kCacheUsage, MemoryProperty::kDeviceLocal});
-					pipeline.SetDescriptorData(binding, BufferBinding{.buffer = replacement, .offset = 0}, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+					pipeline.SetDescriptorData(binding, BufferBinding{.buffer = replacement, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 					from = std::exchange(buffer, std::move(replacement));
 				};
 				uint32_t capacity = capacityFor(myGiCacheBlocksCounted);
@@ -5828,9 +5828,9 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		if (worldOn != (myGiWorldSlotCount != 0) || (worldOn && changed))
 		{
 			myGiWorldSlotCount = worldOn ? myGiWorldCellCount / 4 : 0;
-			uint64_t words = GI_WORLD_COUNTER_COUNT +
-							 (worldOn ? (static_cast<uint64_t>(myGiWorldCellCount) * GI_WORLD_CELL_WORD_COUNT) +
-											(static_cast<uint64_t>(myGiWorldSlotCount) * GI_WORLD_SLOT_WORD_COUNT)
+			uint64_t words = SHADER_TYPES_GI_WORLD_COUNTER_COUNT +
+							 (worldOn ? (static_cast<uint64_t>(myGiWorldCellCount) * SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT) +
+											(static_cast<uint64_t>(myGiWorldSlotCount) * SHADER_TYPES_GI_WORLD_SLOT_WORD_COUNT)
 									  : 0);
 			InternalReplaceBuffer(
 				myGiWorldBuffer, pipeline, "GI World", "gGiWorld", words * sizeof(uint32_t),
@@ -6222,7 +6222,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		clip.dumpProbe = ~0U;
 		clip.emissionReach = myGiEmissionReach;
 		clip.referenceRayCount = myGiReferenceRayCount;
-		clip.trace = myGiTraceBvh ? GI_TRACE_BVH : GI_TRACE_VOXELS;
+		clip.trace = myGiTraceBvh ? SHADER_TYPES_GI_TRACE_BVH : SHADER_TYPES_GI_TRACE_VOXELS;
 		clip.bvhMoving = frame.model != nullptr && frame.model->HasMovingBvh() ? 1 : 0;
 		clip.nearReach = myGiNearOn ? myGiNearReach : 0.0F;
 		clip.nearContact = std::clamp(frame.giNearContact, 0.0F, myGiNearReach);
@@ -6239,9 +6239,9 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		// (none kept across a reset or a cache made anew: the voxels' marks start over)
 		clip.sidesKeepFrameCount = myGiReset || myGiCacheInit ? 0U : myGiSidesKeptFrameCount;
 		clip.nearStride = myGiNearStride;
-		// (and whether the composite holds the last frame's, GI_NEAR_GATHER_SCREEN: it does once a frame has made it since
+		// (and whether the composite holds the last frame's, SHADER_TYPES_GI_NEAR_GATHER_SCREEN: it does once a frame has made it since
 		// the graph (re)created it)
-		clip.nearGather = myGiGatherOn ? GI_NEAR_GATHER_ON | (myGraph.IsPersistentValid(myComposite) ? GI_NEAR_GATHER_SCREEN : 0U) : 0U;
+		clip.nearGather = myGiGatherOn ? SHADER_TYPES_GI_NEAR_GATHER_ON | (myGraph.IsPersistentValid(myComposite) ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) : 0U;
 		if (myGiDump)
 		{
 			// the probe nearest the dump point: by its lattice (the offsets are small)
@@ -6271,7 +6271,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	write(InternalReserve(myGiLightIndices, pipeline, frame.frameIndex, std::max<size_t>(cells.indices.size(), 1)), std::as_bytes(std::span(cells.indices)));
 	// the debug view, which its references (6 and 7) trace for (see GiData::debug)
 	uint32_t debugView = frame.pushConstants.debugView;
-	uint32_t debug = debugView >= DEBUG_VIEW_GI_FIRST && debugView < DEBUG_VIEW_GI_END ? debugView - DEBUG_VIEW_GI_FIRST + 1 : 0;
+	uint32_t debug = debugView >= SHADER_TYPES_DEBUG_VIEW_GI_FIRST && debugView < SHADER_TYPES_DEBUG_VIEW_GI_END ? debugView - SHADER_TYPES_DEBUG_VIEW_GI_FIRST + 1 : 0;
 	{
 		auto& statistics = myFrameStatisticsThisFrame;
 		statistics.indirectLighting = true;
@@ -6280,7 +6280,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		statistics.giActiveProbeCount = myGiActiveProbeCount;
 		statistics.giRayCount = myGiRayCountThisFrame;
 		statistics.giHysteresis = myGiHysteresis;
-		statistics.giTraceTriangles = !clipData.empty() && clipData.front().trace == GI_TRACE_BVH;
+		statistics.giTraceTriangles = !clipData.empty() && clipData.front().trace == SHADER_TYPES_GI_TRACE_BVH;
 		for (size_t clipIt = 0; clipIt < clipData.size(); clipIt++)
 		{
 			statistics.giVoxelSize[clipIt] = clipData[clipIt].volumeOrigin[3];
@@ -6347,20 +6347,20 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, Pipeline& pip
 
 	// vertices are pulled from gVertexBuffer by SV_VertexID, so there is no vertex input state to bind
 	encoder.BindIndexBuffer(*list.indexBuffer, 0, IndexType::kUint32);
-	pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-	pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
-	pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
-	pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_VIEW);
-	pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_MATERIAL);
-	pipeline.BindDescriptorSetAuto(cmd, DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+	pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+	pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
+	pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+	pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW);
+	pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
+	pipeline.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	pipeline.BindPipelineAuto(cmd, variant);
 	// the main list's fragments take the traced shadows and the indirect lighting's near field (at the pre-pass's depth:
 	// its blended ones don't, see FragmentTransparent), the transmissive phase's don't
 	auto pushConstants = inputs.pushConstants;
 	pushConstants.prepassImages = 0;
 	if (!prepass && listId == ListId::kMain)
-		pushConstants.prepassImages = (myShadowsTraced ? PREPASS_IMAGE_SHADOW_MASK : 0U) | (myGiNearOn ? PREPASS_IMAGE_GI_NEAR : 0U) |
-									   (myGiSidesOn ? PREPASS_IMAGE_GI_SIDES : 0U) | (myEmittersOn ? PREPASS_IMAGE_EMITTERS : 0U);
+		pushConstants.prepassImages = (myShadowsTraced ? SHADER_TYPES_PREPASS_IMAGE_SHADOW_MASK : 0U) | (myGiNearOn ? SHADER_TYPES_PREPASS_IMAGE_GI_NEAR : 0U) |
+									   (myGiSidesOn ? SHADER_TYPES_PREPASS_IMAGE_GI_SIDES : 0U) | (myEmittersOn ? SHADER_TYPES_PREPASS_IMAGE_EMITTERS : 0U);
 
 	for (uint32_t drawIt = 0; drawIt < viewCount; drawIt++)
 	{

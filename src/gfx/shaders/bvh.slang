@@ -21,7 +21,7 @@
 
 // what a ray met: the distance along it (in its direction's lengths; the ray's end where it met nothing), where on the
 // triangle (barycentrics: the weights of its second and third corners), its index among the triangles built (~0 if
-// none), its BVH_TRIANGLE_FLAG_* bits and first index (see gfx/bvh.h), its unit normal toward the side the ray came from,
+// none), its SHADER_TYPES_BVH_TRIANGLE_FLAG_* bits and first index (see gfx/bvh.h), its unit normal toward the side the ray came from,
 // and whether that is its front (counterclockwise) side
 struct BvhHit
 {
@@ -155,8 +155,8 @@ uint BvhChildHits(
 #pragma warning(disable : 41035)
 
 // the nearest triangle a ray from origin along direction meets before tmax (anyHit false), or any one (anyHit true: a
-// shadow ray, which needs no nearest), of those filter accepts, in a CWBVH's nodes (BVH_NODE_FLOAT4_COUNT float4 each)
-// and triangles (BVH_TRIANGLE_FLOAT4_COUNT each; see gfx/bvh.h). barycentrics: the weights of its second and third
+// shadow ray, which needs no nearest), of those filter accepts, in a CWBVH's nodes (SHADER_TYPES_BVH_NODE_FLOAT4_COUNT float4 each)
+// and triangles (SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT each; see gfx/bvh.h). barycentrics: the weights of its second and third
 // corners
 BvhHit BvhTraverse<Filter : IBvhFilter>(
 	StructuredBuffer<float4> nodes,
@@ -203,7 +203,7 @@ BvhHit BvhTraverse<Filter : IBvhFilter>(
 			uint slot = (childBit - 24u) ^ (octant & 255u);
 			uint relative = countbits(mask & ~(0xFFFFFFFFu << slot));
 			parent = childBase + relative;
-			uint node = parent * BVH_NODE_FLOAT4_COUNT;
+			uint node = parent * SHADER_TYPES_BVH_NODE_FLOAT4_COUNT;
 			float4 n0 = nodes[node + 0];
 			float4 n1 = nodes[node + 1];
 			float4 n2 = nodes[node + 2];
@@ -238,7 +238,7 @@ BvhHit BvhTraverse<Filter : IBvhFilter>(
 		while (triangleGroup.y != 0u)
 		{
 			uint index = firstbithigh(triangleGroup.y);
-			uint triangle = triangleGroup.x + index * BVH_TRIANGLE_FLOAT4_COUNT;
+			uint triangle = triangleGroup.x + index * SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT;
 			triangleGroup.y -= 1u << index;
 			float4 t2 = triangles[triangle + 2];
 			float distance = -(dot(t2.xyz, origin) + t2.w) / dot(t2.xyz, direction);
@@ -269,7 +269,7 @@ BvhHit BvhTraverse<Filter : IBvhFilter>(
 				break;
 			uint entry = stack[--stackSize];
 			parent = entry >> 8;
-			uint parentNode = parent * BVH_NODE_FLOAT4_COUNT;
+			uint parentNode = parent * SHADER_TYPES_BVH_NODE_FLOAT4_COUNT;
 			nodeGroup = uint2(asuint(nodes[parentNode + 1].x), ((entry & 255u) << 24) | (asuint(nodes[parentNode].w) >> 24));
 		}
 	}
@@ -277,9 +277,9 @@ BvhHit BvhTraverse<Filter : IBvhFilter>(
 }
 
 // the nearest triangle (or any, with anyHit) a ray meets before tmax, of those filter accepts, in a binary BVH in Aila and
-// Laine's layout (tinybvh's BVH_GPU): nodes of BVH2_NODE_FLOAT4_COUNT float4 (the children's bounds, their references in
+// Laine's layout (tinybvh's BVH_GPU): nodes of SHADER_TYPES_BVH2_NODE_FLOAT4_COUNT float4 (the children's bounds, their references in
 // the w's: a leaf's with bit 31, its triangle count in bits 24 to 30 and its first triangle below), triangles of
-// BVH2_TRIANGLE_FLOAT4_COUNT (the first corner and the two edges from it, Moller and Trumbore's test; w: the index among
+// SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT (the first corner and the two edges from it, Moller and Trumbore's test; w: the index among
 // the triangles built, the flags and the first index, see gfx/bvh.h)
 BvhHit BvhTraverse2<Filter : IBvhFilter>(
 	StructuredBuffer<float4> nodes, StructuredBuffer<float4> triangles, float3 origin, float3 direction, float tmax, bool anyHit, Filter filter)
@@ -302,10 +302,10 @@ BvhHit BvhTraverse2<Filter : IBvhFilter>(
 		if ((node & 0x80000000u) != 0u)
 		{
 			uint count = (node >> 24) & 127u;
-			uint first = (node & 0x00FFFFFFu) * BVH2_TRIANGLE_FLOAT4_COUNT;
+			uint first = (node & 0x00FFFFFFu) * SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT;
 			for (uint triangleIt = 0; triangleIt < count; triangleIt++)
 			{
-				uint triangle = first + triangleIt * BVH2_TRIANGLE_FLOAT4_COUNT;
+				uint triangle = first + triangleIt * SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT;
 				float4 corner = triangles[triangle];
 				float4 edge1 = triangles[triangle + 1];
 				float4 edge2 = triangles[triangle + 2];
@@ -333,7 +333,7 @@ BvhHit BvhTraverse2<Filter : IBvhFilter>(
 		}
 		else
 		{
-			uint at = node * BVH2_NODE_FLOAT4_COUNT;
+			uint at = node * SHADER_TYPES_BVH2_NODE_FLOAT4_COUNT;
 			float4 leftLow = nodes[at];
 			float4 leftHigh = nodes[at + 1];
 			float4 rightLow = nodes[at + 2];
