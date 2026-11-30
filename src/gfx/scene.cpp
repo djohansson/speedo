@@ -3956,7 +3956,7 @@ struct Scene::Impl
 				 std::pair{&myEnvironmentFilter->GetSkyMoonView(), SHADER_TYPES_SKY_MOON_VIEW_TEXTURE}})
 			pipeline.SetDescriptorData(
 				"gTextures",
-				ImageBinding{.sampler = {}, .imageView = *view, .layout = ImageLayout::kGeneral},
+				ImageBinding{.sampler = {}, .imageView = *view, .layout = ImageLayout::kShaderReadOnly}, // (as the filter leaves them)
 				DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				slot);
 
@@ -4212,6 +4212,7 @@ struct Scene::Impl
 				.viewProjections = std::move(viewProjections),
 				.culling = mySettings.culling.load(std::memory_order_relaxed),
 				.clusteredLights = mySettings.clusteredLights.load(std::memory_order_relaxed),
+				.hardwareRayQueries = myHardwareRayQueries.load(std::memory_order_relaxed),
 				.indirectLighting = mySettings.indirectLighting.load(std::memory_order_relaxed),
 				.traceTriangles = mySettings.traceTriangles.load(std::memory_order_relaxed),
 				.giResolution = mySettings.giResolution.load(std::memory_order_relaxed),

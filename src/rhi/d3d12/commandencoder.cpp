@@ -363,8 +363,9 @@ void CommandEncoder<kD3D12>::DispatchIndirect(const Buffer<kD3D12>& buffer, uint
 	myCmd->list->ExecuteIndirect(myCmd->device->dispatchSignature, 1, buffer, offset, nullptr, 0);
 }
 
-// queue family ownership: D3D12 has none (a buffer is any queue's; an image's layout says which queues may use it, see
-// image.cpp's transitions)
+// queue family ownership: D3D12 has none (a buffer is any queue's), but an image's layout says which queues may use it,
+// and rhi's general layout is a queue's own (its common layout, see image.cpp's TransitionImage): an image in it moves to
+// the other queue by a hand-off through the common layout (ReleaseImage, AcquireImage), the rest need none
 template <>
 void CommandEncoder<kD3D12>::ReleaseOwnership(const Buffer<kD3D12>&, uint32_t, uint32_t, PipelineStage, Access) const
 {}
@@ -374,12 +375,18 @@ void CommandEncoder<kD3D12>::AcquireOwnership(const Buffer<kD3D12>&, uint32_t, u
 {}
 
 template <>
-void CommandEncoder<kD3D12>::ReleaseOwnership(const Image<kD3D12>&, uint32_t, uint32_t, PipelineStage, Access) const
-{}
+void CommandEncoder<kD3D12>::ReleaseOwnership(const Image<kD3D12>& image, uint32_t, uint32_t, PipelineStage, Access) const
+{
+	ImageHandle<kD3D12> object = image;
+	d3d12::ReleaseImage(*myCmd, *object);
+}
 
 template <>
-void CommandEncoder<kD3D12>::AcquireOwnership(const Image<kD3D12>&, uint32_t, uint32_t, PipelineStage, Access) const
-{}
+void CommandEncoder<kD3D12>::AcquireOwnership(const Image<kD3D12>& image, uint32_t, uint32_t, PipelineStage, Access) const
+{
+	ImageHandle<kD3D12> object = image;
+	d3d12::AcquireImage(*myCmd, *object, image.GetDesc().layout == ImageLayout::kGeneral);
+}
 
 template <>
 void CommandEncoder<kD3D12>::WriteAccelerationStructureCompactedSize(

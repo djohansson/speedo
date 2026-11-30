@@ -437,7 +437,9 @@ WindowedApplication::WindowedApplication(
 		  // ComputeMain's storage views of them (see RenderOutput)
 		  .maxSwapchainImageCount = SHADER_TYPES_OUTPUT_IMAGE_COUNT,
 		  // (see client::Create)
-		  .driverCachePath = std::get<std::filesystem::path>(GetEnv().variables["DriverCachePath"]).string()})))
+		  .driverCachePath = std::get<std::filesystem::path>(GetEnv().variables["DriverCachePath"]).string(),
+		  // the compute queue beside the graphics queue where passes go on it
+		  .asyncCompute = gfx::framegraph::AsyncWanted()})))
 {
 	using namespace windowedapplication;
 

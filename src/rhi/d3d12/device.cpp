@@ -192,15 +192,28 @@ Device<kD3D12>::Device(CreateDescType&& desc, const Instance<kD3D12>& instance)
 							  options5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1;
 	}
 
-	// the timestamps' period: a direct queue's frequency (ticks a second), from a queue made to ask
+	// the timestamps' period: a direct queue's frequency (ticks a second), from a queue made to ask. the compute queue's
+	// is the same (every profiler takes the one period, see DeviceLimits::timestampPeriod), which a queue made to ask
+	// checks
 	{
-		const D3D12_COMMAND_QUEUE_DESC queueDesc{.Type = D3D12_COMMAND_LIST_TYPE_DIRECT};
-		ID3D12CommandQueue* queue = nullptr;
-		d3d12::Check(myDevice->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue)), "CreateCommandQueue (timestamp frequency)");
-		UINT64 frequency = 0;
-		d3d12::Check(queue->GetTimestampFrequency(&frequency), "GetTimestampFrequency");
-		d3d12::Release(queue);
+		auto frequencyOf = [this](D3D12_COMMAND_LIST_TYPE type)
+		{
+			const D3D12_COMMAND_QUEUE_DESC queueDesc{.Type = type};
+			ID3D12CommandQueue* queue = nullptr;
+			d3d12::Check(myDevice->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue)), "CreateCommandQueue (timestamp frequency)");
+			UINT64 frequency = 0;
+			d3d12::Check(queue->GetTimestampFrequency(&frequency), "GetTimestampFrequency");
+			d3d12::Release(queue);
+			return frequency;
+		};
+		const auto frequency = frequencyOf(D3D12_COMMAND_LIST_TYPE_DIRECT);
 		ENSURE(frequency > 0);
+		const auto computeFrequency = frequencyOf(D3D12_COMMAND_LIST_TYPE_COMPUTE);
+		ENSUREF(
+			computeFrequency == frequency,
+			"the compute queue's timestamps tick at {} Hz, the direct queue's at {}: the profilers take one period",
+			computeFrequency,
+			frequency);
 		allocator->timestampPeriod = static_cast<float>(1e9 / static_cast<double>(frequency));
 	}
 
@@ -277,7 +290,9 @@ DeviceLimits Device<kD3D12>::GetLimits() const
 {
 	// D3D12's: a buffer's views reach 2^31 bytes; resource binding tier 3's tables any number of textures (the shader
 	// visible heap's million); 16384 texels a 2D image's side, 2048 a 3D one's; indirect draws with a count
-	// (ExecuteIndirect's count buffer); timestamps in the direct queue's ticks; ray queries where the device has DXR 1.1
+	// (ExecuteIndirect's count buffer); timestamps in the direct queue's ticks; ray queries where the device has DXR 1.1;
+	// the compute queue beside the direct queue, with rhi's general layout a queue's own (its common layout: an image in
+	// it moves between them by a hand-off, see image.cpp)
 	constexpr uint64_t kMaxBufferViewByteCount = 1ULL << 31U;
 	constexpr uint32_t kMaxDrawIndirectCount = 1U << 24U;
 	return DeviceLimits{
@@ -290,7 +305,11 @@ DeviceLimits Device<kD3D12>::GetLimits() const
 		.drawIndirectCount = true,
 		.drawIndirectCountEmulated = false,
 		.rayQuery = myAllocator->rayQuery,
-		.accelerationStructureScratchAlignment = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT};
+		.accelerationStructureScratchAlignment = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
+		.asyncCompute = GetDesc().asyncCompute,
+		.generalLayoutShared = false,
+		// (measured on NVIDIA's driver alone: a hang costs more than the overlap gains, see docs/notes/rhi.md, "Queues")
+		.asyncLargeLocalMemory = false};
 }
 
 template <>

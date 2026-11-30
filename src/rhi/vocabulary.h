@@ -504,14 +504,26 @@ struct DeviceLimits
 	// and SPEEDO_RAY_QUERY isn't 0 (see rhi::vk RayQueriesEnabled): whether the shaders use them is the scene's choice
 	bool rayQuery = false;
 	uint32_t accelerationStructureScratchAlignment = 0; // of a build's scratch address, in bytes
-	// the compute queue's work runs beside the graphics queue's, on the same resources, with no more than timeline waits
-	// between them, where the compute queue is a queue apart (see docs/backends-plan.md, "Async compute"): Metal's
-	// resources are shared by its queues, with no layouts. not yet on D3D12 (its compute queue takes no render target or
-	// depth layouts) nor Vulkan (its resources are exclusive to a queue family)
+	// the compute queue's work runs beside the graphics queue's, on the same resources, with timeline waits between them,
+	// where the compute queue is a queue apart and the device was made for it (RHIInitializationData::asyncCompute; see
+	// docs/backends-plan.md, "Async compute"): Metal's resources are shared by its queues, with no layouts; D3D12's
+	// compute queue takes no render target or depth layout (the graphics queue moves an image out of those for it, see
+	// gfx's FrameGraph::Execute), and its general layout is a queue's own (see generalLayoutShared). not yet on Vulkan
+	// (its resources are exclusive to a queue family)
 	bool asyncCompute = false;
 	// images have layouts, which a transition changes in memory (Vulkan, D3D12): to another queue, it is a write. Metal's
 	// have none (an image's layout is rhi's bookkeeping, its transition a barrier in its own queue's work)
 	bool imageLayouts = true;
+	// an image in the general layout may be used by any queue. without (D3D12: its general layout is a queue type's own
+	// common layout, since storage images are sampled in it and no layout both queues take allows both), an image in it
+	// moves to another queue by a hand-off: CommandEncoder::ReleaseOwnership on the queue holding it, then
+	// AcquireOwnership on the other, in a submission that waits for the release's
+	bool generalLayoutShared = true;
+	// where the device runs async compute, a kernel holding much local memory a thread (several KB: arrays indexed by a
+	// variable, spills) may run on one queue while the other has work. without (D3D12: NVIDIA's driver loses the device
+	// past about 5.4 KB a thread, see docs/notes/rhi.md, "Queues"), a frame whose kernels hold that much stays on the
+	// graphics queue: gfx's while its shaders traverse the BVHs (software ray queries, see Renderer)
+	bool asyncLargeLocalMemory = true;
 };
 
 // the shader stages a shader, binding or push constant range is used in

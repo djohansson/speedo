@@ -2796,6 +2796,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// where it is emulated (KosmicKrisp: a compute kernel and an encoder split per count) every draw keeps its place, of
 	// no instances if culled, drawn by plain indirect draws, which cost nothing measurable there (see CLAUDE.md)
 	auto limits = device.GetLimits();
+	myAsyncLargeLocalMemory = limits.asyncLargeLocalMemory;
 	const char* gpuCulling = std::getenv("SPEEDO_GPU_CULLING");
 	myGpuCulling = myDrawStreams.front().indirect && (gpuCulling == nullptr || std::string_view(gpuCulling) != "0");
 	myCountEmulated = !limits.drawIndirectCount || limits.drawIndirectCountEmulated;
@@ -3261,6 +3262,14 @@ Renderer::~Renderer()
 		{
 			std::ranges::sort(samples);
 			std::println("  {}: {:.3f} ({} frames)", name, samples[samples.size() / 2], samples.size());
+		}
+		// (a line of its own, after the list the scripts read)
+		if (!myComputeQueuePasses.empty())
+		{
+			std::string passes;
+			for (const auto& name : myComputeQueuePasses)
+				passes += (passes.empty() ? "" : ", ") + name;
+			std::println("gpu passes on the compute queue: {}", passes);
 		}
 	}
 }
@@ -4032,7 +4041,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myRecordCount++;
 		auto timings = profiler->TakeTimings(myGraph.GetTimingGroup());
 		if (computeProfiler != nullptr)
-			std::ranges::move(computeProfiler->TakeTimings(myGraph.GetTimingGroup()), std::back_inserter(timings));
+		{
+			auto computeTimings = computeProfiler->TakeTimings(myGraph.GetTimingGroup());
+			if (myCollectTimings)
+				for (const auto& [name, milliseconds] : computeTimings)
+					if (!std::ranges::contains(myComputeQueuePasses, name))
+						myComputeQueuePasses.emplace_back(name);
+			std::ranges::move(computeTimings, std::back_inserter(timings));
+		}
 		for (const auto& [name, milliseconds] : timings)
 		{
 			auto it = std::ranges::find(mySmoothedTimings, name, [](const auto& timing) { return std::string_view(timing.name); });
@@ -4933,7 +4949,9 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	if (auto* profiler = inputs.graphicsQueue->GetProfiler())
 		frameScope = profiler->Begin(queues.Graphics(), "Frame", kFrameLocation, myGraph.GetTimingGroup(), PipelineStage::kTopOfPipe);
 	myMissingGraphicsPipelineCountThisFrame.store(0, std::memory_order_relaxed);
-	myGraph.Execute(queues, inputs.graphicsQueue->GetProfiler(), computeProfiler);
+	// (the compute queue's passes on the graphics queue while the BVHs' traversals, of much local memory, run where the
+	// device can't run that beside the other queue's work: DeviceLimits::asyncLargeLocalMemory)
+	myGraph.Execute(queues, inputs.graphicsQueue->GetProfiler(), computeProfiler, myAsyncLargeLocalMemory || inputs.hardwareRayQueries);
 	// (in the graphics command buffer the graph left open: it may have split them, see FrameQueues)
 	frameScope.End(queues.Graphics());
 	myDrawStream->End();

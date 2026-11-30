@@ -25,6 +25,8 @@ struct DeviceCreateDesc final : ObjectCreateDesc<G>
 {
 	//uint64_t vendorAndDeviceId = 0ULL; // deviceID & (vendorID << 32)
 	PhysicalDeviceHandle<G> physicalDevice{};
+	// whether it runs its compute queue beside the graphics queue (RHIInitializationData::asyncCompute)
+	bool asyncCompute = false;
 };
 
 template <GraphicsApi G>
@@ -65,6 +67,7 @@ public:
 
 	[[nodiscard]] const auto& GetQueueFamilies() const noexcept { return myQueueFamilyDescs; }
 	
+
 	[[nodiscard]] auto& GetQueues() noexcept { return myQueues; }
 	[[nodiscard]] const auto& GetQueues() const noexcept { return myQueues; }
 	// note: queue types without a dedicated queue alias another type's context (see InternalCreateQueues), so never

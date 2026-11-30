@@ -677,6 +677,7 @@ bool FrameGraph::Compile(Device& device, Extent2d extent, Extent2d outputExtent)
 	if (!myCompiled)
 	{
 		myImageLayouts = device.GetLimits().imageLayouts;
+		myGeneralLayoutShared = device.GetLimits().generalLayoutShared;
 		InternalCull();
 		InternalSchedule(device.GetLimits().asyncCompute && &device.GetQueue(kQueueTypeCompute) != &device.GetQueue(kQueueTypeGraphics));
 		myCompiled = true;
@@ -704,7 +705,7 @@ ImageLayout FrameGraph::InternalLayout(const Resource& resource) const
 	return std::get<Image*>(resource.boundImage)->GetDesc().layout;
 }
 
-void FrameGraph::InternalTransition(CommandBufferHandle cmd, Resource& resource, ImageLayout layout)
+void FrameGraph::InternalTransition(CommandBufferHandle cmd, Resource& resource, ImageLayout layout, QueueIndex queue)
 {
 	if (!resource.imported)
 		resource.transientImage->Transition(cmd, layout, resource.imageDesc.aspect);
@@ -712,6 +713,48 @@ void FrameGraph::InternalTransition(CommandBufferHandle cmd, Resource& resource,
 		bound->first->Transition(cmd, layout, resource.imageDesc.aspect, bound->second);
 	else
 		std::get<Image*>(resource.boundImage)->Transition(cmd, layout, resource.imageDesc.aspect);
+	resource.generalHolder = layout == ImageLayout::kGeneral ? queue : kQueueCount;
+}
+
+Image* FrameGraph::InternalImage(const Resource& resource) const
+{
+	if (!resource.imported)
+		return resource.transientImage.get();
+	if (const auto* bound = std::get_if<Image*>(&resource.boundImage))
+		return *bound;
+	return nullptr;
+}
+
+bool FrameGraph::InternalGraphicsMove(const Resource& resource, const ResourceUse& use, bool discards) const
+{
+	if (!myImageLayouts || !resource.image || use.layout == ImageLayout::kUndefined || discards)
+		return false;
+	auto layout = InternalLayout(resource);
+	if (layout == ImageLayout::kColorAttachment || layout == ImageLayout::kDepthStencilAttachment || layout == ImageLayout::kPresent)
+		return true;
+	return myHandOffs && layout == ImageLayout::kGeneral && resource.generalHolder == kGraphicsQueue;
+}
+
+void FrameGraph::InternalRelease(CommandBufferHandle cmd, Resource& resource, QueueIndex queue)
+{
+	auto* image = InternalImage(resource);
+	ENSUREF(image != nullptr, "{}: a render target's attachment can't move between queues in the general layout", resource.name);
+	auto other = queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue;
+	const auto& state = resource.states[queue];
+	auto stages = state.writeStages | state.readStages;
+	CommandEncoder(cmd).ReleaseOwnership(
+		*image, myQueueFamilies[queue], myQueueFamilies[other], stages == PipelineStage::kNone ? PipelineStage::kAllCommands : stages, state.writeAccess);
+	resource.generalHolder = kQueueCount;
+}
+
+void FrameGraph::InternalAcquire(CommandBufferHandle cmd, Resource& resource, QueueIndex queue, const ResourceUse& use)
+{
+	auto* image = InternalImage(resource);
+	ENSUREF(image != nullptr, "{}: a render target's attachment can't move between queues in the general layout", resource.name);
+	ENSUREF(resource.generalHolder != (queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue), "{}: used while the other queue holds it", resource.name);
+	auto other = queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue;
+	CommandEncoder(cmd).AcquireOwnership(*image, myQueueFamilies[other], myQueueFamilies[queue], use.stages, use.access);
+	resource.generalHolder = queue;
 }
 
 void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueIndex queue)
@@ -721,6 +764,7 @@ void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueInde
 	auto dstStages = PipelineStage::kNone;
 	auto dstAccess = Access::kNone;
 	std::vector<std::pair<uint32_t, ImageLayout>> transitions;
+	std::vector<std::pair<uint32_t, const ResourceUse*>> acquires; // hand-offs (see Resource::generalHolder)
 
 	auto wait = [&](PipelineStage stages, Access access, const ResourceUse& use)
 	{
@@ -759,6 +803,11 @@ void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueInde
 			prior = {};
 		}
 
+		// in the general layout, released by a hand-off (the other queue's uses are made visible by the timeline wait for its
+		// release; this queue's own still wait as below)
+		if (!layoutChange && myHandOffs && resource.image && use.layout == ImageLayout::kGeneral && resource.generalHolder != queue)
+			acquires.emplace_back(index, &use);
+
 		if (layoutChange)
 		{
 			// the transition waits for its old layout's uses, and makes the image available to its new layout's
@@ -784,7 +833,9 @@ void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueInde
 	if (srcStages != PipelineStage::kNone)
 		CommandEncoder(cmd).Barrier(srcStages, srcAccess, dstStages, dstAccess);
 	for (auto [index, layout] : transitions)
-		InternalTransition(cmd, myResources[index], layout);
+		InternalTransition(cmd, myResources[index], layout, queue);
+	for (auto [index, use] : acquires)
+		InternalAcquire(cmd, myResources[index], queue, *use);
 }
 
 namespace framegraph
@@ -827,6 +878,13 @@ bool Async(std::string_view name, bool asked)
 	return kSet ? std::ranges::contains(kAsync, name) : asked;
 }
 
+bool AsyncWanted()
+{
+	if (std::getenv("SPEEDO_ASYNC_COMPUTE") != nullptr)
+		return !NamedPasses("SPEEDO_ASYNC_COMPUTE").empty();
+	return kGraphicsApi == kMetal;
+}
+
 } // namespace framegraph
 
 bool FrameGraph::IsPersistentValid(ImageId image) const
@@ -842,13 +900,14 @@ void FrameGraph::Execute(CommandBufferHandle cmd, GpuProfiler* profiler)
 
 	for (auto& resource : myResources)
 		resource.usedThisFrame = false;
+	myHandOffs = false;
 
 	for (auto passIt : myOrder)
 		if (auto& pass = myPasses[passIt]; pass.enabled && !framegraph::Skipped(pass.name))
 			InternalRecord(cmd, pass, kGraphicsQueue, profiler);
 }
 
-void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, GpuProfiler* computeProfiler)
+void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, GpuProfiler* computeProfiler, bool compute)
 {
 	ZoneScopedN("FrameGraph::Execute");
 
@@ -864,13 +923,31 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 		resource.queueUses = {};
 	}
 
+	// hand-offs where the queues share no general layout (see Resource::generalHolder), between the queues' families
+	myHandOffs = !myGeneralLayoutShared && queues.HasCompute();
+	myQueueFamilies[kGraphicsQueue] = queues.GetGraphicsQueue().GetDesc().queueFamilyIndex;
+	myQueueFamilies[kComputeQueue] = queues.HasCompute() ? queues.GetComputeQueue()->GetDesc().queueFamilyIndex : myQueueFamilies[kGraphicsQueue];
+
+	auto enabled = [](const Pass& pass) { return pass.enabled && !framegraph::Skipped(pass.name); };
+	// a transient's first use this frame, and whether that discards its contents (not a persistent one's that holds what
+	// an earlier frame left in it)
+	auto first = [](const Resource& resource) { return !resource.imported && !resource.usedThisFrame; };
+	auto discards = [&first](const Resource& resource)
+	{ return first(resource) && !(resource.imageDesc.persistent && resource.persistentValid); };
+
 	// each queue's submissions this frame, counted from 0: the open one's (the compute queue's while none is open: its
 	// next), and the latest of the other queue's that the open one waits for
 	std::array<int32_t, kQueueCount> submission{0, 0};
 	std::array<int32_t, kQueueCount> waited{-1, -1};
 	bool computeUsed = false;
+	// a compute submission ends with what the compute queue holds in its general layout released (see
+	// Resource::generalHolder): the graphics queue never waits on it to leave that layout
 	auto submitCompute = [&]
 	{
+		if (myHandOffs)
+			for (auto& resource : myResources)
+				if (resource.image && resource.generalHolder == kComputeQueue)
+					InternalRelease(queues.Compute(), resource, kComputeQueue);
 		queues.SubmitCompute();
 		submission[kComputeQueue]++;
 	};
@@ -881,9 +958,39 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 		if (waitCompute)
 			waited[kGraphicsQueue] = submission[kComputeQueue] - 1;
 	};
-	// a compute submission begins after the graphics work recorded so far (the graphics command buffer submitted)
-	auto beginCompute = [&]
+	// a compute submission begins after the graphics work recorded so far (the graphics command buffer submitted), in
+	// which the graphics queue first moves what the compute passes recorded next (from orderIt up to the next graphics
+	// pass) use out of where the compute queue can't take it (see InternalGraphicsMove), into the layout of its first use
+	// there: a write on the graphics queue, whose submission the compute one waits for
+	auto beginCompute = [&](size_t orderIt)
 	{
+		std::vector<uint32_t> seen;
+		for (auto it = orderIt; it < myOrder.size(); it++)
+		{
+			const auto& pass = myPasses[myOrder[it]];
+			if (!enabled(pass))
+				continue;
+			if (!pass.async)
+				break;
+			for (const auto& [index, use] : pass.uses)
+			{
+				if (std::ranges::contains(seen, index))
+					continue;
+				seen.push_back(index);
+				auto& resource = myResources[index];
+				if (!InternalGraphicsMove(resource, use, discards(resource)))
+					continue;
+				if (InternalLayout(resource) != use.layout)
+				{
+					InternalTransition(queues.Graphics(), resource, use.layout, kGraphicsQueue);
+					resource.states[kGraphicsQueue] = {};
+				}
+				if (myHandOffs && resource.generalHolder == kGraphicsQueue)
+					InternalRelease(queues.Graphics(), resource, kGraphicsQueue);
+				resource.queueUses[kGraphicsQueue].lastUse = submission[kGraphicsQueue];
+				resource.queueUses[kGraphicsQueue].lastWrite = submission[kGraphicsQueue];
+			}
+		}
 		splitGraphics(false);
 		queues.BeginCompute();
 		waited[kComputeQueue] = submission[kGraphicsQueue] - 1;
@@ -891,9 +998,9 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 	};
 
 	// what a pass does to each resource it uses, as the other queue sees it, before it records: whether it writes it (a
-	// transient's first use this frame takes its memory from whatever last used it, and an image's move to another layout
-	// changes it where images have layouts: both are writes), and whether it is the transient's first use (its memory's other
-	// transients too)
+	// transient's first use this frame takes its memory from whatever last used it, an image's move to another layout
+	// changes it where images have layouts, and so does its hand-off to the queue where the general layout is a queue's
+	// own: all are writes), and whether it is the transient's first use (its memory's other transients too)
 	struct QueueAccess
 	{
 		uint32_t resource;
@@ -901,6 +1008,18 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 		bool first;
 	};
 	std::vector<QueueAccess> accesses;
+	auto collect = [&](const Pass& pass, QueueIndex queue)
+	{
+		accesses.clear();
+		for (const auto& [index, use] : pass.uses)
+		{
+			const auto& resource = myResources[index];
+			bool isFirst = first(resource);
+			bool moves = myImageLayouts && resource.image && use.layout != ImageLayout::kUndefined && InternalLayout(resource) != use.layout;
+			bool handOff = myHandOffs && resource.image && use.layout == ImageLayout::kGeneral && resource.generalHolder != queue;
+			accesses.push_back({.resource = index, .writes = use.Writes() || isFirst || moves || handOff, .first = isFirst});
+		}
+	};
 	// the latest submission of the other queue's this frame that the pass, on queue, must wait for (-1: none)
 	auto crossQueueWait = [&](QueueIndex queue)
 	{
@@ -917,32 +1036,32 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 		return wait;
 	};
 
-	for (auto passIt : myOrder)
+	for (size_t orderIt = 0; orderIt < myOrder.size(); orderIt++)
 	{
-		auto& pass = myPasses[passIt];
-		if (!pass.enabled || framegraph::Skipped(pass.name))
+		auto& pass = myPasses[myOrder[orderIt]];
+		if (!enabled(pass))
 			continue;
 
-		accesses.clear();
-		for (const auto& [index, use] : pass.uses)
-		{
-			const auto& resource = myResources[index];
-			bool first = !resource.imported && !resource.usedThisFrame;
-			bool moves = myImageLayouts && resource.image && use.layout != ImageLayout::kUndefined && InternalLayout(resource) != use.layout;
-			accesses.push_back({.resource = index, .writes = use.Writes() || first || moves, .first = first});
-		}
-
-		auto queue = pass.async && queues.HasCompute() ? kComputeQueue : kGraphicsQueue;
+		auto queue = pass.async && compute && queues.HasCompute() ? kComputeQueue : kGraphicsQueue;
+		collect(pass, queue);
 		auto wait = crossQueueWait(queue);
 		if (queue == kComputeQueue)
 		{
-			if (!queues.ComputeOpen())
-				beginCompute();
-			else if (wait > waited[kComputeQueue])
-			{
-				// what the graphics queue did since the compute submission began: it ends, and the next begins after
+			// what the graphics queue did since the compute submission began, or what it must move for this pass (see
+			// beginCompute): the submission ends, and the next begins after
+			bool move = std::ranges::any_of(
+				pass.uses,
+				[&](const auto& entry)
+				{
+					const auto& resource = myResources[entry.first];
+					return InternalGraphicsMove(resource, entry.second, discards(resource));
+				});
+			if (queues.ComputeOpen() && (wait > waited[kComputeQueue] || move))
 				submitCompute();
-				beginCompute();
+			if (!queues.ComputeOpen())
+			{
+				beginCompute(orderIt);
+				collect(pass, queue); // (what it uses as the graphics queue's moves left it)
 			}
 		}
 		else if (wait > waited[kGraphicsQueue])

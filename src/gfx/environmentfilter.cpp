@@ -291,7 +291,16 @@ std::shared_ptr<void> EnvironmentFilter::Record(
 		Access::kShaderWrite,
 		PipelineStage::kFragmentShader | PipelineStage::kComputeShader,
 		Access::kShaderRead);
-	for (auto* image : {&levels, &sheenLevels})
+	// (and the sky's tables, which the frames sample too: in a layout every queue reads, where an image in the general
+	// layout is one queue's, D3D12's, see rhi::DeviceLimits::generalLayoutShared, while the compute queue's passes sample
+	// the sky where their rays meet nothing)
+	for (auto* image :
+		 {&levels,
+		  &sheenLevels,
+		  mySkyTransmittance.image.get(),
+		  mySkyMultipleScattering.image.get(),
+		  mySkyView.image.get(),
+		  mySkyMoonView.image.get()})
 		image->Transition(cmd, ImageLayout::kShaderReadOnly, ImageAspect::kColor);
 
 	for (auto& view : sourceMips)

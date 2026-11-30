@@ -67,6 +67,11 @@ struct FrameInputs
 	bool culling = true;
 	// whether the lights are binned into clusters per view, each fragment looping over its cluster's (else over all)
 	bool clusteredLights = true;
+	// whether the shaders trace through the device's ray queries rather than gfx's BVHs (the variant in use, see
+	// Scene::HasRayQueries): the BVHs' traversals hold a stack a thread for each place a kernel traces from (8 KB in the
+	// reflections' and the GI resolve's), which keeps the frame on the graphics queue where the device can't run that
+	// beside the other queue's work (DeviceLimits::asyncLargeLocalMemory)
+	bool hardwareRayQueries = false;
 	// whether the indirect lighting runs (see gfx/indirectlight.h): turned off, its volumes are dropped, and turned on
 	// again they are voxelized again
 	bool indirectLighting = false;
@@ -1182,6 +1187,10 @@ private:
 	core::ConcurrentAccess<LightCapture> myLightCapture;
 	bool myCollectTimings = false;
 	std::vector<std::pair<std::string, std::vector<double>>> myCollectedTimings;
+	std::vector<std::string> myComputeQueuePasses; // the collected passes the compute queue's profiler timed
+	// whether the frame's compute queue passes may run on it while the BVHs' traversals are in use (FrameInputs::
+	// hardwareRayQueries false): DeviceLimits::asyncLargeLocalMemory
+	bool myAsyncLargeLocalMemory = true;
 
 	// the frame's draw lists, per phase
 	bool myTwoPhases = false;

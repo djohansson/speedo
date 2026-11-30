@@ -476,6 +476,9 @@ struct ImageObject
 	// its layout as recorded (TransitionImage's): D3D12's, which isn't always rhi's (a copy list's textures are in the
 	// common layout, the only one D3D12's copy queues take)
 	D3D12_BARRIER_LAYOUT layout = D3D12_BARRIER_LAYOUT_COMMON;
+	// in the common layout by a hand-off between queues (ReleaseImage): no list uses it there, so the barrier that takes
+	// it out waits for none of its list's work (the queues' fences order the queue it left)
+	bool handedOff = false;
 };
 
 // an image view: its descriptors in the device's cpu heaps, those its image's usage allows (ptr 0: none)
@@ -510,8 +513,17 @@ void DeleteImageView(AllocatorObject& allocator, ImageViewObject* view) noexcept
 
 // an image's texture barrier on cmd's list to after, from its layout (TransitionImage tracks it), or with its contents
 // discarded (from an undefined layout): a copy list's to the common layout, whatever after is (D3D12's copy queues take
-// no other: the debug layer's error 1425)
+// no other: the debug layer's error 1425). rhi's general layout is the list's queue's own common layout, which another
+// queue can't use or leave: an image moves to it by a hand-off (ReleaseImage, AcquireImage). a compute list takes no
+// render target or depth layout
 void TransitionImage(CommandBufferObject& cmd, ImageObject& image, D3D12_BARRIER_LAYOUT after, bool discard = false);
+
+// an image's hand-off between the direct and compute queues (CommandEncoder::ReleaseOwnership, AcquireOwnership): one in
+// the releasing list's queue's common layout (rhi's general) goes to the common layout, which both queues take, and the
+// acquiring list takes it from there into its own queue's (general: the image is in rhi's general layout). an image in
+// another layout needs none: those that both queues take are either's, and a compute list takes no other
+void ReleaseImage(CommandBufferObject& cmd, ImageObject& image);
+void AcquireImage(CommandBufferObject& cmd, ImageObject& image, bool general);
 
 // a scaled blit's draw (rendertarget.cpp): a triangle over destination's level (a render target of format) sampling
 // source's (nearest or linear), the source in a shader resource's layout and the destination in a render target's (no
@@ -529,13 +541,15 @@ void DrawBlit(
 
 // a texture barrier on cmd's list from one layout to another, every subresource (image.cpp: the work and accesses each
 // layout's, the list's type's alone); from an undefined layout the contents are discarded, once the work of last (the
-// layout it was last used in, where known) is done
+// layout it was last used in, where known) is done. handOff: its common layout side (before or after) is a hand-off's
+// between queues, where no work of the list uses it, so that side waits for none
 void Transition(
 	CommandBufferObject& cmd,
 	ID3D12Resource* resource,
 	D3D12_BARRIER_LAYOUT before,
 	D3D12_BARRIER_LAYOUT after,
-	D3D12_BARRIER_LAYOUT last = D3D12_BARRIER_LAYOUT_UNDEFINED);
+	D3D12_BARRIER_LAYOUT last = D3D12_BARRIER_LAYOUT_UNDEFINED,
+	bool handOff = false);
 
 // rhi's vocabulary as D3D12's
 [[nodiscard]] DXGI_FORMAT ToD3D12(Format format);

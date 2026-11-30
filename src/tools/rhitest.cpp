@@ -2,7 +2,8 @@
 // d3d12; docs/backends-plan.md, steps 3 and 4), on a
 // headless RHI: a kernel (tools/rhitest.slang) writing each thread's index times 3 plus a push constant into a storage
 // buffer, dispatched twice (its set from the pool, then pushed), and an image kernel (tools/rhitestimage.slang) reading
-// an uploaded image loaded and sampled, writing a storage image and a buffer; each read back and checked. Vulkan's is
+// an uploaded image loaded and sampled, writing a storage image and a buffer, then handed between the compute and
+// graphics queues in the general layout (RunQueues); each read back and checked. Vulkan's is
 // the reference; the Metal backend's (on macOS, its kernels compiled to MSL) runs the same, so that it grows behind a
 // test of its own while the client stays on Vulkan. Run from the checkout's root (the shader dir is src/tools by
 // default); Vulkan's driver as for the client (VK_DRIVER_FILES). Exits 0 when every backend passes.
@@ -29,6 +30,7 @@
 #include <limits>
 #include <optional>
 #include <print>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -186,45 +188,50 @@ bool RunBuffers(const char* backend, const std::filesystem::path& shaderDir, rhi
 	return passed;
 }
 
-// the image kernel over an uploaded image (each texel (x, y, x + y, 1 + x / 2)): its storage image read back by a copy
-// (each texel's channels reversed and doubled), its buffer of the texels sampled at their centers (each the texel)
-template <GraphicsApi G>
-bool RunImages(const char* backend, const std::filesystem::path& shaderDir, rhi::Device<G>& device)
+// the image checks' uploaded image's texels: each (x, y, x + y, 1 + x / 2)
+std::vector<Texel> TestTexels()
 {
-	using namespace rhi;
-
-	auto& pipeline = device.GetPipeline();
-	auto layout = pipeline.CreateLayout("RhiTestImage", Compile<G>(shaderDir, "rhitestimage.slang", "ComputeRhiTestImage"));
-
 	std::vector<Texel> texels(kTexelCount);
 	for (uint32_t y = 0; y < kImageSize; y++)
 		for (uint32_t x = 0; x < kImageSize; x++)
 			texels[(y * kImageSize) + x] = {
 				static_cast<float>(x), static_cast<float>(y), static_cast<float>(x + y), 1.0F + (0.5F * static_cast<float>(x))};
+	return texels;
+}
 
-	auto imageDesc = [&device](const char* name, ImageUsage usage)
-	{
-		return ImageCreateDesc<G>{
-			device.CreateDeviceObjectCreateDesc(name),
-			Extent3d{.width = kImageSize, .height = kImageSize, .depth = 1},
-			Format::kR32G32B32A32Sfloat,
-			ImageTiling::kOptimal,
-			usage,
-			MemoryProperty::kDeviceLocal,
-			ImageAspect::kColor,
-			ImageLayout::kUndefined};
-	};
-	auto buffer = [&device](const char* name, BufferUsage usage)
-	{
-		Buffer<G> result(BufferCreateDesc<G>{
-			device.CreateDeviceObjectCreateDesc(name),
-			kTexelCount * sizeof(Texel),
-			usage,
-			MemoryProperty::kHostVisible | MemoryProperty::kHostCoherent});
-		std::ranges::fill(result.Map(), std::byte{0});
-		return result;
-	};
-	SamplerVector<G> samplers(SamplerVectorCreateDesc<G>{
+// an image of the image checks: kImageSize square, a float texel each
+template <GraphicsApi G>
+rhi::ImageCreateDesc<G> TestImageDesc(rhi::Device<G>& device, const char* name, rhi::ImageUsage usage)
+{
+	using namespace rhi;
+	return ImageCreateDesc<G>{
+		device.CreateDeviceObjectCreateDesc(name),
+		Extent3d{.width = kImageSize, .height = kImageSize, .depth = 1},
+		Format::kR32G32B32A32Sfloat,
+		ImageTiling::kOptimal,
+		usage,
+		MemoryProperty::kDeviceLocal,
+		ImageAspect::kColor,
+		ImageLayout::kUndefined};
+}
+
+// a buffer of the image checks, of a texel each, zeroed and read by the host
+template <GraphicsApi G>
+rhi::Buffer<G> TestBuffer(rhi::Device<G>& device, const char* name, rhi::BufferUsage usage)
+{
+	using namespace rhi;
+	Buffer<G> result(BufferCreateDesc<G>{
+		device.CreateDeviceObjectCreateDesc(name), kTexelCount * sizeof(Texel), usage, MemoryProperty::kHostVisible | MemoryProperty::kHostCoherent});
+	std::ranges::fill(result.Map(), std::byte{0});
+	return result;
+}
+
+// the image kernel's sampler: nearest, clamped
+template <GraphicsApi G>
+rhi::SamplerVector<G> TestSampler(rhi::Device<G>& device)
+{
+	using namespace rhi;
+	return SamplerVector<G>(SamplerVectorCreateDesc<G>{
 		device.CreateDeviceObjectCreateDesc("RhiTest Sampler"),
 		{SamplerDesc{
 			.magFilter = Filter::kNearest,
@@ -233,8 +240,42 @@ bool RunImages(const char* backend, const std::filesystem::path& shaderDir, rhi:
 			.addressModeU = AddressMode::kClampToEdge,
 			.addressModeV = AddressMode::kClampToEdge,
 			.addressModeW = AddressMode::kClampToEdge}}});
-	auto sampled = buffer("RhiTest Sampled", BufferUsage::kStorage);
-	auto readback = buffer("RhiTest Readback", BufferUsage::kTransferDestination);
+}
+
+// a buffer of texels read back against what expected makes of each uploaded texel
+template <GraphicsApi G, typename Expected>
+bool CheckTexels(const char* backend, const char* what, rhi::Buffer<G>& output, std::span<const Texel> texels, Expected&& expected)
+{
+	auto values = std::span(reinterpret_cast<const Texel*>(output.Map().data()), kTexelCount);
+	uint32_t wrong = 0;
+	for (uint32_t index = 0; index < kTexelCount; index++)
+		if (Texel want = expected(texels[index]); values[index] != want)
+		{
+			if (wrong < 4)
+				std::println(
+					"{} ({}): texel {} = ({}, {}, {}, {}), not ({}, {}, {}, {})",
+					backend, what, index, values[index][0], values[index][1], values[index][2], values[index][3], want[0], want[1], want[2], want[3]);
+			wrong++;
+		}
+	std::println("{} {} ({}): {} of {} texels right", wrong == 0 ? "PASS" : "FAIL", backend, what, kTexelCount - wrong, kTexelCount);
+	return wrong == 0;
+}
+
+// the image kernel over an uploaded image (TestTexels): its storage image read back by a copy (each texel's channels
+// reversed and doubled), its buffer of the texels sampled at their centers (each the texel)
+template <GraphicsApi G>
+bool RunImages(const char* backend, const std::filesystem::path& shaderDir, rhi::Device<G>& device)
+{
+	using namespace rhi;
+
+	auto& pipeline = device.GetPipeline();
+	auto layout = pipeline.CreateLayout("RhiTestImage", Compile<G>(shaderDir, "rhitestimage.slang", "ComputeRhiTestImage"));
+
+	const auto texels = TestTexels();
+	auto imageDesc = [&device](const char* name, ImageUsage usage) { return TestImageDesc(device, name, usage); };
+	auto samplers = TestSampler(device);
+	auto sampled = TestBuffer(device, "RhiTest Sampled", BufferUsage::kStorage);
+	auto readback = TestBuffer(device, "RhiTest Readback", BufferUsage::kTransferDestination);
 	Image<G> target(imageDesc("RhiTest Target", ImageUsage::kStorage | ImageUsage::kTransferSource));
 	ImageView<G> targetView(ImageViewCreateDesc<G>{
 		device.CreateDeviceObjectCreateDesc("RhiTest Target View"), target, Format::kR32G32B32A32Sfloat, ImageAspect::kColor});
@@ -278,25 +319,118 @@ bool RunImages(const char* backend, const std::filesystem::path& shaderDir, rhi:
 				Access::kHostRead);
 		});
 
-	auto check = [backend, &texels](const char* what, Buffer<G>& output, auto&& expected)
-	{
-		auto values = std::span(reinterpret_cast<const Texel*>(output.Map().data()), kTexelCount);
-		uint32_t wrong = 0;
-		for (uint32_t index = 0; index < kTexelCount; index++)
-			if (Texel want = expected(texels[index]); values[index] != want)
-			{
-				if (wrong < 4)
-					std::println(
-						"{} ({}): texel {} = ({}, {}, {}, {}), not ({}, {}, {}, {})",
-						backend, what, index, values[index][0], values[index][1], values[index][2], values[index][3], want[0], want[1], want[2], want[3]);
-				wrong++;
-			}
-		std::println("{} {} ({}): {} of {} texels right", wrong == 0 ? "PASS" : "FAIL", backend, what, kTexelCount - wrong, kTexelCount);
-		return wrong == 0;
-	};
-	bool stored = check("storage image", readback, [](const Texel& t) { return Texel{t[3] * 2.0F, t[2] * 2.0F, t[1] * 2.0F, t[0] * 2.0F}; });
-	bool sampledRight = check("sampled image", sampled, [](const Texel& t) { return t; });
+	bool stored = CheckTexels(backend, "storage image", readback, texels, [](const Texel& t) { return Texel{t[3] * 2.0F, t[2] * 2.0F, t[1] * 2.0F, t[0] * 2.0F}; });
+	bool sampledRight = CheckTexels(backend, "sampled image", sampled, texels, [](const Texel& t) { return t; });
 	return stored && sampledRight;
+}
+
+// an image in the general layout handed between the compute and graphics queues (CommandEncoder::ReleaseOwnership and
+// AcquireOwnership: Vulkan's ownership transfers where the families differ, D3D12's hand-offs through its common layout,
+// see rhi::DeviceLimits::generalLayoutShared), as the frame graph hands it off: the image kernel writes it on the compute
+// queue (the uploaded texels reversed and doubled), the graphics queue samples and loads it in the general layout into
+// a second image (back in order, doubled again), and the compute queue copies it out; each read back
+template <GraphicsApi G>
+bool RunQueues(const char* backend, const std::filesystem::path& shaderDir, rhi::Device<G>& device)
+{
+	using namespace rhi;
+
+	auto& pipeline = device.GetPipeline();
+	auto layout = pipeline.CreateLayout("RhiTestQueues", Compile<G>(shaderDir, "rhitestimage.slang", "ComputeRhiTestImage"));
+	auto family = [&device](QueueType type) { return static_cast<uint32_t>(device.GetQueue(type).Read()->queueFamilyIndex); };
+	const auto computeFamily = family(kQueueTypeCompute);
+	const auto graphicsFamily = family(kQueueTypeGraphics);
+
+	const auto texels = TestTexels();
+	auto samplers = TestSampler(device);
+	auto sampled = TestBuffer(device, "RhiTest Queues Sampled", BufferUsage::kStorage);
+	auto firstReadback = TestBuffer(device, "RhiTest Queues First Readback", BufferUsage::kTransferDestination);
+	auto secondReadback = TestBuffer(device, "RhiTest Queues Second Readback", BufferUsage::kTransferDestination);
+	Image<G> first(TestImageDesc(device, "RhiTest Queues First", ImageUsage::kStorage | ImageUsage::kSampled | ImageUsage::kTransferSource));
+	ImageView<G> firstView(ImageViewCreateDesc<G>{
+		device.CreateDeviceObjectCreateDesc("RhiTest Queues First View"), first, Format::kR32G32B32A32Sfloat, ImageAspect::kColor});
+	Image<G> second(TestImageDesc(device, "RhiTest Queues Second", ImageUsage::kStorage | ImageUsage::kTransferSource));
+	ImageView<G> secondView(ImageViewCreateDesc<G>{
+		device.CreateDeviceObjectCreateDesc("RhiTest Queues Second View"), second, Format::kR32G32B32A32Sfloat, ImageAspect::kColor});
+	std::optional<Image<G>> source;
+	std::optional<ImageView<G>> sourceView;
+
+	// the image kernel from one view (in layout) into another (in the general layout)
+	auto dispatch = [&](CommandBuffer<G>& cmd, const ImageView<G>& from, ImageLayout fromLayout, const ImageView<G>& to)
+	{
+		pipeline.BindLayoutAuto(layout, PipelineBindPoint::kCompute);
+		pipeline.SetDescriptorData("gSource", ImageBinding<G>{.imageView = from, .layout = fromLayout}, kSet);
+		pipeline.SetDescriptorData("gSampler", ImageBinding<G>{.sampler = samplers[0]}, kSet);
+		pipeline.SetDescriptorData("gTarget", ImageBinding<G>{.imageView = to, .layout = ImageLayout::kGeneral}, kSet);
+		pipeline.SetDescriptorData("gSampled", BufferBinding<G>{.buffer = sampled}, kSet);
+		pipeline.BindDescriptorSetAuto(cmd, kSet);
+		pipeline.BindPipelineAuto(cmd, kKernel);
+		RhiTestImageConstants constants{.width = kImageSize, .height = kImageSize};
+		pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+		CommandEncoder<G>(cmd).DispatchThreads(pipeline.GetComputeLaunchParameters(kKernel), kImageSize, kImageSize);
+	};
+
+	// the compute queue: the source uploaded, the first image written from it, and released to the graphics queue
+	Submit(
+		device,
+		[&](CommandBuffer<G>& cmd, std::vector<core::TaskHandle>& callbacks)
+		{
+			core::TaskCreateInfo<void> uploaded;
+			source.emplace(
+				TestImageDesc(device, "RhiTest Queues Source", ImageUsage::kSampled | ImageUsage::kTransferDestination),
+				cmd,
+				texels.data(),
+				texels.size() * sizeof(Texel),
+				uploaded);
+			callbacks.push_back(uploaded.handle);
+			sourceView.emplace(ImageViewCreateDesc<G>{
+				device.CreateDeviceObjectCreateDesc("RhiTest Queues Source View"), *source, Format::kR32G32B32A32Sfloat, ImageAspect::kColor});
+			source->Transition(cmd, ImageLayout::kShaderReadOnly);
+			first.Transition(cmd, ImageLayout::kGeneral);
+			dispatch(cmd, *sourceView, ImageLayout::kShaderReadOnly, firstView);
+			CommandEncoder<G>(cmd).ReleaseOwnership(first, computeFamily, graphicsFamily, PipelineStage::kComputeShader, Access::kShaderWrite);
+		},
+		kQueueTypeCompute);
+
+	// the graphics queue: the first acquired, sampled and loaded in the general layout into the second (read back), and
+	// released back to the compute queue
+	Submit(
+		device,
+		[&](CommandBuffer<G>& cmd, std::vector<core::TaskHandle>&)
+		{
+			CommandEncoder<G> encoder(cmd);
+			encoder.AcquireOwnership(first, computeFamily, graphicsFamily, PipelineStage::kComputeShader, Access::kShaderRead);
+			second.Transition(cmd, ImageLayout::kGeneral);
+			dispatch(cmd, firstView, ImageLayout::kGeneral, secondView);
+			second.Transition(cmd, ImageLayout::kTransferSource);
+			encoder.CopyImageToBuffer(second, secondReadback);
+			encoder.Barrier(
+				PipelineStage::kComputeShader | PipelineStage::kTransfer,
+				Access::kShaderWrite | Access::kTransferWrite,
+				PipelineStage::kHost,
+				Access::kHostRead);
+			encoder.ReleaseOwnership(first, graphicsFamily, computeFamily, PipelineStage::kComputeShader, Access::kNone);
+		},
+		kQueueTypeGraphics);
+
+	// the compute queue: the first acquired back, and read back
+	Submit(
+		device,
+		[&](CommandBuffer<G>& cmd, std::vector<core::TaskHandle>&)
+		{
+			CommandEncoder<G> encoder(cmd);
+			encoder.AcquireOwnership(first, graphicsFamily, computeFamily, PipelineStage::kTransfer, Access::kTransferRead);
+			first.Transition(cmd, ImageLayout::kTransferSource);
+			encoder.CopyImageToBuffer(first, firstReadback);
+			encoder.Barrier(PipelineStage::kTransfer, Access::kTransferWrite, PipelineStage::kHost, Access::kHostRead);
+		},
+		kQueueTypeCompute);
+
+	auto reversedDoubled = [](const Texel& t) { return Texel{t[3] * 2.0F, t[2] * 2.0F, t[1] * 2.0F, t[0] * 2.0F}; };
+	bool firstRight = CheckTexels(backend, "queues: written on compute, copied on compute", firstReadback, texels, reversedDoubled);
+	bool sampledRight = CheckTexels(backend, "queues: sampled on graphics", sampled, texels, reversedDoubled);
+	bool secondRight = CheckTexels(
+		backend, "queues: loaded on graphics", secondReadback, texels, [](const Texel& t) { return Texel{t[0] * 4.0F, t[1] * 4.0F, t[2] * 4.0F, t[3] * 4.0F}; });
+	return firstRight && sampledRight && secondRight;
 }
 
 // whether a half float is an infinity or a NaN (its exponent's bits all set): told by its bits, which no compiler flag
@@ -801,6 +935,7 @@ RunResult Run(const char* backend, const std::filesystem::path& shaderDir)
 	if constexpr (!kRunsImages<G>)
 		return {.passed = buffers, .environment = {}, .draw = {}};
 	bool images = RunImages<G>(backend, shaderDir, device);
+	images = RunQueues<G>(backend, shaderDir, device) && images;
 	if constexpr (!kRunsDraws<G>)
 		return {.passed = buffers && images, .environment = RunEnvironment<G>(shaderDir, device), .draw = {}};
 	auto environment = RunEnvironment<G>(shaderDir, device);

@@ -34,6 +34,9 @@ struct RHIInitializationData
 	// a directory for the driver's own cache of the pipelines it compiled, where the backend can choose it (NVIDIA's on
 	// Vulkan, see rhi::vk's Instance), shared by the processes that should share compiles; empty: the driver's default
 	std::string driverCachePath;
+	// whether the primary device runs its compute queue beside the graphics queue (DeviceLimits::asyncCompute, where it
+	// has one apart): Vulkan shares its resources between its queue families only then
+	bool asyncCompute = false;
 };
 
 template <GraphicsApi G>

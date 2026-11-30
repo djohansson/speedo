@@ -230,6 +230,39 @@ static Side SideOf(D3D12_BARRIER_LAYOUT layout, D3D12_COMMAND_LIST_TYPE type)
 	}
 }
 
+// whether a compute list may transition a texture into or out of a layout: the layouts both queue types take, and the
+// compute queue's own (D3D12's queue layout compatibility); not a render target's, a depth stencil's or the direct queue's
+static bool ComputeQueueLayout(D3D12_BARRIER_LAYOUT layout)
+{
+	switch (layout)
+	{
+	case D3D12_BARRIER_LAYOUT_UNDEFINED:
+	case D3D12_BARRIER_LAYOUT_COMMON: // (and present's, the same)
+	case D3D12_BARRIER_LAYOUT_GENERIC_READ:
+	case D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS:
+	case D3D12_BARRIER_LAYOUT_SHADER_RESOURCE:
+	case D3D12_BARRIER_LAYOUT_COPY_SOURCE:
+	case D3D12_BARRIER_LAYOUT_COPY_DEST:
+	case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON:
+	case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_GENERIC_READ:
+	case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_UNORDERED_ACCESS:
+	case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_SHADER_RESOURCE:
+	case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_SOURCE:
+	case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_DEST: return true;
+	default: return false;
+	}
+}
+
+// a queue's own common layout (rhi's general, see TransitionImage), and the other queue's
+static D3D12_BARRIER_LAYOUT OwnCommon(D3D12_COMMAND_LIST_TYPE type)
+{
+	return type == D3D12_COMMAND_LIST_TYPE_COMPUTE ? D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON : D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON;
+}
+static D3D12_BARRIER_LAYOUT OtherCommon(D3D12_COMMAND_LIST_TYPE type)
+{
+	return type == D3D12_COMMAND_LIST_TYPE_COMPUTE ? D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON : D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON;
+}
+
 } // namespace image
 
 namespace d3d12
@@ -239,7 +272,8 @@ namespace d3d12
 // see SideOf); from an undefined layout the contents are discarded, once last's work is done (a discard without it waits
 // for nothing, which the debug layer refuses where the resource was used before: error 1417, a swapchain's image, last a
 // present's copy source, which its frame transitions from undefined each frame as Vulkan's swapchain images are)
-void Transition(CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIER_LAYOUT before, D3D12_BARRIER_LAYOUT after, D3D12_BARRIER_LAYOUT last)
+void Transition(
+	CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIER_LAYOUT before, D3D12_BARRIER_LAYOUT after, D3D12_BARRIER_LAYOUT last, bool handOff)
 {
 	// (in the layouts that take unordered access, a barrier between the writes and what reads them all the same)
 	if (before == after && before != D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS && before != D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON &&
@@ -263,12 +297,13 @@ void Transition(CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIE
 	}
 	// the work before it waits for: its layout's (a discard's, the layout it was last used in); from the common layout (the
 	// present's, a copy queue's textures'), all the list's work before, which may have used it without a barrier of its
-	// own after (a frame's draws, then its transition to present, then a capture's copy from it: error 1417). a stage the
-	// list hasn't is another list's work, which the queues' fences order
+	// own after (a frame's draws, then its transition to present, then a capture's copy from it: error 1417), unless a
+	// hand-off left it there (no list uses it). a stage the list hasn't is another list's work, which the queues' fences
+	// order
 	const auto waited = before == D3D12_BARRIER_LAYOUT_UNDEFINED ? last : before;
 	auto sync = image::SideOf(waited, cmd.type).sync;
 	if (waited == D3D12_BARRIER_LAYOUT_COMMON)
-		sync = cmd.type == D3D12_COMMAND_LIST_TYPE_COPY ? D3D12_BARRIER_SYNC_COPY : D3D12_BARRIER_SYNC_ALL;
+		sync = handOff ? D3D12_BARRIER_SYNC_NONE : cmd.type == D3D12_COMMAND_LIST_TYPE_COPY ? D3D12_BARRIER_SYNC_COPY : D3D12_BARRIER_SYNC_ALL;
 	if ((cmd.type == D3D12_COMMAND_LIST_TYPE_COMPUTE && (sync == D3D12_BARRIER_SYNC_RENDER_TARGET || sync == D3D12_BARRIER_SYNC_DEPTH_STENCIL)) ||
 		(cmd.type == D3D12_COMMAND_LIST_TYPE_COPY && sync != D3D12_BARRIER_SYNC_COPY))
 		sync = D3D12_BARRIER_SYNC_NONE;
@@ -280,10 +315,10 @@ void Transition(CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIE
 	const image::Side from{.sync = sync, .access = access};
 	// the work after that waits for it: its layout's; to the common layout (the present's), all the list's work after,
 	// which may use it (a capture's copy after the transition to present: error 1417, an access after a barrier whose
-	// SyncAfter is none)
+	// SyncAfter is none), unless it is a hand-off's (no work of the list uses it after: the other queue's waits for it)
 	auto to = image::SideOf(after, cmd.type);
 	if (after == D3D12_BARRIER_LAYOUT_COMMON && cmd.type != D3D12_COMMAND_LIST_TYPE_COPY)
-		to = {.sync = D3D12_BARRIER_SYNC_ALL, .access = D3D12_BARRIER_ACCESS_COMMON};
+		to = handOff ? image::Side{} : image::Side{.sync = D3D12_BARRIER_SYNC_ALL, .access = D3D12_BARRIER_ACCESS_COMMON};
 	const D3D12_TEXTURE_BARRIER barrier{
 		.SyncBefore = from.sync,
 		.SyncAfter = to.sync,
@@ -329,14 +364,48 @@ void TransitionImage(CommandBufferObject& cmd, ImageObject& image, D3D12_BARRIER
 	else if (after == D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS)
 		after = cmd.type == D3D12_COMMAND_LIST_TYPE_COMPUTE ? D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON : D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON;
 	// (a queue's common layout is its own: an image another queue's list left in its own goes through the common
-	// layout, on that queue, first)
+	// layout, on that queue, first: ReleaseImage; unless its contents are discarded, whatever layout they were in)
 	ENSUREF(
-		!(cmd.type == D3D12_COMMAND_LIST_TYPE_COMPUTE && image.layout == D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON) &&
-			!(cmd.type == D3D12_COMMAND_LIST_TYPE_DIRECT && image.layout == D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON),
-		"{}: a transition on one queue of an image left in another queue's general layout",
+		discard || cmd.type == D3D12_COMMAND_LIST_TYPE_COPY || image.layout != image::OtherCommon(cmd.type),
+		"{}: a transition on one queue of an image left in another queue's general layout (not released to it)",
 		GetName(image.resource));
-	Transition(cmd, image.resource, discard ? D3D12_BARRIER_LAYOUT_UNDEFINED : image.layout, after, image.layout);
+	const auto before = discard ? D3D12_BARRIER_LAYOUT_UNDEFINED : image.layout;
+	// (a compute list takes no render target or depth layout: the graphics queue moves an image out of those before the
+	// compute queue uses it, see gfx's FrameGraph::Execute)
+	ENSUREF(
+		cmd.type != D3D12_COMMAND_LIST_TYPE_COMPUTE || (image::ComputeQueueLayout(before) && image::ComputeQueueLayout(after)),
+		"{}: a compute list's transition from layout {} to {}, which only the direct queue takes",
+		GetName(image.resource),
+		static_cast<int>(before),
+		static_cast<int>(after));
+	Transition(cmd, image.resource, before, after, image.layout, image.handedOff);
 	image.layout = after;
+	image.handedOff = false;
+}
+
+void ReleaseImage(CommandBufferObject& cmd, ImageObject& image)
+{
+	ENSUREF(
+		image.layout != image::OtherCommon(cmd.type),
+		"{}: released by a queue that doesn't hold it (it is in the other queue's general layout)",
+		GetName(image.resource));
+	const auto own = image::OwnCommon(cmd.type);
+	if (cmd.type == D3D12_COMMAND_LIST_TYPE_COPY || image.layout != own)
+		return;
+	Transition(cmd, image.resource, own, D3D12_BARRIER_LAYOUT_COMMON, own, true);
+	image.layout = D3D12_BARRIER_LAYOUT_COMMON;
+	image.handedOff = true;
+}
+
+void AcquireImage(CommandBufferObject& cmd, ImageObject& image, bool general)
+{
+	ENSUREF(
+		cmd.type == D3D12_COMMAND_LIST_TYPE_COPY || image.layout != image::OtherCommon(cmd.type),
+		"{}: acquired while the other queue holds it (in its general layout, not released)",
+		GetName(image.resource));
+	if (!general || cmd.type == D3D12_COMMAND_LIST_TYPE_COPY || image.layout != D3D12_BARRIER_LAYOUT_COMMON)
+		return;
+	TransitionImage(cmd, image, D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS); // (its queue's common layout, see above)
 }
 
 } // namespace d3d12
@@ -430,7 +499,8 @@ void Image<kD3D12>::Clear(CommandBufferHandle<kD3D12> cmd, const ClearValue& val
 
 	// as a render target or depth stencil view of each level (D3D12 clears those, where Vulkan clears a transfer
 	// destination), from the image's layout (a transfer destination's, as Vulkan's clear takes it) and back to it. the
-	// whole image (the range's fields are Vulkan's)
+	// whole image (the range's fields are Vulkan's). a direct list's: no other takes those layouts
+	ENSUREF(cmd->type == D3D12_COMMAND_LIST_TYPE_DIRECT, "{}: a clear on a list that doesn't draw (a direct list's)", GetName());
 	auto* object = std::get<0>(myImage);
 	auto& allocator = *cmd->device;
 	const auto format = GetDesc().format;

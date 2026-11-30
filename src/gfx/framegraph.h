@@ -27,7 +27,9 @@
 // a frame may be recorded onto the graphics and the compute queues (see FrameQueues and docs/backends-plan.md, "Async
 // compute"): the compute passes asked for it on the compute queue, the others on the graphics queue, each queue with its
 // own barriers, and timeline waits where a pass on one uses what the other's work it doesn't yet wait for wrote, or
-// writes (or moves to another layout) what that work uses.
+// writes (or moves to another layout, or hands off) what that work uses. the graphics queue moves an image out of the
+// layouts the compute queue can't take (attachments', present) before the compute queue uses it, and where the queues
+// share no general layout an image in it is handed off between them (see Resource::generalHolder).
 // where a pass runs on the compute queue the graph reorders the passes (see myOrder): a pass's commands record later than
 // those of a pass added after it only where neither uses what the other writes, nor has side effects.
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
@@ -182,9 +184,9 @@ public:
 	// Queue::GetProfiler), named after it, in the graph's timing group
 	void Execute(CommandBufferHandle cmd, GpuProfiler* profiler = nullptr);
 	// the same onto the frame's queues: the passes asked for the compute queue (SPEEDO_ASYNC_COMPUTE, see
-	// framegraph::Async) on it where the frame has one apart, timed by computeProfiler, the others on the graphics queue.
-	// the frame's graphics work after the graph waits for its compute work
-	void Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler = nullptr, GpuProfiler* computeProfiler = nullptr);
+	// framegraph::Async) on it where the frame has one apart and compute allows it this frame, timed by computeProfiler,
+	// the others on the graphics queue. the frame's graphics work after the graph waits for its compute work
+	void Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler = nullptr, GpuProfiler* computeProfiler = nullptr, bool compute = true);
 
 	// the group the passes' scopes are timed in: how long each took on the gpu is the profiler's TakeTimings of it
 	[[nodiscard]] uint64_t GetTimingGroup() const noexcept { return myTimingGroup; }
@@ -254,6 +256,9 @@ private:
 		// how each queue last used it, for its own barriers (the other queue's uses are made visible by timeline waits)
 		std::array<AccessState, kQueueCount> states{};
 		std::array<QueueUse, kQueueCount> queueUses{}; // this frame's, see QueueUse
+		// where the queues share no general layout (rhi::DeviceLimits::generalLayoutShared): the queue whose own general
+		// layout an image in rhi's general layout is in, or none (kQueueCount: released by a hand-off). across frames
+		QueueIndex generalHolder = kGraphicsQueue;
 		bool usedThisFrame = false;
 		bool persistentValid = false; // see IsPersistentValid
 	};
@@ -288,8 +293,19 @@ private:
 	void InternalRecord(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
 	// its barriers, and the callback (in its render target, if it has one: profiler's scope, if any, inside it)
 	void InternalRecordPass(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
-	void InternalTransition(CommandBufferHandle cmd, Resource& resource, rhi::ImageLayout layout);
+	// an image's transition on queue (which then holds it, if to the general layout: see Resource::generalHolder)
+	void InternalTransition(CommandBufferHandle cmd, Resource& resource, rhi::ImageLayout layout, QueueIndex queue);
 	[[nodiscard]] rhi::ImageLayout InternalLayout(const Resource& resource) const;
+	// whether the graphics queue must move an image before a compute queue pass uses it as use says (see Execute): it is in
+	// a layout the compute queue can't take or leave (an attachment's, present), or in the graphics queue's own general
+	// layout (see Resource::generalHolder). discards: the use discards its contents (a transient's first this frame)
+	[[nodiscard]] bool InternalGraphicsMove(const Resource& resource, const ResourceUse& use, bool discards) const;
+	// a hand-off of an image in the general layout (see Resource::generalHolder): its release by queue, which holds it, or
+	// its acquire by queue
+	void InternalRelease(CommandBufferHandle cmd, Resource& resource, QueueIndex queue);
+	void InternalAcquire(CommandBufferHandle cmd, Resource& resource, QueueIndex queue, const ResourceUse& use);
+	// the image a resource is (a transient, or one bound alone), or none (a render target's attachment)
+	[[nodiscard]] Image* InternalImage(const Resource& resource) const;
 
 	std::vector<Resource> myResources;
 	std::vector<Pass> myPasses;
@@ -301,6 +317,12 @@ private:
 	// the device's images have layouts (rhi::DeviceLimits::imageLayouts): moving one to another is a write to the other
 	// queue (see Execute)
 	bool myImageLayouts = true;
+	// the device's queues share the general layout (rhi::DeviceLimits::generalLayoutShared); and where they don't and the
+	// frame has a compute queue apart, the hand-offs between them (see Resource::generalHolder), with the queues' families
+	// (the graphics queue's, the compute queue's: what rhi's ownership transfers name)
+	bool myGeneralLayoutShared = true;
+	bool myHandOffs = false;
+	std::array<uint32_t, kQueueCount> myQueueFamilies{};
 	// the live passes in the order Execute records them: as added, but where the frame has a compute queue apart and a pass
 	// runs on it, a topological order of what they use that starts the compute queue's passes as soon as what they use
 	// is recorded, and the graphics queue's that don't wait for them before those that do (SPEEDO_REORDER_PASSES=0: as
@@ -321,6 +343,11 @@ namespace framegraph
 // stages): as its builder asked (PassBuilder::AsyncCompute), unless SPEEDO_ASYNC_COMPUTE is set, which names the passes
 // that do (none if empty), to measure which overlap the graphics queue's work
 [[nodiscard]] bool Async(std::string_view name, bool asked);
+// whether passes go on the compute queue, which the device is made to run beside the graphics queue for (rhi's
+// RHIInitializationData::asyncCompute): those SPEEDO_ASYNC_COMPUTE names, where set; else the builders' asks where the
+// overlap gains (Metal: the GI pass's; D3D12's and Vulkan's gained nothing measured, see docs/backends-plan.md, "Async
+// compute")
+[[nodiscard]] bool AsyncWanted();
 
 } // namespace framegraph
 

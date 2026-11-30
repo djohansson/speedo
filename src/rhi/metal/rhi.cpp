@@ -39,8 +39,9 @@ RHIRegistration<kMetal>::~RHIRegistration()
 	gMetalRHI = nullptr;
 }
 
+
 // the device everything draws on: the instance's first (the system's default device, see Instance)
-static std::vector<Device<kMetal>> DetectAndCreateDevices(Instance<kMetal>& instance)
+static std::vector<Device<kMetal>> DetectAndCreateDevices(Instance<kMetal>& instance, bool asyncCompute)
 {
 	const auto& physicalDevices = instance.GetPhysicalDevices();
 	ENSUREF(!physicalDevices.empty(), "Failed to find a Metal device");
@@ -54,6 +55,7 @@ static std::vector<Device<kMetal>> DetectAndCreateDevices(Instance<kMetal>& inst
 				.name = "Device 0",
 			},
 			physicalDevices.front(),
+			asyncCompute,
 		},
 		instance);
 	return devices;
@@ -96,7 +98,7 @@ RHI<kMetal>* GetRHI<kMetal>() noexcept
 template <>
 RHI<kMetal>::RHI(RHIInitializationData&& initData, SurfaceHandle<kMetal> surface)
 	: myInstance(InstanceCreateDesc<kMetal>{std::string(initData.name), "speedo", initData.window != 0})
-	, myDevices{detail::DetectAndCreateDevices(myInstance)}
+	, myDevices{detail::DetectAndCreateDevices(myInstance, initData.asyncCompute)}
 {
 	// device objects find their Device through GetRHI<kMetal>(), so these come once the devices are registered
 	for (auto& device : myDevices)
