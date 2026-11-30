@@ -3333,7 +3333,12 @@ uint32_t Renderer::InternalRequestDrawListPipelines(
 	std::optional<core::std_extra::function_ref<bool(const DrawItem& item)>> include)
 {
 	std::vector<GraphicsPipelineVariant> requested;
-	auto missingCount = RequestDrawListPipelines(pipeline, list, variants, executor, include, &requested);
+	uint32_t standInCount = 0;
+	auto missingCount = RequestDrawListPipelines(pipeline, list, variants, executor, include, &requested, &standInCount);
+	// a variant drawn in its place meanwhile is still being made: the pass draws, but the progress (the exit's and a
+	// repeatable capture's counts, the ui's) has it missing, so that they wait for what the scene draws with in the end
+	// rather than what stands in for it now (another specialization: the generic one, or one a setting since changed)
+	myMissingGraphicsPipelineCountThisFrame.fetch_add(standInCount, std::memory_order_relaxed);
 	// (each pass asks every frame: noted once, the lock taken only for one not noted yet)
 	auto noted = [&](const GraphicsPipelineVariant& requestedVariant)
 	{

@@ -510,9 +510,13 @@ uint32_t RequestDrawListPipelines(
 	std::span<const GraphicsPipelineVariant> variants,
 	core::TaskExecutor* executor,
 	std::optional<core::std_extra::function_ref<bool(const DrawItem& item)>> include,
-	std::vector<GraphicsPipelineVariant>* requested)
+	std::vector<GraphicsPipelineVariant>* requested,
+	uint32_t* standInCount)
 {
 	ZoneScopedN("gfx::RequestDrawListPipelines");
+
+	if (standInCount != nullptr)
+		*standInCount = 0;
 
 	if (executor == nullptr)
 		return 0;
@@ -544,6 +548,8 @@ uint32_t RequestDrawListPipelines(
 		// (missing only where nothing can draw in its place meanwhile: see Pipeline::FindGraphicsPipelineStandIn)
 		if (!pipeline.FindGraphicsPipelineStandIn(variant))
 			missingCount++;
+		else if (standInCount != nullptr)
+			++*standInCount;
 	}
 	if (!creates.empty())
 		executor->Submit(creates);

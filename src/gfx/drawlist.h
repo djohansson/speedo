@@ -251,7 +251,8 @@ void RecordCulledDrawList(
 // KosmicKrisp, the window frozen meanwhile). the generic ones are not asked for beside the specialized: at a cold start
 // they were made first and waited for, the largest there are, and then the specialized ones the frames draw with
 // (KosmicKrisp: 102 s and 50 s for the forward fragments'). without an executor, none: they are made on first use, the
-// draw thread waiting. requested, if given, gets the variants asked for
+// draw thread waiting. requested, if given, gets the variants asked for; standInCount, how many of them are being made
+// with another drawing in their place meanwhile (not missing, but not made either)
 // the variant recording a list binds first, as it binds it now: that of the first item include takes (a run by its
 // first item), its own once its pipeline exists, else the one drawn with in its place meanwhile (see RecordDrawList);
 // none where the list has no such item. for a pass to bind ahead of its views' state without asking for a pipeline none
@@ -268,6 +269,7 @@ void RecordCulledDrawList(
 	std::span<const rhi::GraphicsPipelineVariant> variants,
 	core::TaskExecutor* executor,
 	std::optional<core::std_extra::function_ref<bool(const DrawItem& item)>> include = std::nullopt,
-	std::vector<rhi::GraphicsPipelineVariant>* requested = nullptr);
+	std::vector<rhi::GraphicsPipelineVariant>* requested = nullptr,
+	uint32_t* standInCount = nullptr);
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
