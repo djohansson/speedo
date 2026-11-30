@@ -11,6 +11,7 @@
 #include <core/time.h>
 #include <gfx/accelerationstructures.h>
 #include <gfx/environment.h>
+#include <gfx/environmentbrdf.h>
 #include <gfx/environmentfilter.h>
 #include <gfx/framegraph.h>
 #include <gfx/lens.h>
@@ -35,6 +36,7 @@
 
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/packing.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
@@ -203,7 +205,7 @@ static std::vector<DescriptorPoolSize> DescriptorPoolSizes()
 static constexpr uint32_t kMaterialTextureId = 15;
 
 // the loaded model's materials are 1 and up, and their textures are in the slots from here up
-static constexpr uint32_t kModelTextureFirstSlot = 97; // after the sky's tables, its views, its view by the moon, the lens pass's image, the glare's, the depth of field's, the motion blur's, the starburst's, the anamorphic streaks' (SHADER_TYPES_STREAK_SUM_TEXTURE), the indirect lighting's lookups' sides (SHADER_TYPES_GI_SIDES_TEXTURE) the emitters' highlights' histories (SHADER_TYPES_EMITTER_SPECULAR_TEXTURE) and their caustics' light (SHADER_TYPES_EMITTER_CAUSTIC_TEXTURE), and the rough glass's light and its history (SHADER_TYPES_GLASS_LIGHT_TEXTURE), and the lookups' sides' histories (SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE)
+static constexpr uint32_t kModelTextureFirstSlot = 98; // after the specular's environment table (SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE), the sky's tables, its views, its view by the moon, the lens pass's image, the glare's, the depth of field's, the motion blur's, the starburst's, the anamorphic streaks' (SHADER_TYPES_STREAK_SUM_TEXTURE), the indirect lighting's lookups' sides (SHADER_TYPES_GI_SIDES_TEXTURE) the emitters' highlights' histories (SHADER_TYPES_EMITTER_SPECULAR_TEXTURE) and their caustics' light (SHADER_TYPES_EMITTER_CAUSTIC_TEXTURE), and the rough glass's light and its history (SHADER_TYPES_GLASS_LIGHT_TEXTURE), and the lookups' sides' histories (SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE)
 
 static constexpr uint32_t kModelTextureMaxCount = SHADER_TYPES_GLOBAL_TEXTURE_COUNT - kModelTextureFirstSlot;
 
@@ -228,6 +230,9 @@ static_assert(
 	SHADER_TYPES_ENVIRONMENT_TEXTURE >= SHADER_TYPES_FRAME_COUNT && SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE >= SHADER_TYPES_FRAME_COUNT &&
 	kMaterialTextureId < kModelTextureFirstSlot);
 static_assert(SHADER_TYPES_GI_SIDES_TEXTURE < kModelTextureFirstSlot && SHADER_TYPES_GI_SIDES_RW_TEXTURE < SHADER_TYPES_GLOBAL_RW_TEXTURE_COUNT);
+static_assert(
+	SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE == kModelTextureFirstSlot - 1 && SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE > SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE + 1 &&
+	SHADER_TYPES_ENVIRONMENT_BRDF_SIZE == kEnvironmentBrdfSize);
 static_assert(
 	SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE > SHADER_TYPES_GLASS_LIGHT_TEXTURE && SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE + 1 < kModelTextureFirstSlot &&
 	SHADER_TYPES_GI_SIDES_HISTORY_RW_TEXTURE > SHADER_TYPES_GLASS_HISTORY_RW_TEXTURE &&
@@ -702,6 +707,9 @@ struct Scene::Impl
 	std::shared_ptr<ImageView> myLoadedImageView;
 	std::shared_ptr<Image> myBlackTexture;
 	std::shared_ptr<ImageView> myBlackTextureView;
+	// the specular's reflectance of a uniform environment (kEnvironmentBrdf, SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE)
+	std::shared_ptr<Image> myEnvironmentBrdf;
+	std::shared_ptr<ImageView> myEnvironmentBrdfView;
 	// the environment (see InstallEnvironment): gEnvironment's buffer, and the prefiltered panorama in
 	// SHADER_TYPES_ENVIRONMENT_TEXTURE (and for sheen, SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE), null until one is
 	// installed. its name, for the menu
@@ -2896,6 +2904,24 @@ struct Scene::Impl
 		myBlackTexture = blackTexture;
 		myBlackTextureView = blackTextureView;
 
+		// the specular's environment table, uploaded below (as half floats, which every backend filters)
+		myEnvironmentBrdf = std::make_shared<Image>(
+			ImageCreateDesc{
+				device.CreateDeviceObjectCreateDesc("Environment BRDF"),
+				{.width = kEnvironmentBrdfSize, .height = kEnvironmentBrdfSize},
+				Format::kR16G16Sfloat,
+				ImageTiling::kOptimal,
+				ImageUsage::kSampled | ImageUsage::kTransferDestination,
+				MemoryProperty::kDeviceLocal,
+				ImageAspect::kColor,
+				ImageLayout::kUndefined});
+		myEnvironmentBrdfView = std::make_shared<ImageView>(
+			ImageViewCreateDesc{
+				device.CreateDeviceObjectCreateDesc("Environment BRDF View"),
+				*myEnvironmentBrdf,
+				myEnvironmentBrdf->GetDesc().format,
+				ImageAspect::kColor});
+
 		constexpr float kDefaultSamplerMaxAnisotropy = 16.0F;
 		// the default, and the clamping one (SHADER_TYPES_CLAMP_SAMPLER)
 		std::vector<SamplerDesc> samplerDescs{
@@ -2919,6 +2945,23 @@ struct Scene::Impl
 			blackTexture->Transition(cmd, ImageLayout::kTransferDestination);
 			blackTexture->Clear(cmd, {.color = {0.0F, 0.0F, 0.0F, 1.0F}});
 			blackTexture->Transition(cmd, ImageLayout::kShaderReadOnly);
+
+			{
+				auto staging = std::make_shared<Buffer>(Buffer::CreateStaging(
+					device.CreateDeviceObjectCreateDesc("Environment BRDF Staging"), kEnvironmentBrdf.size() * sizeof(uint16_t)));
+				auto bytes = staging->Map();
+				for (size_t valueIt = 0; valueIt < kEnvironmentBrdf.size(); valueIt++)
+				{
+					auto half = static_cast<uint16_t>(glm::packHalf1x16(kEnvironmentBrdf[valueIt]));
+					std::memcpy(bytes.data() + (valueIt * sizeof(uint16_t)), &half, sizeof(uint16_t));
+				}
+				staging->Unmap();
+				myEnvironmentBrdf->Transition(cmd, ImageLayout::kTransferDestination);
+				CommandEncoder(cmd).CopyBufferToImage(*staging, *myEnvironmentBrdf, Rect{.width = kEnvironmentBrdfSize, .height = kEnvironmentBrdfSize});
+				myEnvironmentBrdf->Transition(cmd, ImageLayout::kShaderReadOnly);
+				// (the staging buffer kept until the submission is done)
+				timelineCallbacks.emplace_back(core::CreateTask([staging = std::move(staging)] {}).handle);
+			}
 
 			// white and untextured, until InstallModel and InstallImage fill them in
 			std::vector<MaterialData> materialData(SHADER_TYPES_MATERIAL_COUNT, DefaultMaterialData());
@@ -3994,6 +4037,11 @@ struct Scene::Impl
 			ImageBinding{.sampler = {}, .imageView = *myBlackTextureView, .layout = ImageLayout::kShaderReadOnly},
 			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE);
+		pipeline.SetDescriptorData(
+			"gTextures",
+			ImageBinding{.sampler = {}, .imageView = *myEnvironmentBrdfView, .layout = ImageLayout::kShaderReadOnly},
+			DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE);
 
 		pipeline.SetDescriptorData(
 			"gTextureViews",

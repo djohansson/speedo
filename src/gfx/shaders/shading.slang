@@ -83,7 +83,7 @@ float ClearcoatFresnel(Surface surface, float3 view)
 float3 EnvironmentSpecular(Surface surface, float3 view)
 {
 	float nDotV = max(dot(surface.normal, view), 1e-4);
-	return lerp(EnvironmentBrdfApprox(surface.f0, surface.f90, surface.roughness, nDotV), surface.iridescenceFresnel, surface.iridescence);
+	return lerp(EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV), surface.iridescenceFresnel, surface.iridescence);
 }
 
 // the normal the environment is reflected about, seen from view: anisotropy bends it toward the direction across the
@@ -103,7 +103,7 @@ float3 ReflectionNormal(Surface surface, float3 view)
 float3 ClearcoatReflected(Surface surface, float3 view, out float strength)
 {
 	float coatNDotV = max(dot(surface.clearcoatNormal, view), 1e-4);
-	strength = surface.occlusion * surface.clearcoat * EnvironmentBrdfApprox(float3(0.04), 1.0, surface.clearcoatRoughness, coatNDotV).g;
+	strength = surface.occlusion * surface.clearcoat * EnvironmentBrdf(float3(0.04), 1.0, surface.clearcoatRoughness, coatNDotV).g;
 	return DominantDirection(surface.clearcoatNormal, reflect(-view, surface.clearcoatNormal), surface.clearcoatRoughness);
 }
 
@@ -389,7 +389,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 			coatRadiance = lerp(coatRadiance, tracedCoat.rgb, coatTraced);
 		}
 		result = result * (1.0 - coatFresnel) +
-				 surface.occlusion * surface.clearcoat * EnvironmentBrdfApprox(float3(0.04), 1.0, surface.clearcoatRoughness, coatNDotV) *
+				 surface.occlusion * surface.clearcoat * EnvironmentBrdf(float3(0.04), 1.0, surface.clearcoatRoughness, coatNDotV) *
 					 coatRadiance;
 	}
 	if (debugView == DEBUG_VIEW_INDIRECT)

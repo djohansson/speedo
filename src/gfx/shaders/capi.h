@@ -118,6 +118,11 @@ extern "C"
 #define SHADER_TYPES_GLASS_HISTORY_RW_TEXTURE 82u
 // the gTextures slot of the environment's panorama prefiltered for sheen (see EnvironmentData)
 #define SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE 14u
+// the gTextures slot of the specular's reflectance of a uniform environment, the split sum's second term: A and B of the
+// glTF brdf (f0 * A + f90 * B) by n.v (u) and roughness (v), 32 texels each, RG16F, sampled filtered (see EnvironmentBrdf;
+// the table, gfx/environmentbrdf.h)
+#define SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE 97u
+#define SHADER_TYPES_ENVIRONMENT_BRDF_SIZE 32u
 // the ui's frosted panels (the menu bar, menus and popups, as macOS's: see UiBlurRect and the UI Blur passes): the
 // output under them and the blur's reach around them, which ComputeMain writes, blurred along x (ComputeUiBlurX), then
 // along y into the output (ComputeUiBlurY), a gaussian of this radius in pixels

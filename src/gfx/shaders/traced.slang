@@ -494,7 +494,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 			}
 			radiance += surface.diffuseColor * seen;
 		}
-		float3 specularShare = EnvironmentBrdfApprox(surface.f0, surface.f90, surface.roughness, nDotV);
+		float3 specularShare = EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV);
 		if (dot(specularShare, float3(0.2126, 0.7152, 0.0722)) >= kTracedEmitterSpecularLeast)
 		{
 			EmitterRandom random = EmitterRandomAt(gFragmentPixel ^ uint2(0x2545u, 0xf491u), gEmitterData[frameIndex][0].frame);
@@ -522,7 +522,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 	indirect.nearBias = push;
 	indirect.width = coneWidth;
 	indirect.diffuse = surface.diffuseColor;
-	indirect.specular = EnvironmentBrdfApprox(surface.f0, surface.f90, surface.roughness, nDotV);
+	indirect.specular = EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV);
 	return radiance;
 }
 
@@ -861,7 +861,7 @@ bool TracedMirror(inout GlassPath path, BvhHit hit)
 	float3 view = -path.direction;
 	float3 normal = dot(hit.normal, view) >= 0.0 ? hit.normal : -hit.normal;
 	float nDotV = max(dot(normal, view), 1e-4);
-	float3 specular = EnvironmentBrdfApprox(lerp(float3(0.04), color, material.metallic), 1.0, material.roughness, nDotV);
+	float3 specular = EnvironmentBrdf(lerp(float3(0.04), color, material.metallic), 1.0, material.roughness, nDotV);
 	float alpha = max(material.roughness * material.roughness, 1e-3);
 	// (numbers of their own: the pixel's glossy ray's are TracedRandom's of the frame, which would tie the two directions)
 	EmitterRandom random = EmitterRandomAt(gFragmentPixel ^ uint2(0x3c6eu, 0xa54fu), TracedFrame());
@@ -963,7 +963,7 @@ float3 TracedPath(
 					requests[0].nearBias = 0.0;
 					requests[0].width = -1.0;
 					requests[0].diffuse = 0.0;
-					requests[0].specular = EnvironmentBrdfApprox(float3(surface.f0), 1.0, glassRoughness, nDotV);
+					requests[0].specular = EnvironmentBrdf(float3(surface.f0), 1.0, glassRoughness, nDotV);
 				}
 			}
 			traveled += hit.t;

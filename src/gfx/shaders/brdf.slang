@@ -23,16 +23,24 @@ float VisibilitySmithGgxCorrelated(float nDotL, float nDotV, float alpha)
 	return sum > 0.0 ? 0.5 / sum : 0.0;
 }
 
-// the specular reflectance of a uniform environment, integrated over the hemisphere: Karis' analytic fit to the
-// split sum's lookup table ("Physically Based Shading on Mobile")
-float3 EnvironmentBrdfApprox(float3 f0, float f90, float roughness, float nDotV)
+// the split sum's second term for the specular above at n.v and a roughness: A and B of its reflectance of a uniform
+// environment, f0 * A + f90 * B, integrated numerically (SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE, gfx/environmentbrdf.h),
+// sampled between its texels' centers. Karis' analytic fit to the split sum's table ("Physically Based Shading on
+// Mobile"), used before, was a quarter of a stop dark for a glossy metal (0.423 for f0 0.51 at roughness 0.32 and n.v
+// 0.96, where the integral is 0.504) and too bright for a rough one (0.45 for white at roughness 1 and n.v 1, the
+// integral 0.307)
+float2 EnvironmentBrdfTerms(float roughness, float nDotV)
 {
-	const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
-	const float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
-	float4 r = roughness * c0 + c1;
-	float a004 = min(r.x * r.x, exp2(-9.28 * nDotV)) * r.x + r.y;
-	float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
-	return f0 * ab.x + f90 * ab.y;
+	float scale = float(SHADER_TYPES_ENVIRONMENT_BRDF_SIZE - 1u) / float(SHADER_TYPES_ENVIRONMENT_BRDF_SIZE);
+	float2 at = saturate(float2(nDotV, roughness)) * scale + 0.5 / float(SHADER_TYPES_ENVIRONMENT_BRDF_SIZE);
+	return gTextures[SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], at, 0.0).rg;
+}
+
+// the specular's reflectance of a uniform environment
+float3 EnvironmentBrdf(float3 f0, float f90, float roughness, float nDotV)
+{
+	float2 terms = EnvironmentBrdfTerms(roughness, nDotV);
+	return f0 * terms.x + f90 * terms.y;
 }
 
 // KHR_materials_anisotropy's GGX: the distribution and height correlated visibility with a roughness along t (alphaT)
