@@ -57,8 +57,9 @@ Instance<kD3D12>::Instance(InstanceCreateDesc<kD3D12>&& desc)
 		if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))))
 		{
 			debug->EnableDebugLayer();
-			// the gpu's side too where asked (much slower): SPEEDO_D3D12_GPU_VALIDATION=1
-			if (instance::EnvironmentIs("SPEEDO_D3D12_GPU_VALIDATION", "1"))
+			// the gpu's side too where asked (much slower): SPEEDO_D3D12_GPU_VALIDATION=1, or =state for its tracking of the
+			// resources' layouts across lists and queues alone, its shaders unpatched (the device sets the mode)
+			if (instance::EnvironmentIs("SPEEDO_D3D12_GPU_VALIDATION", "1") || instance::EnvironmentIs("SPEEDO_D3D12_GPU_VALIDATION", "state"))
 				debug->SetEnableGPUBasedValidation(TRUE);
 			d3d12::Release(debug);
 			std::println("D3D12: the debug layer is on");

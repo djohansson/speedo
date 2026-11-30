@@ -15,11 +15,13 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <print>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace rhi
@@ -117,6 +119,24 @@ Device<kD3D12>::Device(CreateDescType&& desc, const Instance<kD3D12>& instance)
 
 	if (static_cast<InstanceHandle<kD3D12>>(instance)->validation)
 	{
+		// gpu based validation's state tracking alone (SPEEDO_D3D12_GPU_VALIDATION=state, see Instance): no shader patched
+		if (const char* gpuValidation = std::getenv("SPEEDO_D3D12_GPU_VALIDATION");
+			gpuValidation != nullptr && std::string_view(gpuValidation) == "state")
+		{
+			ID3D12DebugDevice1* debugDevice = nullptr;
+			if (SUCCEEDED(myDevice->QueryInterface(IID_PPV_ARGS(&debugDevice))))
+			{
+				D3D12_DEBUG_DEVICE_GPU_BASED_VALIDATION_SETTINGS settings{
+					.MaxMessagesPerCommandList = 256,
+					.DefaultShaderPatchMode = D3D12_GPU_BASED_VALIDATION_SHADER_PATCH_MODE_STATE_TRACKING_ONLY,
+					.PipelineStateCreateFlags = D3D12_GPU_BASED_VALIDATION_PIPELINE_STATE_CREATE_FLAG_NONE};
+				d3d12::Check(
+					debugDevice->SetDebugParameter(D3D12_DEBUG_DEVICE_PARAMETER_GPU_BASED_VALIDATION_SETTINGS, &settings, sizeof(settings)),
+					"ID3D12DebugDevice1::SetDebugParameter");
+				d3d12::Release(debugDevice);
+				std::println("D3D12: gpu based validation tracks the resources' states alone (no shader patched)");
+			}
+		}
 		ID3D12InfoQueue1* infoQueue = nullptr;
 		if (SUCCEEDED(myDevice->QueryInterface(IID_PPV_ARGS(&infoQueue))))
 		{
