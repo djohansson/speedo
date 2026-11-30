@@ -17,7 +17,9 @@
 #include <memory>
 #include <mutex>
 #include <print>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace rhi
 {
@@ -37,6 +39,60 @@ static bool KeepsBinaries(const Device<kVk>& device, const Instance<kVk>& instan
 // held by a graphics pipeline's creation where the device creates them one at a time (DeviceLimits::
 // graphicsPipelinesSerial): the others' tasks wait on it, for as long as a compile takes
 static std::mutex gGraphicsCreationMutex;
+
+// whether each pipeline is created with the driver's statistics captured, and printed (SPEEDO_PIPELINE_STATISTICS=1,
+// where the device has them: see Device's constructor): compiled anew, in no cache and from no binary
+static bool CapturesStatistics()
+{
+	return gVkGetPipelineExecutableStatisticsKHR != nullptr;
+}
+
+// the driver's statistics of each of a pipeline's executables (its stages, as the driver tells them apart), a line each:
+// "pipeline statistics: compute ComputeGiResolve (specialization 0), <executable>: <name> <value>, ...", as the driver
+// names and counts them (NVIDIA's registers and local memory a thread among them: its Local Memory Size is 2^36 more than
+// the bytes, see docs/notes/rhi.md, "Pipeline caches")
+static void PrintStatistics(VkDevice device, VkPipeline pipeline, std::string_view kind, std::string_view name, uint32_t specialization)
+{
+	const VkPipelineInfoKHR info{.sType = VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR, .pNext = nullptr, .pipeline = pipeline};
+	uint32_t executableCount = 0;
+	VK_CHECK(gVkGetPipelineExecutablePropertiesKHR(device, &info, &executableCount, nullptr));
+	std::vector<VkPipelineExecutablePropertiesKHR> executables(
+		executableCount, VkPipelineExecutablePropertiesKHR{.sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_PROPERTIES_KHR});
+	VK_CHECK(gVkGetPipelineExecutablePropertiesKHR(device, &info, &executableCount, executables.data()));
+	for (uint32_t executableIt = 0; executableIt < executableCount; executableIt++)
+	{
+		const VkPipelineExecutableInfoKHR executable{
+			.sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INFO_KHR, .pNext = nullptr, .pipeline = pipeline, .executableIndex = executableIt};
+		uint32_t statisticCount = 0;
+		VK_CHECK(gVkGetPipelineExecutableStatisticsKHR(device, &executable, &statisticCount, nullptr));
+		std::vector<VkPipelineExecutableStatisticKHR> statistics(
+			statisticCount, VkPipelineExecutableStatisticKHR{.sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_STATISTIC_KHR});
+		VK_CHECK(gVkGetPipelineExecutableStatisticsKHR(device, &executable, &statisticCount, statistics.data()));
+		std::string line;
+		for (const auto& statistic : statistics)
+		{
+			if (!line.empty())
+				line += ", ";
+			switch (statistic.format)
+			{
+			case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR:
+				line += std::format("{} {}", statistic.name, statistic.value.b32 != VK_FALSE);
+				break;
+			case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR:
+				line += std::format("{} {}", statistic.name, statistic.value.i64);
+				break;
+			case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR:
+				line += std::format("{} {}", statistic.name, statistic.value.u64);
+				break;
+			default:
+				line += std::format("{} {}", statistic.name, statistic.value.f64);
+				break;
+			}
+		}
+		std::println(
+			"pipeline statistics: {} {} (specialization {}), {}: {}", kind, name, specialization, executables[executableIt].name, line);
+	}
+}
 
 } // namespace pipeline
 
@@ -374,7 +430,12 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateGraphicsPipeline(
 	if (GetDevice().GetLimits().graphicsPipelinesSerial)
 		serial.lock();
 	auto creationStart = std::chrono::steady_clock::now();
-	if (const auto* binaries = static_cast<const pipeline::BinaryStore*>(myBinaryStore.get()))
+	if (pipeline::CapturesStatistics())
+	{
+		pipelineInfo.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+		VK_CHECK(vkCreateGraphicsPipelines(GetDevice(), VK_NULL_HANDLE, 1, &pipelineInfo, &GetInstance().GetHostAllocationCallbacks(), &pipelineHandle));
+	}
+	else if (const auto* binaries = static_cast<const pipeline::BinaryStore*>(myBinaryStore.get()))
 		pipelineHandle = binaries->Create(pipelineInfo);
 	else
 		VK_CHECK(vkCreateGraphicsPipelines(
@@ -385,8 +446,10 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateGraphicsPipeline(
 			&GetInstance().GetHostAllocationCallbacks(),
 			&pipelineHandle));
 	auto fragmentStage = std::ranges::find_if(stages, [](const auto& stage) { return stage.stage == VK_SHADER_STAGE_FRAGMENT_BIT; });
-	pipeline::LogCreation(
-		"graphics", fragmentStage != stages.end() ? fragmentStage->pName : "(no fragment stage)", variant.specialization, creationStart);
+	const char* fragmentName = fragmentStage != stages.end() ? fragmentStage->pName : "(no fragment stage)";
+	pipeline::LogCreation("graphics", fragmentName, variant.specialization, creationStart);
+	if (pipeline::CapturesStatistics())
+		pipeline::PrintStatistics(GetDevice(), pipelineHandle, "graphics", fragmentName, variant.specialization);
 
 	Track(GetDevice(), VK_OBJECT_TYPE_PIPELINE, pipelineHandle, std::format("{} Graphics Pipeline {}", snapshot.name, hashKey));
 
@@ -414,7 +477,12 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateComputePipeline(
 
 	VkPipeline pipelineHandle;
 	auto creationStart = std::chrono::steady_clock::now();
-	if (const auto* binaries = static_cast<const pipeline::BinaryStore*>(myBinaryStore.get()))
+	if (pipeline::CapturesStatistics())
+	{
+		pipelineInfo.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+		VK_CHECK(vkCreateComputePipelines(GetDevice(), VK_NULL_HANDLE, 1, &pipelineInfo, &GetInstance().GetHostAllocationCallbacks(), &pipelineHandle));
+	}
+	else if (const auto* binaries = static_cast<const pipeline::BinaryStore*>(myBinaryStore.get()))
 		pipelineHandle = binaries->Create(pipelineInfo);
 	else
 		VK_CHECK(vkCreateComputePipelines(
@@ -425,6 +493,8 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateComputePipeline(
 			&GetInstance().GetHostAllocationCallbacks(),
 			&pipelineHandle));
 	pipeline::LogCreation("compute", pipelineInfo.stage.pName, variant.specialization, creationStart);
+	if (pipeline::CapturesStatistics())
+		pipeline::PrintStatistics(GetDevice(), pipelineHandle, "compute", pipelineInfo.stage.pName, variant.specialization);
 
 	Track(GetDevice(), VK_OBJECT_TYPE_PIPELINE, pipelineHandle, std::format("{} Compute Pipeline {}", GetName(), hashKey));
 

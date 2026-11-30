@@ -46,6 +46,8 @@ PFN_vkCreatePipelineBinariesKHR gVkCreatePipelineBinariesKHR{};
 PFN_vkDestroyPipelineBinaryKHR gVkDestroyPipelineBinaryKHR{};
 PFN_vkGetPipelineBinaryDataKHR gVkGetPipelineBinaryDataKHR{};
 PFN_vkReleaseCapturedPipelineDataKHR gVkReleaseCapturedPipelineDataKHR{};
+PFN_vkGetPipelineExecutablePropertiesKHR gVkGetPipelineExecutablePropertiesKHR{};
+PFN_vkGetPipelineExecutableStatisticsKHR gVkGetPipelineExecutableStatisticsKHR{};
 
 void OnCheckFailedDefault(VkResult result, uintptr_t count, ...)//NOLINT(modernize-avoid-variadic-functions)
 {
@@ -145,6 +147,8 @@ void InitDeviceExtensions(VkDevice device)
 	load(gVkDestroyPipelineBinaryKHR, "vkDestroyPipelineBinaryKHR");
 	load(gVkGetPipelineBinaryDataKHR, "vkGetPipelineBinaryDataKHR");
 	load(gVkReleaseCapturedPipelineDataKHR, "vkReleaseCapturedPipelineDataKHR");
+	load(gVkGetPipelineExecutablePropertiesKHR, "vkGetPipelineExecutablePropertiesKHR");
+	load(gVkGetPipelineExecutableStatisticsKHR, "vkGetPipelineExecutableStatisticsKHR");
 }
 
 bool SupportsExtension(const char* extensionName, VkPhysicalDevice device)

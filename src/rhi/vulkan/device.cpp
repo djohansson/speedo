@@ -5,8 +5,10 @@
 #include <rhi/vulkan/crashreport.h>
 #include <rhi/vulkan/utils.h>
 
+#include <cstdlib>
 #include <list>
 #include <print>
+#include <string_view>
 #include <vector>
 
 #include <xxhash.h>
@@ -371,6 +373,23 @@ Device<kVk>::Device(CreateDescType&& desc, const Instance<kVk>& instance)
 	
 	VkDeviceCreateInfo deviceCreateInfo{.sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
 	deviceCreateInfo.pNext = &physicalDeviceInfo.deviceFeatures;
+	// the pipelines' statistics, printed as they're created (SPEEDO_PIPELINE_STATISTICS=1, see pipeline.cpp's
+	// PrintStatistics), where the device has them: its features chained ahead of the others for this alone
+	VkPhysicalDevicePipelineExecutablePropertiesFeaturesKHR executableFeatures{
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_EXECUTABLE_PROPERTIES_FEATURES_KHR, .pNext = nullptr, .pipelineExecutableInfo = VK_FALSE};
+	if (const char* statistics = std::getenv("SPEEDO_PIPELINE_STATISTICS");
+		statistics != nullptr && std::string_view(statistics) == "1" &&
+		SupportsExtension(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME, GetDesc().physicalDevice))
+	{
+		VkPhysicalDeviceFeatures2 features{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &executableFeatures, .features = {}};
+		vkGetPhysicalDeviceFeatures2(GetDesc().physicalDevice, &features);
+		if (executableFeatures.pipelineExecutableInfo == VK_TRUE)
+		{
+			desiredExtensions.emplace_back(VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);
+			executableFeatures.pNext = const_cast<void*>(deviceCreateInfo.pNext);
+			deviceCreateInfo.pNext = &executableFeatures;
+		}
+	}
 	deviceCreateInfo.pQueueCreateInfos = queueCreateInfos.data();
 	deviceCreateInfo.queueCreateInfoCount = queueCreateInfos.size();
 	deviceCreateInfo.enabledExtensionCount = static_cast<uint32_t>(desiredExtensions.size());
@@ -379,6 +398,11 @@ Device<kVk>::Device(CreateDescType&& desc, const Instance<kVk>& instance)
 	VK_CHECK(vkCreateDevice(GetDesc().physicalDevice, &deviceCreateInfo, &instance.GetHostAllocationCallbacks(), &myDevice));
 
 	InitDeviceExtensions(myDevice);
+	if (executableFeatures.pipelineExecutableInfo != VK_TRUE)
+	{
+		gVkGetPipelineExecutablePropertiesKHR = nullptr;
+		gVkGetPipelineExecutableStatisticsKHR = nullptr;
+	}
 	std::println("ray tracing hardware: {}", GetLimits().rayQuery ? "yes" : "no");
 
 	Track(myDevice, VK_OBJECT_TYPE_DEVICE, myDevice, GetName());

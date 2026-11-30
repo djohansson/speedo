@@ -51,6 +51,9 @@ extern PFN_vkCreatePipelineBinariesKHR gVkCreatePipelineBinariesKHR;
 extern PFN_vkDestroyPipelineBinaryKHR gVkDestroyPipelineBinaryKHR;
 extern PFN_vkGetPipelineBinaryDataKHR gVkGetPipelineBinaryDataKHR;
 extern PFN_vkReleaseCapturedPipelineDataKHR gVkReleaseCapturedPipelineDataKHR;
+// pipelines' statistics (null unless the device enables VK_KHR_pipeline_executable_properties: SPEEDO_PIPELINE_STATISTICS=1)
+extern PFN_vkGetPipelineExecutablePropertiesKHR gVkGetPipelineExecutablePropertiesKHR;
+extern PFN_vkGetPipelineExecutableStatisticsKHR gVkGetPipelineExecutableStatisticsKHR;
 
 // tracks (and names) a vulkan object, or stops tracking it, see rhi::TrackObject/TrackInstanceObject
 template <typename HandleT>
