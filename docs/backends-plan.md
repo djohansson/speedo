@@ -86,7 +86,7 @@ Sources: `rhi/d3d12`, built on Windows. Dependencies: `directx-headers`, `direct
 | acceleration structures | DXR 1.1 inline ray queries; rhi's instances are already D3D12's layout |
 | timestamps | query heaps resolved into readback buffers; direct and compute queues profiled |
 | swapchain | DXGI flip model on the window's HWND; own images copied into DXGI's buffers at present (they take no unordered access); fifo, mailbox and immediate (tearing where allowed); present wait on a swapchain fence; alt+enter left to the application |
-| crash reports | DRED breadcrumbs and page faults, on unless `SPEEDO_D3D12_DRED=0` |
+| crash reports | DRED breadcrumbs and page faults, on unless `SPEEDO_D3D12_DRED=0`; the frame graph's passes as markers the gpu writes into a ring per queue type (`WriteBufferImmediate`), which DRED's contexts don't name |
 | validation | debug layer (`SPEEDO_D3D12_VALIDATION`, set by `-Validate`), GPU based validation (`SPEEDO_D3D12_GPU_VALIDATION`) |
 | memory | D3D12MA; host visible buffers the shaders read use the GPU upload heap where the system has it, staging and readback buffers stay in system memory |
 | headless, CI | WARP (`SPEEDO_D3D12_WARP`) |

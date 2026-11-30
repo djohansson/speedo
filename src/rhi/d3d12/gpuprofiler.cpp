@@ -39,14 +39,16 @@ constexpr UINT kAnsiEvent = 1;
 
 } // namespace gpuprofiler
 
-// a pass's name as an event on the command list, which PIX and the debug layer's messages show
+// a pass's name as an event on the command list, which PIX and the debug layer's messages show, and the gpu's begin
+// and end of it as markers a crash report reads (d3d12::BeginCrashMarker; mySequence 1 where none is written)
 template <>
 CrashBreadcrumb<kD3D12>::CrashBreadcrumb(CommandBufferHandle<kD3D12> cmd, std::string_view name)
 	: myCmd(cmd)
 {
 	const std::string text(name);
 	myCmd->list->BeginEvent(gpuprofiler::kAnsiEvent, text.c_str(), static_cast<UINT>(text.size() + 1));
-	mySequence = 1;
+	const auto marker = d3d12::BeginCrashMarker(*myCmd, name);
+	mySequence = marker != 0 ? marker : 1;
 }
 
 template <>
@@ -54,6 +56,7 @@ void CrashBreadcrumb<kD3D12>::End()
 {
 	if (mySequence == 0)
 		return;
+	d3d12::EndCrashMarker(*myCmd, mySequence);
 	myCmd->list->EndEvent();
 	mySequence = 0;
 }

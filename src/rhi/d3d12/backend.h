@@ -45,6 +45,12 @@ void Check(HRESULT result, std::string_view what);
 // whose DRED a report reads, whether a result is a removed device's, and the report (Check's, for such a result)
 void EnableDeviceRemovedReports();
 void SetDeviceRemovedReportDevice(ID3D12Device* device) noexcept;
+struct CommandBufferObject;
+// a breadcrumb's begin and end as markers the gpu writes (WriteBufferImmediate: as the list reaches it, and once the work
+// before it is done) into a ring in the host's memory, which a device removed report lists (crashreport.cpp): its
+// sequence number, 0 where none is written (a copy list, or no ring)
+[[nodiscard]] uint64_t BeginCrashMarker(CommandBufferObject& cmd, std::string_view name);
+void EndCrashMarker(CommandBufferObject& cmd, uint64_t sequence);
 [[nodiscard]] bool IsDeviceRemoved(HRESULT result) noexcept;
 [[noreturn]] void ReportDeviceRemoved(HRESULT result, std::string_view what);
 
