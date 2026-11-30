@@ -110,6 +110,10 @@ if (Test-Path (Join-Path $PSScriptRoot '.git'))
 	# one agent at a time: PowerShells starting side by side wrote its startup profile at once (~/.cache/powershell/
 	# StartupProfileData-NonInteractive), which then crashed every PowerShell as it started
 	git -C $PSScriptRoot config lfs.customtransfer.b2.concurrent false
+	# so the objects are fetched first, several at a time on this PowerShell's threads (scripts/lfs-prefetch.ps1), and the
+	# pull finds them there
+	& (Join-Path $PSScriptRoot 'scripts' 'lfs-prefetch.ps1')
+	if ($LASTEXITCODE -ne 0) { throw "scripts/lfs-prefetch.ps1 failed with exit code $LASTEXITCODE" }
 	git -C $PSScriptRoot lfs pull
 	if ($LASTEXITCODE -ne 0) { throw "git lfs pull failed with exit code $LASTEXITCODE" }
 }
