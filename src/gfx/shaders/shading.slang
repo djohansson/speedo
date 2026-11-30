@@ -42,8 +42,8 @@ struct Surface
 };
 
 // the base layers' light (the diffuse, and the specular: GGX, height correlated Smith, Schlick; anisotropic if the surface
-// is) from a light along toLight, seen from view, per unit of irradiance (times n.l). without sheen, clearcoat or
-// transmission
+// is; its multiple scattering given back, SpecularEnergyCompensation) from a light along toLight, seen from view, per
+// unit of irradiance (times n.l). without sheen, clearcoat or transmission
 float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 {
 	float3 normal = surface.normal;
@@ -68,7 +68,7 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 	{
 		specular = fresnel * DistributionGgx(nDotH, alpha) * VisibilitySmithGgxCorrelated(nDotL, nDotV, alpha);
 	}
-	return diffuse + specular;
+	return diffuse + specular * SpecularEnergyCompensation(surface.f0, EnvironmentBrdfTerms(surface.roughness, nDotV));
 }
 
 // how much of what is below a clearcoat layer it reflects instead, seen from view (the spec's approximation, by the
@@ -366,6 +366,8 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	float coatFresnel = ClearcoatFresnel(surface, view);
 	float coatNDotV = max(dot(surface.clearcoatNormal, view), 1e-4);
 	float coatAlpha = max(surface.clearcoatRoughness * surface.clearcoatRoughness, 1e-3);
+	// (the layer's multiple scattering given back, as the base's: see BaseLobe)
+	float coatCompensation = surface.clearcoat > 0.0 ? SpecularEnergyCompensation(float3(0.04), EnvironmentBrdfTerms(surface.clearcoatRoughness, coatNDotV)).r : 1.0;
 	if (surface.clearcoat > 0.0)
 	{
 		float coatStrength;
@@ -474,7 +476,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		{
 			lit *= 1.0 - coatFresnel;
 			if (coatNDotL > 0.0)
-				lit += surface.clearcoat * FresnelSchlick(float3(0.04), 1.0, vDotH) *
+				lit += surface.clearcoat * coatCompensation * FresnelSchlick(float3(0.04), 1.0, vDotH) *
 					   DistributionGgx(saturate(dot(surface.clearcoatNormal, halfway)), coatAlpha) *
 					   VisibilitySmithGgxCorrelated(coatNDotL, coatNDotV, coatAlpha) * coatNDotL;
 		}

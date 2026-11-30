@@ -36,11 +36,21 @@ float2 EnvironmentBrdfTerms(float roughness, float nDotV)
 	return gTextures[SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], at, 0.0).rg;
 }
 
-// the specular's reflectance of a uniform environment
+// what multiple scattering among the microfacets gives back of the light the single scattering GGX above loses
+// (Turquin, "Practical multiple scattering compensation for microfacet models"): the specular by 1 + f0 (1 / E - 1), E
+// the white specular's directional albedo at the view (A + B: EnvironmentBrdfTerms), the light lost coming back by the
+// facets' own Fresnel. the path traced references (Cycles) scatter multiply: without, a rough metal kept a third less of
+// the light (white at roughness 1 and n.v 1: 0.307), a glossy one about as much (0.988 at roughness 0.32)
+float3 SpecularEnergyCompensation(float3 f0, float2 terms)
+{
+	return 1.0 + f0 * (1.0 / max(terms.x + terms.y, 1e-4) - 1.0);
+}
+
+// the specular's reflectance of a uniform environment, its multiple scattering given back
 float3 EnvironmentBrdf(float3 f0, float f90, float roughness, float nDotV)
 {
 	float2 terms = EnvironmentBrdfTerms(roughness, nDotV);
-	return f0 * terms.x + f90 * terms.y;
+	return (f0 * terms.x + f90 * terms.y) * SpecularEnergyCompensation(f0, terms);
 }
 
 // KHR_materials_anisotropy's GGX: the distribution and height correlated visibility with a roughness along t (alphaT)
