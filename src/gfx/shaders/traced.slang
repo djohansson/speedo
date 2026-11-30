@@ -27,14 +27,14 @@ static const uint kTracedFragmentRayCount = 5u;
 // how many transmissive surfaces a reflection's ray goes through (see TracedRadiance), the one it met first among them:
 // past them the caller keeps what it would have taken untraced
 static const uint kTracedReflectionGlassSurfaceCount = 2u;
-// how many smooth metals a reflection's ray is reflected off on its way (see TracedPath's mirror bounce): what a metal
+// how many metals a reflection's ray goes on off on its way, along their lobes (see TracedMirror): what a metal
 // shows is its own reflection, which the lookups along it gave as the voxels' blur of the room, and an enclosed metal's
 // as the room's light where it mirrors what is around it: the metal trays under the desks of the glTF research set's
 // classroom, whose floors at a grazing view mirror their back walls, which mirror the wood above, came out grey where
 // the reference's are the wood's orange (the user's report)
 static const uint kTracedReflectionMirrorCount = 1u;
-// the most roughness a metal is reflected off at (as the glossy reflections are traced up to, kTracedGlossyRoughnessFull):
-// rougher, its blur is the lookups' as well
+// the most roughness a reflection goes on off a metal at (as the glossy reflections are traced up to,
+// kTracedGlossyRoughnessFull): rougher, its blur is the lookups' as well
 static const float kTracedMirrorRoughnessMost = 0.45;
 // the emitters' highlights at a traced hit (see TracedHitRadiance): sampled where the hit's specular takes at least this
 // share of the light (the split sum's terms, as luminance: a dielectric's 0.04 at normal incidence, a metal's most of
@@ -55,6 +55,17 @@ static const float kTracedGlossyEmitterTracedLeast = 0.25;
 static float3 gTracedHitEmission;
 static float3 gTracedHitPoint;
 static bool gTracedHitEmitter;
+// whether the last traced path went on off a metal (TracedMirror), and there: its point, the triangle's normal facing the
+// way the path came (view), the metal's alpha, the direction its lobe gave the path, and the path's throughput from there
+// (the metal's specular by what came before): where the Reflection Trace pass takes a light sample for the metal's
+// highlights, weighed against the path's own hit of an emitter (see ComputeReflectionTrace)
+static bool gTracedBounce;
+static float3 gTracedBouncePoint;
+static float3 gTracedBounceNormal;
+static float3 gTracedBounceView;
+static float gTracedBounceAlpha;
+static float3 gTracedBounceDirection;
+static float3 gTracedBounceThroughput;
 // the share of a reflection's light the specular takes (the split sum's terms by the occlusion, as luminance) below which
 // none of it is traced, and from which all of it: below, what a trace changes wouldn't show. a dielectric's is about 0.04
 // at normal incidence (glass, water: traced), and grows toward grazing angles; an obj material of a faint Ks (its Ns
@@ -825,10 +836,15 @@ float3 TracedRadiance(float3 origin, float3 direction, TracedCone cone, float ro
 	return TracedPath(path, cone, 0.0, roughness, 1u + kTracedReflectionGlassSurfaceCount + kTracedReflectionMirrorCount, true, t, valid, moving);
 }
 
-// whether a reflection's path goes on off what it met (see TracedPath): an opaque smooth metal (its material's factors,
-// metallic at least a half and roughness up to kTracedMirrorRoughnessMost) met from its front; reflected about the
-// triangle's normal, its throughput by the metal's specular (its color by the vertex colors, Fresnel's to white toward
-// grazing)
+// whether a reflection's path goes on off what it met (see TracedPath): an opaque metal up to a glossy roughness (its
+// material's factors, metallic at least a half and roughness up to kTracedMirrorRoughnessMost) met from its front; along a
+// direction of its lobe about the triangle's normal (TracedLobeReflection, as a glossy reflection's ray is drawn: the
+// mirror's for a smooth one), its throughput by the metal's specular (its color by the vertex colors, Fresnel's to white
+// toward grazing), the lobe's average of what it meets as the split sum takes it. where it went on is kept
+// (gTracedBounce) for the Reflection Trace pass's light sample there, the metal's highlights; elsewhere only what the
+// path meets of the emitters gives them. reflected as a mirror, a rough metal's highlights were left out: the glTF
+// research set's glass-of-water, whose floor mirrors its backdrop, both metals of a roughness of 0.32 an emissive quad
+// lights by their highlights alone, showed the floor near black where the reference's is a light grey
 bool TracedMirror(inout GlassPath path, BvhHit hit)
 {
 	if (!BvhHitSomething(hit) || hit.capped || (!hit.frontFace && (hit.flags & BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u))
@@ -842,11 +858,24 @@ bool TracedMirror(inout GlassPath path, BvhHit hit)
 					gVertexBuffer[gIndexBuffer[hit.firstIndex + 2u]].color.rgb * weights.y) *
 				   material.color.rgb;
 	float3 position = path.origin + path.direction * hit.t;
-	float nDotV = max(dot(hit.normal, -path.direction), 1e-4);
+	float3 view = -path.direction;
+	float3 normal = dot(hit.normal, view) >= 0.0 ? hit.normal : -hit.normal;
+	float nDotV = max(dot(normal, view), 1e-4);
 	float3 specular = EnvironmentBrdfApprox(lerp(float3(0.04), color, material.metallic), 1.0, material.roughness, nDotV);
+	float alpha = max(material.roughness * material.roughness, 1e-3);
+	// (numbers of their own: the pixel's glossy ray's are TracedRandom's of the frame, which would tie the two directions)
+	EmitterRandom random = EmitterRandomAt(gFragmentPixel ^ uint2(0x3c6eu, 0xa54fu), TracedFrame());
+	float2 u = float2(random.Next(), random.Next());
 	path.throughput *= specular;
-	path.direction = reflect(path.direction, hit.normal);
-	path.origin = position + hit.normal * max(1e-4 * hit.t, 1e-4);
+	path.direction = TracedLobeReflection(normal, view, alpha, u);
+	path.origin = position + normal * max(1e-4 * hit.t, 1e-4);
+	gTracedBounce = true;
+	gTracedBouncePoint = position;
+	gTracedBounceNormal = normal;
+	gTracedBounceView = view;
+	gTracedBounceAlpha = alpha;
+	gTracedBounceDirection = path.direction;
+	gTracedBounceThroughput = path.throughput;
 	return true;
 }
 
@@ -878,6 +907,7 @@ float3 TracedPath(
 	BvhHit hit = BvhNothing(kTracedFar);
 	gTracedHitEmission = 0.0;
 	gTracedHitEmitter = false;
+	gTracedBounce = false;
 	uint mirrorsLeft = kTracedReflectionMirrorCount;
 	[loop]
 	for (uint queryIt = 0; queryIt < queryCount && going; queryIt++)
@@ -896,7 +926,10 @@ float3 TracedPath(
 		{
 			mirrorsLeft--;
 			moving = moving || hit.moves;
-			traveled += hit.t;
+			// (the cone widens by the metal's lobe from there, as the glossy ray's does by the pixel's)
+			cone.width += cone.spread * (traveled + hit.t);
+			cone.spread += gTracedBounceAlpha;
+			traveled = 0.0;
 			reached = false;
 			going = true;
 			continue;
@@ -1077,16 +1110,23 @@ float3 TracedVisibleNormal(float3 view, float alpha, float2 u)
 float3 TracedGlossyDirection(float3 geometryNormal, float3 normal, float3 view, float roughness, uint2 pixel)
 {
 	float alpha = max(roughness * roughness, 1e-3);
+	// as traced, for what is predicted along it (see Shade): along the direction below the geometry, the prediction saw
+	// the ground where the ray skimming it saw the sky, and the edges of Bistro's lamp posts and scooter came out bright
+	return TracedAboveGeometry(TracedLobeReflection(normal, view, alpha, TracedRandom(pixel)), geometryNormal);
+}
+
+// view reflected about a normal of the GGX lobe of alpha about normal, by the normals visible from view
+// (TracedVisibleNormal, u a point of the unit square); the mirror direction where that falls below the surface. the
+// glossy reflections' rays (TracedGlossyDirection) and a reflection's path off a metal (TracedMirror), whose density
+// toward a direction is TracedGlossyDensity's
+float3 TracedLobeReflection(float3 normal, float3 view, float alpha, float2 u)
+{
 	float3 tangent = normalize(abs(normal.z) < 0.999 ? cross(float3(0.0, 0.0, 1.0), normal) : cross(float3(1.0, 0.0, 0.0), normal));
 	float3 bitangent = cross(normal, tangent);
 	float3 local = normalize(float3(dot(view, tangent), dot(view, bitangent), max(dot(view, normal), 1e-4)));
-	float3 h = TracedVisibleNormal(local, alpha, TracedRandom(pixel));
+	float3 h = TracedVisibleNormal(local, alpha, u);
 	float3 direction = reflect(-view, h.x * tangent + h.y * bitangent + h.z * normal);
-	if (dot(direction, normal) <= 0.0)
-		direction = reflect(-view, normal);
-	// as traced, for what is predicted along it (see Shade): along the direction below the geometry, the prediction saw
-	// the ground where the ray skimming it saw the sky, and the edges of Bistro's lamp posts and scooter came out bright
-	return TracedAboveGeometry(direction, geometryNormal);
+	return dot(direction, normal) > 0.0 ? direction : reflect(-view, normal);
 }
 
 // the density, per solid angle, of a glossy ray's direction (TracedGlossyDirection: view reflected about a normal of the
@@ -1319,7 +1359,9 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 				// the emitters' highlights, where emissive surfaces are lights: what the ray met of them by the balance
 				// heuristic's share (the lobe's density toward it against the light samples', EmitterDensity), and a light
 				// sample (TracedGlossyEmitters) the rest; neither capped below, a small bright light's highlight being
-				// theirs (the cap had the smooth plate's image of veach-mis's smallest sphere dark in its center)
+				// theirs (the cap had the smooth plate's image of veach-mis's smallest sphere dark in its center). the
+				// lobe the path's last direction was drawn from: the pixel's, or that of the metal it went on off
+				// (gTracedBounce, TracedMirror), whose highlights are a light sample there by the path's throughput
 				float3 highlights = 0.0;
 				if (EmittersLight())
 				{
@@ -1327,17 +1369,33 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 					float3 glossyNormal = GiFromOctahedral(ray.zw);
 					float3 toEye = normalize(view.eyePosition.xyz - surface.position);
 					float alpha = max(roughness * roughness, 1e-3);
+					bool bounced = gTracedBounce;
 					if (any(emitted > 0.0))
 					{
-						float lobe = TracedGlossyDensity(glossyNormal, toEye, alpha, direction);
-						float light = EmitterDensity(surface.position, glossyNormal, gTracedHitPoint);
+						float lobe = bounced ? TracedGlossyDensity(gTracedBounceNormal, gTracedBounceView, gTracedBounceAlpha, gTracedBounceDirection)
+											 : TracedGlossyDensity(glossyNormal, toEye, alpha, direction);
+						float light = bounced ? EmitterDensity(gTracedBouncePoint, gTracedBounceNormal, gTracedHitPoint)
+											  : EmitterDensity(surface.position, glossyNormal, gTracedHitPoint);
 						highlights = lobe + light > 0.0 ? emitted * (lobe / (lobe + light)) : emitted;
 					}
 					TracedCone cone = TracedPixelCone(surface.position);
-					float push = max(1.5 * cone.width, 1e-4 * distance(view.eyePosition.xyz, surface.position));
-					highlights += TracedGlossyEmitters(
-						surface.position, surface.normal, glossyNormal, toEye, alpha, push, push * push, weight.rgb / predicted,
-						kTracedGlossyEmitterTracedLeast / max(view.exposure, 1e-6), uint2(pixel));
+					float near = distance(view.eyePosition.xyz, surface.position);
+					float toBounce = bounced ? distance(surface.position, gTracedBouncePoint) : 0.0;
+					// (one call, in a loop the compiler doesn't unroll: the pixel's light sample, then the metal's)
+					[loop]
+					for (uint sampleIt = 0; sampleIt < (bounced ? 2u : 1u); sampleIt++)
+					{
+						bool atBounce = sampleIt == 1u;
+						float3 through = atBounce ? gTracedBounceThroughput : float3(1.0);
+						// (off the surface by its cone's width there, the glossy ray's widened by the pixel's lobe)
+						float push = atBounce ? max(1.5 * (cone.width + (cone.spread + alpha) * toBounce), 1e-4 * (near + toBounce))
+											  : max(1.5 * cone.width, 1e-4 * near);
+						highlights += through * TracedGlossyEmitters(
+											atBounce ? gTracedBouncePoint : surface.position, atBounce ? gTracedBounceNormal : surface.normal,
+											atBounce ? gTracedBounceNormal : glossyNormal, atBounce ? gTracedBounceView : toEye,
+											atBounce ? gTracedBounceAlpha : alpha, push, push * push, through * weight.rgb / predicted,
+											kTracedGlossyEmitterTracedLeast / max(view.exposure, 1e-6), atBounce ? uint2(pixel) ^ uint2(0x9e37u, 0x79b9u) : uint2(pixel));
+					}
 				}
 				float luminance = dot(weight.rgb * radiance / predicted, float3(0.2126, 0.7152, 0.0722));
 				float most = kReflectionMostWhite / max(view.exposure, 1e-6);
