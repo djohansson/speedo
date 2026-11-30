@@ -109,6 +109,11 @@ extern "C"
 // Transmission pass writes (ComputeTransmissionCopy) before the mips are made
 #define SHADER_TYPES_TRANSMISSION_TEXTURE 13u
 #define SHADER_TYPES_TRANSMISSION_RW_TEXTURE 60u
+// and the gTextures and gRWTextures slots of its pixels' surfaces, which the Transmission pass writes beside it: each
+// pixel's distance from the eye and its normal (EmitterPackNormal), -1 where nothing opaque is drawn, by which a
+// refraction's hit takes the light the main pass gave the point (see TracedScreenSeen)
+#define SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE 98u
+#define SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE 85u
 // the gTextures slots of the rough glass's light: what the transmissive phase's fragments took of their traced
 // refraction's rays this frame (the phase's second color attachment: the light, the mean of as many frames as its
 // alpha says, 0 where no fragment keeps any, see GlassLight), and that of the last frame, which they average theirs

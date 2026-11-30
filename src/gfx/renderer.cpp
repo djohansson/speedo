@@ -470,6 +470,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		 .aspect = ImageAspect::kDepth | ImageAspect::kStencil});
 	// the opaque scene with mips, which transmissive materials refract (SHADER_TYPES_TRANSMISSION_TEXTURE)
 	myTransmission = myGraph.CreateImage({.name = "Transmission", .format = Format::kR16G16B16A16Sfloat, .mipChain = true});
+	// and its pixels' surfaces (SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE)
+	myTransmissionSurface = myGraph.CreateImage({.name = "Transmission Surface", .format = Format::kR32G32Sfloat});
 	// the rough glass's light, which the transmissive phase's fragments write beside the color, and the last frame's,
 	// which they average theirs with while nothing changes (see GlassLight)
 	myGlassLight = myGraph.CreateImage({.name = "Glass Light", .format = Format::kR16G16B16A16Sfloat});
@@ -1267,6 +1269,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				if (phase == MainPassPhase::kTransmissive)
 				{
 					builder.Use(myTransmission, ResourceUse::Sampled(PipelineStage::kFragmentShader));
+					builder.Use(myTransmissionSurface, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 					builder.Use(myGlassHistory, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 				}
 				builder.Use(myScatterLight, ResourceUse::Sampled(PipelineStage::kFragmentShader));
@@ -2238,8 +2241,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			builder.Use(myColor, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myTransmission, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
-			// the air between the eye and the opaque scene, at its depth
+			// the air between the eye and the opaque scene, at its depth; and the pixels' surfaces (myTransmissionSurface)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myTransmissionSurface, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			for (auto volume : myAerialPerspective)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -3476,6 +3481,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearRows, SHADER_TYPES_GI_NEAR_ROWS_TEXTURE},
 			 std::pair{myGiNear, SHADER_TYPES_GI_NEAR_TEXTURE},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_TEXTURE},
+			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_TEXTURE},
 			 std::pair{myEmitterRows, SHADER_TYPES_EMITTER_ROWS_TEXTURE},
 			 std::pair{myEmitterFiltered, SHADER_TYPES_EMITTER_FILTERED_TEXTURE},
@@ -3541,6 +3547,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearRows, SHADER_TYPES_GI_NEAR_ROWS_RW_TEXTURE},
 			 std::pair{myGiNear, SHADER_TYPES_GI_NEAR_RW_TEXTURE},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_RW_TEXTURE},
+			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_RW_TEXTURE},
 			 std::pair{myEmitterRows, SHADER_TYPES_EMITTER_ROWS_RW_TEXTURE},
 			 std::pair{myEmitterFiltered, SHADER_TYPES_EMITTER_FILTERED_RW_TEXTURE},

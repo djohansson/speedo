@@ -48,6 +48,19 @@ void ComputeTransmissionCopy(uint3 dispatchThreadId : SV_DispatchThreadID)
 	}
 	float exposure = inView ? view.exposure : gPushConstants.exposure;
 	gRWTextures[SHADER_TYPES_TRANSMISSION_RW_TEXTURE][pixel] = float4(TransmissionCompress(color.rgb, exposure), color.a);
+	// and the pixel's surface, for a refraction's hit to know the point is the one the pixel shows (TracedScreenSeen): only
+	// where refractions are traced, nothing else reading it (the write takes the pass 0.11 ms a frame to 0.27 at 1440p)
+	if (TracedRefractionsOn())
+	{
+		float depth = inView ? gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r : 0.0;
+		float4 surface = float4(-1.0, 0.0, 0.0, 0.0);
+		if (color.a > 0.0 && depth > 0.0)
+		{
+			float3 normal = normalize(gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(pixel, 0)).xyz * 2.0 - 1.0);
+			surface.xy = float2(distance(view.eyePosition.xyz, ShadowPosition(view, float2(pixel), depth)), EmitterPackNormal(normal));
+		}
+		gRWTextures[SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE][pixel] = surface;
+	}
 }
 
 // the ray refracted into a surface (along normal, by ior) from view: along the view where it reflects all of it

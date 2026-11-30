@@ -425,6 +425,7 @@ private:
 	FrameGraph::ImageId myGiSides;
 	FrameGraph::ImageId myTransmission;
 	std::unique_ptr<ImageView> myTransmissionLevelView; // a storage view of its level 0, which the Transmission pass writes
+	FrameGraph::ImageId myTransmissionSurface; // its pixels' surfaces (see SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE)
 	FrameGraph::ImageId myScatter;
 	FrameGraph::ImageId myScatterDepth;
 	FrameGraph::ImageId myScatterAlbedo;

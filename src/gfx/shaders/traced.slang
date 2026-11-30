@@ -691,6 +691,56 @@ float3 TracedEmitterSeen(float3 position, float3 normal, out bool hidden)
 	return light.a >= 0.0 ? light.rgb + EmitterCausticsAt(texel) : -1.0;
 }
 
+// the light a refraction's hit (at position; normal: its triangle's, toward the ray) has where the view shows it (see
+// TracedPath): the opaque scene's at the pixel the hit is in, which the Transmission pass copied before the transmissive
+// phase drew (SHADER_TYPES_TRANSMISSION_TEXTURE: decompressed, and the air between the eye and it, which the copy has,
+// taken back out, as TransmittedLight takes it), where that pixel's surface is the hit's (the Transmission pass's
+// surfaces: its distance from the eye within a hundredth, its normal within 25 degrees); false where the hit is off the
+// screen or something else is there. the light toward the eye, not along the ray (direction): only where the two are
+// within the hit's specular lobe (its GGX alpha, the material's roughness factor's, which a texture can only lower: none
+// where one does) or, for a dielectric, whose light is mostly its diffuse, within 30 degrees, and for a metal within 2.
+// through a flat pane the ray leaves along the eye's own line; curved glass bends it, and a mirror shows the ray other
+// things than the eye: the glTF research set's glass-of-water (rough metals behind a glass of water) 1.339 stops from its
+// reference, blurred, by the eye's light alone, 1.262 by the lobe. shaded itself, a hit took the
+// indirect lighting's voxels' light, which changes from one voxel to the next where the view sees a space a few of them
+// across: the pontiac-gto's seats seen through its windows (the glTF research set) were blocks of a voxel's size, where
+// the main pass's pixels have the near field's rays of their own
+bool TracedScreenSeen(float3 position, float3 normal, float3 direction, uint materialIndex, out float3 radiance)
+{
+	radiance = 0.0;
+	ViewData view = gViewData[gPushConstants.frameIndex][gShadingViewId];
+	MaterialData material = gMaterialData[materialIndex];
+	bool metal = (material.flags & MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u || material.metallic >= 0.5;
+	bool textured = (material.flags & (MATERIAL_FLAG_SPECULAR_GLOSSINESS | MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE)) != 0u;
+	float alpha = textured ? 0.0 : material.roughness * material.roughness;
+	float allowed = max(alpha, metal ? 0.035 : 0.52);
+	if (dot(direction, normalize(position - view.eyePosition.xyz)) < cos(allowed))
+		return false;
+	float4 clip = mul(view.viewProjection, float4(position, 1.0));
+	if (clip.w <= 0.0)
+		return false;
+	float2 local = clip.xy / clip.w * 0.5 + 0.5;
+	float2 at = local * view.viewport.zw + view.viewport.xy;
+	if (any(at < view.viewport.xy) || any(at >= view.viewport.xy + view.viewport.zw))
+		return false;
+	int3 texel = int3(int2(at), 0);
+	float2 seen = gTextures[SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE].Load(texel).xy;
+	float expected = distance(view.eyePosition.xyz, position);
+	if (seen.x < 0.0 || abs(seen.x - expected) > 0.01 * expected || dot(EmitterUnpackNormal(seen.y), normal) < 0.9)
+		return false;
+	float4 copied = gTextures[SHADER_TYPES_TRANSMISSION_TEXTURE].Load(texel);
+	radiance = TransmissionDecompress(copied.rgb, view.exposure);
+	AerialPerspectiveData aerial = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	if (aerial.enabled != 0u)
+	{
+		float3 airLight;
+		float3 airTransmittance;
+		AerialPerspectiveAt(aerial, local, gShadingViewId, expected, airLight, airTransmittance);
+		radiance = max(radiance - copied.a * airLight, 0.0) / max(airTransmittance, 1e-6);
+	}
+	return true;
+}
+
 // the emitters' light at a traced hit the screen hides (TracedEmitterSeen's hidden) while their caustics are traced: the
 // caustics' from the cells of the world the photons land in (EmitterCausticCellLight; geometryNormal: the hit's, toward
 // the ray), and a light sample of the rest, its shadow ray stopping at solid glass as the screen's diffuse's do
@@ -1056,7 +1106,16 @@ float3 TracedPath(
 			}
 		}
 	}
-	if (reached)
+	// (a refraction's hit the view shows: the light the main pass gave it, TracedScreenSeen, and no shading of its own; not
+	// once the path went on off a metal, whose lobe's light sample the hit's emission would then be counted beside)
+	float3 seen;
+	if (reached && !reflection && lobeCount == 1u && BvhHitSomething(hit) && !hit.capped && TracedScreenSeen(path.origin + path.direction * hit.t, hit.normal, path.direction, hit.flags >> BVH_TRIANGLE_MATERIAL_SHIFT, seen))
+	{
+		valid = true;
+		moving = moving || hit.moves;
+		light += path.throughput * seen;
+	}
+	else if (reached)
 	{
 		cone.width += cone.spread * traveled;
 		float shadedT;
