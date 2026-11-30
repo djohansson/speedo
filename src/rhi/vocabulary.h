@@ -508,8 +508,9 @@ struct DeviceLimits
 	// where the compute queue is a queue apart and the device was made for it (RHIInitializationData::asyncCompute; see
 	// docs/backends-plan.md, "Async compute"): Metal's resources are shared by its queues, with no layouts; D3D12's
 	// compute queue takes no render target or depth layout (the graphics queue moves an image out of those for it, see
-	// gfx's FrameGraph::Execute), and its general layout is a queue's own (see generalLayoutShared). not yet on Vulkan
-	// (its resources are exclusive to a queue family)
+	// gfx's FrameGraph::Execute), and its general layout is a queue's own (see generalLayoutShared); Vulkan's resources
+	// are shared by its families at once where its compute family is apart (see Device::GetSharedQueueFamilies; elsewhere
+	// its compute queue is the graphics queue)
 	bool asyncCompute = false;
 	// images have layouts, which a transition changes in memory (Vulkan, D3D12): to another queue, it is a write. Metal's
 	// have none (an image's layout is rhi's bookkeeping, its transition a barrier in its own queue's work)

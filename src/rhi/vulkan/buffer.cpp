@@ -41,14 +41,20 @@ Buffer<kVk>::Buffer(CreateDescType&& desc, const MemoryBlock<kVk>& memory, uint6
 		std::forward<CreateDescType>(desc),
 		ValueType{
 			CreateAliasingBuffer(
-				memory.GetAllocator(), memory.GetAllocation(), offset, desc.size, vk::ToVk(desc.usageFlags), GetDebugName(desc).c_str()),
+				memory.GetAllocator(),
+				memory.GetAllocation(),
+				offset,
+				desc.size,
+				vk::ToVk(desc.usageFlags),
+				GetDebugName(desc).c_str(),
+				GetDevice(desc.device).GetSharedQueueFamilies()),
 			VK_NULL_HANDLE})
 {}
 
 template <>
 MemoryRequirements Buffer<kVk>::GetMemoryRequirements(const Device<kVk>& device, const CreateDescType& desc)
 {
-	auto requirements = ::GetBufferMemoryRequirements(device.GetAllocator(), desc.size, vk::ToVk(desc.usageFlags));
+	auto requirements = ::GetBufferMemoryRequirements(device.GetAllocator(), desc.size, vk::ToVk(desc.usageFlags), device.GetSharedQueueFamilies());
 	return {.size = requirements.size, .alignment = requirements.alignment, .memoryTypeBits = requirements.memoryTypeBits};
 }
 
@@ -62,7 +68,8 @@ Buffer<kVk>::Buffer(
 			desc.size,
 			vk::ToVk(desc.usageFlags),
 			vk::ToVk(desc.memoryFlags),
-			nullptr))
+			nullptr,
+			GetDevice(desc.device).GetSharedQueueFamilies()))
 {}
 
 template <>
@@ -80,7 +87,8 @@ Buffer<kVk>::Buffer(
 			desc.size,
 			vk::ToVk(desc.usageFlags),
 			vk::ToVk(desc.memoryFlags),
-			nullptr))
+			nullptr,
+			GetDevice(desc.device).GetSharedQueueFamilies()))
 {
 	timelineCallbackOut = core::CreateTask(
 		[allocator = GetDevice().GetAllocator(), buffer = std::get<0>(initialData), memory = std::get<1>(initialData)]{
@@ -120,7 +128,8 @@ Buffer<kVk>::Buffer(
 			desc.size,
 			vk::ToVk(desc.usageFlags),
 			vk::ToVk(desc.memoryFlags),
-			nullptr))
+			nullptr,
+			GetDevice(desc.device).GetSharedQueueFamilies()))
 {
 	timelineCallbackOut = core::CreateTask([staging = std::make_shared<Buffer>(std::move(staging))] {});
 }

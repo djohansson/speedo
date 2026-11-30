@@ -33,7 +33,8 @@ VkImageCreateInfo CreateInfo(const ImageCreateDesc<kVk>& desc)
 		vk::ToVk(desc.format),
 		vk::ToVk(desc.tiling),
 		vk::ToVk(desc.usageFlags),
-		vk::ToVk(desc.layout));
+		vk::ToVk(desc.layout),
+		GetRHI<kVk>()->GetDevice(desc.device).GetSharedQueueFamilies());
 }
 
 // an image of desc whose levels are copied from buffer (byteCount bytes), where desc's levelOffsets have them (else

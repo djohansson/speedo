@@ -115,12 +115,24 @@ FindSupportedFormat(
 void CopyBuffer(
 	VkCommandBuffer commandBuffer, VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size);
 
+// a buffer's or image's sharing (VkBufferCreateInfo's, VkImageCreateInfo's): concurrent by sharedFamilies where there are
+// any (rhi::Device::GetSharedQueueFamilies, which outlive the info), else exclusive to one family at a time
+template <typename CreateInfo>
+void SetSharing(CreateInfo& info, std::span<const uint32_t> sharedFamilies)
+{
+	info.sharingMode = sharedFamilies.empty() ? VK_SHARING_MODE_EXCLUSIVE : VK_SHARING_MODE_CONCURRENT;
+	info.queueFamilyIndexCount = static_cast<uint32_t>(sharedFamilies.size());
+	info.pQueueFamilyIndices = sharedFamilies.empty() ? nullptr : sharedFamilies.data();
+}
+
+// (sharedFamilies: see SetSharing)
 [[nodiscard]] std::tuple<VkBuffer, VmaAllocation> CreateBuffer(
 	VmaAllocator allocator,
 	VkDeviceSize size,
 	VkBufferUsageFlags usage,
 	VkMemoryPropertyFlags flags,
-	const char* debugName);
+	const char* debugName,
+	std::span<const uint32_t> sharedFamilies);
 
 [[nodiscard]] std::tuple<VkBuffer, VmaAllocation> CreateBuffer(
 	VkCommandBuffer commandBuffer,
@@ -129,17 +141,31 @@ void CopyBuffer(
 	VkDeviceSize bufferSize,
 	VkBufferUsageFlags usage,
 	VkMemoryPropertyFlags memoryFlags,
-	const char* debugName);
+	const char* debugName,
+	std::span<const uint32_t> sharedFamilies);
 
 // an image of one array layer and sample: a volume (VK_IMAGE_TYPE_3D) if extent.depth is more than 1, else 2D
 [[nodiscard]] VkImageCreateInfo ImageCreateInfo(
-	VkExtent3D extent, uint32_t mipLevels, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkImageLayout initialLayout);
+	VkExtent3D extent,
+	uint32_t mipLevels,
+	VkFormat format,
+	VkImageTiling tiling,
+	VkImageUsageFlags usage,
+	VkImageLayout initialLayout,
+	std::span<const uint32_t> sharedFamilies);
 
 // a buffer or image placed at offset in allocation (which they don't own: Destroy* them with a null allocation), and
 // what such an image or buffer needs of the memory, from a temporary one
 [[nodiscard]] VkBuffer CreateAliasingBuffer(
-	VmaAllocator allocator, VmaAllocation allocation, VkDeviceSize offset, VkDeviceSize size, VkBufferUsageFlags usage, const char* debugName);
-[[nodiscard]] VkMemoryRequirements GetBufferMemoryRequirements(VmaAllocator allocator, VkDeviceSize size, VkBufferUsageFlags usage);
+	VmaAllocator allocator,
+	VmaAllocation allocation,
+	VkDeviceSize offset,
+	VkDeviceSize size,
+	VkBufferUsageFlags usage,
+	const char* debugName,
+	std::span<const uint32_t> sharedFamilies);
+[[nodiscard]] VkMemoryRequirements
+GetBufferMemoryRequirements(VmaAllocator allocator, VkDeviceSize size, VkBufferUsageFlags usage, std::span<const uint32_t> sharedFamilies);
 [[nodiscard]] VkImage CreateAliasingImage(
 	VmaAllocator allocator, VmaAllocation allocation, VkDeviceSize offset, const VkImageCreateInfo& info, const char* debugName);
 [[nodiscard]] VkMemoryRequirements GetImageMemoryRequirements(VmaAllocator allocator, const VkImageCreateInfo& info);
@@ -157,6 +183,17 @@ void DestroyRenderPass(VkDevice device, const VkAllocationCallbacks* hostAllocat
 	size_t srcDataSize,
 	const char* debugName);
 
+// the command buffers of a family without graphics (a dedicated compute family's): a barrier there takes no graphics
+// stages, nor their accesses (ComputeOnlyStages). noted as their pool allocates them, forgotten as it frees them
+void NoteComputeOnly(std::span<const VkCommandBuffer> handles);
+void ForgetComputeOnly(std::span<const VkCommandBuffer> handles);
+[[nodiscard]] bool IsComputeOnly(VkCommandBuffer handle);
+// a barrier's side as such a command buffer takes it: the graphics stages and their accesses left out (the graphics
+// queue's work, which the semaphores between the queues order); a shader stage left out is the compute shader's, which
+// such a queue's shaders are
+void ComputeOnlyStages(VkPipelineStageFlags2& stages, VkAccessFlags2& access);
+
+// (on a compute family's command buffer, its stages and accesses as ComputeOnlyStages makes them)
 void TransitionImageLayout(
 	VkCommandBuffer commandBuffer,
 	VkImage image,

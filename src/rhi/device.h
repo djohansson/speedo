@@ -66,7 +66,10 @@ public:
 	[[nodiscard]] Format FindSupportedFormat(std::span<const Format> candidates, ImageTiling tiling, FormatFeature features) const;
 
 	[[nodiscard]] const auto& GetQueueFamilies() const noexcept { return myQueueFamilyDescs; }
-	
+	// the queue families every resource is shared by at once (Vulkan's concurrent sharing), where the device runs its
+	// compute queue in a family apart (async compute, see InternalCreateQueues); empty where a resource is one family's at
+	// a time (ownership transfers move it) or the backend has no families' ownership
+	[[nodiscard]] std::span<const uint32_t> GetSharedQueueFamilies() const noexcept { return mySharedQueueFamilies; }
 
 	[[nodiscard]] auto& GetQueues() noexcept { return myQueues; }
 	[[nodiscard]] const auto& GetQueues() const noexcept { return myQueues; }
@@ -95,6 +98,7 @@ private:
 	DeviceHandle<G> myDevice{};
 	AllocatorHandle<G> myAllocator{};//NOLINT(google-readability-casting)
 	std::vector<QueueFamilyDesc<G>> myQueueFamilyDescs;
+	std::vector<uint32_t> mySharedQueueFamilies; // see GetSharedQueueFamilies
 	// shared_ptr so that aliased queue types share the same ConcurrentAccess (and thus the same mutex), not just the data
 	core::UnorderedMap<QueueType, std::shared_ptr<QueueTimelineContext<G>>> myQueues;
 	Pipeline<G> myPipeline;

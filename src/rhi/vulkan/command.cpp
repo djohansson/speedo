@@ -25,6 +25,13 @@ constexpr size_t kSecondary = 1;
 // command buffers are allocated this many at a time, when a pool has none free of the kind asked for
 constexpr uint32_t kAllocationBatch = 8;
 
+// whether a pool's family computes without graphics (a dedicated compute family: see IsComputeOnly)
+static bool ComputeOnly(const Device<kVk>& device, uint32_t queueFamilyIndex)
+{
+	auto flags = static_cast<uint32_t>(device.GetQueueFamilies().at(queueFamilyIndex).flags);
+	return (flags & VK_QUEUE_GRAPHICS_BIT) == 0 && (flags & VK_QUEUE_COMPUTE_BIT) != 0;
+}
+
 } // namespace commandpool
 
 // defined before CommandBuffer's members, which use it (see CommandBuffer::Release)
@@ -115,6 +122,7 @@ CommandPool<kVk>::~CommandPool()
 
 	ENSUREF(myOutstanding == 0, "{} command buffers outlive their pool", myOutstanding);
 
+	const bool computeOnly = commandpool::ComputeOnly(GetDevice(), GetDesc().queueFamilyIndex);
 	for (auto* lists : {&myFree, &myUsed})
 		for (auto& handles : *lists)
 		{
@@ -122,6 +130,8 @@ CommandPool<kVk>::~CommandPool()
 				continue;
 			for (auto* handle : handles)
 				Untrack(VK_OBJECT_TYPE_COMMAND_BUFFER, handle);
+			if (computeOnly)
+				ForgetComputeOnly(handles);
 			vkFreeCommandBuffers(GetDevice(), myPool, static_cast<uint32_t>(handles.size()), handles.data());
 		}
 
@@ -186,6 +196,9 @@ CommandBufferHandle<kVk> CommandPool<kVk>::InternalTake(bool secondary)
 				VK_OBJECT_TYPE_COMMAND_BUFFER,
 				handles[handleIt],
 				std::format("{} {} {}", GetDebugName(GetDesc()), secondary ? "Secondary" : "Primary", allocated + handleIt));
+		// a compute family's (no graphics): its barriers' stages are the family's (see IsComputeOnly)
+		if (commandpool::ComputeOnly(GetDevice(), GetDesc().queueFamilyIndex))
+			NoteComputeOnly(handles);
 		free.insert(free.end(), handles.begin(), handles.end());
 	}
 

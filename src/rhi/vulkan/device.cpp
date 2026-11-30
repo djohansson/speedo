@@ -5,9 +5,11 @@
 #include <rhi/vulkan/crashreport.h>
 #include <rhi/vulkan/utils.h>
 
+#include <array>
 #include <cstdlib>
 #include <list>
 #include <print>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -29,6 +31,32 @@ template <typename T>
 			return features;
 	return nullptr;
 }
+
+namespace device
+{
+
+// the families InternalCreateQueues gives the graphics, compute and transfer queues (UINT32_MAX where a kind has no
+// dedicated one, and its queues alias another's): of the families with queues, the last with graphics, the last with
+// compute and not graphics, and the last with transfer alone
+[[nodiscard]] static std::array<uint32_t, 3> DedicatedFamilies(std::span<const QueueFamilyDesc<kVk>> families)
+{
+	std::array<uint32_t, 3> dedicated{UINT32_MAX, UINT32_MAX, UINT32_MAX};
+	for (uint32_t familyIt = 0; familyIt < families.size(); familyIt++)
+	{
+		const auto& family = families[familyIt];
+		if (family.queueCount == 0)
+			continue;
+		if ((family.flags & VK_QUEUE_GRAPHICS_BIT) != 0)
+			dedicated[0] = familyIt;
+		else if ((family.flags & VK_QUEUE_COMPUTE_BIT) != 0)
+			dedicated[1] = familyIt;
+		else if ((family.flags & VK_QUEUE_TRANSFER_BIT) != 0)
+			dedicated[2] = familyIt;
+	}
+	return dedicated;
+}
+
+} // namespace device
 
 template <>
 DeviceLimits Device<kVk>::GetLimits() const
@@ -52,7 +80,11 @@ DeviceLimits Device<kVk>::GetLimits() const
 		.specializationConstants = true,
 		.rayQuery = WantsRayQueries(GetPhysicalDevice()) && info.deviceFeatures12Ex.bufferDeviceAddress == VK_TRUE && rayQuery != nullptr &&
 					rayQuery->rayQuery == VK_TRUE && accelerationStructure != nullptr && accelerationStructure->accelerationStructure == VK_TRUE,
-		.accelerationStructureScratchAlignment = info.accelerationStructureProperties.minAccelerationStructureScratchOffsetAlignment};
+		.accelerationStructureScratchAlignment = info.accelerationStructureProperties.minAccelerationStructureScratchOffsetAlignment,
+		// where asked for (DeviceCreateDesc::asyncCompute) and the compute queue is a family apart (KosmicKrisp has one queue:
+		// its compute queue is the graphics queue's): its resources shared by the families (see the constructor), its
+		// barriers' stages the family's (vk::IsComputeOnly)
+		.asyncCompute = GetDesc().asyncCompute};
 }
 
 template <>
@@ -137,6 +169,7 @@ void Device<kVk>::InternalCreateQueues()
 
 	bool hasDedicatedCompute = false;
 	bool hasDedicatedTransfer = false;
+	std::array<uint32_t, 3> families{}; // the graphics, compute and transfer queues'
 	{
 		auto graphics = queues[kQueueTypeGraphics]->Write();
 		auto compute = queues[kQueueTypeCompute]->Write();
@@ -209,7 +242,13 @@ void Device<kVk>::InternalCreateQueues()
 
 		hasDedicatedCompute = !compute->queues.Empty();
 		hasDedicatedTransfer = !transfer->queues.Empty();
+		families = {
+			graphics->queueFamilyIndex,
+			hasDedicatedCompute ? compute->queueFamilyIndex : UINT32_MAX,
+			hasDedicatedTransfer ? transfer->queueFamilyIndex : UINT32_MAX};
 	}
+	// (the families the resources are shared by were chosen alike, before there were queues: see the constructor)
+	ENSURE(families == device::DedicatedFamilies(GetQueueFamilies()));
 
 	// alias queue types without a dedicated queue to another type. the whole ConcurrentAccess is shared (not just its
 	// data), so that locking any alias locks the same mutex. done after the write scopes above have been released.
@@ -425,6 +464,20 @@ Device<kVk>::Device(CreateDescType&& desc, const Instance<kVk>& instance)
 		queueFamilyDesc.minImageTransferGranularity = vk::FromVk(queueFamilyProperty.minImageTransferGranularity);
 	}
 
+	// where the device runs async compute (asked for: DeviceCreateDesc::asyncCompute) and the compute queue is a family
+	// apart, the frame's resources are used by it and the graphics queue both (see DeviceLimits::asyncCompute), and its
+	// passes read what the frame graph doesn't track (geometry, the BVHs, instances, textures, the environment): every
+	// resource is shared concurrently by the device's families (the transfer family's too, which uploads them), as the
+	// swapchain's images are where another family presents. elsewhere each is one family's at a time, the uploads
+	// transferred to the graphics family. chosen as InternalCreateQueues chooses the queues' families, before the crash
+	// reports' breadcrumbs buffer is made (every queue writes it)
+	if (auto families = device::DedicatedFamilies(myQueueFamilyDescs); GetDesc().asyncCompute && families[1] != UINT32_MAX)
+	{
+		mySharedQueueFamilies = {families[0], families[1]};
+		if (families[2] != UINT32_MAX)
+			mySharedQueueFamilies.push_back(families[2]);
+	}
+
 	// // merge queue families if they have the same flags.
 	// // only platform qf:s with same flags has been observed on is osx using moltenvk.
 	// // unclear what the spec says about this.
@@ -504,6 +557,7 @@ void Device<kVk>::Swap(Device& other) noexcept
 	std::swap(myDevice, other.myDevice);
 	std::swap(myAllocator, other.myAllocator);
 	std::swap(myQueueFamilyDescs, other.myQueueFamilyDescs);
+	std::swap(mySharedQueueFamilies, other.mySharedQueueFamilies);
 	std::swap(myQueues, other.myQueues);
 	std::swap(myPipeline, other.myPipeline);
 }

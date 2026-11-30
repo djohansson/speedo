@@ -737,8 +737,15 @@ void Init(Device<kVk>& device)
 		VkMemoryPropertyFlags memoryFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 		if (gCapabilities.deviceCoherentMemory)
 			memoryFlags |= VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD | VK_MEMORY_PROPERTY_DEVICE_UNCACHED_BIT_AMD;
+		// (written by every queue's command buffers: shared by the device's families where they are, see
+		// Device::GetSharedQueueFamilies)
 		std::tie(gMarkerBuffer, gMarkerMemory) = CreateBuffer(
-			gAllocator, sizeof(uint32_t) * 2 * kSlotCount, VK_BUFFER_USAGE_TRANSFER_DST_BIT, memoryFlags, "Crash Breadcrumbs");
+			gAllocator,
+			sizeof(uint32_t) * 2 * kSlotCount,
+			VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			memoryFlags,
+			"Crash Breadcrumbs",
+			device.GetSharedQueueFamilies());
 		void* data = nullptr;
 		VK_CHECK(vmaMapMemory(gAllocator, gMarkerMemory, &data));
 		gMarkers = static_cast<volatile uint32_t*>(data);

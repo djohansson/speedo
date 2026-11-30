@@ -1,6 +1,7 @@
 #include <rhi/buffer.h>
 #include <rhi/command.h>
 #include <rhi/commandencoder.h>
+#include <rhi/device.h>
 #include <rhi/image.h>
 #include <rhi/vulkan/utils.h>
 #include <rhi/vulkan/convert.h>
@@ -165,12 +166,25 @@ void CommandEncoder<kVk>::CopyImageToBuffer(const Image<kVk>& image, const Buffe
 template <>
 void CommandEncoder<kVk>::Barrier(PipelineStage srcStages, Access srcAccess, PipelineStage dstStages, Access dstAccess) const
 {
+	VkPipelineStageFlags2 src = vk::ToVk(srcStages);
+	VkAccessFlags2 srcAccessMask = vk::ToVk(srcAccess);
+	VkPipelineStageFlags2 dst = vk::ToVk(dstStages);
+	VkAccessFlags2 dstAccessMask = vk::ToVk(dstAccess);
+	// (a compute family's command buffer takes no graphics stages, see ComputeOnlyStages)
+	if (IsComputeOnly(myCmd))
+	{
+		ComputeOnlyStages(src, srcAccessMask);
+		ComputeOnlyStages(dst, dstAccessMask);
+		if (src == VK_PIPELINE_STAGE_2_NONE && dst == VK_PIPELINE_STAGE_2_NONE)
+			return;
+	}
 	VkMemoryBarrier barrier{
 		.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
 		.pNext = nullptr,
-		.srcAccessMask = vk::ToVk(srcAccess),
-		.dstAccessMask = vk::ToVk(dstAccess)};
-	vkCmdPipelineBarrier(myCmd, vk::ToVk(srcStages), vk::ToVk(dstStages), 0, 1, &barrier, 0, nullptr, 0, nullptr);
+		.srcAccessMask = static_cast<VkAccessFlags>(srcAccessMask),
+		.dstAccessMask = static_cast<VkAccessFlags>(dstAccessMask)};
+	vkCmdPipelineBarrier(
+		myCmd, static_cast<VkPipelineStageFlags>(src), static_cast<VkPipelineStageFlags>(dst), 0, 1, &barrier, 0, nullptr, 0, nullptr);
 }
 
 namespace commandencoder
@@ -196,10 +210,12 @@ static OwnershipBarrier Acquire(PipelineStage dstStages, Access dstAccess)
 	return {.srcStages=VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, .srcAccess=0, .dstStages=vk::ToVk(dstStages), .dstAccess=vk::ToVk(dstAccess)};
 }
 
+// (none where the families are the same, nor for a resource the device's families share: Device::GetSharedQueueFamilies,
+// whose resources a family-to-family transfer may not name)
 static void TransferOwnership(
 	VkCommandBuffer cmd, const Buffer<kVk>& buffer, uint32_t srcFamily, uint32_t dstFamily, const OwnershipBarrier& barrier)
 {
-	if (srcFamily == dstFamily)
+	if (srcFamily == dstFamily || !buffer.GetDevice().GetSharedQueueFamilies().empty())
 		return;
 
 	VkBufferMemoryBarrier bufferBarrier{
@@ -218,7 +234,7 @@ static void TransferOwnership(
 static void TransferOwnership(
 	VkCommandBuffer cmd, const Image<kVk>& image, uint32_t srcFamily, uint32_t dstFamily, const OwnershipBarrier& barrier)
 {
-	if (srcFamily == dstFamily)
+	if (srcFamily == dstFamily || !image.GetDevice().GetSharedQueueFamilies().empty())
 		return;
 
 	const auto& desc = image.GetDesc();

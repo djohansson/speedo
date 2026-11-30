@@ -2,6 +2,10 @@
 #include "crashreport.h"
 
 #include <core/assert.h>
+#include <core/utils.h>
+
+#include <atomic>
+#include <mutex>
 
 #define VMA_IMPLEMENTATION
 #define VMA_ASSERT(expr) ASSERT(expr)
@@ -338,12 +342,13 @@ std::tuple<VkBuffer, VmaAllocation> CreateBuffer(
 	VkDeviceSize size,
 	VkBufferUsageFlags usage,
 	VkMemoryPropertyFlags flags,
-	const char* debugName)
+	const char* debugName,
+	std::span<const uint32_t> sharedFamilies)
 {
 	VkBufferCreateInfo bufferInfo{.sType=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 	bufferInfo.size = size;
 	bufferInfo.usage = usage;
-	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	SetSharing(bufferInfo, sharedFamilies);
 
 	VmaAllocationCreateInfo allocInfo{};
 	allocInfo.flags = VMA_ALLOCATION_CREATE_USER_DATA_COPY_STRING_BIT;
@@ -378,7 +383,8 @@ std::tuple<VkBuffer, VmaAllocation> CreateBuffer(
 	VkDeviceSize bufferSize,
 	VkBufferUsageFlags usage,
 	VkMemoryPropertyFlags memoryFlags,
-	const char* debugName)
+	const char* debugName,
+	std::span<const uint32_t> sharedFamilies)
 {
 	ENSURE(bufferSize > 0);
 
@@ -392,19 +398,21 @@ std::tuple<VkBuffer, VmaAllocation> CreateBuffer(
 			bufferSize,
 			usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 			memoryFlags,
-			debugName);
+			debugName,
+			sharedFamilies);
 
 		CopyBuffer(commandBuffer, stagingBuffer, outBuffer, bufferSize);
 	}
 	else
 	{
 		std::tie(outBuffer, outBufferMemory) =
-			CreateBuffer(allocator, bufferSize, usage, memoryFlags, debugName);
+			CreateBuffer(allocator, bufferSize, usage, memoryFlags, debugName, sharedFamilies);
 	}
 
 	return std::make_tuple(outBuffer, outBufferMemory);
 }
 
+// (a staging buffer is the host's to write and one queue's to copy from: exclusive)
 std::tuple<VkBuffer, VmaAllocation> CreateStagingBuffer(
 	VmaAllocator allocator, const void* srcData, size_t srcDataSize, const char* debugName)
 {
@@ -413,7 +421,8 @@ std::tuple<VkBuffer, VmaAllocation> CreateStagingBuffer(
 		srcDataSize,
 		VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
 		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-		debugName);
+		debugName,
+		{});
 
 	auto& [bufferHandle, memoryHandle] = bufferData;
 
@@ -543,6 +552,75 @@ void TransitionImageLayout(
 	TransitionImageLayout(commandBuffer, image, oldLayout, newLayout, 0, mipLevels, aspectFlags);
 }
 
+namespace utils
+{
+
+// the command buffers of families without graphics (IsComputeOnly), and how many: none on a device whose compute queue
+// is the graphics queue's (KosmicKrisp's), where a barrier looks for none
+struct ComputeOnlyCommandBuffers
+{
+	std::mutex mutex;
+	core::UnorderedSet<VkCommandBuffer> handles;
+	std::atomic<size_t> count = 0;
+};
+
+ComputeOnlyCommandBuffers& GetComputeOnlyCommandBuffers()
+{
+	static ComputeOnlyCommandBuffers commandBuffers;
+	return commandBuffers;
+}
+
+} // namespace utils
+
+void NoteComputeOnly(std::span<const VkCommandBuffer> handles)
+{
+	auto& commandBuffers = utils::GetComputeOnlyCommandBuffers();
+	std::scoped_lock lock(commandBuffers.mutex);
+	commandBuffers.handles.insert(handles.begin(), handles.end());
+	commandBuffers.count.store(commandBuffers.handles.size(), std::memory_order_release);
+}
+
+void ForgetComputeOnly(std::span<const VkCommandBuffer> handles)
+{
+	auto& commandBuffers = utils::GetComputeOnlyCommandBuffers();
+	std::scoped_lock lock(commandBuffers.mutex);
+	for (auto* handle : handles)
+		commandBuffers.handles.erase(handle);
+	commandBuffers.count.store(commandBuffers.handles.size(), std::memory_order_release);
+}
+
+bool IsComputeOnly(VkCommandBuffer handle)
+{
+	auto& commandBuffers = utils::GetComputeOnlyCommandBuffers();
+	if (commandBuffers.count.load(std::memory_order_acquire) == 0)
+		return false;
+	std::scoped_lock lock(commandBuffers.mutex);
+	return commandBuffers.handles.contains(handle);
+}
+
+void ComputeOnlyStages(VkPipelineStageFlags2& stages, VkAccessFlags2& access)
+{
+	constexpr VkPipelineStageFlags2 kGraphicsShaders =
+		VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT |
+		VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT | VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT |
+		VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_PRE_RASTERIZATION_SHADERS_BIT |
+		VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT;
+	constexpr VkPipelineStageFlags2 kGraphics =
+		kGraphicsShaders | VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT |
+		VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+		VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+	constexpr VkAccessFlags2 kGraphicsAccess =
+		VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+		VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+		VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT;
+	if ((stages & kGraphicsShaders) != 0)
+		stages |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	stages &= ~kGraphics;
+	access &= ~kGraphicsAccess;
+	if (stages == VK_PIPELINE_STAGE_2_NONE)
+		access = VK_ACCESS_2_NONE;
+}
+
 void TransitionImageLayout(
 	VkCommandBuffer commandBuffer,
 	VkImage image,
@@ -561,6 +639,14 @@ void TransitionImageLayout(
 	// semaphore wait is done: the transition must chain after that wait, which a NONE source stage does not
 	if (oldLayout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR || oldLayout == VK_IMAGE_LAYOUT_UNDEFINED)
 		imageBarrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+
+	// a compute family's command buffer takes no graphics stages (the frame graph moves an image out of an attachment's
+	// layout on the graphics queue before the compute queue uses it)
+	if (IsComputeOnly(commandBuffer))
+	{
+		ComputeOnlyStages(imageBarrier.srcStageMask, imageBarrier.srcAccessMask);
+		ComputeOnlyStages(imageBarrier.dstStageMask, imageBarrier.dstAccessMask);
+	}
 
 	imageBarrier.oldLayout = oldLayout;
 	imageBarrier.newLayout = newLayout;
@@ -605,12 +691,18 @@ std::tuple<VkImage, VmaAllocation> CreateImage(
 }
 
 VkBuffer CreateAliasingBuffer(
-	VmaAllocator allocator, VmaAllocation allocation, VkDeviceSize offset, VkDeviceSize size, VkBufferUsageFlags usage, const char* debugName)
+	VmaAllocator allocator,
+	VmaAllocation allocation,
+	VkDeviceSize offset,
+	VkDeviceSize size,
+	VkBufferUsageFlags usage,
+	const char* debugName,
+	std::span<const uint32_t> sharedFamilies)
 {
 	VkBufferCreateInfo bufferInfo{.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 	bufferInfo.size = size;
 	bufferInfo.usage = usage;
-	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	SetSharing(bufferInfo, sharedFamilies);
 
 	VkBuffer outBuffer;
 	VK_CHECK(vmaCreateAliasingBuffer2(allocator, allocation, offset, &bufferInfo, &outBuffer));
@@ -622,7 +714,7 @@ VkBuffer CreateAliasingBuffer(
 	return outBuffer;
 }
 
-VkMemoryRequirements GetBufferMemoryRequirements(VmaAllocator allocator, VkDeviceSize size, VkBufferUsageFlags usage)
+VkMemoryRequirements GetBufferMemoryRequirements(VmaAllocator allocator, VkDeviceSize size, VkBufferUsageFlags usage, std::span<const uint32_t> sharedFamilies)
 {
 	VmaAllocatorInfo allocatorInfo;
 	vmaGetAllocatorInfo(allocator, &allocatorInfo);
@@ -630,7 +722,7 @@ VkMemoryRequirements GetBufferMemoryRequirements(VmaAllocator allocator, VkDevic
 	VkBufferCreateInfo bufferInfo{.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 	bufferInfo.size = size;
 	bufferInfo.usage = usage;
-	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	SetSharing(bufferInfo, sharedFamilies);
 
 	// never tracked: it only lives for the query
 	VkBuffer buffer;
@@ -643,7 +735,13 @@ VkMemoryRequirements GetBufferMemoryRequirements(VmaAllocator allocator, VkDevic
 }
 
 VkImageCreateInfo ImageCreateInfo(
-	VkExtent3D extent, uint32_t mipLevels, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkImageLayout initialLayout)
+	VkExtent3D extent,
+	uint32_t mipLevels,
+	VkFormat format,
+	VkImageTiling tiling,
+	VkImageUsageFlags usage,
+	VkImageLayout initialLayout,
+	std::span<const uint32_t> sharedFamilies)
 {
 	VkImageCreateInfo imageInfo{.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
 	imageInfo.imageType = extent.depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
@@ -654,7 +752,7 @@ VkImageCreateInfo ImageCreateInfo(
 	imageInfo.tiling = tiling;
 	imageInfo.usage = usage;
 	imageInfo.initialLayout = initialLayout;
-	imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+	SetSharing(imageInfo, sharedFamilies);
 	imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
 	return imageInfo;
 }

@@ -279,6 +279,7 @@ void Device<kMetal>::Swap(Device& other) noexcept
 	std::swap(myDevice, other.myDevice);
 	std::swap(myAllocator, other.myAllocator);
 	std::swap(myQueueFamilyDescs, other.myQueueFamilyDescs);
+	std::swap(mySharedQueueFamilies, other.mySharedQueueFamilies);
 	std::swap(myQueues, other.myQueues);
 	std::swap(myPipeline, other.myPipeline);
 }

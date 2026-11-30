@@ -37,8 +37,9 @@ RHIRegistration<kVk>::~RHIRegistration()
 	gRHI = nullptr;
 }
 
-// the devices that can draw (and present to surface, unless it is null: headless)
-std::vector<Device<kVk>> DetectAndCreateDevices(Instance<kVk>& instance, SurfaceHandle<kVk> surface)
+
+// the devices that can draw (and present to surface, unless it is null: headless), running async compute or not
+std::vector<Device<kVk>> DetectAndCreateDevices(Instance<kVk>& instance, SurfaceHandle<kVk> surface, bool asyncCompute)
 {
 	const auto& physicalDevices = instance.GetPhysicalDevices();
 
@@ -126,6 +127,7 @@ std::vector<Device<kVk>> DetectAndCreateDevices(Instance<kVk>& instance, Surface
 				.instance = instance,
 				.name = std::format("Device {}", physicalDeviceIt),},
 			physicalDevices[physicalDeviceIt],
+			asyncCompute,
 		},
 		instance);
 
@@ -267,7 +269,7 @@ RHI<kVk>::RHI(RHIInitializationData&& initData, SurfaceHandle<kVk> surface)
 		if (initData.window != 0)
 			surface = CreateSurface(instance, &instance.GetHostAllocationCallbacks(), initData.window);
 
-		auto devices = DetectAndCreateDevices(instance, surface);
+		auto devices = DetectAndCreateDevices(instance, surface, initData.asyncCompute);
 		core::RunTiming("rhi: the devices made");
 		return devices;
 	}(myInstance),}
