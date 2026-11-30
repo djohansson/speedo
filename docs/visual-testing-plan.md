@@ -16,7 +16,7 @@ Test and experiment runs are headless: `SPEEDO_HEADLESS=1 SPEEDO_AUTOLOAD_EXIT=<
 - `SPEEDO_TIME_FRAME_SECONDS`: a fixed time step per frame instead of real time.
 - `SPEEDO_HEADLESS=1`, `SPEEDO_UI=0`, `SPEEDO_WINDOW_SIZE`: no window, no ui, a fixed size.
 
-The count starts only once every queued install is bound and the scene's pipelines are made, so cold and warm runs match. `SPEEDO_CAPTURE_COUNT` and `SPEEDO_CAPTURE_STRIDE` save several frames of the count, the same every run. Repeatable is not bitwise identical: float atomics and driver scheduling leave small differences, so every comparison has a tolerance and references are per driver.
+The count starts only once every queued install is bound and the scene's pipelines are made, so cold and warm runs match, and a frame of it that drew without a pipeline (a just installed model's draws ask for theirs as they first record) starts it over. `SPEEDO_CAPTURE_COUNT` and `SPEEDO_CAPTURE_STRIDE` save several frames of the count, the same every run. Repeatable is not bitwise identical: float atomics and driver scheduling leave small differences, so every comparison has a tolerance and references are per driver.
 
 ## imagecompare
 

@@ -410,6 +410,30 @@ void WindowedApplication::InternalRecord(gfx::FrameQueues& queues, FrameContext&
 			.uiBlurRects = myUiBlurRects,
 			.executor = &GetExecutor()});
 
+	// a repeatable capture's count (SPEEDO_REPEATABLE, see gRepeatableCaptureFrame) is of frames that drew everything: one
+	// whose passes skipped their draws for a graphics pipeline being made (see RequestDrawListPipelines), or that a load's
+	// install hadn't reached yet, starts it over from the next frame, its sequences restarted there as the ui's start of the
+	// count restarts them. the ui starts the count when the scene it reads is settled, which a frame's passes can undo after:
+	// a model's just installed draws ask for their pipelines as they first record, and the count's frames, the capture's
+	// among them, then drew without them (BlendOrder's blended draws, StainedGlassLamp's glass, MeshPrimitiveModes' lines
+	// and points missing in some of the quick tier's captures)
+	if (gRepeatableCaptureFrame && gCaptureState.load(std::memory_order_relaxed) == 0)
+		if (auto [created, count] = myScene->GetGraphicsPipelineProgress(); created < count || myScene->HasPendingInstalls())
+		{
+			gRepeatableCaptureFrame.reset();
+			GetRHI().drawCalls.enqueue(
+				[this](QueueTimelineContextData& /*graphics*/)
+				{
+					myScene->RestartSequences();
+					myViews->RestartSequences();
+					gRepeatableCaptureFrame = gDrawnFrameCount.load(std::memory_order_relaxed) + gRepeatableCaptureCountFrames - 1;
+				});
+			// (once for frames in a row)
+			auto drawn = gDrawnFrameCount.load(std::memory_order_relaxed);
+			if (static uint64_t gLastRestart = UINT64_MAX - 1; core::RunTimings() && std::exchange(gLastRestart, drawn) + 1 != drawn)
+				core::RunTiming("the capture's count started over (a frame drew without a pipeline, or before an install)");
+		}
+
 	// the captures this frame asks for (SPEEDO_CAPTURE, SPEEDO_CAPTURE_PATH), after the scene and the ui (see FrameCapture)
 	RecordFrameCaptures(
 		queues.Graphics(),
