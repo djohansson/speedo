@@ -225,7 +225,7 @@ bool PathSamples()
 	return !Skipped(SHADER_TYPES_LAYERS_PATH_SAMPLES);
 }
 
-// whether a path takes the reflection of every glass surface it goes into (TracedPath, TracedGlassReflection;
+// whether a path takes the reflection of every glass surface it goes into (TracedPath, a step of its loop each;
 // SHADER_TYPES_TRACED_GLASS_REFLECTIONS, Scene::Settings::glassReflections), where the pipeline has the code for it
 // (SHADER_TYPES_LAYERS_GLASS_REFLECTIONS)
 bool GlassReflectionsOn()
@@ -1014,44 +1014,17 @@ bool TracedMirror(inout GlassPath path, BvhHit hit, uint bounce, out TracedLobe 
 // Russian roulette (TracedGlossyEmitters'; least 0, none). highlights: theirs along the path; own: the first lobe's,
 // which the air between the eye and the surface alone dims
 //
-// one loop the compiler doesn't unroll, with what shades a hit (TracedShade: the hit's lights and their shadow rays, the
-// probes, the near field's rays) once after it: a reflection's first query and the path through the glass after it each
-// had a copy, which made the kernels tracing them megabytes of Metal source on KosmicKrisp (see ComputeReflectionTrace)
-// the reflection of a glass surface a path goes into (surface: GlassSurfaceAt's, from along direction; GlassReflectionsOn):
-// a ray along the mirror direction from its side, through the opaque scene (what it meets is shaded as a path's last hit
-// is, TracedShade, its indirect light looked up at once, TracedIndirect), none where it starts inside something. the
-// path's last hit's emission, point and whether it is an emitter (gTracedHitEmission, TracedPath's highlights) are kept
-// as they were. cone: the path's, traveled since it was last widened; moving: whether the ray met what moves, added to
-float3 TracedGlassReflection(GlassSurface surface, float3 direction, TracedCone cone, float traveled, inout bool moving)
-{
-	float3 emission = gTracedHitEmission;
-	bool emitter = gTracedHitEmitter;
-	float3 point = gTracedHitPoint;
-	float3 reflected = reflect(direction, surface.normal);
-	float3 origin = surface.position + surface.normal * surface.eps;
-	BvhHit hit = BvhTraceScene(origin, reflected, kTracedFar, false, true, GiAlphaMask());
-	cone.width += cone.spread * traveled;
-	float t;
-	bool valid;
-	bool hitMoving;
-	TracedIndirectRequest request;
-	float3 radiance = TracedShade(hit, origin, reflected, cone, 0.0, true, t, valid, hitMoving, request);
-	moving = moving || hitMoving;
-	if (request.wanted)
-	{
-		float3 indirect;
-		float3 specularRadiance;
-		TracedIndirect(
-			request.position, request.normal, request.direction, request.roughness, request.nearNormal, request.nearBias, request.width, indirect,
-			specularRadiance);
-		radiance += request.diffuse * indirect + request.specular * specularRadiance;
-	}
-	gTracedHitEmission = emission;
-	gTracedHitEmitter = emitter;
-	gTracedHitPoint = point;
-	return valid ? radiance : float3(0.0);
-}
-
+// one loop of queries the compiler doesn't unroll (one BvhTraceInstances call), and what shades a hit (TracedShade: the
+// hit's lights and their shadow rays, the probes, the near field's rays) and the indirect light (TracedIndirect) once after
+// it: a reflection's first query and the path through the glass after it each had a copy, which made the kernels tracing
+// them megabytes of Metal source on KosmicKrisp (see ComputeReflectionTrace), and shaded in the loop, the lanes whose
+// paths ended at different queries took turns (glass-of-water's frame 21.4 ms to 24.3 at 1440p). where a path takes the
+// reflection of every glass surface it goes into (GlassReflectionsOn), the query after the surface's is its reflection's
+// (a ray along the mirror direction from the surface's side, through the opaque scene), whose hit is shaded where the
+// path's last is, before it, the queries going on after (an outer loop, which runs once where they are off). as a
+// function of its own, called at the surface, it put a second copy of all that in the kernels, and D3D12's (without
+// specialization constants, which leave it out elsewhere while it is off) became more than WARP runs: its device was
+// lost drawing them
 float3 TracedPath(
 	GlassPath path, TracedCone cone, float traveled, float roughness, uint queryCount, bool reflection, TracedLobe lobe, float3 take,
 	float least, out float t, out bool valid, out bool moving, out float3 highlights, out float3 own)
@@ -1061,14 +1034,10 @@ float3 TracedPath(
 	t = kTracedMissDistance;
 	valid = false;
 	moving = false;
-	bool reached = false; // whether the last query met the opaque scene or nothing (hit), which is shaded after the loop
 	bool going = true;
 	// whether the path's last stretch leaves a transmissive surface (TracedShade's fromGlass): a refraction's from its
 	// start, a reflection's once it crossed glass, neither once it went on off a metal since
 	bool fromGlass = !reflection;
-	// the indirect lighting asked for along the way (TracedIndirectRequest): at a reflection's first glass surface, and at
-	// what the path met in the end, both taken after the queries, through one call
-	TracedIndirectRequest requests[2] = {TracedIndirectNone(), TracedIndirectNone()};
 	BvhHit hit = BvhNothing(kTracedFar);
 	gTracedHitEmission = 0.0;
 	gTracedHitEmitter = false;
@@ -1078,140 +1047,215 @@ float3 TracedPath(
 	uint lobeCount = 1u;
 	uint lastDrawn = lobe.drawn ? 0u : ~0u;
 	uint bouncesLeft = MetalBounceCount(reflection);
-	[loop]
-	for (uint queryIt = 0; queryIt < queryCount && going; queryIt++)
+	// a glass surface's reflection, which the query after the surface's traces before the path goes on
+	// (GlassReflectionsOn): from origin along direction, its light by weight, the cone there
+	bool mirroring = false;
+	float3 mirrorOrigin = 0.0;
+	float3 mirrorDirection = 0.0;
+	float3 mirrorWeight = 0.0;
+	TracedCone mirrorCone = cone;
+	// the indirect light asked for (TracedIndirectRequest): at a reflection's first glass surface, and at what is shaded,
+	// both taken after the queries, through one call
+	TracedIndirectRequest requests[2] = {TracedIndirectNone(), TracedIndirectNone()};
+	uint queryIt = 0;
+	// what is shaded in turn: the path's last hit, after each glass surface's reflection it took before it (none where
+	// they are off, and then this runs once: not marked [loop], so that the compiler makes it straight code there; where
+	// they may be on its count isn't known, and it isn't unrolled)
+	for (;;)
 	{
-		bool glass = false;
-		if ((kSkippedLayers & SHADER_TYPES_LAYERS_GLASS) != 0u)
-			hit = BvhTraceScene(path.origin, path.direction, kTracedFar, false, true, GiAlphaMask());
-		else
-			hit = BvhTraceSceneOrGlass(path.origin, path.direction, kTracedFar, GiAlphaMask(), glass);
-		if (queryIt == 0u && BvhHitSomething(hit))
-			t = hit.t;
-		reached = !glass;
-		going = glass;
-		// (a path goes on off a metal it met, a reflection's and a refraction's each as many times as theirs say:
-		// MetalBounceCount, TracedMirror)
-		TracedLobe bounce;
-		if (!glass && bouncesLeft > 0u && queryIt + 1u < queryCount && TracedMirror(path, hit, lobeCount - 1u, bounce))
+		// the queries up to what is shaded next: the path's last (the opaque scene, or nothing met), or a glass surface's
+		// reflection's, the query after the surface's, which the surface adds to the queries (so that the path keeps its
+		// count; a loop over every query, as it was: one counting the path's alone, a reflection's query uncounted, took the
+		// Reflection Trace kernel from 168 registers to 128 on NVIDIA's driver, more spilled, coffee-maker's pass 1.21 ms
+		// to 1.55)
+		bool mirror = false;
+		bool reached = false;
+		[loop]
+		for (; queryIt < queryCount && (going || mirroring); queryIt++)
 		{
-			bouncesLeft--;
-			moving = moving || hit.moves;
-			fromGlass = false;
-			// (the cone widens by the metal's lobe from there, as the glossy ray's does by the pixel's; the shadow ray leaves
-			// by its width there, as a hit's does)
-			cone.width += cone.spread * (traveled + hit.t);
-			bounce.push = max(1.5 * cone.width, 1e-4 * hit.t);
-			cone.spread += bounce.alpha;
-			traveled = 0.0;
-			lastDrawn = lobeCount;
-			lobes[lobeCount] = bounce;
-			lobeCount++;
-			reached = false;
-			going = true;
-			continue;
-		}
-		if (glass)
-		{
-			fromGlass = true;
-			moving = moving || hit.moves;
-			GlassSurface surface = GlassSurfaceAt(path.origin, path.direction, hit, frameIndex);
-			if (reflection && queryIt == 0u)
+			mirror = GlassReflectionsOn() && mirroring;
+			mirroring = false;
+			float3 origin = mirror ? mirrorOrigin : path.origin;
+			float3 direction = mirror ? mirrorDirection : path.direction;
+			// (the path's queries meet the glass too where the pipeline has it, a reflection's the opaque scene alone; where
+			// it hasn't, none is met, which the constants say, and what is done at glass is left out)
+			bool glassLayer = (kSkippedLayers & SHADER_TYPES_LAYERS_GLASS) == 0u;
+			uint mask = SHADER_TYPES_BVH_TRACE_MASK_STATIC | SHADER_TYPES_BVH_TRACE_MASK_MOVING |
+				(glassLayer && !mirror ? SHADER_TYPES_BVH_TRACE_MASK_GLASS : 0u);
+			uint instance;
+			hit = BvhTraceInstances(origin, direction, kTracedFar, false, mask, GiAlphaMask(), instance);
+			bool glass = glassLayer &&
+				(instance == SHADER_TYPES_BVH_TRACE_INSTANCE_GLASS || instance == SHADER_TYPES_BVH_TRACE_INSTANCE_MOVING_GLASS);
+			reached = mirror || !glass;
+			// (the reflection's hit shaded next, its query counted)
+			if (mirror)
 			{
-				path.inside = TransmissionSolid(surface.material.transmission.y) && !hit.frontFace;
-				// (inside, it absorbs as the volume it met the back of does, from where it started)
-				path.attenuationColor = path.inside ? surface.material.attenuationColor.rgb : float3(1.0);
-				path.attenuationDistance = path.inside ? surface.material.transmission.z : 0.0;
-				// (the surface's reflection from the indirect lighting, where it isn't traced: GlassReflectionsOn, below)
-				if (!path.inside && !GlassReflectionsOn())
+				queryIt++;
+				break;
+			}
+			uint query = queryIt;
+			if (query == 0u && BvhHitSomething(hit))
+				t = hit.t;
+			going = glass;
+			// (a path goes on off a metal it met, a reflection's and a refraction's each as many times as theirs say:
+			// MetalBounceCount, TracedMirror)
+			TracedLobe bounce;
+			if (!glass && bouncesLeft > 0u && query + 1u < queryCount && TracedMirror(path, hit, lobeCount - 1u, bounce))
+			{
+				bouncesLeft--;
+				moving = moving || hit.moves;
+				fromGlass = false;
+				// (the cone widens by the metal's lobe from there, as the glossy ray's does by the pixel's; the shadow ray
+				// leaves by its width there, as a hit's does)
+				cone.width += cone.spread * (traveled + hit.t);
+				bounce.push = max(1.5 * cone.width, 1e-4 * hit.t);
+				cone.spread += bounce.alpha;
+				traveled = 0.0;
+				lastDrawn = lobeCount;
+				lobes[lobeCount] = bounce;
+				lobeCount++;
+				reached = false;
+				going = true;
+				continue;
+			}
+			if (glass)
+			{
+				fromGlass = true;
+				moving = moving || hit.moves;
+				GlassSurface surface = GlassSurfaceAt(path.origin, path.direction, hit, frameIndex);
+				if (reflection && query == 0u)
 				{
-					float glassRoughness = surface.material.roughness;
-					if ((surface.material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+					path.inside = TransmissionSolid(surface.material.transmission.y) && !hit.frontFace;
+					// (inside, it absorbs as the volume it met the back of does, from where it started)
+					path.attenuationColor = path.inside ? surface.material.attenuationColor.rgb : float3(1.0);
+					path.attenuationDistance = path.inside ? surface.material.transmission.z : 0.0;
+					// (the surface's reflection from the indirect lighting, where it isn't traced: GlassReflectionsOn, below)
+					if (!path.inside && !GlassReflectionsOn())
 					{
-						TextureView textureView = gTextureViews[surface.material.metallicRoughnessView];
-						glassRoughness *= SampleViewLevel(textureView, ViewTexCoord(textureView, surface.texCoord01), 0.0).r;
+						float glassRoughness = surface.material.roughness;
+						if ((surface.material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+						{
+							TextureView textureView = gTextureViews[surface.material.metallicRoughnessView];
+							glassRoughness *= SampleViewLevel(textureView, ViewTexCoord(textureView, surface.texCoord01), 0.0).r;
+						}
+						float nDotV = max(dot(surface.normal, -path.direction), 1e-4);
+						requests[0].wanted = true;
+						requests[0].position = surface.position;
+						requests[0].normal = surface.normal;
+						requests[0].direction = path.direction;
+						requests[0].roughness = glassRoughness;
+						requests[0].nearNormal = surface.normal;
+						requests[0].nearBias = 0.0;
+						requests[0].width = -1.0;
+						requests[0].diffuse = 0.0;
+						requests[0].specular = EnvironmentBrdf(float3(surface.f0), 1.0, glassRoughness, nDotV);
 					}
-					float nDotV = max(dot(surface.normal, -path.direction), 1e-4);
-					requests[0].wanted = true;
-					requests[0].position = surface.position;
-					requests[0].normal = surface.normal;
-					requests[0].direction = path.direction;
-					requests[0].roughness = glassRoughness;
-					requests[0].nearNormal = surface.normal;
-					requests[0].nearBias = 0.0;
-					requests[0].width = -1.0;
-					requests[0].diffuse = 0.0;
-					requests[0].specular = EnvironmentBrdf(float3(surface.f0), 1.0, glassRoughness, nDotV);
+				}
+				traveled += hit.t;
+				// going into the surface (not out of a volume, whose reflection goes back inside), its reflection, by the
+				// Fresnel GlassPathStep leaves out of what goes through (a thin wall's two faces: twice that, less what goes
+				// back and forth between them), traced the next step: what a glass's far surfaces mirror, which a path took
+				// none of past the first, the light panels beside the glTF research set's coffee-maker on its carafe's back wall
+				if (GlassReflectionsOn() && !path.inside)
+				{
+					float fresnel = FresnelSchlick(float3(surface.f0), 1.0, saturate(dot(-path.direction, surface.normal))).r;
+					float share = TransmissionSolid(surface.material.transmission.y) ? fresnel : 2.0 * fresnel / (1.0 + fresnel);
+					mirroring = true;
+					queryCount++;
+					mirrorOrigin = surface.position + surface.normal * surface.eps;
+					mirrorDirection = reflect(path.direction, surface.normal);
+					mirrorWeight = path.throughput * share;
+					mirrorCone = cone;
+					mirrorCone.width += cone.spread * traveled;
+				}
+				if (!GlassPathStep(path, surface, frameIndex, true))
+				{
+					valid = true;
+					going = false;
 				}
 			}
-			traveled += hit.t;
-			// going into the surface (not out of a volume, whose reflection goes back inside), its reflection, by the Fresnel
-			// GlassPathStep leaves out of what goes through (a thin wall's two faces: twice that, less what goes back and
-			// forth between them), traced (TracedGlassReflection): what a glass's far surfaces mirror, which a path took none
-			// of past the first, the light panels beside the glTF research set's coffee-maker on its carafe's back wall
-			if (GlassReflectionsOn() && !path.inside)
-			{
-				float fresnel = FresnelSchlick(float3(surface.f0), 1.0, saturate(dot(-path.direction, surface.normal))).r;
-				float share = TransmissionSolid(surface.material.transmission.y) ? fresnel : 2.0 * fresnel / (1.0 + fresnel);
-				light += path.throughput * share * TracedGlassReflection(surface, path.direction, cone, traveled, moving);
-			}
-			if (!GlassPathStep(path, surface, frameIndex, true))
+		}
+		requests[1] = TracedIndirectNone();
+		if (reached)
+		{
+			float3 origin = mirror ? mirrorOrigin : path.origin;
+			float3 direction = mirror ? mirrorDirection : path.direction;
+			// (a refraction's hit the view shows: the light the main pass gave it, TracedScreenSeen, and no shading of its
+			// own; not once the path went on off a metal, whose lobe's light sample the hit's emission would then be counted
+			// beside)
+			float3 seen;
+			if (!mirror && !reflection && lobeCount == 1u && BvhHitSomething(hit) && !hit.capped && TracedScreenSeen(origin + direction * hit.t, hit.normal, direction, hit.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT, seen))
 			{
 				valid = true;
-				going = false;
+				moving = moving || hit.moves;
+				light += path.throughput * seen;
+			}
+			else
+			{
+				if (!mirror)
+					cone.width += cone.spread * traveled;
+				float shadedT;
+				bool shadedValid;
+				bool shadedMoving;
+				float3 radiance = TracedShade(
+					hit, origin, direction, mirror ? mirrorCone : cone, mirror ? 0.0 : roughness, mirror || fromGlass, shadedT, shadedValid,
+					shadedMoving, requests[1]);
+				moving = moving || shadedMoving;
+				if (mirror)
+				{
+					// (by its share, none where what it met isn't known; the hit's emission, point and whether it is an
+					// emitter are the path's last hit's, which follows, none until then: see highlights below)
+					light += shadedValid ? mirrorWeight * radiance : float3(0.0);
+					requests[1].wanted = requests[1].wanted && shadedValid;
+					requests[1].diffuse *= mirrorWeight;
+					requests[1].specular *= mirrorWeight;
+					gTracedHitEmission = 0.0;
+					gTracedHitEmitter = false;
+				}
+				else
+				{
+					valid = shadedValid;
+					light += path.throughput * radiance;
+					gTracedHitEmission *= path.throughput;
+					// (what it met's own lobe, the last: see TracedHitRadiance's request)
+					if (PathSamples() && requests[1].wanted && dot(requests[1].specular, float3(0.2126, 0.7152, 0.0722)) >= kTracedEmitterSpecularLeast)
+					{
+						TracedLobe last;
+						last.position = requests[1].position;
+						last.geometryNormal = requests[1].nearNormal;
+						last.normal = requests[1].normal;
+						last.view = -requests[1].direction;
+						last.alpha = max(requests[1].roughness * requests[1].roughness, 1e-3);
+						last.push = requests[1].nearBias;
+						last.through = requests[1].specular * path.throughput;
+						last.direction = requests[1].direction;
+						last.drawn = false;
+						lobes[lobeCount] = last;
+						lobeCount++;
+					}
+					requests[1].diffuse *= path.throughput;
+					requests[1].specular *= path.throughput;
+				}
 			}
 		}
-	}
-	// (a refraction's hit the view shows: the light the main pass gave it, TracedScreenSeen, and no shading of its own; not
-	// once the path went on off a metal, whose lobe's light sample the hit's emission would then be counted beside)
-	float3 seen;
-	if (reached && !reflection && lobeCount == 1u && BvhHitSomething(hit) && !hit.capped && TracedScreenSeen(path.origin + path.direction * hit.t, hit.normal, path.direction, hit.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT, seen))
-	{
-		valid = true;
-		moving = moving || hit.moves;
-		light += path.throughput * seen;
-	}
-	else if (reached)
-	{
-		cone.width += cone.spread * traveled;
-		float shadedT;
-		bool shadedMoving;
-		float3 radiance =
-			TracedShade(hit, path.origin, path.direction, cone, roughness, fromGlass, shadedT, valid, shadedMoving, requests[1]);
-		moving = moving || shadedMoving;
-		light += path.throughput * radiance;
-		gTracedHitEmission *= path.throughput;
-		// (what it met's own lobe, the last: see TracedHitRadiance's request)
-		if (PathSamples() && requests[1].wanted && dot(requests[1].specular, float3(0.2126, 0.7152, 0.0722)) >= kTracedEmitterSpecularLeast)
+		[loop]
+		for (uint requestIt = 0; requestIt < 2u; requestIt++)
 		{
-			TracedLobe last;
-			last.position = requests[1].position;
-			last.geometryNormal = requests[1].nearNormal;
-			last.normal = requests[1].normal;
-			last.view = -requests[1].direction;
-			last.alpha = max(requests[1].roughness * requests[1].roughness, 1e-3);
-			last.push = requests[1].nearBias;
-			last.through = requests[1].specular * path.throughput;
-			last.direction = requests[1].direction;
-			last.drawn = false;
-			lobes[lobeCount] = last;
-			lobeCount++;
+			TracedIndirectRequest request = requests[requestIt];
+			if (!request.wanted)
+				continue;
+			float3 indirect;
+			float3 specularRadiance;
+			TracedIndirect(
+				request.position, request.normal, request.direction, request.roughness, request.nearNormal, request.nearBias, request.width,
+				indirect, specularRadiance);
+			light += request.diffuse * indirect + request.specular * specularRadiance;
 		}
-		requests[1].diffuse *= path.throughput;
-		requests[1].specular *= path.throughput;
-	}
-	[loop]
-	for (uint requestIt = 0; requestIt < 2u; requestIt++)
-	{
-		TracedIndirectRequest request = requests[requestIt];
-		if (!request.wanted)
-			continue;
-		float3 indirect;
-		float3 specularRadiance;
-		TracedIndirect(
-			request.position, request.normal, request.direction, request.roughness, request.nearNormal, request.nearBias, request.width, indirect,
-			specularRadiance);
-		light += request.diffuse * indirect + request.specular * specularRadiance;
+		requests[0] = TracedIndirectNone();
+		// (on after a reflection's hit, the path itself still to shade; done after the path's, or where its queries ran out,
+		// and at once where the reflections are off, the pipeline's constants saying so where they can)
+		if (!GlassReflectionsOn() || !reached || !mirror)
+			break;
 	}
 	highlights = 0.0;
 	own = 0.0;
