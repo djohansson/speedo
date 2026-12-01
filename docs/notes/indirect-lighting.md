@@ -163,13 +163,13 @@ Where rays trace triangles, an entry is the light arriving at the surface itself
 
 ### The cache's rays' hits take the lights' light at the hit
 
-The lights' part of a hit voxel's radiance is replaced by the voxel's albedo times the lights' irradiance at the hit (`GiHitLitAt`): one light of the hit's cell chosen by its unshadowed contribution, with a shadow ray from the hit. The rest stays the voxel's (bounce, emitters, emission), as do a moving voxel and a single sided triangle's back. Otherwise a coarse voxel half in sun lit rays that met its shaded side.
+The lights' part of a hit voxel's radiance is replaced by the voxel's albedo times the lights' irradiance at the hit (`GiHitLitAt`): one light of the hit's cell chosen by its unshadowed contribution, with a shadow ray from the hit. The surface cache's rays take the emitters' part at the hit too, by a light sample of their own (`GiHitEmitters`, the `kGiHitEmittersSampled` bit of the hits' mask); the final gather's and the traced hits take the voxel's kept emitter light by their own normal, which in the gather cost more than it gave. The rest stays the voxel's (bounce, emission), as do a moving voxel and a single sided triangle's back. Otherwise a coarse voxel half in sun lit rays that met its shaded side, and a voxel's kept emitter light, a mean over its surface and of the ways the light came from, left the research set's emitter lit rooms darker than their references (kitchen, living-room-2, modern-hall).
 
 A voxel keeps the most albedo of what wrote it, so what a hit reflects is scaled by the hit triangle's own albedo over the voxel's, at most 1 (`GiHitShare`, the material's color, vertex colors and textures at the hit as the voxelizer takes them: `GiHitAlbedo`; a scattering material's diffuse transmission's share in its multiscatter color, as the main pass draws it, `GiDiffuseColor`; the vertex colors hold a glTF material's base color factor, which the importer bakes into them). The final gather's hits that bounce by the hit's albedo (no voxel, gap and close hits) take the same albedo. Otherwise a dark surface sharing a voxel with a light one reflects as the light one, and light builds up between surfaces closer than a voxel.
 
 ### The emitters' light the voxels keep is their cache entries'
 
-A static voxel keeps what arrives from the emitters and the direction it arrives from (`GiPackKept`), which a hit takes by its own normal. The entry takes an emitter sample every few of its rays, keeps their mean and writes it as the voxel's kept light (`EmitterLightSamples`); it scrolls with the voxel.
+A static voxel keeps what arrives from the emitters and the direction it arrives from (`GiPackKept`), which a hit takes by its own normal (but the surface cache's rays' hits, which sample the emitters themselves: above). The entry takes an emitter sample every few of its rays, keeps their mean and writes it as the voxel's kept light (`EmitterLightSamples`); it scrolls with the voxel.
 
 ### The probes, resolved where they show
 

@@ -862,6 +862,12 @@ static const int kGiHitTestFarSide = 1;
 static const int kGiHitTestApart = 2;
 static const int kGiHitTestBeside = 4;
 static const int kGiHitTestCoarser = 8;
+// and not a test: a lit hit's emitters' light (GiHitLitAt) by a light sample and a shadow ray of its own (GiHitEmitters)
+// rather than its voxel's kept light by the hit's normal: the surface cache's rays' alone (GiCacheUpdate), whose GI pass
+// it took from 0.69 ms a frame to 0.84 in modern-hall, the glTF research set's scene of the most emitters, and by no more
+// than the runs' spread in five others; in the final gather's too, 0.10 to 0.23 ms more of GI Near for a little more
+// (kitchen's 0.208 stops blurred to 0.199)
+static const int kGiHitEmittersSampled = 16;
 static const int kGiHitPlain = kGiHitTestApart | kGiHitTestBeside | kGiHitTestCoarser;
 static const int kGiHitThorough = kGiHitPlain | kGiHitTestFarSide;
 // a traced ray's hit's (GiHitSample, TracedNearLight: the Reflection Trace pass's and the fragments' sharp reflections'
@@ -1272,6 +1278,34 @@ float3 GiHitIrradiance(GiData gi, float3 position, float3 normal, float random, 
 	return chosen * (total / chosenWeight) * GiVisibility(gi, position + normal * bias, chosenToLight, chosenDistance - bias, true);
 }
 
+// the emitters' irradiance at a point a ray met (normal: toward the ray's side), where they are lights: a point of one
+// of their triangles, resampled from kGiCacheEmitterCandidateCount candidates as the cache's entries' samples are
+// (EmitterLightSamples), shadowed by a ray from the point (off it as GiHitIrradiance's, by room), short of the emitter.
+// random: 0 to 1, GiHitIrradiance's too, hashed with the point's place for these numbers. a voxel's kept light taken by
+// the hit's normal (GiKeptIrradiance) is a mean over the voxel's surface and of the ways the light came from: in the glTF
+// research set's kitchen, living-room-2 and modern-hall the rooms came out darker than their references by it (0.259,
+// 0.213 and 0.208 stops blurred, 0.208, 0.168 and 0.181 with the hits' own samples)
+float3 GiHitEmitters(GiData gi, float3 position, float3 normal, float random, float room)
+{
+	if (!EmittersLight())
+		return 0.0;
+	float voxel = gi.volumeOrigin.w;
+	float nearest2 = voxel * voxel;
+	uint place = asuint(position.x) * 73856093u ^ asuint(position.y) * 19349663u ^ asuint(position.z) * 83492791u;
+	EmitterRandom numbers = EmitterRandomAt(uint2(place, uint(random * 16777216.0)), 0u);
+	EmitterReservoir reservoir = EmitterCandidates(position, normal, kGiCacheEmitterCandidateCount, nearest2, numbers);
+	if (reservoir.triangle == ~0u)
+		return 0.0;
+	EmitterPoint point = EmitterPointAt(reservoir.triangle, reservoir.barycentrics);
+	float3 toPoint;
+	float distance;
+	float geometry = EmitterGeometry(position, normal, point, nearest2, toPoint, distance);
+	float bias = min(gi.cacheAnchorBias, max(0.5 * room, gi.cacheAnchorBias / 32.0));
+	if (geometry <= 0.0 || distance <= bias)
+		return 0.0;
+	return point.emission * (geometry * reservoir.weight) * GiVisibility(gi, position + normal * bias, toPoint, distance * 0.999 - bias, true);
+}
+
 // a voxel's word of gGiAhead (see GiCacheUpdate): its surface cache entry's fast mean's lead, a half in the low bits (a
 // correction of a few hundredths of the light), and where its rays start (GiCacheAnchor) along its open side from its
 // center, in voxels, a running mean of kGiAnchorPlaneCount of them, in the high bits (-3 to 1, to 1/16383 of a voxel; 0:
@@ -1354,8 +1388,10 @@ float3 GiHitLitAt<let kTests : int>(
 		// lead further below 0 than that light was dropped and a lead above kept: with the bounce off, where that light
 		// is none, the far wall of MovingInterior's room came out 23.4 of 255 with the fast mean and 13.5 without it,
 		// 12.9 with it since; with the bounce, the same)
+		float room = max(dot(from - lightAt, hit.normal), 0.0);
+		float3 hitEmitters = (kTests & kGiHitEmittersSampled) != 0 ? GiHitEmitters(walk, lightAt, hit.normal, random, room) : GiKeptIrradiance(keptLight, hit.normal);
 		reflected = (bounce ? max(reflected - lights - emitters, 0.0) + voxelAlbedo * ahead : float3(0.0)) +
-					albedo * (GiHitIrradiance(walk, lightAt, hit.normal, random, max(dot(from - lightAt, hit.normal), 0.0)) + GiKeptIrradiance(keptLight, hit.normal));
+					albedo * (GiHitIrradiance(walk, lightAt, hit.normal, random, room) + hitEmitters);
 	}
 	else if (!bounce)
 	{
@@ -4134,7 +4170,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 			float3 from = origin;
 			if (gap && dot(direction, normal) < 0.0)
 				from = 0.5 * (origin + voxelCenter + normal * min(0.5 * gi.volumeOrigin.w, 0.5 * open));
-			bool bvh = GiTraceBvh<kGiHitThorough>(walk, from, direction, far, gi.volumeOrigin.w, hit, true, lit);
+			bool bvh = GiTraceBvh<kGiHitThorough | kGiHitEmittersSampled>(walk, from, direction, far, gi.volumeOrigin.w, hit, true, lit);
 			if (dumped && rayIt < 8u)
 			{
 				float3 shown = bvh ? hit.radiance.rgb + hit.radiance.a * EnvironmentRadiance(gEnvironment[0], direction, 0.6) : 0.0;
