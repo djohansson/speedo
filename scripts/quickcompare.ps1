@@ -11,7 +11,7 @@ naming the graphics api), by build/<preset>/imagecompare: the mean |log2| lumina
 capture differs past -Blurred (stops, default 0.01: two runs of one build on warm caches differ by up to 0.006, but where they don't repeat) or -Over (percent, default 1: up to 0.8).
 
 Prints the captures that differ, the largest first, and the counts: the same, differing, new (no reference) and the
-references with no capture (a run gone, or not run). The differing ones' sheets (the reference, the capture and their
+references with no capture (a run gone, or not run; but the warm-up's, which assettest runs only in a new -Work). The differing ones' sheets (the reference, the capture and their
 difference amplified 16 times, side by side) go to -Review (default temp/review/runs/<nn>-quick-ab, the last 10 runs
 kept). Exits with 1 where any differs or is missing, 2 on an error.
 
@@ -117,7 +117,8 @@ foreach ($capture in $captureFiles)
 }
 
 $labels = @($captureFiles | ForEach-Object BaseName)
-$missing = @(if (Test-Path -LiteralPath $References) { Get-ChildItem -LiteralPath $References -Filter '*.png' -File | Where-Object { $labels -notcontains $_.BaseName } | ForEach-Object BaseName })
+# the warm-up's references aside: assettest runs a warm-up (the sky alone, a graphics api's first client) only in a new work dir
+$missing = @(if (Test-Path -LiteralPath $References) { Get-ChildItem -LiteralPath $References -Filter '*.png' -File | Where-Object { $labels -notcontains $_.BaseName -and $_.BaseName -notmatch '^warm-up(-[a-z0-9]+)?$' } | ForEach-Object BaseName })
 
 $differing = @($results | Where-Object State -EQ 'differs' | Sort-Object Blurred -Descending)
 foreach ($result in $differing)
