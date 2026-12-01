@@ -435,7 +435,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 	{
 		surface.f0 = specularColor.rgb;
 		surface.f90 = 1.0;
-		surface.diffuseColor = color.rgb * (1.0 - max(surface.f0.r, max(surface.f0.g, surface.f0.b)));
+		surface.diffuseColor = color.rgb;
 		surface.roughness = 1.0 - saturate(material.roughness);
 	}
 	else
@@ -459,6 +459,9 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 
 	float3 view = -direction;
 	float nDotV = max(dot(normal, view), 1e-4);
+	// (the diffuse under the specular, as Shade's: SurfaceUnderSpecular)
+	float3 specularShare = EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV);
+	SurfaceUnderSpecular(surface, specularShare);
 	float3 radiance = emission;
 	gTracedHitEmission = emission;
 	gTracedHitPoint = position;
@@ -541,7 +544,6 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 		}
 		// (where the path takes no light samples of its own, PathSamples: the hit's highlights, a point resampled from
 		// candidates down the light tree, EmitterCandidates, and its shadow ray, EmitterShade, by the specular lobe)
-		float3 specularShare = EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV);
 		if (!PathSamples() && dot(specularShare, float3(0.2126, 0.7152, 0.0722)) >= kTracedEmitterSpecularLeast)
 		{
 			EmitterRandom random = EmitterRandomAt(gFragmentPixel ^ uint2(0x2545u, 0xf491u), gEmitterData[frameIndex][0].frame);
@@ -569,7 +571,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 	indirect.nearBias = push;
 	indirect.width = coneWidth;
 	indirect.diffuse = surface.diffuseColor;
-	indirect.specular = EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV);
+	indirect.specular = specularShare;
 	return radiance;
 }
 

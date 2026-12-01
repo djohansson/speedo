@@ -146,10 +146,11 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	}
 	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
 	{
-		// the specular color is f0, and the diffuse keeps what it leaves
+		// the specular color is f0, and the diffuse keeps what it leaves (as every material's, SurfaceUnderSpecular: by the
+		// specular's share of the view, where the extension takes the most of f0)
 		surface.f0 = specularColor.rgb;
 		surface.f90 = 1.0;
-		surface.diffuseColor = color.rgb * (1.0 - max(surface.f0.r, max(surface.f0.g, surface.f0.b)));
+		surface.diffuseColor = color.rgb;
 		surface.roughness = 1.0 - saturate(material.roughness * specularColor.a);
 	}
 	else

@@ -1092,16 +1092,22 @@ float3 GiDiffuseColor(MaterialData material, float3 color, float4 texCoord01)
 	return lerp(color, multiscatter, saturate(share));
 }
 
-float3 GiReflectance(MaterialData material, float3 color, float metallic)
+// (roughness: the factor times the metallic-roughness texture's, or the glossiness of a specular-glossiness material.
+// the specular's mean over the hemisphere, by the cosine, as the shading's share of it, EnvironmentBrdf, is seen from
+// each way: the diffuse under it takes the rest, as SurfaceUnderSpecular has it. by Schlick's Fresnel's mean, a rough
+// surface passed on what its specular's masking loses: FurnaceInterior's walls (base color 0.5, the default specular,
+// roughness 1) 0.543, where the shading's layers reflect 0.507 of the light seen head on; 0.510 so)
+float3 GiReflectance(MaterialData material, float3 color, float metallic, float roughness)
 {
 	float3 f0;
-	float3 f90;
+	float f90;
 	float3 diffuse;
 	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
 	{
 		f0 = material.specularColor.rgb;
 		f90 = 1.0;
-		diffuse = color * (1.0 - max(f0.r, max(f0.g, f0.b)));
+		diffuse = color;
+		roughness = 1.0 - saturate(roughness);
 	}
 	else
 	{
@@ -1111,7 +1117,8 @@ float3 GiReflectance(MaterialData material, float3 color, float metallic)
 		f90 = lerp(material.specular, 1.0, metallic);
 		diffuse = color * (1.0 - metallic);
 	}
-	float3 specularMean = f0 + (f90 - f0) / 21.0;
+	// (the mean of the share over n.v by its weight 2 n.v: Gauss-Jacobi's two points for it, exact for a cubic)
+	float3 specularMean = 0.36392 * EnvironmentBrdf(f0, f90, roughness, 0.35505) + 0.63608 * EnvironmentBrdf(f0, f90, roughness, 0.84495);
 	return saturate(diffuse * (1.0 - specularMean) + specularMean);
 }
 
@@ -1132,6 +1139,7 @@ float3 GiHitAlbedo(BvhHit hit)
 	float3 color = (corners[0].color.rgb * (1.0 - weights.x - weights.y) + corners[1].color.rgb * weights.x + corners[2].color.rgb * weights.y) *
 				   material.color.rgb;
 	float metallic = material.metallic;
+	float roughness = material.roughness;
 	float4 texCoord01 = corners[0].texCoord01 * (1.0 - weights.x - weights.y) + corners[1].texCoord01 * weights.x + corners[2].texCoord01 * weights.y;
 	if ((material.flags & (SHADER_TYPES_MATERIAL_FLAG_TEXTURE | SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE)) != 0u)
 	{
@@ -1143,10 +1151,12 @@ float3 GiHitAlbedo(BvhHit hit)
 		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 		{
 			TextureView view = gTextureViews[material.metallicRoughnessView];
-			metallic *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).g;
+			float2 metallicRoughness = SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).gr;
+			metallic *= metallicRoughness.x;
+			roughness *= metallicRoughness.y;
 		}
 	}
-	return GiReflectance(material, GiDiffuseColor(material, color, texCoord01), metallic);
+	return GiReflectance(material, GiDiffuseColor(material, color, texCoord01), metallic, roughness);
 }
 
 // how much of what a voxel reflects the triangle a ray met in it reflects: the triangle's own albedo's share of the
@@ -1799,12 +1809,15 @@ void ComputeGiVoxelize(uint3 dispatchId: SV_DispatchThreadID)
 			// metallic is the factor times the texture's (its green, see image::Usage::kMetallicRoughness), as the shading
 			// has it: by the factor alone (1 by default, the texture saying where), Sponza's voxels were all black
 			float metallic = material.metallic;
+			float roughness = material.roughness;
 			if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 			{
 				TextureView view = gTextureViews[material.metallicRoughnessView];
-				metallic *= SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).g;
+				float2 metallicRoughness = SampleViewLevel(view, ViewTexCoord(view, texCoord01), 6.0).gr;
+				metallic *= metallicRoughness.x;
+				roughness *= metallicRoughness.y;
 			}
-			albedo = GiReflectance(material, GiDiffuseColor(material, color.rgb, texCoord01), metallic);
+			albedo = GiReflectance(material, GiDiffuseColor(material, color.rgb, texCoord01), metallic, roughness);
 			emission = material.emissive.rgb;
 			if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_EMISSIVE_TEXTURE) != 0u)
 			{

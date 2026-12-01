@@ -43,7 +43,8 @@ struct Surface
 
 // the base layers' light (the diffuse, and the specular: GGX, height correlated Smith, Schlick; anisotropic if the surface
 // is; its multiple scattering given back, SpecularEnergyCompensation) from a light along toLight, seen from view, per
-// unit of irradiance (times n.l). without sheen, clearcoat or transmission
+// unit of irradiance (times n.l). without sheen, clearcoat or transmission. the diffuse color is what the specular above
+// it leaves already (SurfaceUnderSpecular)
 float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 {
 	float3 normal = surface.normal;
@@ -53,7 +54,7 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 	float vDotH = saturate(dot(view, halfway));
 	float nDotH = saturate(dot(normal, halfway));
 	float3 fresnel = lerp(FresnelSchlick(surface.f0, surface.f90, vDotH), surface.iridescenceFresnel, surface.iridescence);
-	float3 diffuse = (1.0 - fresnel) * (1.0 - surface.diffuseTransmission) * surface.diffuseColor / kPi;
+	float3 diffuse = (1.0 - surface.diffuseTransmission) * surface.diffuseColor / kPi;
 	float3 specular;
 	if (surface.anisotropy > 0.0)
 	{
@@ -84,6 +85,19 @@ float3 EnvironmentSpecular(Surface surface, float3 view)
 {
 	float nDotV = max(dot(surface.normal, view), 1e-4);
 	return lerp(EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV), surface.iridescenceFresnel, surface.iridescence);
+}
+
+// the diffuse under the specular takes what the specular doesn't reflect of the light, seen from view (specular: its
+// share, EnvironmentSpecular's), whatever the light: Cycles' Principled BSDF's layering, energy conserving, of the glTF
+// research set's references. by the Fresnel toward each punctual light alone, and whole under the indirect light and the
+// emitters' (the glTF spec's mix), with the specular's share on top: a wall of base color 0.5 under the default specular,
+// roughness 0.5, seen head on, reflected 0.537 of the indirect light, 0.518 so, and the light it passed on
+// (GiReflectance) was another again. for a surface without a specular (KHR_materials_specular's 0: the research set's
+// diffuse), all of it
+void SurfaceUnderSpecular(inout Surface surface, float3 specular)
+{
+	surface.diffuseColor *= 1.0 - specular;
+	surface.diffuseTransmissionColor *= 1.0 - specular;
 }
 
 // the normal the environment is reflected about, seen from view: anisotropy bends it toward the direction across the
@@ -151,6 +165,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	float nDotV = max(dot(normal, view), 1e-4);
 
 	float3 environmentSpecular = EnvironmentSpecular(surface, view);
+	SurfaceUnderSpecular(surface, environmentSpecular);
 	EnvironmentData environment = gEnvironment[0];
 	float3 reflectionNormal = ReflectionNormal(surface, view);
 	float3 reflected = DominantDirection(reflectionNormal, reflect(-view, reflectionNormal), roughness);

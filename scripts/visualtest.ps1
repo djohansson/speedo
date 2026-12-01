@@ -260,13 +260,19 @@ $checks = @(
 		# 2026-11-29: +0.975 on the gpu, with the indirect lighting's albedo all a surface reflects (GiReflectance): the
 		# walls, a glTF dielectric of base color 0.5 with the default specular, reflect about 0.54 over the hemisphere,
 		# not 0.5, so their furnace is +1.13 stops, which this comes nearer to
+		# 2026-12-01: +0.927, the diffuse under the specular taking what the specular doesn't reflect, whatever the light
+		# (SurfaceUnderSpecular, as Cycles' layers), and the bounce the same over the hemisphere: at roughness 1 the
+		# specular's share is 1 to 2% (its masking keeps a third of a white specular's), so the walls reflect 0.507 to
+		# 0.510, not 0.54 (the Fresnel's mean, which the bounce passed on, the shading's diffuse under the indirect light
+		# taking all of the light), and their furnace is about +1.03 stops: the rest of the gap is the emitters' and the
+		# indirect lighting's own
 		Name = 'furnace'
 		Model = 'test-models/gltf/FurnaceInterior.gltf'
 		Frames = 256
 		Variables = @{ SPEEDO_CAMERA = '0,0,0,0,0'; SPEEDO_TONEMAPPER = 'linear'; SPEEDO_EXPOSURE = '-3'; SPEEDO_UPSCALING = 'off' }
 		Reference = @{ SPEEDO_GI = '0'; SPEEDO_EMISSIVE_LIGHTS = '0' }
 		Capture = @{}
-		Thresholds = @('--expect-ratio', '0.975', '--ratio', '0.03')
+		Thresholds = @('--expect-ratio', '0.927', '--ratio', '0.03')
 	}
 	[ordered]@{
 		# the hardware ray queries against the software BVH (every ray the BVHs answer: the traced shadows, the indirect
