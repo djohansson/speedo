@@ -1236,6 +1236,26 @@ struct Scene::Impl
 		return found;
 	}
 
+	// the strongest directional light of the lights (gLights) by its illuminance's luminance, if any: what lights the fog
+	// where the physical sky doesn't light the scene (see Record)
+	std::optional<uint32_t> StrongestDirectionalLight() const
+	{
+		std::optional<uint32_t> found;
+		float best = 0.0F;
+		for (size_t lightIt = 0; lightIt < myLightData.size(); lightIt++)
+		{
+			const auto& light = myLightData[lightIt];
+			glm::vec3 toward(-light.direction[0], -light.direction[1], -light.direction[2]);
+			float luminance = (0.2126F * light.intensity[0]) + (0.7152F * light.intensity[1]) + (0.0722F * light.intensity[2]);
+			if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL && glm::length(toward) > 0.0F && luminance > best)
+			{
+				best = luminance;
+				found = static_cast<uint32_t>(lightIt);
+			}
+		}
+		return found;
+	}
+
 	// draws the sky again where the sun or the moon has moved more than this (degrees) since it was last drawn (see
 	// UpdateSky): a still sun's minute at real time, so that a time advancing slowly draws it every few seconds, and fast,
 	// every frame
@@ -4154,7 +4174,27 @@ struct Scene::Impl
 				 .nearPlane = cameras[cameraIt].GetDesc().nearPlane,
 				 .farPlane = cameras[cameraIt].GetDesc().farPlane});
 		auto skySun = SkySunWorld();
+		// the air: the sky's (its air, by Aerial Perspective, and its fog) where the physical sky lights the scene, lit by
+		// its sun or moon (SkyAirLight); elsewhere the fog alone (Settings::fogWithoutSky), lit by the strongest directional
+		// light (a panorama's dominant light, the model's own sun) in its colour, whose shadow views cast its shafts
+		// (docs/volumetrics-plan.md, step 2)
+		bool skyLighting = mySkyInstalled.load(std::memory_order_relaxed) && !SkyReplaced();
+		bool skyAir = skyLighting && mySettings.aerialPerspective.load(std::memory_order_relaxed);
+		bool fogOn = skyLighting ? mySettings.fog.load(std::memory_order_relaxed) : mySettings.fogWithoutSky.load(std::memory_order_relaxed);
 		auto airLight = SkyAirLight();
+		glm::vec3 airLightColor(1.0F);
+		std::optional<uint32_t> airLightIndex = skyLighting ? SkySunLight(glm::vec3(airLight)) : StrongestDirectionalLight();
+		if (!skyLighting)
+		{
+			airLight = glm::vec4(0.0F, 1.0F, 0.0F, 1.0F);
+			airLightColor = glm::vec3(0.0F);
+			if (airLightIndex)
+			{
+				const auto& light = myLightData[*airLightIndex];
+				airLight = glm::vec4(-glm::normalize(glm::vec3(light.direction[0], light.direction[1], light.direction[2])), 1.0F);
+				airLightColor = glm::vec3(light.intensity[0], light.intensity[1], light.intensity[2]);
+			}
+		}
 		myRenderer->Record(
 			queues,
 			pipeline,
@@ -4203,13 +4243,21 @@ struct Scene::Impl
 				.caustics = mySettings.caustics.load(std::memory_order_relaxed),
 				.exposure = exposures[0],
 				.emissiveLights = mySettings.emissiveLights.load(std::memory_order_relaxed),
-				.aerialPerspective = mySettings.aerialPerspective.load(std::memory_order_relaxed) && mySkyInstalled.load(std::memory_order_relaxed) && !SkyReplaced(),
+				.aerialPerspective = skyAir || fogOn,
+				.skyAir = skyAir,
+				.skyLighting = skyLighting,
 				.skySun = skySun,
 				.airLight = airLight,
+				.airLightColor = airLightColor,
 				.metersPerUnit = mySettings.metersPerUnit.load(std::memory_order_relaxed),
-				.shaftLight = mySettings.lightShafts.load(std::memory_order_relaxed) ? SkySunLight(glm::vec3(airLight)) : std::nullopt,
-				.fogVisibility = mySettings.fog.load(std::memory_order_relaxed) ? mySettings.fogVisibility.load(std::memory_order_relaxed) : 0.0F,
+				.shaftLight = mySettings.lightShafts.load(std::memory_order_relaxed) ? airLightIndex : std::nullopt,
+				.airLightIndex = airLightIndex,
+				.fogVisibility = fogOn ? mySettings.fogVisibility.load(std::memory_order_relaxed) : 0.0F,
 				.fogHeight = mySettings.fogHeight.load(std::memory_order_relaxed),
+				.fogAlbedo = glm::vec3(
+					mySettings.fogAlbedo[0].load(std::memory_order_relaxed), mySettings.fogAlbedo[1].load(std::memory_order_relaxed),
+					mySettings.fogAlbedo[2].load(std::memory_order_relaxed)),
+				.fogAnisotropy = mySettings.fogAnisotropy.load(std::memory_order_relaxed),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
 				.cameras = std::move(shadowCameras),
@@ -4378,6 +4426,7 @@ Scene::Settings& Scene::GetSettings() noexcept { return myImpl->mySettings; }
 core::ConcurrentAccess<Scene::AnimationState>& Scene::GetAnimation() noexcept { return myImpl->myAnimation; }
 core::ConcurrentAccess<Scene::SceneState>& Scene::GetScenes() noexcept { return myImpl->myScenes; }
 bool Scene::IsSkyInstalled() const noexcept { return myImpl->mySkyInstalled.load(std::memory_order_relaxed); }
+bool Scene::IsSkyLighting() const noexcept { return myImpl->mySkyInstalled.load(std::memory_order_relaxed) && !myImpl->SkyReplaced(); }
 bool Scene::HasRayQueries() const noexcept { return myImpl->myHardwareRayQueries.load(std::memory_order_relaxed); }
 bool Scene::SupportsHardwareRayQueries() const noexcept { return myImpl->myRHI.GetPrimaryDevice().GetLimits().rayQuery; }
 bool Scene::IsSwitchingRayQueries() const noexcept { return myImpl->mySwitchingRayQueries.load(std::memory_order_relaxed); }

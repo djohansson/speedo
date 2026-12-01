@@ -89,6 +89,18 @@ constexpr float kSkyClearestVisibility = static_cast<float>(3.912 / SHADER_TYPES
 // through
 constexpr float kFogDefaultVisibility = 30.0F; // km
 constexpr float kFogDefaultHeight = 200.0F; // m
+// and what it scatters of what it takes, per channel (its colour: white, water droplets' and haze's, by default), and its
+// phase's asymmetry (Cornette-Shanks' g, toward 1 forward): haze's by default (0.6 to 0.7) rather than a droplet's alone
+// (0.85), whose light the fog scatters again, broader than the aerosols' (SHADER_TYPES_ATMOSPHERE_MIE_G). by the
+// aerosols' 0.8, which scatters a tenth of what Rayleigh's does sideways, a fog thick along the ground but not above it
+// gave the horizon away from the sun half the clear air's light: a dark line between the sky and the lit ground
+constexpr float kFogDefaultAlbedo = 1.0F;
+constexpr float kFogDefaultAnisotropy = 0.6F;
+constexpr float kFogMostAnisotropy = 0.95F;
+
+// how much of the light around the fog that it scatters toward the eye comes from behind it within 60 degrees (see
+// FogAround): three quarters at the default asymmetry, and by the phase's share there at others (0.28 at 0, 0.87 at 0.8)
+[[nodiscard]] float FogForwardShare(float anisotropy);
 
 // the atmosphere's transmittance toward a direction (a unit vector, +y up), from the eye's altitude
 // (SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE) to the top of the atmosphere, as the sky's transmittance table has it: 0 where the

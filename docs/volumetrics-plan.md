@@ -10,7 +10,7 @@ The air already has a volume: Aerial Perspective (Hillaire 2020; docs/notes/sky.
 - **Fog's own settings**: only its visibility and height. Its phase is fixed (`SHADER_TYPES_FOG_G`), its albedo white.
 - **Settings in one place**: the fog and the air are in the Physical Sky window, under the sun's and the sky's own settings. The environment's light (intensity, rotation, backdrop, merged lights) is split between that window and the Environment menu.
 
-Status: not started. Independent of the reservoir work on branches (docs/regir-plan.md): the emitters' scattering samples the light tree at the cells' points (`EmitterCandidates`, as the voxels' samples do), or ReGIR's grid if that lands.
+Status: steps 1, 2 and 4 done (in one change), step 3 next. Independent of the reservoir work on branches (docs/regir-plan.md): the emitters' scattering samples the light tree at the cells' points (`EmitterCandidates`, as the voxels' samples do), or ReGIR's grid if that lands.
 
 ## How it is judged
 

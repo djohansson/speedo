@@ -3,6 +3,7 @@
 #include <gfx/camera.h>
 #include <gfx/clusters.h>
 #include <gfx/drawlist.h>
+#include <gfx/environment.h>
 #include <gfx/framegraph.h>
 #include <gfx/gpu.h>
 #include <gfx/indirectlight.h>
@@ -138,19 +139,32 @@ struct FrameInputs
 	float exposure = 1.0F;
 	// whether the model's emissive surfaces light the scene (see EmitterData), where it has BVHs for their shadow rays
 	bool emissiveLights = true;
-	// the aerial perspective (see AerialPerspectiveData): whether the sky's atmosphere is between the eye and what it sees
-	// (where the environment is the sky), toward the sky's sun (a unit vector, the world's), the scene's unit in meters,
+	// the aerial perspective (see AerialPerspectiveData): whether its volume is between the eye and what it sees (the
+	// sky's air or the fog), toward the sky's sun (a unit vector, the world's), the scene's unit in meters,
 	// and the light of lights that is the sky's sun, whose shadow views cast its light shafts (none: no shafts); and the fog
 	// near the ground (see AerialPerspectiveData::fog): its visibility at the ground (km, 0 for none) and scale height (m)
 	bool aerialPerspective = false;
+	// (the volume runs where either is on: the sky's air, its Aerial Perspective, where the physical sky lights the scene,
+	// and the fog near the ground, by fogVisibility, whatever the environment: AerialPerspectiveData::skyAir, skyLighting)
+	bool skyAir = false;
+	bool skyLighting = false;
 	glm::vec3 skySun{0.0F, 1.0F, 0.0F};
 	// the light the air is lit by (AerialPerspectiveData::sun): toward it (the world's) and its illuminance at the top of
-	// the atmosphere; the sun while it is above the horizon, else the moon (its shafts then the moon's)
+	// the atmosphere; the sun while it is above the horizon, else the moon (its shafts then the moon's). where the sky
+	// doesn't light the scene, the strongest directional light: toward it, 1, and its colour times its illuminance
+	// (airLightColor, AerialPerspectiveData::airColor; black where there is none)
 	glm::vec4 airLight{0.0F, 1.0F, 0.0F, static_cast<float>(SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE)};
+	glm::vec3 airLightColor{1.0F};
 	float metersPerUnit = 1.0F;
 	std::optional<uint32_t> shaftLight;
+	// and which of lights is the air's own light (the sky's sun or moon, or the strongest directional light), whatever the
+	// shafts: the punctual lights' scattering in the fog leaves it out (AerialPerspectiveData::airLight)
+	std::optional<uint32_t> airLightIndex;
 	float fogVisibility = 0.0F;
 	float fogHeight = 0.0F;
+	// and what it scatters of what it takes per channel, and its phase's asymmetry (AerialPerspectiveData::fogScattering)
+	glm::vec3 fogAlbedo{environment::kFogDefaultAlbedo};
+	float fogAnisotropy = environment::kFogDefaultAnisotropy;
 	// whether the sky is the environment (its views from the eyes are made then, see ComputeSkyEyeView), and the aerosols
 	// its tables were made for (see environment::SkyAerosols: a change makes the views again)
 	bool sky = false;

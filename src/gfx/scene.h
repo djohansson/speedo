@@ -16,6 +16,7 @@
 #include <core/concurrentaccess.h>
 #include <core/std_extra.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -259,7 +260,7 @@ public:
 		std::atomic<float> latitude = environment::kSkyDefaultLatitude;
 		std::atomic<float> dayOfYear = environment::kSkyDefaultDayOfYear;
 		// and the year, which the moon's place and phase go by (and the stars' a little): this one by default, the user's
-		// call (View > Environment > Physical Sky... > Year, SPEEDO_YEAR, which Copy Scene always writes)
+		// call (View > Environment > Environment... > Year, SPEEDO_YEAR, which Copy Scene always writes)
 		std::atomic<int> year = environment::CurrentYear();
 		std::atomic<bool> advanceTime = false;
 		std::atomic<float> timeSpeed = 60.0F;
@@ -268,18 +269,27 @@ public:
 		std::atomic<float> visibility = environment::kSkyDefaultVisibility;
 		// the aerial perspective, where the environment is the sky (FrameInputs::aerialPerspective; View > Environment >
 		// Aerial Perspective, SPEEDO_AERIAL_PERSPECTIVE=0 to start without), and its light shafts, the sun's shadows in the air
-		// (View > Environment > Physical Sky... > Light Shafts, SPEEDO_LIGHT_SHAFTS=0); and the scene's unit in meters (see gfx::SceneUnit;
+		// (View > Environment > Environment... > Light Shafts, SPEEDO_LIGHT_SHAFTS=0); and the scene's unit in meters (see gfx::SceneUnit;
 		// View > Units, SPEEDO_UNITS or SPEEDO_METERS_PER_UNIT), which the air's thickness, the lights' falloff and the
 		// ground plane's checker go by
 		std::atomic<bool> aerialPerspective = true;
 		std::atomic<bool> lightShafts = true;
 		std::atomic<float> metersPerUnit = 1.0F;
-		// the fog near the ground, in the aerial perspective's air (see AerialPerspectiveData::fog; View > Environment > Physical Sky... > Fog,
+		// the fog near the ground, in the aerial perspective's air (see AerialPerspectiveData::fog; View > Environment > Environment... > Fog,
 		// SPEEDO_FOG=0 to start without), its visibility at the ground (km; Fog Visibility, SPEEDO_FOG_VISIBILITY) and the
 		// scale height its density falls by (m; Fog Height, SPEEDO_FOG_HEIGHT): a clear day's by default
 		std::atomic<bool> fog = true;
+		// and whether there is fog where the physical sky doesn't light the scene (a panorama, a uniform environment, the
+		// model's own outdoor lights: see IsSkyLighting), off by default (their light has its air already; SPEEDO_FOG=1 on),
+		// lit by the strongest directional light and the light around (docs/volumetrics-plan.md, step 2). the fog's other
+		// settings are the same either way
+		std::atomic<bool> fogWithoutSky = false;
 		std::atomic<float> fogVisibility = environment::kFogDefaultVisibility;
 		std::atomic<float> fogHeight = environment::kFogDefaultHeight;
+		// and what it scatters of what it takes, its colour, per channel 0 to 1 (Fog Colour, SPEEDO_FOG_COLOR=r,g,b), and its
+		// phase's asymmetry (Fog Anisotropy, SPEEDO_FOG_ANISOTROPY; see environment::kFogDefaultAnisotropy)
+		std::array<std::atomic<float>, 3> fogAlbedo{environment::kFogDefaultAlbedo, environment::kFogDefaultAlbedo, environment::kFogDefaultAlbedo};
+		std::atomic<float> fogAnisotropy = environment::kFogDefaultAnisotropy;
 	};
 
 	// which of the installed model's animations plays (see Model::Animate), and its clock. the ui thread reads and
@@ -497,6 +507,9 @@ public:
 	[[nodiscard]] core::ConcurrentAccess<SceneState>& GetScenes() noexcept;
 	// whether the installed environment is the sky (which the time of day moves the sun of, see Settings::timeOfDay)
 	[[nodiscard]] bool IsSkyInstalled() const noexcept;
+	// and whether it lights the scene: installed, and not replaced by the model's own outdoor lights (see
+	// Settings::skyWithModelLights): which of the fog's switches applies (Settings::fog, else Settings::fogWithoutSky)
+	[[nodiscard]] bool IsSkyLighting() const noexcept;
 	// whether the shaders trace through the device's ray queries rather than gfx's BVHs (the variant in use, see
 	// Settings::hardwareRayQueries): what the ray budgets' and the traced features' defaults go by
 	[[nodiscard]] bool HasRayQueries() const noexcept;

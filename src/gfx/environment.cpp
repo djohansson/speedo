@@ -183,6 +183,35 @@ glm::vec3 SunDirection(float latitudeDegrees, float dayOfYear, float timeOfDay)
 	return glm::normalize(glm::vec3(east, up, -north));
 }
 
+namespace
+{
+// the share of the fog's phase (Cornette-Shanks, asymmetry g, see SkyCornetteShanksPhase) within 60 degrees of forward
+// (its cosine at least a half): 0.30 at 0, 0.54 at 0.3, 0.79 at 0.6, 0.92 at 0.8. by the midpoint rule over the cosine
+double FogPhaseForwardShare(double anisotropy)
+{
+	constexpr int kStepCount = 4096;
+	double all = 0.0;
+	double forward = 0.0;
+	for (int stepIt = 0; stepIt < kStepCount; stepIt++)
+	{
+		double cosine = -1.0 + 2.0 * (static_cast<double>(stepIt) + 0.5) / kStepCount;
+		double phase = (1.0 + cosine * cosine) / core::Pow(std::max(1.0 + anisotropy * anisotropy - 2.0 * anisotropy * cosine, 1e-12), 1.5);
+		all += phase;
+		if (cosine >= 0.5)
+			forward += phase;
+	}
+	return forward / all;
+}
+} // namespace
+
+float FogForwardShare(float anisotropy)
+{
+	// (FogAround's three quarters at the default asymmetry, as it was before the asymmetry was a setting, scaled by the
+	// phase's own share at others: 0.28 at 0, 0.87 at 0.8)
+	static const double kDefaultShare = FogPhaseForwardShare(kFogDefaultAnisotropy);
+	return static_cast<float>(std::min(0.75 * FogPhaseForwardShare(anisotropy) / kDefaultShare, 1.0));
+}
+
 float SkyAerosols(float visibility)
 {
 	// the extinction at the ground (at 550 nm) the visibility means, less the air's own: the aerosols', in Hillaire's

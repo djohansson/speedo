@@ -110,6 +110,29 @@ float AerialPerspectiveShadow(uint lightIndex, float3 position)
 	return 1.0;
 }
 
+// how much of a punctual light's light reaches a point in the air (toLight: toward it from the point), by its shadow views
+// (PlaceInShadowMap without a normal: the air has no surface, so no offset), a bilinear comparison as the sun's
+// (AerialPerspectiveShadow) rather than the surfaces' filter (ShadowMapSoft, its 3x3 lookups at every step of every
+// light); lit where no view holds the point, as its surfaces would be
+float AerialPerspectiveLightShadow(uint lightIndex, LightData light, float3 position, float3 toLight)
+{
+	if (gPushConstants.shadows == 0u)
+		return 1.0;
+	ShadowMapPlace place;
+	if (PlaceInShadowMap(lightIndex, light, position, float3(0.0), toLight, place) != kShadowMapPlaced)
+		return 1.0;
+	Texture2D atlas = gTextures[SHADER_TYPES_SHADOW_ATLAS_TEXTURE];
+	float2 atlasSize;
+	atlas.GetDimensions(atlasSize.x, atlasSize.y);
+	float2 st = place.uv * atlasSize - 0.5;
+	float2 base = floor(st);
+	float2 f = st - base;
+	// the four texels around: x (0, 1), y (1, 1), z (1, 0), w (0, 0)
+	float4 stored = atlas.GatherRed(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], (base + 1.0) / atlasSize);
+	float4 visible = select(stored <= place.depth, float4(1.0), float4(0.0)); // depth reversed: farther is smaller
+	return lerp(lerp(visible.w, visible.z, f.x), lerp(visible.x, visible.y, f.x), f.y);
+}
+
 // the light around a point in the air (rgb: its radiance's mean over the sphere, which the air scatters toward the eye by
 // its isotropic share, as the multiple scattering's light), from the indirect lighting's probes rather than the open sky's:
 // what a roofed corridor's air has is the dim light within it, and what its sunlit floor throws back. the 8 probes around
@@ -172,20 +195,29 @@ float4 AerialPerspectiveAmbient(float3 position)
 // resolves the horizon's bright band: prefiltered to about the phase's width, roughness 0.5, the band was blurred into
 // the darker sky above it and the ground below, and the fog's horizon came out at half the clear sky's, a dark band over
 // the ground plane's horizon; a thin layer's light scattered twice or more, which the single scattering here leaves out,
-// is what makes a real haze's horizon as bright as the clear sky's or brighter), for three quarters (the phase's weight
-// within 60 degrees of forward, at SHADER_TYPES_FOG_G), and the sky's and the ground's mean for the rest (the
+// is what makes a real haze's horizon as bright as the clear sky's or brighter), for forwardShare of it (three quarters
+// at the default asymmetry, by the phase's weight within 60 degrees of forward at others: AerialPerspectiveData::
+// fogForwardShare), and the sky's and the ground's mean for the rest (the
 // environment's irradiance over pi, its mean over the sphere: the spherical harmonics' first coefficient, the others
 // averaging to nothing over it). not the air's multiple scattering alone, which the clear air takes (the fog isn't in
 // the sky's tables, so the sky's whole light is light the fog scatters again): by the table alone, or the mean alone, a
 // fog along the ground darkened the horizon a tenth to a third below the clear sky's, a gray line between the sky and
 // the lit ground, the air's phase scattering a high sun sideways four times as much as the fog's
-float3 FogAround(EnvironmentData environment, float3 direction)
+float3 FogAround(EnvironmentData environment, float3 direction, float forwardShare)
 {
-	const float kForwardShare = 0.75;
 	const float kForwardRoughness = 0.2;
 	float3 mean = max(environment.irradiance[0].rgb * 0.282095, 0.0) * gPushConstants.environmentIntensity;
-	return kForwardShare * EnvironmentRadiance(environment, direction, kForwardRoughness) + (1.0 - kForwardShare) * mean;
+	return forwardShare * EnvironmentRadiance(environment, direction, kForwardRoughness) + (1.0 - forwardShare) * mean;
 }
+
+// a step's punctual lights in the fog (see ComputeAerialPerspective), of its point's cluster: every one where it holds
+// kFogLightEveryCount or fewer, else kFogLightCandidateCount at random (resampled importance sampling: each by its light at
+// the point unshadowed, its phase toward the eye; one kept by its weight, shadowed, by the weights' mean over its own), the
+// volume's history averaging the frames' picks. every one of ThousandsOfLights' (4000 lights) clusters' at every step took
+// the pass from 0.16 ms to 0.67 at 2560x1440 with the default haze; 8 at random of ManyLights' clusters' (32 lights) left
+// blotches about its spots' beams in dense fog, most of a cluster's lights giving a point nothing
+static const uint kFogLightEveryCount = 32u;
+static const uint kFogLightCandidateCount = 16u;
 
 // the volume (gAerialPerspectiveImages): a thread per cell of a view's viewport (z the view), marching its ray from the eye
 // through the atmosphere (the eye at its altitude over the planet's surface, see AerialPerspectiveData::groundHeight; the
@@ -198,7 +230,12 @@ float3 FogAround(EnvironmentData environment, float3 direction)
 // so that a shaft's edge dithers across cells rather than banding along slices; the volume's slices store what reaches
 // the eye from up to each, as far as the planet's surface where the ray meets it (groundReach). the fog near the ground
 // (AerialPerspectiveData::fog) is part of the air, and the sun's light reaching a point comes through it (FogDepthToSky);
-// the backdrop takes the fog in closed form (FogToSky)
+// the backdrop takes the fog in closed form (FogToSky). where the physical sky doesn't light the scene the volume holds the
+// fog alone (AerialPerspectiveData::skyAir, skyLighting), lit by the strongest directional light in its colour (airColor)
+// rather than the sun through the atmosphere. and the punctual lights scatter in the fog: each of the step's point's
+// cluster but the air's own (AerialPerspectiveData::airLight), by its falloff and the fog along the way (LightFalloff),
+// its shadows at the point (AerialPerspectiveLightShadow) and the fog's phase toward the eye, within the scene's reach
+// (docs/volumetrics-plan.md, steps 2 and 4: kFogLightEveryCount)
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
@@ -207,6 +244,13 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	AerialPerspectiveData data = gAerialPerspectiveData[frameIndex][0];
 	if (id.x >= SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH || id.y >= SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT || id.z >= data.viewCount)
 		return;
+	// (the view whose clusters the lights are found in, ClusterLights; no pixel's traced shadow mask)
+	gShadingViewId = id.z;
+	gFragmentShadowMask = false;
+	// (the punctual lights' picks, per cell and frame: kFogLightCandidateCount)
+	EmitterRandom lightRandom = EmitterRandomAt(uint2(id.x + id.z * SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, id.y), data.frame);
+	bool skyAir = data.skyAir != 0u;
+	bool skyLighting = data.skyLighting != 0u;
 
 	ViewData view = gViewData[frameIndex][id.z];
 	float2 ndc = (float2(id.xy) + 0.5) / float2(SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT) * 2.0 - 1.0;
@@ -220,14 +264,15 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	float cosine = dot(ray, sun);
 	float rayleighPhase = SkyRayleighPhase(cosine);
 	float miePhase = SkyMiePhase(cosine);
-	float fogPhase = SkyCornetteShanksPhase(cosine, SHADER_TYPES_FOG_G);
+	float fogPhase = SkyCornetteShanksPhase(cosine, data.fogScattering.w);
+	float3 fogAlbedo = data.fogScattering.rgb;
 	Texture2D transmittanceTable = gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE];
 	Texture2D multipleTable = gTextures[SHADER_TYPES_SKY_MULTIPLE_SCATTERING_TEXTURE];
 	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
 	float aerosols = gEnvironment[0].skyAtmosphere.x; // as the sky's tables were made for
 	bool shafts = data.shaftLight != SHADER_TYPES_NO_SHADOW;
 	// the light around the fog under an open sky (see FogAround)
-	float3 skyAround = fog ? FogAround(gEnvironment[0], ray) : 0.0;
+	float3 skyAround = fog ? FogAround(gEnvironment[0], ray, data.fogForwardShare) : 0.0;
 	// the steps' offset within a slice: per cell by interleaved gradient noise, so that a shaft's edge dithers across
 	// cells rather than banding along slices, and turned every frame by the golden ratio, so that the frames' samples
 	// differ, which the history averages (the same every frame, the steps aliased against the shadows' edges in dense fog,
@@ -298,11 +343,14 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			// horizon from 500 m up
 			float altitudeStart = length(origin + ray * (stepStart * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
 			float altitudeEnd = length(origin + ray * (stepEnd * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
-			SkyMedium medium = SkyMediumAlong(altitudeStart, altitudeEnd, aerosols);
-			// the fog: it scatters what it takes (water and haze), by a phase of its own (SHADER_TYPES_FOG_G)
+			// (none of the sky's where it doesn't light the scene, or its aerial perspective is off: the fog alone)
+			SkyMedium medium = skyAir ? SkyMediumAlong(altitudeStart, altitudeEnd, aerosols) : (SkyMedium)0;
+			// the fog: it scatters what it takes by its albedo (its colour, white for water and haze), by a phase of its own
+			// (AerialPerspectiveData::fogScattering)
 			float fogExtinction = fog ? FogDepthAlong(data, altitudeStart, altitudeEnd, stepLength) / stepLength : 0.0;
 			float3 extinction = medium.extinction + fogExtinction;
-			float3 sunLight = SkyTransmittance(transmittanceTable, linear, r, muSun) * SkySunVisible(position, sun);
+			// (the sky's sun's through the atmosphere, or the directional light's as it reaches the ground, its colour)
+			float3 sunLight = skyLighting ? SkyTransmittance(transmittanceTable, linear, r, muSun) * SkySunVisible(position, sun) : data.airColor.rgb;
 			if (fog)
 				sunLight *= exp(-FogDepthToSky(data, altitude, muSun));
 			if (shafts && at <= sceneReach && any(sunLight > 0.0))
@@ -311,8 +359,57 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			// fog's the sky's whole light, see skyAround)
 			float3 around = ambient.rgb + (1.0 - ambient.a) * SkyMultipleScattering(multipleTable, linear, r, muSun) * data.sun.w;
 			float3 fogAround = ambient.rgb + (1.0 - ambient.a) * skyAround;
-			float3 source = sunLight * (medium.rayleigh * rayleighPhase + medium.mie * miePhase + fogExtinction * fogPhase) * data.sun.w +
-							around * medium.scattering + fogAround * fogExtinction;
+			float3 source = sunLight * (medium.rayleigh * rayleighPhase + medium.mie * miePhase + fogAlbedo * (fogExtinction * fogPhase)) * data.sun.w +
+							around * medium.scattering + fogAlbedo * fogAround * fogExtinction;
+			// the punctual lights' in the fog, within the scene's reach (where their shadow views and clusters are): every one
+			// of the point's cluster, or kFogLightCandidateCount of them resampled
+			if (fogExtinction > 0.0 && at <= sceneReach)
+			{
+				float3 point = eye + ray * (at / metersPerUnit);
+				uint lightFirst;
+				uint lightCount;
+				bool clustered = ClusterLights(point, lightFirst, lightCount);
+				bool every = lightCount <= kFogLightEveryCount;
+				float3 lightsLight = 0.0;
+				uint chosen = SHADER_TYPES_NO_SHADOW;
+				float3 chosenLight = 0.0;
+				float3 chosenToLight = 0.0;
+				float chosenTarget = 0.0;
+				float total = 0.0;
+				for (uint candidateIt = 0; candidateIt < (every ? lightCount : kFogLightCandidateCount); candidateIt++)
+				{
+					uint pick = every ? candidateIt : min(uint(lightRandom.Next() * float(lightCount)), lightCount - 1u);
+					uint lightIndex = clustered ? gClusterLights[frameIndex][lightFirst + pick] : pick;
+					if (lightIndex == data.airLight)
+						continue;
+					LightData light = gLights[lightIndex];
+					float3 toLight;
+					float falloff = LightFalloff(light, point, toLight);
+					if (falloff <= 0.0)
+						continue;
+					float3 unshadowed = light.intensity.rgb * (falloff * SkyCornetteShanksPhase(dot(ray, toLight), data.fogScattering.w));
+					if (every)
+					{
+						lightsLight += unshadowed * AerialPerspectiveLightShadow(lightIndex, light, point, toLight);
+						continue;
+					}
+					// (its weight: its target, the luminance, over its density, 1 over the cluster's count)
+					float target = dot(unshadowed, float3(0.2126, 0.7152, 0.0722));
+					float weight = target * float(lightCount);
+					total += weight;
+					if (weight > 0.0 && lightRandom.Next() * total < weight)
+					{
+						chosen = lightIndex;
+						chosenLight = unshadowed;
+						chosenToLight = toLight;
+						chosenTarget = target;
+					}
+				}
+				if (!every && chosen != SHADER_TYPES_NO_SHADOW && chosenTarget > 0.0)
+					lightsLight = chosenLight * (AerialPerspectiveLightShadow(chosen, gLights[chosen], point, chosenToLight) * total /
+												 (float(kFogLightCandidateCount) * chosenTarget));
+				source += fogAlbedo * (fogExtinction * lightsLight);
+			}
 			float3 through = exp(-extinction * stepLength);
 			sliceLight += sliceTransmittance * (source - source * through) / max(extinction, 1e-9);
 			sliceTransmittance *= through;
@@ -411,10 +508,13 @@ void FogToSky(AerialPerspectiveData data, float3 direction, float y, out float3 
 	float through = exp(-depth);
 	float3 sun = data.sun.xyz;
 	float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + altitude; // the planet's center straight below: the vertical is +y
-	float3 sunLight = SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], gSamplers[SHADER_TYPES_CLAMP_SAMPLER], r, sun.y) *
-					  SkySunVisible(float3(0.0, r, 0.0), sun) * exp(-FogDepthToSky(data, altitude, sun.y));
-	float3 source = sunLight * SkyCornetteShanksPhase(dot(direction, sun), SHADER_TYPES_FOG_G) * data.sun.w + FogAround(gEnvironment[0], direction);
-	light = source * (1.0 - through);
+	// (the sky's sun's through the atmosphere, or the directional light's colour where the sky doesn't light the scene)
+	float3 sunLight = (data.skyLighting != 0u ? SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], gSamplers[SHADER_TYPES_CLAMP_SAMPLER], r, sun.y) *
+												   SkySunVisible(float3(0.0, r, 0.0), sun)
+											 : data.airColor.rgb) *
+					  exp(-FogDepthToSky(data, altitude, sun.y));
+	float3 source = sunLight * SkyCornetteShanksPhase(dot(direction, sun), data.fogScattering.w) * data.sun.w + FogAround(gEnvironment[0], direction, data.fogForwardShare);
+	light = data.fogScattering.rgb * source * (1.0 - through);
 	transmittance = float3(through);
 }
 

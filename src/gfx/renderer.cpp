@@ -4385,13 +4385,23 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		glm::vec3 airLight(frame.airLight);
 		auto sun = glm::length(airLight) > 0.0F ? glm::normalize(airLight) : glm::vec3(0.0F, 1.0F, 0.0F);
 		std::copy_n(glm::value_ptr(sun), 3, data.sun);
-		data.sun[3] = frame.airLight.w * frame.pushConstants.environmentIntensity;
+		// (the sky's sun's or moon's illuminance by the environment's intensity; a directional light's own, its colour's, in
+		// airColor, the intensity in it already: see FrameInputs::airLight)
+		data.sun[3] = frame.skyLighting ? frame.airLight.w * frame.pushConstants.environmentIntensity : 1.0F;
+		std::copy_n(glm::value_ptr(glm::vec4(frame.skyLighting ? glm::vec3(1.0F) : frame.airLightColor, 0.0F)), 4, data.airColor);
+		data.skyAir = frame.skyAir ? 1U : 0U;
+		data.skyLighting = frame.skyLighting ? 1U : 0U;
+		data.airLight = frame.airLightIndex && *frame.airLightIndex < frame.lights.size() ? *frame.airLightIndex : SHADER_TYPES_NO_SHADOW;
 		data.metersPerUnit = frame.metersPerUnit > 0.0F ? frame.metersPerUnit : 1.0F;
 		data.groundHeight = frame.sceneBounds.GetMin().y;
 		data.enabled = frame.aerialPerspective ? 1U : 0U;
 		data.shaftLight = frame.shaftLight && *frame.shaftLight < frame.lights.size() && frame.shadows ? *frame.shaftLight : SHADER_TYPES_NO_SHADOW;
 		data.viewCount = std::min<uint32_t>(static_cast<uint32_t>(frame.viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
 		std::ranges::copy(renderer::FogData(frame), data.fog);
+		glm::vec3 albedo = glm::clamp(frame.fogAlbedo, glm::vec3(0.0F), glm::vec3(1.0F));
+		float anisotropy = std::clamp(frame.fogAnisotropy, 0.0F, environment::kFogMostAnisotropy);
+		std::copy_n(glm::value_ptr(glm::vec4(albedo, anisotropy)), 4, data.fogScattering);
+		data.fogForwardShare = environment::FogForwardShare(anisotropy);
 		// the history over frames: the last frame's where the pass ran then
 		data.frame = static_cast<uint32_t>(myFrameCount - mySequenceStart);
 		data.history = myAerialPerspectiveHistoryValid ? 1U : 0U;

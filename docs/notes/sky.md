@@ -4,7 +4,7 @@ The default environment is a physically based model of Earth's atmosphere lit by
 
 ## The sky: Earth's atmosphere and the time of day
 
-The sky is the default environment (View > Environment > Physical Sky...; used when `SPEEDO_AUTOLOAD_ENVIRONMENT` is unset). It follows Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique": air (Rayleigh), aerosols (Mie, Cornette and Shanks phase function) and ozone absorption, with Bruneton's coefficients.
+The sky is the default environment (View > Environment > Physical Sky; used when `SPEEDO_AUTOLOAD_ENVIRONMENT` is unset). It follows Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique": air (Rayleigh), aerosols (Mie, Cornette and Shanks phase function) and ozone absorption, with Bruneton's coefficients.
 
 Tables and passes, all storage images made by `gfx::EnvironmentFilter`:
 
@@ -16,7 +16,7 @@ Tables and passes, all storage images made by `gfx::EnvironmentFilter`:
 
 ### Settings and redraws
 
-View > Environment > Physical Sky... holds Time of Day, Advance Time, Time Speed, Latitude, Day of Year, Year, Visibility, Aerial Perspective, Light Shafts and the fog settings. Variables: `SPEEDO_TIME_OF_DAY`, `SPEEDO_TIME_SPEED`, `SPEEDO_LATITUDE`, `SPEEDO_DAY_OF_YEAR`, `SPEEDO_YEAR`, `SPEEDO_VISIBILITY`, `SPEEDO_AERIAL_PERSPECTIVE`, `SPEEDO_LIGHT_SHAFTS`, `SPEEDO_FOG`, `SPEEDO_FOG_VISIBILITY`, `SPEEDO_FOG_HEIGHT`; Copy Scene writes them.
+View > Environment > Environment... holds every environment setting in sections: Light (the physical sky or a panorama, Intensity, Rotation, Backdrop, the dominant lights), Sun (Time of Day, Advance Time, Time Speed, Latitude, Day of Year, Year, the sky with the model's lights), Air (Visibility, Aerial Perspective, Light Shafts) and Fog (below). The Environment menu has no settings of its own, only the window, the physical sky and the panorama browser. Variables: `SPEEDO_TIME_OF_DAY`, `SPEEDO_TIME_SPEED`, `SPEEDO_LATITUDE`, `SPEEDO_DAY_OF_YEAR`, `SPEEDO_YEAR`, `SPEEDO_VISIBILITY`, `SPEEDO_AERIAL_PERSPECTIVE`, `SPEEDO_LIGHT_SHAFTS`, `SPEEDO_FOG`, `SPEEDO_FOG_VISIBILITY`, `SPEEDO_FOG_HEIGHT`, `SPEEDO_FOG_COLOR`, `SPEEDO_FOG_ANISOTROPY`; Copy Scene writes them.
 
 `Scene::UpdateSky` advances the time by real time and redraws the sky (fields, sky views, panorama, prefiltering) when the sun or moon has moved more than `kSkyRedrawAngle`. Between redraws only the sky fields are uploaded, every `kSkyUpdateAngle`, so disks and stars move smoothly.
 
@@ -48,14 +48,17 @@ A directional light (`environment::SkySun`) of `SHADER_TYPES_ATMOSPHERE_SUN_ILLU
 
 ## Fog near the ground
 
-Fog (on by default; `SPEEDO_FOG=0`, `SPEEDO_FOG_VISIBILITY=<km>`, `SPEEDO_FOG_HEIGHT=<m>`; `AerialPerspectiveData::fog`, `environment::kFogDefault*`) is a layer of haze and droplets above the sky's air, densest at the ground and falling off exponentially with height, defined by its ground visibility (Koschmieder's) and scale height.
+Fog (on by default; `SPEEDO_FOG=0`, `SPEEDO_FOG_VISIBILITY=<km>`, `SPEEDO_FOG_HEIGHT=<m>`; `AerialPerspectiveData::fog`, `environment::kFogDefault*`) is a layer of haze and droplets above the sky's air, densest at the ground and falling off exponentially with height, defined by its ground visibility (Koschmieder's) and scale height. Its colour (`SPEEDO_FOG_COLOR`) is its albedo, what it scatters of the light it takes per channel, and its anisotropy (`SPEEDO_FOG_ANISOTROPY`) its phase's asymmetry (`AerialPerspectiveData::fogScattering`). Neither changes its extinction, so the lights' light through it and the voxels' kept light don't change with them.
 
-- It is marched with the air in `ComputeAerialPerspective`: added to extinction and scattering, with its own phase (`SHADER_TYPES_FOG_G`). Sunlight reaches a point through the layer above it (`FogDepthToSky`, Chapman's function at the horizon).
-- Where probes do not hold the air, it is lit by the environment's prefiltered radiance along the ray mixed with the sky's and ground's mean (`skyAround`), standing in for multiple scattering.
+It goes with any environment. Where the physical sky lights the scene its switch is `Settings::fog`, on by default. Elsewhere (a panorama, a uniform environment, the model's own outdoor lights: `Scene::IsSkyLighting`) it is `Settings::fogWithoutSky`, off by default since such light has its air already; `SPEEDO_FOG` sets both. The volume runs where either the sky's air (Aerial Perspective) or the fog is on (`FrameInputs::aerialPerspective`, `skyAir`, `skyLighting`). Without the sky its medium is the fog alone, lit by the strongest directional light in its colour (`AerialPerspectiveData::airColor`, no sky transmittance) and by the light around, its shafts from that light's shadow views.
+
+- It is marched with the air in `ComputeAerialPerspective`: added to extinction, and to scattering by its albedo, with its own phase (Cornette-Shanks at its anisotropy). Sunlight reaches a point through the layer above it (`FogDepthToSky`, Chapman's function at the horizon).
+- Where probes do not hold the air, it is lit by the environment's prefiltered radiance along the ray mixed with the sky's and ground's mean (`skyAround`), standing in for multiple scattering. The forward share follows the anisotropy (`environment::FogForwardShare`): three quarters at the default, the phase's own share within 60 degrees elsewhere, scaled to match.
 - The sky's tables do not include it: the backdrop and environment reflections take it in closed form per pixel (`FogToSky`, `FogDepthToGround`, `FogAround`).
 - Lights' light comes through it too (`LightFog` in `LightFalloff`: the main pass, traced hits, scattering and the voxels' kept light, which is remade when the fog changes).
+- The punctual lights scatter in it, within the scene's reach: at each step of the march, the lights of the point's cluster (`ClusterLights` in the cell's view) but the air's own (`AerialPerspectiveData::airLight`), by their falloff and the fog along the way (`LightFalloff`), their shadow at the point (`AerialPerspectiveLightShadow`: the shadow views without a normal, one bilinear comparison as the sun's shafts) and the fog's phase. Every light where a cluster holds up to `kFogLightEveryCount`, else `kFogLightCandidateCount` of them at random, resampled by their unshadowed light there and the one kept shadowed; the history averages the picks. A light without shadow views scatters unshadowed, as its surfaces are lit.
 - The pass runs before Reflection Trace and the main passes. `FogHall.gltf` is a test scene for shafts in dense fog.
-- Not yet: the environment's irradiance and emitters' light through fog, fog's own multiple scattering, fog in the sky's tables.
+- Not yet: the emitters' light scattered in it and through it, the environment's irradiance through it, fog's own multiple scattering, fog in the sky's tables, slices fine enough near the eye for a room's lights (docs/volumetrics-plan.md).
 
 ## Not yet
 

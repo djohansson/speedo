@@ -387,7 +387,7 @@ void WindowedApplication::InternalDrawBrowser()
 			state.directory = resourcePath / browse;
 			gShowBrowser = true;
 		}
-		// SPEEDO_BROWSE_ENVIRONMENT=1: for an environment (as View > Environment > Open Environment...)
+		// SPEEDO_BROWSE_ENVIRONMENT=1: for an environment (as View > Environment > Open Panorama...)
 		if (const char* environment = std::getenv("SPEEDO_BROWSE_ENVIRONMENT"); environment != nullptr && std::string_view(environment) == "1")
 			gBrowserPurpose = BrowserPurpose::kEnvironment;
 		// SPEEDO_BROWSE_GROUND=0: the models opened stand on no ground plane
@@ -552,7 +552,7 @@ void WindowedApplication::InternalDrawBrowser()
 			ImVec2(0.5F, 0.5F));
 		SetNextWindowSize(ImVec2(viewport->WorkSize.x * kWindowFraction, viewport->WorkSize.y * kWindowFraction), ImGuiCond_Appearing);
 	}
-	if (Begin(environment ? "Open Environment###Browser" : "Open###Browser", &gShowBrowser))
+	if (Begin(environment ? "Open Panorama###Browser" : "Open###Browser", &gShowBrowser))
 	{
 		// escape closes it while it (or one of its children) has the focus (see CloseOnEscape)
 		CloseOnEscape(gShowBrowser);

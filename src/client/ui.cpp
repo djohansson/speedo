@@ -551,10 +551,39 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			auto unit = gfx::ParseUnit(value);
 			return unit ? std::optional(gfx::MetersPerUnit(*unit)) : std::nullopt;
 		});
-	// the fog near the ground in it, its visibility at the ground (km) and its scale height (m)
+	// the fog near the ground in it, its visibility at the ground (km) and its scale height (m): SPEEDO_FOG=0 off and 1 on,
+	// with the physical sky (on by default) and without it (off by default: see Settings::fogWithoutSky) alike
 	apply(settings.fog, kDefaults.fog, "SPEEDO_FOG", unless("0"));
+	apply(settings.fogWithoutSky, kDefaults.fogWithoutSky, "SPEEDO_FOG", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
 	apply(settings.fogVisibility, kDefaults.fogVisibility, "SPEEDO_FOG_VISIBILITY", number(kMinFogVisibility, kMaxFogVisibility));
 	apply(settings.fogHeight, kDefaults.fogHeight, "SPEEDO_FOG_HEIGHT", number(kMinFogHeight, kMaxFogHeight));
+	// and its colour (SPEEDO_FOG_COLOR=r,g,b, each 0 to 1, or one value for a grey), a channel at a time, and its phase's
+	// asymmetry (SPEEDO_FOG_ANISOTROPY, 0 to environment::kFogMostAnisotropy)
+	for (size_t channelIt = 0; channelIt < settings.fogAlbedo.size(); channelIt++)
+		apply(
+			settings.fogAlbedo[channelIt],
+			kDefaults.fogAlbedo[channelIt],
+			"SPEEDO_FOG_COLOR",
+			[channelIt](const char* value) -> std::optional<float>
+			{
+				std::array<float, 3> channels{};
+				size_t count = 0;
+				for (const char* at = value; count < channels.size();)
+				{
+					char* end = nullptr;
+					float channel = std::strtof(at, &end);
+					if (end == at)
+						break;
+					channels[count++] = std::clamp(channel, 0.0F, 1.0F);
+					if (*end != ',')
+						break;
+					at = end + 1;
+				}
+				if (count == 1)
+					return channels[0];
+				return count == channels.size() ? std::optional(channels[channelIt]) : std::nullopt;
+			});
+	apply(settings.fogAnisotropy, kDefaults.fogAnisotropy, "SPEEDO_FOG_ANISOTROPY", number(0.0F, gfx::environment::kFogMostAnisotropy));
 }
 
 // a shutter's seconds as a camera shows them: a fraction under a second
@@ -1061,14 +1090,31 @@ void WindowedApplication::InternalCopyScene()
 			text += std::format(" SPEEDO_VISIBILITY={:.4g}", static_cast<double>(visibility));
 		if (!settings.aerialPerspective.load(std::memory_order_relaxed))
 			text += " SPEEDO_AERIAL_PERSPECTIVE=0";
-		if (!settings.lightShafts.load(std::memory_order_relaxed))
-			text += " SPEEDO_LIGHT_SHAFTS=0";
-		if (!settings.fog.load(std::memory_order_relaxed))
-			text += " SPEEDO_FOG=0";
+	}
+	// the fog, with the physical sky lighting the scene (on by default) or without (off by default: see
+	// Settings::fogWithoutSky), and the light shafts in the sky's air and the fog
+	bool skyLighting = scene.IsSkyLighting();
+	bool fogOn = skyLighting ? settings.fog.load(std::memory_order_relaxed) : settings.fogWithoutSky.load(std::memory_order_relaxed);
+	if (skyLighting && !fogOn)
+		text += " SPEEDO_FOG=0";
+	if (!skyLighting && fogOn)
+		text += " SPEEDO_FOG=1";
+	if ((scene.IsSkyInstalled() || fogOn) && !settings.lightShafts.load(std::memory_order_relaxed))
+		text += " SPEEDO_LIGHT_SHAFTS=0";
+	if (fogOn)
+	{
 		if (float visibility = settings.fogVisibility.load(std::memory_order_relaxed); visibility != gfx::environment::kFogDefaultVisibility)
 			text += std::format(" SPEEDO_FOG_VISIBILITY={:.4g}", static_cast<double>(visibility));
 		if (float height = settings.fogHeight.load(std::memory_order_relaxed); height != gfx::environment::kFogDefaultHeight)
 			text += std::format(" SPEEDO_FOG_HEIGHT={:.4g}", static_cast<double>(height));
+		std::array<float, 3> albedo{};
+		for (size_t channelIt = 0; channelIt < albedo.size(); channelIt++)
+			albedo[channelIt] = settings.fogAlbedo[channelIt].load(std::memory_order_relaxed);
+		if (std::ranges::any_of(albedo, [](float channel) { return channel != gfx::environment::kFogDefaultAlbedo; }))
+			text += std::format(
+				" SPEEDO_FOG_COLOR={:.3g},{:.3g},{:.3g}", static_cast<double>(albedo[0]), static_cast<double>(albedo[1]), static_cast<double>(albedo[2]));
+		if (float anisotropy = settings.fogAnisotropy.load(std::memory_order_relaxed); anisotropy != gfx::environment::kFogDefaultAnisotropy)
+			text += std::format(" SPEEDO_FOG_ANISOTROPY={:.3g}", static_cast<double>(anisotropy));
 	}
 	// the scene's unit (View > Units): by name where it is one of the units', else the custom meters per unit
 	if (float metersPerUnit = settings.metersPerUnit.load(std::memory_order_relaxed); metersPerUnit != 1.0F)
@@ -2053,8 +2099,7 @@ void WindowedApplication::PrepareDraw()
 	}
 
 	// the environment's settings, the sky's or a panorama's: its light's scale, its rotation and whether it is the backdrop
-	// (environmentLight), and its strongest light sources (environmentLights). in View > Environment for a panorama, in
-	// the Physical Sky window for the sky
+	// (environmentLight), and its strongest light sources (environmentLights), in the Environment window's Light either way
 	auto environmentLight = []
 	{
 		float intensity = App().GetScene().GetSettings().environmentIntensity.load(std::memory_order_relaxed);
@@ -2100,22 +2145,33 @@ void WindowedApplication::PrepareDraw()
 			"the model's. Off: both light the scene.");
 	};
 
-	// the physical sky's settings (View > Environment > Physical Sky...), all of them (the menu has none while it is the
-	// environment): its light's scale, rotation and backdrop; the sun where the time of day puts it, at a latitude on a
-	// day of the year, the time advancing, and the dominant lights; how clear the air is, the aerial perspective and its
-	// shafts, and the fog near the ground. a window of its own, the user's ask (2026-11-18); where the environment is a
-	// panorama, a button back to the sky alone
+	// the environment's settings (View > Environment > Environment...): what lights the scene from outside it and what fills
+	// the air, in one window, in sections (the user's ask, 2026-12-01: the fog's settings with the environment's, which the
+	// Physical Sky window held with the sun's and the air's; docs/volumetrics-plan.md, step 1). the light: the physical sky
+	// or a panorama (a button to the other, and to open a panorama), its scale, rotation and backdrop, and its dominant
+	// lights; the sun (the physical sky's alone): where the time of day puts it, at a latitude on a day of the year, the
+	// time advancing, and the sky with the model's lights; the air (the sky's): how clear, the aerial perspective; the
+	// light shafts; the fog near the ground, with any environment: its visibility, height, colour and asymmetry
 	auto useSky = [&rhi]
 	{
 		(void)gLoads.Enqueue(
 			"Physical sky", [](std::atomic_uint8_t& progress) { windowedapplication::LoadSceneEnvironment(std::nullopt, progress); });
 	};
-	static bool gShowSky = []
+	auto openPanorama = []
 	{
-		const char* show = std::getenv("SPEEDO_SHOW_SKY");
-		return show != nullptr && std::string_view(show) == "1";
+		// the file browser, listing panoramas only
+		gShowBrowser = !(gShowBrowser && gBrowserPurpose == BrowserPurpose::kEnvironment);
+		gBrowserPurpose = BrowserPurpose::kEnvironment;
+	};
+	// (SPEEDO_SHOW_ENVIRONMENT=1 opens it at start, as SPEEDO_SHOW_SKY=1 did the Physical Sky window it replaces)
+	static bool gShowEnvironment = []
+	{
+		for (const char* name : {"SPEEDO_SHOW_ENVIRONMENT", "SPEEDO_SHOW_SKY"})
+			if (const char* show = std::getenv(name); show != nullptr && std::string_view(show) == "1")
+				return true;
+		return false;
 	}();
-	if (gShowSky)
+	if (gShowEnvironment)
 	{
 		{
 			const auto* viewport = GetMainViewport();
@@ -2124,22 +2180,31 @@ void WindowedApplication::PrepareDraw()
 			SetNextWindowPos(
 				ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - (GetFontSize() * 25.0F), viewport->WorkPos.y + (GetFontSize() * 4.0F)), ImGuiCond_FirstUseEver);
 		}
-		if (Begin("Physical Sky", &gShowSky, ImGuiWindowFlags_AlwaysAutoResize))
+		if (Begin("Environment", &gShowEnvironment, ImGuiWindowFlags_AlwaysAutoResize))
 		{
-			CloseOnEscape(gShowSky);
+			CloseOnEscape(gShowEnvironment);
 			PushItemWidth(GetFontSize() * 12.0F);
-			// (where the environment is a panorama, a way back to the sky alone: its settings are the menu's)
+			auto& settings = App().GetScene().GetSettings();
 			bool sky = App().GetScene().IsSkyInstalled();
-			if (!sky)
-			{
-				TextDisabled("The environment is a panorama.");
-				if (Button("Use the Physical Sky"))
-					useSky();
-			}
+			SeparatorText("Light");
+			if (sky)
+				TextDisabled("The physical sky");
 			else
 			{
-				auto& settings = App().GetScene().GetSettings();
-				environmentLight();
+				std::string current = App().GetScene().GetEnvironmentName().Read().Get();
+				TextDisabled("%s", current.empty() ? "None" : current.c_str());
+				if (SmallButton("Use the Physical Sky"))
+					useSky();
+				SetItemTooltip("Lights the scene with a physical sky and sun: the time of day and the place put the sun, and the air's haze and fog are drawn.");
+				SameLine();
+			}
+			if (SmallButton("Open Panorama..."))
+				openPanorama();
+			SetItemTooltip("Lights the scene with a panorama (an .hdr file) instead, from the file browser.");
+			environmentLight();
+			environmentLights();
+			if (sky)
+			{
 				SeparatorText("Sun");
 				float hours = settings.timeOfDay.load(std::memory_order_relaxed);
 				int minutes = static_cast<int>(std::round(hours * 60.0F)) % (24 * 60);
@@ -2168,7 +2233,6 @@ void WindowedApplication::PrepareDraw()
 				if (DragInt("Year", &year, 0.2F, ui::kMinYear, ui::kMaxYear, "%d", ImGuiSliderFlags_AlwaysClamp))
 					settings.year.store(year, std::memory_order_relaxed);
 				SetItemTooltip("The moon's place and phase go by it (and the stars' a little).");
-				environmentLights();
 				bool withModelLights = settings.skyWithModelLights.load(std::memory_order_relaxed);
 				if (SmallCheckbox("Sky with the model's lights", &withModelLights))
 					settings.skyWithModelLights.store(withModelLights, std::memory_order_relaxed);
@@ -2187,29 +2251,56 @@ void WindowedApplication::PrepareDraw()
 				bool aerial = settings.aerialPerspective.load(std::memory_order_relaxed);
 				if (SmallCheckbox("Aerial Perspective", &aerial))
 					settings.aerialPerspective.store(aerial, std::memory_order_relaxed);
-				SetItemTooltip("The sky's air between the eye and what it sees: far things fade into the haze of the horizon.");
-				bool shafts = settings.lightShafts.load(std::memory_order_relaxed);
-				if (SmallCheckbox("Light Shafts", &shafts, aerial))
-					settings.lightShafts.store(shafts, std::memory_order_relaxed);
-				SetItemTooltip("The sun's shadows in the air: shafts of light where it shines between what casts them. With the aerial perspective.");
-				// the fog near the ground, in the air (see AerialPerspectiveData::fog)
-				bool fog = settings.fog.load(std::memory_order_relaxed);
-				if (SmallCheckbox("Fog", &fog, aerial))
-					settings.fog.store(fog, std::memory_order_relaxed);
-				SetItemTooltip(
-					"A layer of haze near the ground, densest at it: what is far along the ground fades into it, the lights "
-					"shine through it, and the sun in shafts where it is dense. With the aerial perspective.");
-				BeginDisabled(!aerial || !fog);
-				float fogVisibility = settings.fogVisibility.load(std::memory_order_relaxed);
-				if (DragFloat("Fog Visibility", &fogVisibility, 0.5F, ui::kMinFogVisibility, ui::kMaxFogVisibility, "%.3g km", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.fogVisibility.store(fogVisibility, std::memory_order_relaxed);
-				SetItemTooltip("How far one sees through the fog at the ground: 30 km a clear day, 2 km mist, 0.2 km fog. Drag, or double-click to type.");
-				float fogHeight = settings.fogHeight.load(std::memory_order_relaxed);
-				if (DragFloat("Fog Height", &fogHeight, 1.0F, ui::kMinFogHeight, ui::kMaxFogHeight, "%.3g m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.fogHeight.store(fogHeight, std::memory_order_relaxed);
-				SetItemTooltip("How high the fog reaches. Drag, or double-click to type.");
-				EndDisabled();
+				SetItemTooltip("The sky's air between the eye and what it sees: far things fade into the haze of the horizon. The fog is apart (below).");
 			}
+			// the fog near the ground, in the air (see AerialPerspectiveData::fog, fogScattering), with any environment: its
+			// switch the physical sky's where it lights the scene (on by default), else the one without it (off by default,
+			// Settings::fogWithoutSky; docs/volumetrics-plan.md, step 2); and the light shafts, the shadows in the sky's air and
+			// the fog of what lights them (the sky's sun, else the strongest directional light)
+			bool skyLighting = App().GetScene().IsSkyLighting();
+			auto& fogSwitch = skyLighting ? settings.fog : settings.fogWithoutSky;
+			bool fog = fogSwitch.load(std::memory_order_relaxed);
+			bool air = (skyLighting && settings.aerialPerspective.load(std::memory_order_relaxed)) || fog;
+			bool shafts = settings.lightShafts.load(std::memory_order_relaxed);
+			if (SmallCheckbox("Light Shafts", &shafts, air))
+				settings.lightShafts.store(shafts, std::memory_order_relaxed);
+			SetItemTooltip(
+				"The shadows in the air and the fog of what lights them (the sun, or the strongest directional light): shafts of "
+				"light where it shines between what casts them. With the aerial perspective or the fog.");
+			SeparatorText("Fog");
+			if (SmallCheckbox("Fog", &fog))
+				fogSwitch.store(fog, std::memory_order_relaxed);
+			SetItemTooltip(
+				"A layer of haze near the ground, densest at it: what is far along the ground fades into it, the lights "
+				"shine through it, and the sun in shafts where it is dense. On by default with the physical sky, off with a "
+				"panorama or the model's own lights (whose light has its air already).");
+			BeginDisabled(!fog);
+			float fogVisibility = settings.fogVisibility.load(std::memory_order_relaxed);
+			if (DragFloat("Fog Visibility", &fogVisibility, 0.5F, ui::kMinFogVisibility, ui::kMaxFogVisibility, "%.3g km", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
+				settings.fogVisibility.store(fogVisibility, std::memory_order_relaxed);
+			SetItemTooltip("How far one sees through the fog at the ground: 30 km a clear day, 2 km mist, 0.2 km fog. Drag, or double-click to type.");
+			float fogHeight = settings.fogHeight.load(std::memory_order_relaxed);
+			if (DragFloat("Fog Height", &fogHeight, 1.0F, ui::kMinFogHeight, ui::kMaxFogHeight, "%.3g m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
+				settings.fogHeight.store(fogHeight, std::memory_order_relaxed);
+			SetItemTooltip("How high the fog reaches. Drag, or double-click to type.");
+			// its colour (what it scatters of what it takes, per channel: what it doesn't, it absorbs) and its phase's
+			// asymmetry (see environment::kFogDefaultAnisotropy)
+			std::array<float, 3> albedo{};
+			for (size_t channelIt = 0; channelIt < albedo.size(); channelIt++)
+				albedo[channelIt] = settings.fogAlbedo[channelIt].load(std::memory_order_relaxed);
+			if (ColorEdit3("Fog Colour", albedo.data(), ImGuiColorEditFlags_Float))
+				for (size_t channelIt = 0; channelIt < albedo.size(); channelIt++)
+					settings.fogAlbedo[channelIt].store(std::clamp(albedo[channelIt], 0.0F, 1.0F), std::memory_order_relaxed);
+			SetItemTooltip(
+				"How much of the light the fog takes it scatters again, per colour (white, the default, scatters all of it): "
+				"darker for smoke, tinted for coloured haze. How far one sees through it stays its visibility's.");
+			float anisotropy = settings.fogAnisotropy.load(std::memory_order_relaxed);
+			if (DragFloat("Fog Anisotropy", &anisotropy, 0.005F, 0.0F, gfx::environment::kFogMostAnisotropy, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+				settings.fogAnisotropy.store(anisotropy, std::memory_order_relaxed);
+			SetItemTooltip(
+				"How much more the fog scatters forward than sideways: 0 every way alike (thin mist lit around), 0.6 haze (the "
+				"default), 0.9 droplets alone (a bright halo around a light behind it). Drag, or double-click to type.");
+			EndDisabled();
 			PopItemWidth();
 		}
 		End();
@@ -3933,35 +4024,18 @@ void WindowedApplication::PrepareDraw()
 			}
 			if (ui::BeginMenu("Environment"))
 			{
-				// what lights the scene (see InstallEnvironment): a panorama file, its settings here, or the sky, all of whose
-				// are in its window (the user's ask, 2026-11-18: the sky's here and in its window confused)
-				if (!App().GetScene().IsSkyInstalled())
-				{
-					std::string current = App().GetScene().GetEnvironmentName().Read().Get();
-					TextDisabled("%s", current.empty() ? "None" : current.c_str());
-					environmentLight();
-					environmentLights();
-					Separator();
-				}
-				// the physical sky as the environment (a panorama's replaced), and its window: checked where it is the
-				// environment (where the window's being open was checked, the sky in use showed nothing)
-				if (MenuItem("Physical Sky...", nullptr, App().GetScene().IsSkyInstalled()))
-				{
-					if (!App().GetScene().IsSkyInstalled())
-					{
-						useSky();
-						gShowSky = true;
-					}
-					else
-						gShowSky = !gShowSky;
-				}
-				SetItemTooltip("Lights the scene with a physical sky and sun, and opens its settings: the time of day, the place, and the air's haze and fog.");
-				if (MenuItem("Open Environment...", SHORTCUT_LABEL("E"), gShowBrowser && gBrowserPurpose == BrowserPurpose::kEnvironment))
-				{
-					// the file browser, listing panoramas only
-					gShowBrowser = !(gShowBrowser && gBrowserPurpose == BrowserPurpose::kEnvironment);
-					gBrowserPurpose = BrowserPurpose::kEnvironment;
-				}
+				// what lights the scene (see InstallEnvironment), whose settings are all in the Environment window (the
+				// user's ask, 2026-11-18: settings here and in a window confused): the window, the physical sky (a panorama's
+				// replaced; checked where it is the environment) and the browser of panoramas
+				if (MenuItem("Environment...", nullptr, gShowEnvironment))
+					gShowEnvironment = !gShowEnvironment;
+				SetItemTooltip("Its settings: its light, the sun's time and place, the air's haze and the fog.");
+				if (MenuItem("Physical Sky", nullptr, App().GetScene().IsSkyInstalled()) && !App().GetScene().IsSkyInstalled())
+					useSky();
+				SetItemTooltip("Lights the scene with a physical sky and sun, set in the Environment window.");
+				if (MenuItem("Open Panorama...", SHORTCUT_LABEL("E"), gShowBrowser && gBrowserPurpose == BrowserPurpose::kEnvironment))
+					openPanorama();
+				SetItemTooltip("Lights the scene with a panorama (an .hdr file) instead, from the file browser.");
 				ImGui::EndMenu();
 			}
 			// the scene's unit (see gfx::SceneUnit): one of the units, pinned for the scene's file (remembered, see

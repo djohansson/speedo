@@ -128,7 +128,7 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 | `SPEEDO_SHOW_ABOUT` | Exactly `1` on. Off. | Opens About Speedo at startup. |
 | `SPEEDO_SHOW_LIGHTS` | Exactly `1` on. Off. | Opens View > Lights... |
 | `SPEEDO_SHOW_CAMERAS` | Exactly `1` on. Off. | Opens View > Cameras... |
-| `SPEEDO_SHOW_SKY` | Exactly `1` on. Off. | Opens the Physical Sky... window (without switching to the sky). |
+| `SPEEDO_SHOW_ENVIRONMENT` | Exactly `1` on. Off. | Opens View > Environment > Environment... (without switching to the sky). `SPEEDO_SHOW_SKY=1`, its name before, does the same. |
 | `SPEEDO_SHOW_GLOBAL_ILLUMINATION` | Exactly `1` on. Off. | Opens View > Rendering Features > Global Illumination... |
 | `SPEEDO_SHOW_RAY_TRACING` | Exactly `1` on. Off. | Opens View > Rendering Features > Ray Tracing... |
 | `SPEEDO_SHOW_STATISTICS` | Exactly `1` on. Off. | Opens View > Statistics... (debug and profile builds). |
@@ -189,11 +189,13 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_DAY_OF_YEAR` | 1 to 365. 172. | Scene. The date: sun height and moon place. |
 | `SPEEDO_YEAR` | 1900 to 2200. Current year. | Scene. The year for the moon's place and phase. |
 | `SPEEDO_VISIBILITY` | km, 1 to 288.5. 217.4. | Scene. Air clarity: sky, sun light, haze, light shafts. Not the visibility buffer. |
-| `SPEEDO_AERIAL_PERSPECTIVE` | `0` off. On. | Scene. Distant haze; fog and light shafts need it. |
-| `SPEEDO_LIGHT_SHAFTS` | `0` off. On. | Scene. Sun (at night moon) shadows in the air. Needs aerial perspective and shadows. |
-| `SPEEDO_FOG` | `0` off. On. | Scene. Ground haze. Needs aerial perspective. |
+| `SPEEDO_AERIAL_PERSPECTIVE` | `0` off. On. | Scene. The physical sky's air: distant haze. The fog is apart. |
+| `SPEEDO_LIGHT_SHAFTS` | `0` off. On. | Scene. Shadows in the air and the fog of the sun (at night the moon), or without the physical sky of the strongest directional light. Needs the aerial perspective or the fog, and shadows. |
+| `SPEEDO_FOG` | `0` off, `1` on. On with the physical sky, off without it. | Scene. Ground haze, with any environment: without the physical sky (a panorama, the model's own lights) it is lit by the strongest directional light and the light around. |
 | `SPEEDO_FOG_VISIBILITY` | km, 0.05 to 1000. 30. | Scene. Visibility at the ground: 30 clear, 2 mist, 0.2 fog. |
 | `SPEEDO_FOG_HEIGHT` | m, 1 to 5000. 200. | Scene. Height at which fog is about a third as dense as at the ground. |
+| `SPEEDO_FOG_COLOR` | `r,g,b`, each 0 to 1, or one value for a grey. 1. | Scene. What the fog scatters of the light it takes, per channel: darker for smoke, tinted for coloured haze. Its visibility stays the same. |
+| `SPEEDO_FOG_ANISOTROPY` | 0 to 0.95. 0.6. | Scene. How much more the fog scatters forward than sideways: 0 alike every way, 0.6 haze, 0.9 droplets. |
 
 ## Lighting, shadows and ray tracing
 

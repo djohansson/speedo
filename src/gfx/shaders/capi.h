@@ -403,11 +403,6 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #define SHADER_TYPES_ATMOSPHERE_MIE_EXTINCTION 4.440e-3
 #define SHADER_TYPES_ATMOSPHERE_MIE_SCALE_HEIGHT 1.2
 #define SHADER_TYPES_ATMOSPHERE_MIE_G 0.8
-// the fog near the ground's phase asymmetry (see AerialPerspectiveData::fog): broader than the aerosols', haze's (0.6 to
-// 0.7) rather than a droplet's alone (0.85), whose light the fog scatters again. by the aerosols' 0.8, which scatters a
-// tenth of what Rayleigh's does sideways, a fog thick along the ground but not above it gave the horizon away from the sun
-// half the clear air's light: a dark line between the sky and the lit ground
-#define SHADER_TYPES_FOG_G 0.6
 // a real lux in the renderer's units: the sun's 128000 at the top of the atmosphere is SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE
 #define SHADER_TYPES_ATMOSPHERE_LUX (SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE / 128000.0)
 // the moon: its illuminance at the top of the atmosphere when full (0.26 lux), falling with its phase (see
@@ -695,17 +690,29 @@ struct AerialPerspectiveData
 	alignas(4) UINT1(enabled);
 	alignas(4) UINT1(shaftLight);
 	alignas(4) UINT1(viewCount);
-	alignas(4) UINT1(padding0); // std430's before the next FLOAT4, explicit (see the top of the file)
-	alignas(4) UINT1(padding1);
-	alignas(4) UINT1(padding2);
+	// how much of the light around the fog it scatters toward the eye comes from behind it (see FogAround,
+	// environment::FogForwardShare)
+	alignas(4) FLOAT1(fogForwardShare);
+	// whether the volume holds the sky's air (its Aerial Perspective, where the physical sky lights the scene) or the fog
+	// alone, and whether the physical sky lights the scene: its sun's or moon's light through the atmosphere (the
+	// transmittance table, sun's w), else a directional light's in its colour (airColor), unattenuated above the fog
+	alignas(4) UINT1(skyAir);
+	alignas(4) UINT1(skyLighting);
 	// per view: as far along it as the scene goes (as the shadows' cascades reach, see shadows::Plan), past which neither
 	// the light shafts' shadow views nor the indirect lighting's probes hold anything
 	alignas(16) FLOAT4(sceneDepths);
 	// the fog near the ground, a layer of the air denser near the planet's surface (droplets and haze: it scatters what it
-	// takes, by a phase of its own, SHADER_TYPES_FOG_G) on top of the sky's, whose density falls exponentially with the height: x
+	// takes by its colour, by a phase of its own: fogScattering) on top of the sky's, whose density falls exponentially with the height: x
 	// its extinction at the surface (per km: 3.912 over its visibility, Koschmieder's), 0 for none; y its scale height (km).
 	// the air's light and the lights' (LightFog) go through it; the sky's tables don't (it is far thinner than their rows)
 	alignas(16) FLOAT4(fog);
+	// and what it scatters (xyz: of what it takes, per channel, its colour; w: its phase's asymmetry, Cornette-Shanks' g),
+	// apart from fog, which the indirect lighting compares to know when to light its voxels again: neither changes what the
+	// lights' light comes through (LightFog)
+	alignas(16) FLOAT4(fogScattering);
+	// the air's light's colour times its illuminance where the physical sky doesn't light the scene (rgb; the sun's w is 1
+	// then), white where it does (the sun's or the moon's light through the atmosphere); w unused
+	alignas(16) FLOAT4(airColor);
 	// the history over frames (gAerialPerspectiveHistory, see ComputeAerialPerspective): the frames counted (the steps'
 	// offsets turn by it), whether the last frame's is valid (the pass ran then), which of the two the frame writes (it
 	// reads the other), and how much of the history a slice keeps (0.9: a tenth the frame's own samples)
@@ -718,8 +725,11 @@ struct AerialPerspectiveData
 	// altitude, the sun or the air changed)
 	alignas(4) UINT1(skyEyeView);
 	alignas(4) UINT1(skyEyeViewRedraw);
-	alignas(4) UINT1(padding3); // std430's tail, to the struct's 16 byte alignment, explicit (see the top of the file)
-	alignas(4) UINT1(padding4);
+	// the light of gLights the air is lit by (the sky's sun's or moon's, or the strongest directional light's: what sun's
+	// and airColor's light is), SHADER_TYPES_NO_SHADOW for none: the punctual lights' scattering in the fog leaves it out
+	// (see ComputeAerialPerspective)
+	alignas(4) UINT1(airLight);
+	alignas(4) UINT1(padding4); // std430's tail, to the struct's 16 byte alignment, explicit (see the top of the file)
 };
 
 // the camera's lens (View > Cameras... > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each frame
