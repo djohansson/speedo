@@ -19,7 +19,11 @@ differences (amplified 16 times) goes to -Review/<scene>.png, with an overview o
 Nothing passes or fails here but the clients: a path tracer's reference shows what the renderer approximates, which is
 what this maps (docs/research-scenes-plan.md), not a regression.
 
--Set <name=value> adds variables to every run (an experiment's). -Kind core renders the files without the material
+-Set <name=value> adds variables to every run (an experiment's). -GlassSet <name=value> adds variables to the runs of
+the scenes with glass (a material of the model's with KHR_materials_transmission): by default the most glass surfaces
+and metal bounces (SPEEDO_GLASS_SURFACE_COUNT, SPEEDO_REFLECTION_METAL_BOUNCE_COUNT, SPEEDO_REFRACTION_METAL_BOUNCE_COUNT),
+the references' look rather than the defaults' cost; -GlassSet '' leaves them at the defaults, and -Set wins over it.
+The table, the chart and the measures say which scenes ran with it. -Kind core renders the files without the material
 extensions. -Only <scenes> renders those alone. -Units <scene=unit>
 gives a scene's unit (SPEEDO_UNITS) where it isn't meters. -Jobs clients run at once, each with a user directory of its
 own under -Work (their pipelines kept between runs). -Validate loads the validation layer, as visualtest.ps1 does.
@@ -65,6 +69,7 @@ param(
 	[string[]] $Units,
 	[string] $Review = 'temp/review/research',
 	[string[]] $Set,
+	[string[]] $GlassSet = @('SPEEDO_GLASS_SURFACE_COUNT=15', 'SPEEDO_REFLECTION_METAL_BOUNCE_COUNT=3', 'SPEEDO_REFRACTION_METAL_BOUNCE_COUNT=3'),
 	[switch] $Validate,
 	[switch] $Timings,
 	[string] $TimingSize = '2560x1440',
@@ -84,6 +89,9 @@ foreach ($pair in @($Units | ForEach-Object { $_ -split ',' } | Where-Object { $
 # -Set: variables of every run's, after the scene's (an experiment: SPEEDO_TRACED_REFRACTIONS=0, say)
 $extra = [ordered]@{}
 foreach ($pair in @($Set | ForEach-Object { $_ -split ',' } | Where-Object { $_ })) { $name, $value = $pair -split '=', 2; $extra[$name] = $value }
+# -GlassSet: variables of the runs of the scenes with glass, before -Set's
+$glassExtra = [ordered]@{}
+foreach ($pair in @($GlassSet | ForEach-Object { $_ -split ',' } | Where-Object { $_ })) { $name, $value = $pair -split '=', 2; $glassExtra[$name] = $value }
 # the gpu's lock and stopping a client past its time (see gpu.ps1): alone where the clients take ray queries on macOS
 # (SPEEDO_RAY_QUERY=1, set or by -Set), and then one client at a time, as the other scripts run them there
 . (Join-Path $PSScriptRoot 'gpu.ps1')
@@ -201,6 +209,24 @@ function New-Sheet([string[]] $Files, [string[]] $Labels, [int] $Width, [string]
 	if ($LASTEXITCODE -ne 0) { Write-Warning "imagesheet couldn't make $Out" }
 }
 
+# whether a glb's materials have glass: KHR_materials_transmission in its JSON chunk (the first, after the 12 bytes of
+# the header and the chunk's 8)
+function Test-Glass([string] $Glb)
+{
+	$stream = [IO.File]::OpenRead($Glb)
+	try
+	{
+		$head = [byte[]]::new(20)
+		if ($stream.Read($head, 0, 20) -ne 20) { return $false }
+		$length = [BitConverter]::ToInt32($head, 12)
+		$json = [byte[]]::new($length)
+		$read = 0
+		while ($read -lt $length) { $count = $stream.Read($json, $read, $length - $read); if ($count -le 0) { break }; $read += $count }
+		return [Text.Encoding]::UTF8.GetString($json, 0, $read).Contains('"KHR_materials_transmission"')
+	}
+	finally { $stream.Dispose() }
+}
+
 # the scenes: each folder with a conversion.yaml and a glb of the kind (the core one where the kind's is missing)
 $scenes = foreach ($folder in Get-ChildItem -LiteralPath $scenesRoot -Directory | Sort-Object Name)
 {
@@ -215,7 +241,8 @@ $scenes = foreach ($folder in Get-ChildItem -LiteralPath $scenesRoot -Directory 
 	$image = if ($reference.Image) { Join-Path $folder.FullName "gltf/$($reference.Image)" } else { $null }
 	$imageSize = if ($image -and (Test-Path -LiteralPath $image)) { Get-ImageSize $image } else { $null }
 	if ($imageSize) { $reference.Width = $imageSize[0]; $reference.Height = $imageSize[1] }
-	[pscustomobject]@{ Name = $folder.Name; Folder = $folder.FullName; Model = $glb.FullName; Reference = $reference; Directory = (Join-Path $Work $folder.Name) }
+	$glass = $glassExtra.Count -gt 0 -and (Test-Glass $glb.FullName)
+	[pscustomobject]@{ Name = $folder.Name; Folder = $folder.FullName; Model = $glb.FullName; Reference = $reference; Directory = (Join-Path $Work $folder.Name); Glass = $glass }
 }
 
 # a scene's client run started: its variables set for it alone, then cleared. -Timing: the timing run (see -Timings), at
@@ -243,6 +270,7 @@ function Start-Scene($Scene, [int] $Slot, [switch] $Timing)
 		$set.Remove('SPEEDO_UPSCALING')
 	}
 	if ($unitOf.ContainsKey($Scene.Name)) { $set.SPEEDO_UNITS = $unitOf[$Scene.Name] }
+	if ($Scene.Glass) { foreach ($pair in $glassExtra.Keys) { $set[$pair] = $glassExtra[$pair] } }
 	foreach ($pair in $extra.Keys) { $set[$pair] = $extra[$pair] }
 	if ($validating) { Remove-Item -LiteralPath "$log.validation" -ErrorAction SilentlyContinue; $set.VK_KHRONOS_VALIDATION_LOG_FILENAME = "$log.validation" }
 	foreach ($name in $set.Keys) { [Environment]::SetEnvironmentVariable($name, $set[$name]) }
@@ -269,7 +297,7 @@ function Complete-Scene($Run, [bool] $TimedOut)
 		if (Test-Path -LiteralPath $part) { Get-Content -LiteralPath $part | Add-Content -LiteralPath $Run.Log; Remove-Item -LiteralPath $part -ErrorAction SilentlyContinue }
 	}
 	$seconds = [int]((Get-Date) - $Run.Start).TotalSeconds
-	$result = [ordered]@{ Scene = $scene.Name; Seconds = $seconds; Status = 'ok'; Log = $null; LogBlurred = $null; Ratio = $null; Mean = $null; Problems = '' }
+	$result = [ordered]@{ Scene = $scene.Name; Glass = $scene.Glass; Seconds = $seconds; Status = 'ok'; Log = $null; LogBlurred = $null; Ratio = $null; Mean = $null; Problems = '' }
 	if ($TimedOut) { $result.Status = "timed out after $TimeoutSeconds s" }
 	elseif ($Run.Process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $Run.Capture)) { $result.Status = "client failed (exit $($Run.Process.ExitCode))" }
 	$problems = @(Select-String -LiteralPath $Run.Log -Pattern $problemPattern -ErrorAction SilentlyContinue | ForEach-Object Line | Group-Object | Sort-Object Name | Select-Object -First 3 | ForEach-Object { "$($_.Count)x $($_.Name)" })
@@ -293,7 +321,7 @@ function Complete-Scene($Run, [bool] $TimedOut)
 	$label = "reference ($(if ($scene.Reference.Renderer) { $scene.Reference.Renderer } else { 'Cycles' }))"
 	New-Sheet @($referenceBmp, $(if (Test-Path -LiteralPath $Run.Capture) { $Run.Capture }), $(if (Test-Path -LiteralPath $differences) { $differences })) @($label, "speedo ($Kind)", 'differences x16') 640 (Join-Path $Review "$($scene.Name).png")
 	$measures = if ($null -ne $result.LogBlurred) { 'log {0:F3}, blurred {1:F3}, ratio {2:+0.000;-0.000} stops' -f $result.Log, $result.LogBlurred, $result.Ratio } else { 'not measured' }
-	Write-Host ("{0,-18} {1,4} s  {2}: {3}{4}" -f $scene.Name, $seconds, $result.Status, $measures, $(if ($result.Problems) { "  [$($result.Problems)]" } else { '' }))
+	Write-Host ("{0,-18} {1,4} s  {2}: {3}{4}{5}" -f $scene.Name, $seconds, $result.Status, $measures, $(if ($scene.Glass) { '  (glass set)' } else { '' }), $(if ($result.Problems) { "  [$($result.Problems)]" } else { '' }))
 	return [pscustomobject]$result
 }
 
@@ -437,6 +465,8 @@ $madeOn = "Captured$(if ($Timings) { ' and timed' }) on $(@($platform, $api, $De
 $title = "speedo ($Kind) against the glTF research set's path traced references, the scenes most unlike their references first. " +
 	"Each scene: how much brighter or darker speedo's image is overall than the reference$(if ($Timings) { ", and the frame time at $TimingSize with balanced upscaling" }). " +
 	"$(Get-Date -Format 'yyyy-MM-dd'), $commit."
+# (the scenes with glass marked, where they ran with -GlassSet's variables)
+if (@($results | Where-Object Glass).Count -gt 0) { $title += " Marked *: the scenes with glass, run with $(($glassExtra.Keys | ForEach-Object { "$_=$($glassExtra[$_])" }) -join ', ')." }
 $items.AddRange([string[]]@('--text', '6', '6', "$($overviewWidth - 12)", '22', $madeOn))
 $items.AddRange([string[]]@('--text', '6', '36', "$($overviewWidth - 12)", '15', $title))
 for ($i = 0; $i -lt $ordered.Count; $i++)
@@ -458,9 +488,9 @@ for ($i = 0; $i -lt $ordered.Count; $i++)
 	{
 		$share = ([Math]::Pow(2.0, $ordered[$i].Ratio) - 1.0) * 100.0
 		$light = if ([Math]::Abs($share) -lt 0.5) { 'as bright' } elseif ($share -gt 0) { [string]::Format($invariant, '{0:F0}% brighter', $share) } else { [string]::Format($invariant, '{0:F0}% darker', -$share) }
-		"$($ordered[$i].Scene): $light"
+		"$($ordered[$i].Scene)$(if ($ordered[$i].Glass) { '*' }): $light"
 	}
-	else { "$($ordered[$i].Scene): $($ordered[$i].Status)" }
+	else { "$($ordered[$i].Scene)$(if ($ordered[$i].Glass) { '*' }): $($ordered[$i].Status)" }
 	if ($null -ne $ordered[$i].FrameMs) { $text += [string]::Format($invariant, ', {0:F1} ms', $ordered[$i].FrameMs) }
 	$items.AddRange([string[]]@('--text', "$($x + 6)", "$($y + 3)", "$($cell * 2 - 12)", '15', $text))
 	# which image is which: the reference's renderer (its conversion.yaml's, Cycles where it names none) and speedo's
@@ -486,8 +516,10 @@ foreach ($result in $ordered)
 {
 	$measures = if ($null -ne $result.LogBlurred) { 'blurred {0:F3}  sharp {1:F3}  ratio {2:+0.000;-0.000}  mean {3,6:F2} of 255' -f $result.LogBlurred, $result.Log, $result.Ratio, $result.Mean } else { $result.Status }
 	if ($null -ne $result.FrameMs) { $measures += '  {0,6:F2} ms' -f $result.FrameMs }
+	if ($result.Glass) { $measures += '  (glass set)' }
 	Write-Host ("  {0,-18} {1}" -f $result.Scene, $measures)
 }
+if (@($results | Where-Object Glass).Count -gt 0) { Write-Host "glass set (the scenes with glass): $(($glassExtra.Keys | ForEach-Object { "$_=$($glassExtra[$_])" }) -join ', ')" }
 Write-Host "sheets: $Review"
 
 # the measures in full, for reading and comparing rather than looking at: the chart is for people, this for the record (in
@@ -504,12 +536,18 @@ function Write-Measures([string] $Path, [string] $Beside)
 	$lines.Add("- **Light**: log2 of speedo's mean linear luminance over the reference's, in stops: the light overall (+1 twice as bright, -1 half). The chart shows it as a share brighter or darker.")
 	$lines.Add('- **Mean**: the mean channel difference, in levels of 255.')
 	if ($Timings) { $lines.Add("- **Frame**: the client's median frame time at $TimingSize with balanced upscaling after the lighting settled, and the costliest passes' gpu times, in ms.") }
+	if (@($results | Where-Object Glass).Count -gt 0)
+	{
+		$glassVariables = ($glassExtra.Keys | ForEach-Object { '`' + $_ + '=' + $glassExtra[$_] + '`' }) -join ', '
+		$lines.Add("- **Glass**: the scenes with glass (a material with KHR_materials_transmission) ran with $glassVariables, for the references' look rather than the defaults' cost$(if ($Timings) { ', in their frame times too' }).")
+	}
 	$lines.Add('')
-	$lines.Add("| Scene | Blurred | Sharp | Light | Mean | $(if ($Timings) { 'Frame | Costliest passes |' } else { '' })")
-	$lines.Add("|---|---:|---:|---:|---:|$(if ($Timings) { '---:|---|' } else { '' })")
+	$lines.Add("| Scene | Glass | Blurred | Sharp | Light | Mean | $(if ($Timings) { 'Frame | Costliest passes |' } else { '' })")
+	$lines.Add("|---|---|---:|---:|---:|---:|$(if ($Timings) { '---:|---|' } else { '' })")
 	foreach ($result in $ordered)
 	{
-		$row = if ($null -ne $result.LogBlurred) { [string]::Format($invariant, '| {0} | {1:F3} | {2:F3} | {3:+0.000;-0.000} | {4:F2} |', $result.Scene, $result.LogBlurred, $result.Log, $result.Ratio, $result.Mean) } else { "| $($result.Scene) | $($result.Status) | | | |" }
+		$glass = if ($result.Glass) { 'yes' } else { '' }
+		$row = if ($null -ne $result.LogBlurred) { [string]::Format($invariant, '| {0} | {1} | {2:F3} | {3:F3} | {4:+0.000;-0.000} | {5:F2} |', $result.Scene, $glass, $result.LogBlurred, $result.Log, $result.Ratio, $result.Mean) } else { "| $($result.Scene) | $glass | $($result.Status) | | | |" }
 		if ($Timings) { $row += if ($null -ne $result.FrameMs) { [string]::Format($invariant, ' {0:F2} | {1} |', $result.FrameMs, $result.Passes) } else { ' | |' } }
 		$lines.Add($row)
 	}
