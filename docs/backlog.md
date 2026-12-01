@@ -56,4 +56,4 @@ What keeps the glTF research set's scenes from their references, in the order th
 
 ## Features
 
-- **Volumetric effects**: clouds and fog banks, their light in the air from the clipmap's volumes (the probes' and the cache's), which is why the world cache leaves the air to them (docs/world-cache-plan.md, step 4); clouds lit mostly by the sun and the sky (docs/notes/sky.md).
+- **Volumetric effects**: clouds and fog banks, their light in the air from the clipmap's volumes (the probes' and the cache's), which is why the world cache leaves the air to them (docs/world-cache-plan.md, step 4); clouds lit mostly by the sun and the sky (docs/notes/sky.md). The lights' scattering in the air and the fog's settings first: docs/volumetrics-plan.md.

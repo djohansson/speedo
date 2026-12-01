@@ -54,4 +54,4 @@ Each rule's reasons and exemptions: docs/notes/core.md.
 - docs/notes/sky.md: atmosphere, sun, moon, stars, aerial perspective, fog.
 - docs/notes/assets.md: importers, caches, scene unit, exposure and tonemapping, test sets and assettest.
 - docs/notes/build.md: presets, toolchain, setup, vcpkg and the binary cache, FASTBuild, CI, releases.
-- docs/environment-variables.md, docs/visual-testing-plan.md, docs/performance-plan.md, docs/backlog.md; plans: docs/backends-plan.md, docs/shader-compile-plan.md, docs/world-cache-plan.md, docs/research-scenes-plan.md, docs/research-scenes-review-plan.md.
+- docs/environment-variables.md, docs/visual-testing-plan.md, docs/performance-plan.md, docs/backlog.md; plans: docs/backends-plan.md, docs/shader-compile-plan.md, docs/world-cache-plan.md, docs/research-scenes-plan.md, docs/research-scenes-review-plan.md, docs/regir-plan.md, docs/volumetrics-plan.md.
