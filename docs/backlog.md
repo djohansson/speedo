@@ -2,6 +2,17 @@
 
 Open work across the plans and the notes. Each item points to where its detail is kept; this file only tracks what is open. Remove an item when it is done (its plan or note says how), and add one when a plan or a report leaves something open.
 
+## The research set's gaps
+
+What keeps the glTF research set's scenes from their references, in the order they are worked on (the measures: docs/research-scenes/overview.md; the plan: docs/research-scenes-plan.md).
+
+- **veach-bidir's wall lamp.** The light its lit inside gives the room came in rings and noise in the client (the user's report, 2026-12-01): the rings were the final gather's rays at 16 fixed angles from the normal (fixed); the noise is a small bright place the rays seldom meet, blotches that stand still while the view does, in the gather's light and the cache's. Small bright places sampled by importance: docs/research-scenes-review-plan.md, step 6.
+- **The glass's far surfaces' reflections.** coffee-maker's carafe lacks most of its reference's highlights, likely the light panels beside it mirrored on the glass's far surfaces: a refraction crosses every surface after the first without a reflection. The comparison runs the scenes with glass at the most glass surfaces and metal bounces (`researchcompare.ps1 -GlassSet`), which took coffee-maker from 0.266 stops blurred to 0.261 alone.
+- **The emitters' light at the GI rays' hits.** A hit takes it from its voxel's kept light by its own normal (`GiKeptIrradiance`), a voxel's mean: tried, a light sample and a shadow ray at each hit of the cache's and the gather's rays took kitchen from 0.259 stops blurred to 0.199 (its light -0.115 to -0.069), veach-ajar 0.134 to 0.140, the rest of those tried alike; its cost not measured yet.
+- **cornell-caustic**, the least like its reference: the water's caustics. "The emitters' caustics beyond the views" below; docs/research-scenes-plan.md, C3.
+- **classroom** brighter than its reference (0.15 stops), in its coated chairs and desks.
+- **breakfast-room, crown, classroom2**: the next least like their references, not looked into yet.
+
 ## Indirect lighting
 
 - **The indirect lighting while the camera moves: what is left.** The history's 64 frames while moving and the wider mean for young pixels (90c9e8ed, 7ae92982) took a pan's clouds from 0.060 to 0.041 (a ray at every pixel: 0.039) and the user found the result acceptable for now (2026-11-28). What remains is the settling after a stop, measured in the classroom's indirect diffuse view after a 3 m walk against a frame settled 2400 frames: 0.052 at the stop, 0.031 after 2 s, 0.020 after 8 s, 0.015 after 20 s (a still view wanders 0.013 between frames 500 apart). It isn't lag: with the still history at 64 frames the curve flattens at 0.025, so the tail is the noise coming down as the history grows. Early, the sparse rays (a ray every 16th pixel through the BVHs): at a stride of 2, 0.025 after 2 s, but GI Near 2.05 to 7.66 ms in the classroom at 2560x1440 balanced. Late, the voxel light the hits read wandering: no better at a stride of 2. To decide: a spatial filter of the gathered light that keeps contacts (the wide mean is one), or steadier voxel light (the surface cache's samples, the probes'). The noise that reflections show while moving (window frames' speckles) is the Reflection passes', apart.
