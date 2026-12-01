@@ -424,6 +424,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	};
 	apply(settings.reflectionMetalBounceCount, kDefaults.reflectionMetalBounceCount, "SPEEDO_REFLECTION_METAL_BOUNCE_COUNT", bounceCount);
 	apply(settings.refractionMetalBounceCount, kDefaults.refractionMetalBounceCount, "SPEEDO_REFRACTION_METAL_BOUNCE_COUNT", bounceCount);
+	// and whether a path takes the reflection of every glass surface it goes into (SPEEDO_GLASS_REFLECTIONS=1)
+	apply(settings.glassReflections, kDefaults.glassReflections, "SPEEDO_GLASS_REFLECTIONS", unless("0"));
 	// SPEEDO_EMISSIVE_LIGHTS=0: emissive surfaces don't light the scene as lights (the indirect lighting's rays take their
 	// emission as they meet them)
 	apply(settings.emissiveLights, kDefaults.emissiveLights, "SPEEDO_EMISSIVE_LIGHTS", unless("0"));
@@ -1153,6 +1155,8 @@ void WindowedApplication::InternalCopyScene()
 		text += std::format(" SPEEDO_REFLECTION_METAL_BOUNCE_COUNT={}", bounces);
 	if (auto bounces = settings.refractionMetalBounceCount.load(std::memory_order_relaxed); bounces != gfx::Scene::Settings::kDefaultRefractionMetalBounceCount)
 		text += std::format(" SPEEDO_REFRACTION_METAL_BOUNCE_COUNT={}", bounces);
+	if (settings.glassReflections.load(std::memory_order_relaxed))
+		text += " SPEEDO_GLASS_REFLECTIONS=1";
 	// (those whose default goes by the device, -1 or 0 for it: written where they were set, on or off)
 	if (auto stride = settings.reflectionStride.load(std::memory_order_relaxed); stride != 0)
 		text += std::format(" SPEEDO_REFLECTION_STRIDE={}", stride);
@@ -2403,6 +2407,18 @@ void WindowedApplication::PrepareDraw()
 				refractions,
 				"How many metals a traced refraction goes on off: the metals behind glass show what they reflect, as the "
 				"reference renders have them. Slow where glass shows mostly metal.");
+			{
+				// whether a path takes the reflection of every glass surface it goes into (see Scene::Settings::glassReflections)
+				bool glassReflections = settings.glassReflections.load(std::memory_order_relaxed);
+				BeginDisabled(!refractions && !reflections);
+				if (SmallCheckbox("Every Surface's Reflection", &glassReflections))
+					settings.glassReflections.store(glassReflections, std::memory_order_relaxed);
+				EndDisabled();
+				SetItemTooltip(
+					"Whether the refractions and the reflections that go through glass take the reflection of every glass "
+					"surface they meet, not only the first: the highlights on a glass's far side, as the reference renders "
+					"have them. A ray each, slow where glass fills the view.");
+			}
 			bool solidTransmission = settings.solidTransmission.load(std::memory_order_relaxed);
 			if (SmallCheckbox("Solid Transmission", &solidTransmission))
 				settings.solidTransmission.store(solidTransmission, std::memory_order_relaxed);

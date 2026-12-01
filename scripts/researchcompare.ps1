@@ -21,7 +21,8 @@ what this maps (docs/research-scenes-plan.md), not a regression.
 
 -Set <name=value> adds variables to every run (an experiment's). -GlassSet <name=value> adds variables to the runs of
 the scenes with glass (a material of the model's with KHR_materials_transmission): by default the most glass surfaces
-and metal bounces (SPEEDO_GLASS_SURFACE_COUNT, SPEEDO_REFLECTION_METAL_BOUNCE_COUNT, SPEEDO_REFRACTION_METAL_BOUNCE_COUNT),
+and metal bounces (SPEEDO_GLASS_SURFACE_COUNT, SPEEDO_REFLECTION_METAL_BOUNCE_COUNT, SPEEDO_REFRACTION_METAL_BOUNCE_COUNT)
+and every glass surface's reflection (SPEEDO_GLASS_REFLECTIONS),
 the references' look rather than the defaults' cost; -GlassSet '' leaves them at the defaults, and -Set wins over it.
 The table, the chart and the measures say which scenes ran with it. -Kind core renders the files without the material
 extensions. -Only <scenes> renders those alone. -Units <scene=unit>
@@ -69,7 +70,7 @@ param(
 	[string[]] $Units,
 	[string] $Review = 'temp/review/research',
 	[string[]] $Set,
-	[string[]] $GlassSet = @('SPEEDO_GLASS_SURFACE_COUNT=15', 'SPEEDO_REFLECTION_METAL_BOUNCE_COUNT=3', 'SPEEDO_REFRACTION_METAL_BOUNCE_COUNT=3'),
+	[string[]] $GlassSet = @('SPEEDO_GLASS_SURFACE_COUNT=15', 'SPEEDO_REFLECTION_METAL_BOUNCE_COUNT=3', 'SPEEDO_REFRACTION_METAL_BOUNCE_COUNT=3', 'SPEEDO_GLASS_REFLECTIONS=1'),
 	[switch] $Validate,
 	[switch] $Timings,
 	[string] $TimingSize = '2560x1440',

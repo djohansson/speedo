@@ -291,6 +291,10 @@ std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t e
 	// may dispatch, so that none is made in the middle of one
 	if (specializationConstants)
 	{
+		// (the Reflection Trace pass's without every glass surface's reflection, where it is off: myVisibilityNoGlass. not
+		// compiled as DXIL, whose specializations are SlangConfiguration::specializations: D3D12's kernel checks the
+		// traced word alone)
+		variants.push_back(ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = SHADER_TYPES_LAYERS_GLASS_REFLECTIONS});
 		for (uint16_t layers : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_EXTENDED}})
 			variants.push_back(
 				ComputePipelineVariant{.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | kShadingSkipped)});
@@ -311,7 +315,7 @@ std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t e
 		if (hits.giNear != 0)
 			variants.push_back(ComputePipelineVariant{.entryPoint = kGiNearEntryPoint, .specialization = hits.giNear});
 		if (hits.reflection != 0)
-			for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}})
+			for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
 				variants.push_back(
 					ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = static_cast<uint16_t>(glass | hits.reflection)});
 	}
@@ -4276,11 +4280,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// default's groups skipped, minutes to compile cold), and most models have neither
 	bool emitters = frame.emissiveLights && frame.model != nullptr && frame.model->HasBvh() && frame.model->GetEmitterCount() > 0;
 	// (and without the traced paths' light samples at their lobes where no refraction goes on off a metal: see
-	// SHADER_TYPES_LAYERS_PATH_SAMPLES)
+	// SHADER_TYPES_LAYERS_PATH_SAMPLES; and without the reflections at every glass surface where they are off:
+	// SHADER_TYPES_LAYERS_GLASS_REFLECTIONS)
 	uint16_t fragmentSkipped =
 		specializes ? static_cast<uint16_t>(
 						  (glass ? 0U : SHADER_TYPES_LAYERS_GLASS) | (emitters ? 0U : SHADER_TYPES_LAYERS_EMITTERS) |
-						  (frame.refractionMetalBounceCount > 0 ? 0U : SHADER_TYPES_LAYERS_PATH_SAMPLES) | myFragmentHitSkipped)
+						  (frame.refractionMetalBounceCount > 0 ? 0U : SHADER_TYPES_LAYERS_PATH_SAMPLES) |
+						  (glass && !frame.glassReflections ? SHADER_TYPES_LAYERS_GLASS_REFLECTIONS : 0U) | myFragmentHitSkipped)
 					: uint16_t{0};
 	auto shadingSpecialization = [&](size_t material)
 	{
@@ -4610,6 +4616,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 								 (std::clamp<uint32_t>(frame.glassSurfaceCount, 1, SHADER_TYPES_GLASS_SURFACE_MOST) << SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT) |
 								 (std::min<uint32_t>(frame.reflectionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << SHADER_TYPES_TRACED_REFLECTION_METAL_BOUNCE_SHIFT) |
 								 (std::min<uint32_t>(frame.refractionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << SHADER_TYPES_TRACED_REFRACTION_METAL_BOUNCE_SHIFT) |
+								 (frame.glassReflections ? SHADER_TYPES_TRACED_GLASS_REFLECTIONS : 0U) |
 								 ((frame.reflectionStride >= 4 ? 2U : (frame.reflectionStride >= 2 ? 1U : 0U)) << SHADER_TYPES_TRACED_STRIDE_SHIFT);
 	// the visibility buffer's are glossy (see ComputeReflectionTemporal): their passes, whether the last frame's history holds
 	// a frame (they ran, at this size), and the frames they have run (their rays' sampling, their history's parity)
@@ -4898,11 +4905,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myVisibilityTiered = specialized && generic &&
 							 (myVisibilityPlainShare >= renderer::kVisibilityTieredShare || myFrameCount % renderer::kVisibilityRecountFrameCount == 0);
 		// the Reflection Trace pass's kernel without what the traced reflections do at glass, where the model has none (see
-		// SHADER_TYPES_LAYERS_GLASS)
+		// SHADER_TYPES_LAYERS_GLASS), and without the reflections at every glass surface where they are off
+		// (SHADER_TYPES_LAYERS_GLASS_REFLECTIONS)
 		myVisibilityNoGlass = frame.model == nullptr || frame.model->GetAccelerationStructures() == nullptr ||
 									  !frame.model->GetAccelerationStructures()->HasGlass()
 			? SHADER_TYPES_LAYERS_GLASS
-			: 0;
+			: (frame.glassReflections || !mySpecializationConstants ? 0 : SHADER_TYPES_LAYERS_GLASS_REFLECTIONS);
 		myVisibilitySpecialization = specialized && (myVisibilityTiered || !generic) ? SHADER_TYPES_LAYERS_EXTENDED : 0;
 		for (auto pass : {myVisibilityClearPass, myVisibilityClassifyPass})
 			myGraph.SetEnabled(pass, myVisibilityTiered);

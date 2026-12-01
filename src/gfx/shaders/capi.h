@@ -1151,6 +1151,10 @@ struct TextureView
 // last hits take a light sample of their own then (TracedHitRadiance), their bounces none. the loop's code alone, run or
 // not, took glass-of-water's Main Transmissive from 11.6 to 13.3 ms at 1440p
 #define SHADER_TYPES_LAYERS_PATH_SAMPLES 512u
+// and the reflections a path takes at every glass surface it goes into (TracedPath, SHADER_TYPES_TRACED_GLASS_REFLECTIONS),
+// which the fragments' pipelines and the Reflection Trace pass's kernel are specialized without where they are off (the
+// default): a ray and what shades its hit, in the loop over the surfaces
+#define SHADER_TYPES_LAYERS_GLASS_REFLECTIONS 1024u
 
 #define SHADER_TYPES_MATERIAL_FLAG_TEXTURE 1u // baseColorView: an srgb color (and alpha), multiplied in, and alpha tested against alphaCutoff
 #define SHADER_TYPES_MATERIAL_FLAG_ALPHA_TEXTURE 2u // alphaView: a mask in r, tested against alphaCutoff
@@ -1999,7 +2003,10 @@ struct PushConstants
 #define SHADER_TYPES_TRACED_REFLECTION_METAL_BOUNCE_SHIFT 14u
 #define SHADER_TYPES_TRACED_REFRACTION_METAL_BOUNCE_SHIFT 16u
 #define SHADER_TYPES_METAL_BOUNCE_MOST 3u
-#define SHADER_TYPES_TRACED_FRAME_SHIFT 18u
+// a path takes the reflection of every glass surface it goes into, a ray each, where it took none past the first
+// (TracedPath, GlassReflectionsOn; Scene::Settings::glassReflections)
+#define SHADER_TYPES_TRACED_GLASS_REFLECTIONS 262144u
+#define SHADER_TYPES_TRACED_FRAME_SHIFT 19u
 // the visibility buffer's first word's top bit: the draw record's material has an extended layer (see FragmentPrepass; the record
 // is the bits below)
 #define SHADER_TYPES_VISIBILITY_EXTENDED 0x80000000u

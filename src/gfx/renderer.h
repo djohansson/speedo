@@ -125,6 +125,9 @@ struct FrameInputs
 	// (SHADER_TYPES_TRACED_REFRACTION_METAL_BOUNCE_SHIFT), 0 to SHADER_TYPES_METAL_BOUNCE_MOST each
 	uint32_t reflectionMetalBounceCount = 1;
 	uint32_t refractionMetalBounceCount = 0;
+	// whether a path takes the reflection of every glass surface it goes into (SHADER_TYPES_TRACED_GLASS_REFLECTIONS), a
+	// ray each
+	bool glassReflections = false;
 	// whether transmission without a volume is a solid (SHADER_TYPES_TRACED_SOLID_TRANSMISSION, see Scene::Settings::solidTransmission)
 	bool solidTransmission = false;
 	// whether the transmissive surfaces refract the lights' light into caustics (see ComputeCaustics), where the model has

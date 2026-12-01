@@ -113,6 +113,11 @@ public:
 		static constexpr uint32_t kDefaultRefractionMetalBounceCount = 0;
 		std::atomic<uint32_t> reflectionMetalBounceCount = kDefaultReflectionMetalBounceCount;
 		std::atomic<uint32_t> refractionMetalBounceCount = kDefaultRefractionMetalBounceCount;
+		// whether a path takes the reflection of every glass surface it goes into, a ray each, where it takes none past the
+		// first (FrameInputs::glassReflections; View > Ray Tracing..., Every Surface's Reflection under Glass Surfaces;
+		// SPEEDO_GLASS_REFLECTIONS): what a glass's far surfaces mirror, the lights beside a carafe on its back wall. off by
+		// default for its cost where glass is most of the view
+		std::atomic<bool> glassReflections = false;
 		// the glossy reflections' ray budget: a ray every n-th pixel each way, 1, 2 or 4 (FrameInputs::reflectionStride;
 		// View > Ray Tracing..., SPEEDO_REFLECTION_STRIDE), or 0 for the device's: every pixel with ray queries, every 4th
 		// through the BVHs (Scene::GetReflectionStride)
