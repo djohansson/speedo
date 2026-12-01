@@ -4267,8 +4267,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// forward kernels are the largest there are (KosmicKrisp inlines every call: 12 MB of Metal source each with the
 	// default's groups skipped, minutes to compile cold), and most models have neither
 	bool emitters = frame.emissiveLights && frame.model != nullptr && frame.model->HasBvh() && frame.model->GetEmitterCount() > 0;
+	// (and without the traced paths' light samples at their lobes where no refraction goes on off a metal: see
+	// SHADER_TYPES_LAYERS_PATH_SAMPLES)
 	uint16_t fragmentSkipped =
-		specializes ? static_cast<uint16_t>((glass ? 0U : SHADER_TYPES_LAYERS_GLASS) | (emitters ? 0U : SHADER_TYPES_LAYERS_EMITTERS) | myFragmentHitSkipped)
+		specializes ? static_cast<uint16_t>(
+						  (glass ? 0U : SHADER_TYPES_LAYERS_GLASS) | (emitters ? 0U : SHADER_TYPES_LAYERS_EMITTERS) |
+						  (frame.refractionMetalBounceCount > 0 ? 0U : SHADER_TYPES_LAYERS_PATH_SAMPLES) | myFragmentHitSkipped)
 					: uint16_t{0};
 	auto shadingSpecialization = [&](size_t material)
 	{
@@ -4596,6 +4600,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 								 (traceable && frame.model->HasMovingBvh() ? TRACED_MOVING_BVH : 0U) |
 								 (frame.fragmentReflections ? TRACED_FRAGMENT_REFLECTIONS : 0U) |
 								 (std::clamp<uint32_t>(frame.glassSurfaceCount, 1, SHADER_TYPES_CAUSTIC_SURFACE_COUNT) << TRACED_GLASS_SURFACE_SHIFT) |
+								 (std::min<uint32_t>(frame.reflectionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << TRACED_REFLECTION_METAL_BOUNCE_SHIFT) |
+								 (std::min<uint32_t>(frame.refractionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << TRACED_REFRACTION_METAL_BOUNCE_SHIFT) |
 								 ((frame.reflectionStride >= 4 ? 2U : (frame.reflectionStride >= 2 ? 1U : 0U)) << TRACED_STRIDE_SHIFT);
 	// the visibility buffer's are glossy (see ComputeReflectionTemporal): their passes, whether the last frame's history holds
 	// a frame (they ran, at this size), and the frames they have run (their rays' sampling, their history's parity)
@@ -4624,14 +4630,15 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// the rough glass's history (see GlassLight): averaged with while it holds the last frame's (the passes ran, the graph
 	// kept it) and nothing but the view may have changed what the glass shows: the model doesn't move, the lights neither
 	// changed nor are being followed (as the near field's still history, see GiData::nearStillBlend), and the frame is
-	// drawn as the last one was (the debug view, what is traced and lit by what: a switch thrown would otherwise fade in
-	// over the history's frames, as what this leaves out does)
+	// drawn as the last one was (the debug view, what is traced and lit by what, and how far its paths go: a switch thrown
+	// would otherwise fade in over the history's frames, as what this leaves out does)
 	{
+		uint32_t counts = (frame.pushConstants.traced >> TRACED_GLASS_SURFACE_SHIFT) & ((1U << (TRACED_FRAME_SHIFT - TRACED_GLASS_SURFACE_SHIFT)) - 1U);
 		uint64_t key = (uint64_t{frame.pushConstants.debugView} << 32) |
 					   (frame.pushConstants.traced & (TRACED_REFLECTIONS | TRACED_REFRACTIONS | TRACED_SOLID_TRANSMISSION)) |
 					   (frame.indirectLighting ? 1U << 8 : 0U) | (frame.caustics ? 1U << 9 : 0U) | (frame.emissiveLights ? 1U << 10 : 0U) |
 					   (frame.shadows ? 1U << 11 : 0U) | (frame.giSurfaceCache ? 1U << 12 : 0U) | (frame.giNearField ? 1U << 13 : 0U) |
-					   (frame.giGather ? 1U << 14 : 0U);
+					   (frame.giGather ? 1U << 14 : 0U) | (uint64_t{counts} << 16);
 		bool still = myTwoPhases && myGlassHistoryValid && myGraph.IsPersistentValid(myGlassHistory) && key == myGlassHistoryKey &&
 					 frame.model != nullptr && !frame.model->Moves() && !myGiLightsChanged && myGiLightsFollowFrames == 0;
 		if (still)

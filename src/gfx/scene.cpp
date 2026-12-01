@@ -4284,6 +4284,8 @@ struct Scene::Impl
 				.reflectionStride = ReflectionStrideOf(mySettings.reflectionStride.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
 				.fragmentReflections = RayTracedOn(mySettings.fragmentReflections.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
 				.glassSurfaceCount = GlassSurfaceCountOf(mySettings.glassSurfaceCount.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
+				.reflectionMetalBounceCount = std::min<uint32_t>(mySettings.reflectionMetalBounceCount.load(std::memory_order_relaxed), SHADER_TYPES_METAL_BOUNCE_MOST),
+				.refractionMetalBounceCount = std::min<uint32_t>(mySettings.refractionMetalBounceCount.load(std::memory_order_relaxed), SHADER_TYPES_METAL_BOUNCE_MOST),
 				.solidTransmission = mySettings.solidTransmission.load(std::memory_order_relaxed),
 				.caustics = mySettings.caustics.load(std::memory_order_relaxed),
 				.exposure = exposures[0],

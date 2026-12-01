@@ -121,6 +121,10 @@ struct FrameInputs
 	// how many transmissive surfaces a refraction's path and a caustic's photon go through at most
 	// (TRACED_GLASS_SURFACE_SHIFT), 1 to SHADER_TYPES_CAUSTIC_SURFACE_COUNT
 	uint32_t glassSurfaceCount = SHADER_TYPES_CAUSTIC_SURFACE_COUNT;
+	// how many metals a reflection's path goes on off (TRACED_REFLECTION_METAL_BOUNCE_SHIFT), and a refraction's
+	// (TRACED_REFRACTION_METAL_BOUNCE_SHIFT), 0 to SHADER_TYPES_METAL_BOUNCE_MOST each
+	uint32_t reflectionMetalBounceCount = 1;
+	uint32_t refractionMetalBounceCount = 0;
 	// whether transmission without a volume is a solid (TRACED_SOLID_TRANSMISSION, see Scene::Settings::solidTransmission)
 	bool solidTransmission = false;
 	// whether the transmissive surfaces refract the lights' light into caustics (see ComputeCaustics), where the model has

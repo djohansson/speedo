@@ -1089,6 +1089,12 @@ struct TextureView
 #define SHADER_TYPES_LAYERS_HIT_APART 64u
 #define SHADER_TYPES_LAYERS_HIT_BESIDE 128u
 #define SHADER_TYPES_LAYERS_HIT_COARSER 256u
+// and a traced path's light samples at its lobes (TracedPath: the emitters' highlights at each metal it went on off and at
+// what it met, by the balance heuristic against its own hits), which the fragments' pipelines are specialized without
+// where no refraction goes on off a metal (Scene::Settings::refractionMetalBounceCount 0, the default): their paths'
+// last hits take a light sample of their own then (TracedHitRadiance), their bounces none. the loop's code alone, run or
+// not, took glass-of-water's Main Transmissive from 11.6 to 13.3 ms at 1440p
+#define SHADER_TYPES_LAYERS_PATH_SAMPLES 512u
 
 #define MATERIAL_FLAG_TEXTURE 1u // baseColorView: an srgb color (and alpha), multiplied in, and alpha tested against alphaCutoff
 #define MATERIAL_FLAG_ALPHA_TEXTURE 2u // alphaView: a mask in r, tested against alphaCutoff
@@ -1933,7 +1939,13 @@ struct PushConstants
 // TRACED_GLASS_SURFACE_SHIFT (1 to SHADER_TYPES_CAUSTIC_SURFACE_COUNT; 0, a kernel whose constants don't say, the most:
 // see GlassSurfaceCount, Scene::Settings::glassSurfaceCount)
 #define TRACED_GLASS_SURFACE_SHIFT 10u
-#define TRACED_FRAME_SHIFT 14u
+// how many metals a reflection's path goes on off along their lobes (see TracedMirror), at
+// TRACED_REFLECTION_METAL_BOUNCE_SHIFT, and a refraction's, at TRACED_REFRACTION_METAL_BOUNCE_SHIFT (0 to
+// SHADER_TYPES_METAL_BOUNCE_MOST each; Scene::Settings::reflectionMetalBounceCount, refractionMetalBounceCount)
+#define TRACED_REFLECTION_METAL_BOUNCE_SHIFT 14u
+#define TRACED_REFRACTION_METAL_BOUNCE_SHIFT 16u
+#define SHADER_TYPES_METAL_BOUNCE_MOST 3u
+#define TRACED_FRAME_SHIFT 18u
 // the visibility buffer's first word's top bit: the draw record's material has an extended layer (see FragmentPrepass; the record
 // is the bits below)
 #define VISIBILITY_EXTENDED 0x80000000u

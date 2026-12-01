@@ -408,6 +408,17 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			std::string_view text(value);
 			return text.size() == 1 && text[0] >= '1' && text[0] <= '8' ? std::optional<uint32_t>(static_cast<uint32_t>(text[0] - '0')) : std::nullopt;
 		});
+	// and how many metals a reflection's path goes on off, and a refraction's (SPEEDO_REFLECTION_METAL_BOUNCE_COUNT and
+	// SPEEDO_REFRACTION_METAL_BOUNCE_COUNT, 0 to 3)
+	auto bounceCount = [](const char* value)
+	{
+		std::string_view text(value);
+		return text.size() == 1 && text[0] >= '0' && static_cast<uint32_t>(text[0] - '0') <= SHADER_TYPES_METAL_BOUNCE_MOST
+				   ? std::optional<uint32_t>(static_cast<uint32_t>(text[0] - '0'))
+				   : std::nullopt;
+	};
+	apply(settings.reflectionMetalBounceCount, kDefaults.reflectionMetalBounceCount, "SPEEDO_REFLECTION_METAL_BOUNCE_COUNT", bounceCount);
+	apply(settings.refractionMetalBounceCount, kDefaults.refractionMetalBounceCount, "SPEEDO_REFRACTION_METAL_BOUNCE_COUNT", bounceCount);
 	// SPEEDO_EMISSIVE_LIGHTS=0: emissive surfaces don't light the scene as lights (the indirect lighting's rays take their
 	// emission as they meet them)
 	apply(settings.emissiveLights, kDefaults.emissiveLights, "SPEEDO_EMISSIVE_LIGHTS", unless("0"));
@@ -1133,6 +1144,10 @@ void WindowedApplication::InternalCopyScene()
 		text += " SPEEDO_TRACED_REFRACTIONS=0";
 	if (!settings.caustics.load(std::memory_order_relaxed))
 		text += " SPEEDO_CAUSTICS=0";
+	if (auto bounces = settings.reflectionMetalBounceCount.load(std::memory_order_relaxed); bounces != gfx::Scene::Settings::kDefaultReflectionMetalBounceCount)
+		text += std::format(" SPEEDO_REFLECTION_METAL_BOUNCE_COUNT={}", bounces);
+	if (auto bounces = settings.refractionMetalBounceCount.load(std::memory_order_relaxed); bounces != gfx::Scene::Settings::kDefaultRefractionMetalBounceCount)
+		text += std::format(" SPEEDO_REFRACTION_METAL_BOUNCE_COUNT={}", bounces);
 	// (those whose default goes by the device, -1 or 0 for it: written where they were set, on or off)
 	if (auto stride = settings.reflectionStride.load(std::memory_order_relaxed); stride != 0)
 		text += std::format(" SPEEDO_REFLECTION_STRIDE={}", stride);
@@ -2318,6 +2333,35 @@ void WindowedApplication::PrepareDraw()
 				EndDisabled();
 				SetItemTooltip("Whether glass and other transparent surfaces get ray traced reflections too.");
 			}
+			// how many metals a traced path goes on off (see Scene::Settings::reflectionMetalBounceCount and
+			// refractionMetalBounceCount; SPEEDO_REFLECTION_METAL_BOUNCE_COUNT, SPEEDO_REFRACTION_METAL_BOUNCE_COUNT), the
+			// reflections' and the refractions' each
+			auto metalBounces = [](const char* label, std::atomic<uint32_t>& setting, uint32_t fallback, bool enabled, const char* tooltip)
+			{
+				uint32_t count = setting.load(std::memory_order_relaxed);
+				auto preview = std::format("{}{}", count, count == fallback ? " (default)" : "");
+				BeginDisabled(!enabled);
+				if (BeginCombo(label, preview.c_str()))
+				{
+					for (uint32_t value = 0; value <= SHADER_TYPES_METAL_BOUNCE_MOST; value++)
+					{
+						if (Selectable(std::format("{}{}", value, value == fallback ? " (default)" : "").c_str(), count == value))
+							setting.store(value, std::memory_order_relaxed);
+						if (value == 0)
+							SetItemTooltip("A metal the path meets shows the indirect lighting's softer reflection.");
+					}
+					EndCombo();
+				}
+				EndDisabled();
+				SetItemTooltip("%s", tooltip);
+			};
+			metalBounces(
+				"Metal Bounces##reflections",
+				settings.reflectionMetalBounceCount,
+				gfx::Scene::Settings::kDefaultReflectionMetalBounceCount,
+				reflections,
+				"How many metals a traced reflection goes on off: metals facing each other show each other's reflections and "
+				"highlights. More is slower.");
 
 			SeparatorText("Refractions");
 			bool refractions = settings.tracedRefractions.load(std::memory_order_relaxed);
@@ -2347,6 +2391,13 @@ void WindowedApplication::PrepareDraw()
 					"How many glass surfaces the refractions and caustics see through at most: a glass of water needs four, "
 					"into the glass and the water and out of both.");
 			}
+			metalBounces(
+				"Metal Bounces##refractions",
+				settings.refractionMetalBounceCount,
+				gfx::Scene::Settings::kDefaultRefractionMetalBounceCount,
+				refractions,
+				"How many metals a traced refraction goes on off: the metals behind glass show what they reflect, as the "
+				"reference renders have them. Slow where glass shows mostly metal.");
 			bool solidTransmission = settings.solidTransmission.load(std::memory_order_relaxed);
 			if (SmallCheckbox("Solid Transmission", &solidTransmission))
 				settings.solidTransmission.store(solidTransmission, std::memory_order_relaxed);

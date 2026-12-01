@@ -101,6 +101,17 @@ public:
 		// (FrameInputs::glassSurfaceCount; View > Ray Tracing..., SPEEDO_GLASS_SURFACE_COUNT), or 0 for the device's: 8
 		// with ray queries, 4 through the BVHs (Scene::GetGlassSurfaceCount)
 		std::atomic<uint32_t> glassSurfaceCount = 0;
+		// how many metals a reflection's path goes on off along their lobes, and a refraction's, 0 to
+		// SHADER_TYPES_METAL_BOUNCE_MOST each (FrameInputs::reflectionMetalBounceCount, refractionMetalBounceCount; View >
+		// Ray Tracing..., Metal Bounces under Reflections and under Refractions; SPEEDO_REFLECTION_METAL_BOUNCE_COUNT,
+		// SPEEDO_REFRACTION_METAL_BOUNCE_COUNT): what a metal shows is its reflection, and where metals face each other,
+		// each the other's; past the count a metal is shaded where the path met it, what it reflects the indirect
+		// lighting's. a refraction's none by default: what glass shows of the metals behind it is costly where that is
+		// most of it (glass-of-water's frame 19.9 to 24.3 ms at 1440p with one), and changed little
+		static constexpr uint32_t kDefaultReflectionMetalBounceCount = 1;
+		static constexpr uint32_t kDefaultRefractionMetalBounceCount = 0;
+		std::atomic<uint32_t> reflectionMetalBounceCount = kDefaultReflectionMetalBounceCount;
+		std::atomic<uint32_t> refractionMetalBounceCount = kDefaultRefractionMetalBounceCount;
 		// the glossy reflections' ray budget: a ray every n-th pixel each way, 1, 2 or 4 (FrameInputs::reflectionStride;
 		// View > Ray Tracing..., SPEEDO_REFLECTION_STRIDE), or 0 for the device's: every pixel with ray queries, every 4th
 		// through the BVHs (Scene::GetReflectionStride)

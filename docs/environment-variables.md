@@ -206,6 +206,8 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FRAGMENT_REFLECTIONS` | `0` or `1`. Device's: on with ray queries. | Scene (written where set). Traces blended and transmissive surfaces' sharp reflections. |
 | `SPEEDO_TRACED_REFRACTIONS` | `0` off. On. | Scene. Traces what shows behind transmissive surfaces. |
 | `SPEEDO_GLASS_SURFACE_COUNT` | 1 to 8. Device's: 8 with ray queries, 4 through BVHs. | Scene (written where set). Most transmissive surfaces a refraction or caustic photon crosses. |
+| `SPEEDO_REFLECTION_METAL_BOUNCE_COUNT` | 0 to 3. 1. | Scene. Most metals a traced reflection goes on off along their lobes; past them a metal is shaded where the path met it. |
+| `SPEEDO_REFRACTION_METAL_BOUNCE_COUNT` | 0 to 3. 0. | Scene. The same for a traced refraction: what glass shows of the metals behind it. |
 | `SPEEDO_SOLID_TRANSMISSION` | Not `0` on. Off (on for research set models). | Scene. Transmissive materials without `KHR_materials_volume` refract as solids, not thin walls. |
 | `SPEEDO_CAUSTICS` | `0` off. On. | Scene. Caustics from lights through still transmissive surfaces, and from emitters through solid glass. |
 | `SPEEDO_EMISSIVE_LIGHTS` | `0` off. On. | Scene. Emissive surfaces as area lights; off, only indirect lighting sees them. |
