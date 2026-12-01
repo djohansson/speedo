@@ -31,6 +31,12 @@ vcpkg_from_github(
 		# and the Metal backend do (the user's call, 2026-11-15; safe math and the precise functions cost a third to a half
 		# of a frame, see docs/notes/build.md). Local: a choice of this project's, not a fix
 		0003-kk-relaxed-math.patch
+		# upstream's 5dc61ba5 (mesa issue 16833, for stable; the fork's base is older): lavapipe encodes every leaf of an
+		# acceleration structure, where it encoded the first active_leaf_count of them, but the leaves stay at their
+		# primitive's or instance's index: the top level structure's glass instance (the third, after an inactive one for
+		# what moves) was left unwritten, and a query that went into it followed whatever the memory held, a segfault in
+		# the emitters visual check (CornellBox's water). Drop with a fork based past it
+		0004-lavapipe-encode-all-ir-leaf-nodes.patch
 )
 
 # Windows: pip bootstrapped here, which x_vcpkg_get_python_packages then takes (it runs get-pip only where vcpkg's Python
