@@ -24,8 +24,11 @@ static const uint kTracedFragmentBase = 0u;
 static const uint kTracedFragmentCoat = 1u;
 static const uint kTracedFragmentRefraction = 2u;
 static const uint kTracedFragmentRayCount = 5u;
-// how many transmissive surfaces a reflection's ray goes through (see TracedRadiance), the one it met first among them:
-// past them the caller keeps what it would have taken untraced
+// how many transmissive surfaces a fragment's sharp reflection goes through (see TracedFragmentRays; the visibility
+// buffer's glossy reflections, TracedRadiance's, as many as GlassSurfaceCount says), the one it met first among them:
+// past them the caller keeps what it would have taken untraced. a glass's own reflection through more glass cost
+// glass-of-water's Main Transmissive 3.65 ms at 1440p with 8 and showed little; the floor's glossy reflection through its
+// glass, 0.95 ms in Reflection Trace, made its reflection of the glass light where it was black
 static const uint kTracedReflectionGlassSurfaceCount = 2u;
 // (how many metals a path goes on off along their lobes: MetalBounceCount, below)
 // the most roughness a reflection goes on off a metal at (as the glossy reflections are traced up to,
@@ -196,13 +199,14 @@ uint TracedFrame()
 	return gPushConstants.traced >> TRACED_FRAME_SHIFT;
 }
 
-// how many transmissive surfaces a refraction's path, a caustic's photon and an emitter's ray through glass go through
-// at most (TRACED_GLASS_SURFACE_SHIFT; View > Ray Tracing..., Glass Surfaces): past them a path keeps what it would
-// have taken untraced, a photon is dropped. the most, SHADER_TYPES_CAUSTIC_SURFACE_COUNT, where the constants don't say
+// how many transmissive surfaces a refraction's path, the visibility buffer's glossy reflection's, a caustic's photon and an
+// emitter's ray through glass go through at most (TRACED_GLASS_SURFACE_SHIFT; View > Ray Tracing..., Glass Surfaces, 1 to
+// SHADER_TYPES_GLASS_SURFACE_MOST): past them a path keeps what it would have taken untraced, a photon is dropped. the
+// default's SHADER_TYPES_CAUSTIC_SURFACE_COUNT where the constants don't say
 uint GlassSurfaceCount()
 {
 	uint count = (gPushConstants.traced >> TRACED_GLASS_SURFACE_SHIFT) & 15u;
-	return count == 0u ? SHADER_TYPES_CAUSTIC_SURFACE_COUNT : min(count, SHADER_TYPES_CAUSTIC_SURFACE_COUNT);
+	return count == 0u ? SHADER_TYPES_CAUSTIC_SURFACE_COUNT : min(count, SHADER_TYPES_GLASS_SURFACE_MOST);
 }
 
 // how many metals a reflection's (reflection) or a refraction's path goes on off along their lobes
@@ -881,7 +885,7 @@ float3 TracedRadiance(
 	path.attenuationColor = 1.0;
 	path.attenuationDistance = 0.0;
 	return TracedPath(
-		path, cone, 0.0, roughness, 1u + kTracedReflectionGlassSurfaceCount + MetalBounceCount(true), true, lobe, take, least, t, valid, moving,
+		path, cone, 0.0, roughness, 1u + GlassSurfaceCount() + MetalBounceCount(true), true, lobe, take, least, t, valid, moving,
 		highlights, own);
 }
 

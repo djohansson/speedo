@@ -118,8 +118,8 @@ struct FrameInputs
 	uint32_t reflectionStride = 1;
 	// whether the fragments' sharp reflections are traced too (TRACED_FRAGMENT_REFLECTIONS)
 	bool fragmentReflections = true;
-	// how many transmissive surfaces a refraction's path and a caustic's photon go through at most
-	// (TRACED_GLASS_SURFACE_SHIFT), 1 to SHADER_TYPES_CAUSTIC_SURFACE_COUNT
+	// how many transmissive surfaces a refraction's path, the visibility buffer's glossy reflection's and a caustic's photon
+	// go through at most (TRACED_GLASS_SURFACE_SHIFT), 1 to SHADER_TYPES_GLASS_SURFACE_MOST
 	uint32_t glassSurfaceCount = SHADER_TYPES_CAUSTIC_SURFACE_COUNT;
 	// how many metals a reflection's path goes on off (TRACED_REFLECTION_METAL_BOUNCE_SHIFT), and a refraction's
 	// (TRACED_REFRACTION_METAL_BOUNCE_SHIFT), 0 to SHADER_TYPES_METAL_BOUNCE_MOST each

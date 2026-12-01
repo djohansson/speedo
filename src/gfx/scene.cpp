@@ -125,13 +125,14 @@ struct MaterialLayers
 	return setting < 0 ? rayQueries : setting != 0;
 }
 
-// how many transmissive surfaces a path goes through at most (see Scene::Settings::glassSurfaceCount): the setting's, or
-// with 0 the device's, all the shaders take with ray queries and half of them through the BVHs
+// how many transmissive surfaces a path goes through at most (see Scene::Settings::glassSurfaceCount): the setting's (1 to
+// SHADER_TYPES_GLASS_SURFACE_MOST), or with 0 the device's, SHADER_TYPES_CAUSTIC_SURFACE_COUNT with ray queries and half
+// of them through the BVHs
 [[nodiscard]] static uint32_t GlassSurfaceCountOf(uint32_t setting, bool rayQueries)
 {
 	if (setting == 0)
 		return rayQueries ? SHADER_TYPES_CAUSTIC_SURFACE_COUNT : SHADER_TYPES_CAUSTIC_SURFACE_COUNT / 2;
-	return std::clamp<uint32_t>(setting, 1, SHADER_TYPES_CAUSTIC_SURFACE_COUNT);
+	return std::clamp<uint32_t>(setting, 1, SHADER_TYPES_GLASS_SURFACE_MOST);
 }
 
 [[nodiscard]] static MaterialLayers LayersOf(const ModelDesc& desc, size_t materialIndex)

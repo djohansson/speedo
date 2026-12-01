@@ -398,7 +398,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.solidTransmission, kDefaults.solidTransmission, "SPEEDO_SOLID_TRANSMISSION", unless("0"));
 	// the caustics (SPEEDO_CAUSTICS=0 without)
 	apply(settings.caustics, kDefaults.caustics, "SPEEDO_CAUSTICS", unless("0"));
-	// and how many glass surfaces a refraction's path and a caustic's photon cross (SPEEDO_GLASS_SURFACE_COUNT=1 to 8)
+	// and how many glass surfaces a refraction's path, a glossy reflection's and a caustic's photon cross
+	// (SPEEDO_GLASS_SURFACE_COUNT=1 to SHADER_TYPES_GLASS_SURFACE_MOST)
 	apply(
 		settings.glassSurfaceCount,
 		kDefaults.glassSurfaceCount,
@@ -406,7 +407,11 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		[](const char* value)
 		{
 			std::string_view text(value);
-			return text.size() == 1 && text[0] >= '1' && text[0] <= '8' ? std::optional<uint32_t>(static_cast<uint32_t>(text[0] - '0')) : std::nullopt;
+			uint32_t count = 0;
+			auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), count);
+			return error == std::errc{} && end == text.data() + text.size() && count >= 1 && count <= SHADER_TYPES_GLASS_SURFACE_MOST
+					   ? std::optional<uint32_t>(count)
+					   : std::nullopt;
 		});
 	// and how many metals a reflection's path goes on off, and a refraction's (SPEEDO_REFLECTION_METAL_BOUNCE_COUNT and
 	// SPEEDO_REFRACTION_METAL_BOUNCE_COUNT, 0 to 3)
@@ -2375,21 +2380,21 @@ void WindowedApplication::PrepareDraw()
 				uint32_t setting = settings.glassSurfaceCount.load(std::memory_order_relaxed);
 				uint32_t count = App().GetScene().GetGlassSurfaceCount();
 				auto preview = std::format("{}{}", count, setting == 0 ? " (default)" : "");
-				BeginDisabled(!refractions && !caustics);
+				BeginDisabled(!refractions && !caustics && !reflections);
 				if (BeginCombo("Glass Surfaces", preview.c_str()))
 				{
 					if (Selectable("The device's default", setting == 0))
 						settings.glassSurfaceCount.store(0, std::memory_order_relaxed);
 					SetItemTooltip("8 with hardware ray queries, 4 with software.");
-					for (uint32_t value = 1; value <= SHADER_TYPES_CAUSTIC_SURFACE_COUNT; value++)
+					for (uint32_t value = 1; value <= SHADER_TYPES_GLASS_SURFACE_MOST; value++)
 						if (Selectable(std::format("{}", value).c_str(), setting == value))
 							settings.glassSurfaceCount.store(value, std::memory_order_relaxed);
 					EndCombo();
 				}
 				EndDisabled();
 				SetItemTooltip(
-					"How many glass surfaces the refractions and caustics see through at most: a glass of water needs four, "
-					"into the glass and the water and out of both.");
+					"How many glass surfaces the refractions, the reflections and the caustics see through at most: a glass "
+					"of water needs four, into the glass and the water and out of both; its ice and bubbles more.");
 			}
 			metalBounces(
 				"Metal Bounces##refractions",

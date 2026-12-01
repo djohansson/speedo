@@ -97,9 +97,10 @@ public:
 		// (the refractions on through the BVHs too, as with ray queries: without, what glass shows behind it is looked up in
 		// the frame drawn so far, which holds nothing out of view and bends nothing)
 		std::atomic<bool> tracedRefractions = true;
-		// how many transmissive surfaces a refraction's path and a caustic's photon go through at most, 1 to 8
-		// (FrameInputs::glassSurfaceCount; View > Ray Tracing..., SPEEDO_GLASS_SURFACE_COUNT), or 0 for the device's: 8
-		// with ray queries, 4 through the BVHs (Scene::GetGlassSurfaceCount)
+		// how many transmissive surfaces a refraction's path, the visibility buffer's glossy reflection's and a caustic's
+		// photon go through at most, 1 to SHADER_TYPES_GLASS_SURFACE_MOST (15; FrameInputs::glassSurfaceCount; View > Ray
+		// Tracing..., SPEEDO_GLASS_SURFACE_COUNT), or 0 for the device's: 8 with ray queries, 4 through the BVHs
+		// (Scene::GetGlassSurfaceCount)
 		std::atomic<uint32_t> glassSurfaceCount = 0;
 		// how many metals a reflection's path goes on off along their lobes, and a refraction's, 0 to
 		// SHADER_TYPES_METAL_BOUNCE_MOST each (FrameInputs::reflectionMetalBounceCount, refractionMetalBounceCount; View >

@@ -510,6 +510,10 @@ struct ViewData
 #define SHADER_TYPES_SHADOWS_CAUSTICS 4u
 #define SHADER_TYPES_CAUSTIC_PHOTONS_PER_AXIS 4u
 #define SHADER_TYPES_CAUSTIC_SURFACE_COUNT 8u
+// and the most transmissive surfaces a path crosses where the setting asks for more than the default's
+// SHADER_TYPES_CAUSTIC_SURFACE_COUNT (Scene::Settings::glassSurfaceCount, 1 to this: TRACED_GLASS_SURFACE_SHIFT's 4 bits),
+// for glass the default's paths leave before what it shows: glass-of-water's water, ice and bubbles in its glass
+#define SHADER_TYPES_GLASS_SURFACE_MOST 15u
 #define SHADER_TYPES_CAUSTIC_FIXED_POINT_SCALE 4096.0
 // the lights whose shadows are traced through the model's BVHs rather than looked up in the atlas, at most this many a
 // frame (the directional lights first, then the point and spot lights brightest at the camera): each a channel of the

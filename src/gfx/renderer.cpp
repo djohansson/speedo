@@ -4599,7 +4599,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 								 (frame.solidTransmission ? TRACED_SOLID_TRANSMISSION : 0U) |
 								 (traceable && frame.model->HasMovingBvh() ? TRACED_MOVING_BVH : 0U) |
 								 (frame.fragmentReflections ? TRACED_FRAGMENT_REFLECTIONS : 0U) |
-								 (std::clamp<uint32_t>(frame.glassSurfaceCount, 1, SHADER_TYPES_CAUSTIC_SURFACE_COUNT) << TRACED_GLASS_SURFACE_SHIFT) |
+								 (std::clamp<uint32_t>(frame.glassSurfaceCount, 1, SHADER_TYPES_GLASS_SURFACE_MOST) << TRACED_GLASS_SURFACE_SHIFT) |
 								 (std::min<uint32_t>(frame.reflectionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << TRACED_REFLECTION_METAL_BOUNCE_SHIFT) |
 								 (std::min<uint32_t>(frame.refractionMetalBounceCount, SHADER_TYPES_METAL_BOUNCE_MOST) << TRACED_REFRACTION_METAL_BOUNCE_SHIFT) |
 								 ((frame.reflectionStride >= 4 ? 2U : (frame.reflectionStride >= 2 ? 1U : 0U)) << TRACED_STRIDE_SHIFT);
