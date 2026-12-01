@@ -36,10 +36,16 @@ float GiNearVoxelSize(float3 position)
 // a tile all four bands of the radius and quarters of the circle), turned per tile by a hash of its own. accumulated over
 // frames (turn: the frame, see GiData::nearTemporal), each frame's are another set: shifted within the tile, so that each
 // pixel takes all 16 over 16 frames, and turned by another hash (fixed, the rays' grain was fixed to the screen, which
-// moved over the scene with the camera)
+// moved over the scene with the camera), and the tile's radii moved within their sixteenths by a hash of the tile and
+// the frame (at their middles, a surface's rays left it at 16 angles from its normal alone, whatever the frame: a small
+// bright thing was met only from where it lay at one of those angles, so the light it gave a wall came in rings around
+// it, veach-bidir's walls around its wall lamp's beam in the glTF research set: the user's report, 2026-12-01)
 float3 GiNearDirection(int2 pixel, float3 normal, uint turn, uint stride)
 {
-	float2 disk = ShadowDiskPoint((pixel / int(stride)) + int2(turn & 3u, (turn >> 2) & 3u), 0x9e3779b9u + turn * 0x632be5abu);
+	int2 tiled = (pixel / int(stride)) + int2(turn & 3u, (turn >> 2) & 3u);
+	uint seed = 0x9e3779b9u + turn * 0x632be5abu;
+	float within = float(ShadowHash((uint2(tiled) >> 2u) ^ uint2(seed * 5u, seed * 7u)) & 0xffffu) / 65536.0;
+	float2 disk = ShadowDiskPoint(tiled, seed, within);
 	float3 t;
 	float3 b;
 	ShadowBasis(normal, t, b);
