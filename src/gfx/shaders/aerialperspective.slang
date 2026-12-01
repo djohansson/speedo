@@ -218,6 +218,17 @@ float3 FogAround(EnvironmentData environment, float3 direction, float forwardSha
 // blotches about its spots' beams in dense fog, most of a cluster's lights giving a point nothing
 static const uint kFogLightEveryCount = 32u;
 static const uint kFogLightCandidateCount = 16u;
+// and the emitters' light in the fog (docs/volumetrics-plan.md, step 5), a slice at a time: a point of theirs resampled
+// from this many of the light tree's candidates at the slice's middle (EmitterCandidates without a normal: the air takes
+// light whichever way, as the voxels' samples do), shadowed by a ray through the BVHs, by the fog's phase toward the eye,
+// the history averaging the frames' points. kFogEmitterSampleCount points where the fog there is as dense as
+// kFogEmitterDenseExtinction or denser, fewer in a thinner fog, one in the default haze: what the points' noise shows is the
+// fog's light, which its density scales. one in the glTF research set's bathroom in a 0.1 km fog, whose emitter lights the
+// room through its window's blind, left bright blotches all over the fog; four everywhere took McGuire's CornellBox's
+// frame in the default haze from 6.13 ms to 6.47 at 2560x1440
+static const uint kFogEmitterCandidateCount = 4u;
+static const uint kFogEmitterSampleCount = 4u;
+static const float kFogEmitterDenseExtinction = 1.0; // per km: a visibility of 3.9 km
 
 // the volume (gAerialPerspectiveImages): a thread per cell of a view's viewport (z the view), marching its ray from the eye
 // through the atmosphere (the eye at its altitude over the planet's surface, see AerialPerspectiveData::groundHeight; the
@@ -247,8 +258,10 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	// (the view whose clusters the lights are found in, ClusterLights; no pixel's traced shadow mask)
 	gShadingViewId = id.z;
 	gFragmentShadowMask = false;
-	// (the punctual lights' picks, per cell and frame: kFogLightCandidateCount)
+	// (the punctual lights' and the emitters' picks, per cell and frame: kFogLightCandidateCount, kFogEmitterCandidateCount)
 	EmitterRandom lightRandom = EmitterRandomAt(uint2(id.x + id.z * SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, id.y), data.frame);
+	bool emitters = EmittersLight();
+	bool emittersMoving = gEmitterData[frameIndex][0].movingBvh != 0u;
 	bool skyAir = data.skyAir != 0u;
 	bool skyLighting = data.skyLighting != 0u;
 
@@ -321,6 +334,29 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 		float middle = 0.5 * (previous + distance);
 		if ((slice & 1u) != 0u)
 			ambient = middle <= sceneReach ? AerialPerspectiveAmbient(eye + ray * (middle / metersPerUnit)) : 0.0;
+		// the emitters' light at the slice's middle, for its steps' fog to scatter (kFogEmitterCandidateCount), no nearer than
+		// the slice is long: a slice at a time rather than a step, a ray each
+		float3 emittersLight = 0.0;
+		if (fog && emitters && middle <= sceneReach)
+		{
+			float3 point = eye + ray * (middle / metersPerUnit);
+			float nearest = sliceLength / metersPerUnit;
+			float density = FogExtinction(data, length(origin + ray * (middle * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS) / kFogEmitterDenseExtinction;
+			uint sampleCount = 1u + uint(float(kFogEmitterSampleCount - 1u) * saturate(density));
+			for (uint sampleIt = 0; sampleIt < sampleCount; sampleIt++)
+			{
+				EmitterReservoir reservoir = EmitterCandidates(point, float3(0.0), kFogEmitterCandidateCount, nearest * nearest, lightRandom);
+				if (reservoir.triangle == ~0u)
+					continue;
+				EmitterPoint emitter = EmitterPointAt(reservoir.triangle, reservoir.barycentrics);
+				float3 toPoint;
+				float span;
+				float geometry = EmitterGeometry(point, float3(0.0), emitter, nearest * nearest, toPoint, span);
+				if (geometry > 0.0 && ShadowOccluder(point, toPoint, span * 0.999, emittersMoving) < 0.0)
+					emittersLight += emitter.emission * (geometry * reservoir.weight * SkyCornetteShanksPhase(dot(ray, toPoint), data.fogScattering.w));
+			}
+			emittersLight /= float(sampleCount);
+		}
 		// the slice's own: what it scatters toward its start, and what it lets through
 		float3 sliceLight = 0.0;
 		float3 sliceTransmittance = 1.0;
@@ -410,6 +446,7 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 												 (float(kFogLightCandidateCount) * chosenTarget));
 				source += fogAlbedo * (fogExtinction * lightsLight);
 			}
+			source += fogAlbedo * (fogExtinction * emittersLight);
 			float3 through = exp(-extinction * stepLength);
 			sliceLight += sliceTransmittance * (source - source * through) / max(extinction, 1e-9);
 			sliceTransmittance *= through;

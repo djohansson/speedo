@@ -57,8 +57,9 @@ It goes with any environment. Where the physical sky lights the scene its switch
 - The sky's tables do not include it: the backdrop and environment reflections take it in closed form per pixel (`FogToSky`, `FogDepthToGround`, `FogAround`).
 - Lights' light comes through it too (`LightFog` in `LightFalloff`: the main pass, traced hits, scattering and the voxels' kept light, which is remade when the fog changes).
 - The punctual lights scatter in it, within the scene's reach: at each step of the march, the lights of the point's cluster (`ClusterLights` in the cell's view) but the air's own (`AerialPerspectiveData::airLight`), by their falloff and the fog along the way (`LightFalloff`), their shadow at the point (`AerialPerspectiveLightShadow`: the shadow views without a normal, one bilinear comparison as the sun's shafts) and the fog's phase. Every light where a cluster holds up to `kFogLightEveryCount`, else `kFogLightCandidateCount` of them at random, resampled by their unshadowed light there and the one kept shadowed; the history averages the picks. A light without shadow views scatters unshadowed, as its surfaces are lit.
+- The emitters scatter in it too, within the scene's reach, a slice at a time: `kFogEmitterSampleCount` emitter points at the slice's middle, each resampled from `kFogEmitterCandidateCount` of the light tree's candidates (`EmitterCandidates` without a normal) and shadowed by a ray through the BVHs (`ShadowOccluder`), by the fog's phase.
 - The pass runs before Reflection Trace and the main passes. `FogHall.gltf` is a test scene for shafts in dense fog.
-- Not yet: the emitters' light scattered in it and through it, the environment's irradiance through it, fog's own multiple scattering, fog in the sky's tables, slices fine enough near the eye for a room's lights (docs/volumetrics-plan.md).
+- Not yet: the emitters' light through it (to surfaces), the environment's irradiance through it, fog's own multiple scattering, fog in the sky's tables, slices fine enough near the eye for a room's lights (docs/volumetrics-plan.md).
 
 ## Not yet
 
