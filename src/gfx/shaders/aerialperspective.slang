@@ -428,7 +428,14 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			float nearest = sliceLength / metersPerUnit;
 			float density = FogExtinction(data, length(origin + ray * (middle * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS) / kFogEmitterDenseExtinction;
 			uint sampleCount = 1u + uint(float(kFogEmitterSampleCount - 1u) * saturate(density));
-			emittersLight = FogEmittersAt(data, point, ray, nearest * nearest, sampleCount, emittersMoving, lightRandom);
+			// (in a thinner fog, a frame at random in proportion, its light weighed up by as much: Russian roulette, by a
+			// number the cell's 8x8 group shares, so that its threads skip the points together. a point every frame at every
+			// slice in the default haze took the pass from 0.16 ms to 1.98 at Bistro's night, its emitters' light in the haze
+			// hardly any; by a number per cell, still 1.26: a group with any cell to sample waited for it)
+			float chance = saturate(density);
+			uint draw = ShadowHash(uint2((id.x >> 3u) + (id.y >> 3u) * 64u + id.z * 4096u, slice ^ (data.frame * 0x9e3779b9u)));
+			if (chance >= 1.0 || float(draw >> 8u) * (1.0 / 16777216.0) < chance)
+				emittersLight = FogEmittersAt(data, point, ray, nearest * nearest, sampleCount, emittersMoving, lightRandom) / max(chance, 1e-6);
 		}
 		// the slice's own: what it scatters toward its start, and what it lets through
 		float3 sliceLight = 0.0;

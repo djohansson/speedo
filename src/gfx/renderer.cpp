@@ -171,6 +171,11 @@ constexpr uint8_t kSkyEyeViewEntryPoint = 52;
 constexpr float kAerialPerspectiveHistoryBlend = 0.9F;
 // and a cell of the fog's near volume (see AerialPerspectiveData::fogHistoryBlend)
 constexpr float kFogHistoryBlend = 0.95F;
+// the fog's visibility at the ground (km) at which its near volume is made, and below: in a thinner fog its light within the
+// scene's reach is a few percent of what is seen, the aerial perspective's volume holds it as well (the quick tier's
+// captures in the default haze, 30 km, the same with it or without), and the near volume took 0.91 ms of Bistro's night at
+// 2560x1440 there for nothing to show (2.42 before its emitters were sampled by the fog's density)
+constexpr float kFogVolumeVisibility = 10.0F;
 // the share of a frame's tiles with something drawn without a material with an extended layer from which sorting the
 // tiles pays (see ComputeMainVisibilityClassify): it costs 0.21 to 0.25 ms, and the specialized kernel saves 1.9 ms on a
 // frame of them (2.4 at Sponza). below it the generic kernel shades every tile, and sorts them every
@@ -4554,9 +4559,9 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			}
 			data.sceneDepths[viewIt] = camera.farPlane > 0.0F ? std::min(depth, camera.farPlane) : depth;
 		}
-		// the fog's near volume (see ComputeFogScattering): where the fog is on, to each view's reach (meters), the last
-		// frame's cells kept where the passes ran then
-		bool fogVolume = frame.aerialPerspective && data.fog[0] > 0.0F;
+		// the fog's near volume (see ComputeFogScattering): where the fog is on and as thick as kFogVolumeVisibility or
+		// thicker, to each view's reach (meters), the last frame's cells kept where the passes ran then
+		bool fogVolume = frame.aerialPerspective && data.fog[0] >= 3.912F / renderer::kFogVolumeVisibility;
 		data.fogVolume = fogVolume ? 1U : 0U;
 		data.fogHistory = myFogHistoryValid && fogVolume ? 1U : 0U;
 		data.fogHistoryBlend = renderer::kFogHistoryBlend;

@@ -207,14 +207,19 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	bool emitters = EmittersLight();
 
 	// the block's emitter candidates, where one of its cells takes them: picked at its middle (its cells' middle, within the
-	// volume), each by a thread
+	// volume), each by a thread. in a thin fog, a frame at random in proportion to the densest of its cells' fog against
+	// kFogEmitterDenseExtinction, its light weighed up by as much (Russian roulette: the emitters' light in the fog scales
+	// with its density, and what would hardly show isn't worth the block's candidates and its cells' rays; every frame,
+	// the default haze, 30 km, took 2.42 ms of Bistro's night at 2560x1440, the frame 19.7 ms against 16.7 without fog)
 	if (local == 0u)
 		gFogBlockLit = 0u;
 	GroupMemoryBarrierWithGroupSync();
 	if (lit && !hidden && extinction > 0.0 && emitters)
-		gFogBlockLit = 1u;
+		InterlockedMax(gFogBlockLit, asuint(extinction));
 	GroupMemoryBarrierWithGroupSync();
-	bool blockLit = gFogBlockLit != 0u;
+	float blockChance = saturate(asfloat(gFogBlockLit) * 1e3 / kFogEmitterDenseExtinction);
+	uint blockDraw = ShadowHash(uint2(group.x + group.y * 1024u, group.z ^ (data.frame * 0x9e3779b9u)));
+	bool blockLit = gFogBlockLit != 0u && float(blockDraw >> 8u) * (1.0 / 16777216.0) < blockChance;
 	if (blockLit && local < kFogBlockCandidateCount)
 	{
 		float2 middleCell = float2(int2(group.xy * SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE) - shift) + 0.5 * float(side);
@@ -312,7 +317,7 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 			}
 			uint candidateCount = kFogBlockCandidateCount / kFogCandidateStride;
 			if (chosen != ~0u && ShadowOccluder(point, chosenToPoint, chosenSpan * 0.999, gEmitterData[frameIndex][0].movingBvh != 0u) < 0.0)
-				emitted = min(data.fogScattering.rgb * (extinction * chosenLight * (total / (float(candidateCount) * chosenTarget))), 60000.0);
+				emitted = min(data.fogScattering.rgb * (extinction * chosenLight * (total / (float(candidateCount) * chosenTarget * blockChance))), 60000.0);
 		}
 		cell.rgb = min(data.fogScattering.rgb * (extinction * light), 60000.0);
 	}
