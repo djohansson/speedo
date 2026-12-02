@@ -5,8 +5,11 @@
 # types' table and its ralloc allocator (a compute pipeline's compile writing a block a graphics pipeline's allocated,
 # on two of the executor's tasks: Vulkan's pipelines may be made at once, the pipeline cache not externally
 # synchronized), inside the driver (mesa's code, not ours, and not instrumented: tsan sees its allocations and string
-# writes through libc's interceptors, not how the driver orders them)
+# writes through libc's interceptors, not how the driver orders them). And the LLVM in it (llvmpipe's compiler, linked
+# into libvulkan_lvp.so): two of the driver's own threads (u_thread_create) on its context's table of constants
+# (ConstantDataSequential::getImpl's write, StringMapImpl::LookupBucketFor's read), no frame of ours
 race:lp_rast.c
 race:lp_texture_handle.c
 race:glsl_types.c
 race:ralloc.c
+race:llvm::
