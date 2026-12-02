@@ -1057,6 +1057,18 @@ private:
 	std::array<AerialPerspectiveVolume, 2> myAerialPerspectiveHistoryImages;
 	std::array<FrameGraph::ImageId, 2> myAerialPerspectiveHistory{};
 	bool myAerialPerspectiveHistoryValid = false;
+	// the fog's near volume (gFogVolume, see AerialPerspectiveData::fogVolume) and its cells over frames (gFogScattering:
+	// the frame's and the last's, by the frame's parity, valid where the passes ran last frame), and the views' reaches
+	// the last frame's were made to (meters)
+	AerialPerspectiveVolume myFogVolumeImage;
+	FrameGraph::ImageId myFogVolume{};
+	std::array<AerialPerspectiveVolume, 2> myFogScatteringImages;
+	std::array<FrameGraph::ImageId, 2> myFogScattering{};
+	FrameGraph::PassId myFogCullPass;
+	FrameGraph::PassId myFogScatteringPass;
+	FrameGraph::PassId myFogIntegratePass;
+	bool myFogHistoryValid = false;
+	std::array<float, 4> myFogReaches{};
 	// the sky's view of itself from each split view's eye (gTextures' SHADER_TYPES_SKY_EYE_VIEW_TEXTURE, see
 	// ComputeSkyEyeView): the views' tables stacked along y, each made again when its eye's altitude, the sun or the air
 	// changed, by what each was made for (the altitude, km, -1 never; the sun; the aerosols)

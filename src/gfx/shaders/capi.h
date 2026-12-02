@@ -444,6 +444,19 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #define SHADER_TYPES_AERIAL_PERSPECTIVE_STEP_COUNT 2u
 #define SHADER_TYPES_AERIAL_PERSPECTIVE_NEAR 1.0
 #define SHADER_TYPES_AERIAL_PERSPECTIVE_FAR 200000.0
+// the fog's near volume (see ComputeFogScattering, AerialPerspectiveData::fogReach), per view: _WIDTH by _HEIGHT cells
+// across its viewport and _SLICE_COUNT slices along each cell's ray to the view's reach (fogReach, at most _FAR meters), the
+// first at the eye, the others nearly evenly _KNEE meters apart near the eye and growing in proportion to the distance past
+// it (as the cells across do), each cell lit at a point of it every frame and kept over frames; the aerial perspective's
+// volume holds the fog past the reach
+#define SHADER_TYPES_FOG_VOLUME_WIDTH 240u
+#define SHADER_TYPES_FOG_VOLUME_HEIGHT 135u
+#define SHADER_TYPES_FOG_VOLUME_SLICE_COUNT 128u
+#define SHADER_TYPES_FOG_VOLUME_KNEE 2.0
+#define SHADER_TYPES_FOG_VOLUME_FAR 300.0
+// its cells are lit in blocks of _BLOCK_SIDE across and a slice deep, which share the emitters' candidates (see
+// ComputeFogScattering)
+#define SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE 8u
 #define SHADER_TYPES_UI_BLUR_RECT_COUNT 32u
 #define SHADER_TYPES_UI_BLUR_GROUP_SIZE 64u
 // the gSamplers slot of a linear sampler that clamps to the edge (for screen space lookups)
@@ -729,7 +742,19 @@ struct AerialPerspectiveData
 	// and airColor's light is), SHADER_TYPES_NO_SHADOW for none: the punctual lights' scattering in the fog leaves it out
 	// (see ComputeAerialPerspective)
 	alignas(4) UINT1(airLight);
-	alignas(4) UINT1(padding4); // std430's tail, to the struct's 16 byte alignment, explicit (see the top of the file)
+	// the fog's near volume (gFogVolume, see ComputeFogScattering): whether it is made (the fog is on), whether the last
+	// frame's cells are valid (the pass ran then: AerialPerspectiveData::historySlot says which it wrote), and how much of
+	// them a cell keeps each frame
+	alignas(4) UINT1(fogVolume);
+	alignas(4) UINT1(fogHistory);
+	alignas(4) FLOAT1(fogHistoryBlend);
+	alignas(4) UINT1(padding4);
+	alignas(4) UINT1(padding5); // to fogReach's 16 byte alignment, explicit (see the top of the file)
+	// per view, how far along its rays it goes (meters: the scene's reach, sceneDepths', at most
+	// SHADER_TYPES_FOG_VOLUME_FAR; 0 where it isn't made), the aerial perspective's volume holding the fog past it, and the
+	// last frame's (its cells' history is where they were then)
+	alignas(16) FLOAT4(fogReach);
+	alignas(16) FLOAT4(fogPreviousReach);
 };
 
 // the camera's lens (View > Cameras... > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each frame

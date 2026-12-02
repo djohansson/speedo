@@ -115,6 +115,13 @@ struct GlobalTexturesSet
 	// its history (see ComputeAerialPerspective): each slice's light per meter (rgb) and the fog's share of it (a), kept over
 	// frames, the frame's and the last's (AerialPerspectiveData::historySlot), the views' stacked along z as the volume's
 	Texture3D<float4> gAerialPerspectiveHistory[2];
+	// the fog's near volume (see ComputeFogIntegrate): the light the fog scatters toward the eye up to each slice (rgb) and
+	// what it lets through (a), sampled trilinearly, written as a storage image (gFogVolumeImage), always in the general
+	// layout; the views' stacked along z
+	Texture3D<float4> gFogVolume;
+	// and its cells (see ComputeFogScattering): each's light it scatters per meter (rgb) and its extinction per meter (a),
+	// kept over frames, the frame's and the last's (AerialPerspectiveData::historySlot)
+	Texture3D<float4> gFogScattering[2];
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES)]]
 ParameterBlock<GlobalTexturesSet> gSetGlobalTextures;
@@ -124,6 +131,8 @@ ParameterBlock<GlobalTexturesSet> gSetGlobalTextures;
 #define gVisibility gSetGlobalTextures.gVisibility
 #define gAerialPerspective gSetGlobalTextures.gAerialPerspective
 #define gAerialPerspectiveHistory gSetGlobalTextures.gAerialPerspectiveHistory
+#define gFogVolume gSetGlobalTextures.gFogVolume
+#define gFogScattering gSetGlobalTextures.gFogScattering
 
 struct GlobalRwTexturesSet
 {
@@ -140,6 +149,8 @@ struct GlobalRwTexturesSet
 	[[vk::image_format("rgba16f")]] RWTexture2D<float4> gShadowTransmittanceImage;
 	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gAerialPerspectiveImages[2];
 	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gAerialPerspectiveHistoryImages[2];
+	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gFogVolumeImage;
+	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gFogScatteringImages[2];
 	// the bloom's levels (see ComputeBloomDown), a storage view per level of its chain (SHADER_TYPES_BLOOM_TEXTURE sampled)
 	[[vk::image_format("rgba16f")]] RWTexture2D<float4> gBloomLevels[SHADER_TYPES_BLOOM_LEVEL_COUNT];
 };
@@ -153,6 +164,8 @@ ParameterBlock<GlobalRwTexturesSet> gSetGlobalRwTextures;
 #define gShadowTransmittanceImage gSetGlobalRwTextures.gShadowTransmittanceImage
 #define gAerialPerspectiveImages gSetGlobalRwTextures.gAerialPerspectiveImages
 #define gAerialPerspectiveHistoryImages gSetGlobalRwTextures.gAerialPerspectiveHistoryImages
+#define gFogVolumeImage gSetGlobalRwTextures.gFogVolumeImage
+#define gFogScatteringImages gSetGlobalRwTextures.gFogScatteringImages
 #define gBloomLevels gSetGlobalRwTextures.gBloomLevels
 
 struct GlobalSamplersSet

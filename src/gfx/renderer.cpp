@@ -140,6 +140,11 @@ constexpr uint8_t kEmitterCausticCellsEntryPoint = 77;
 constexpr uint8_t kEmitterCausticLightEntryPoint = 78;
 // the rough glass's light kept for the next frame (see ComputeGlassHistory)
 constexpr uint8_t kGlassHistoryEntryPoint = 79;
+// the fog's near volume: its cells lit, and summed along their rays (see ComputeFogScattering, ComputeFogIntegrate), and
+// how far each's pixels see, first (ComputeFogCull)
+constexpr uint8_t kFogScatteringEntryPoint = 80;
+constexpr uint8_t kFogIntegrateEntryPoint = 81;
+constexpr uint8_t kFogCullEntryPoint = 82;
 // the resolve where the rays trace the BVHs (see ComputeGiResolveTraced)
 constexpr uint8_t kGiResolveTracedEntryPoint = 41;
 // the visibility buffer's shading (see ComputeMainVisibility)
@@ -164,6 +169,8 @@ constexpr uint8_t kAerialPerspectiveEntryPoint = 51;
 constexpr uint8_t kSkyEyeViewEntryPoint = 52;
 // how much of its history a slice of the volume keeps each frame (see AerialPerspectiveData::historyBlend)
 constexpr float kAerialPerspectiveHistoryBlend = 0.9F;
+// and a cell of the fog's near volume (see AerialPerspectiveData::fogHistoryBlend)
+constexpr float kFogHistoryBlend = 0.95F;
 // the share of a frame's tiles with something drawn without a material with an extended layer from which sorting the
 // tiles pays (see ComputeMainVisibilityClassify): it costs 0.21 to 0.25 ms, and the specialized kernel saves 1.9 ms on a
 // frame of them (2.4 at Sponza). below it the generic kernel shades every tile, and sorts them every
@@ -171,8 +178,8 @@ constexpr float kAerialPerspectiveHistoryBlend = 0.9F;
 constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
-// was 53, the lens's, once entry points were added before it)
-constexpr uint8_t kRayQueryReplayEntryPoint = 79;
+// was 53, the lens's, once entry points were added before it, and 79, the Glass History's, once that was)
+constexpr uint8_t kRayQueryReplayEntryPoint = 83;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -443,6 +450,35 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		volume.view = std::make_unique<ImageView>(ImageViewCreateDesc{
 			device.CreateDeviceObjectCreateDesc(std::format("{} View", name)), *volume.image, Format::kR16G16B16A16Sfloat, ImageAspect::kColor});
 		myAerialPerspectiveHistory[historyIt] = myGraph.ImportImage(name);
+	}
+	// the fog's near volume (gFogVolume, see ComputeFogIntegrate) and its cells, the frame's and the last's (gFogScattering,
+	// see ComputeFogScattering), every split view's slices stacked along z
+	auto createFogVolume = [&device](std::string_view name)
+	{
+		ImageCreateDesc desc{device.CreateDeviceObjectCreateDesc(name)};
+		desc.extent = {
+			.width = SHADER_TYPES_FOG_VOLUME_WIDTH,
+			.height = SHADER_TYPES_FOG_VOLUME_HEIGHT,
+			.depth = SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT};
+		desc.format = Format::kR16G16B16A16Sfloat;
+		desc.tiling = ImageTiling::kOptimal;
+		desc.usageFlags = ImageUsage::kStorage | ImageUsage::kSampled;
+		desc.memoryFlags = MemoryProperty::kDeviceLocal;
+		desc.imageAspectFlags = ImageAspect::kColor;
+		desc.layout = ImageLayout::kUndefined;
+		AerialPerspectiveVolume volume;
+		volume.image = std::make_unique<Image>(std::move(desc));
+		volume.view = std::make_unique<ImageView>(ImageViewCreateDesc{
+			device.CreateDeviceObjectCreateDesc(std::format("{} View", name)), *volume.image, Format::kR16G16B16A16Sfloat, ImageAspect::kColor});
+		return volume;
+	};
+	myFogVolumeImage = createFogVolume("Fog Volume");
+	myFogVolume = myGraph.ImportImage("Fog Volume");
+	for (uint32_t cellsIt = 0; cellsIt < myFogScatteringImages.size(); cellsIt++)
+	{
+		auto name = std::format("Fog Scattering {}", cellsIt);
+		myFogScatteringImages[cellsIt] = createFogVolume(name);
+		myFogScattering[cellsIt] = myGraph.ImportImage(name);
 	}
 	// the sky's views from the eyes (see ComputeSkyEyeView): a table per split view, stacked along y
 	{
@@ -1261,6 +1297,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				// from the eye in mirrors (SkyRadiance)
 				for (auto volume : myAerialPerspective)
 					builder.Use(volume, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
+				builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.ColorAttachment(myColor, load, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
 				// (the transmissive phase's rough glass's light: none where no fragment keeps any)
@@ -2035,6 +2072,64 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				pipeline.GetComputeLaunchParameters(variant), SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT, viewCount);
 		});
 
+	// the fog's near volume (see ComputeFogCull, ComputeFogScattering, ComputeFogIntegrate): how far each cell's pixels
+	// see, from the main depth, then its cells lit, a thread per cell, through the shadow views, the probes and the BVHs as
+	// the aerial perspective's, then summed along their rays, a thread per ray, which AerialPerspectiveAt reads with the
+	// aerial perspective's volume
+	myFogCullPass = myGraph.AddPass(
+		"Fog Cull",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto cells : myFogScattering)
+				builder.Use(cells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[this, bindKernel](FrameGraph::PassContext& context)
+		{
+			ComputePipelineVariant variant{.entryPoint = kFogCullEntryPoint};
+			auto& pipeline = bindKernel(context.cmd, variant);
+			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
+			CommandEncoder(context.cmd).DispatchThreads(
+				pipeline.GetComputeLaunchParameters(variant), SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, viewCount);
+		});
+	myFogScatteringPass = myGraph.AddPass(
+		"Fog Scattering",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // the probes' light
+			for (auto cells : myFogScattering) // the last frame's read, the frame's written
+				builder.Use(cells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+		},
+		[this, bindKernel](FrameGraph::PassContext& context)
+		{
+			ComputePipelineVariant variant{.entryPoint = kFogScatteringEntryPoint};
+			auto& pipeline = bindKernel(context.cmd, variant);
+			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
+			// (a block wider each way across: the blocks are offset every frame)
+			CommandEncoder(context.cmd).DispatchThreads(
+				pipeline.GetComputeLaunchParameters(variant),
+				SHADER_TYPES_FOG_VOLUME_WIDTH + SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE,
+				SHADER_TYPES_FOG_VOLUME_HEIGHT + SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE,
+				SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * viewCount);
+		});
+	myFogIntegratePass = myGraph.AddPass(
+		"Fog Integrate",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto cells : myFogScattering)
+				builder.Use(cells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[this, bindKernel](FrameGraph::PassContext& context)
+		{
+			ComputePipelineVariant variant{.entryPoint = kFogIntegrateEntryPoint};
+			auto& pipeline = bindKernel(context.cmd, variant);
+			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
+			CommandEncoder(context.cmd).DispatchThreads(
+				pipeline.GetComputeLaunchParameters(variant), SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, viewCount);
+		});
+
 	// the visibility buffer's shading (see ComputeMainVisibility): the opaque triangles' pixels shaded from what the
 	// pre-pass wrote, every view's at once, before Main draws the rest over them (the blended draws, points and lines),
 	// loading the color. where the frame has materials with an extended layer and without, its tiles are sorted first (Main
@@ -2165,6 +2260,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				for (auto volume : myAerialPerspective)
 					builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+				builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				// the emitters' light the view gathered where a hit is on the screen (see TracedEmitterSeen), and the
@@ -2251,6 +2347,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myTransmissionSurface, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			for (auto volume : myAerialPerspective)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
@@ -2352,6 +2449,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		builder.Use(myExposureHistogram, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 		for (auto volume : myAerialPerspective)
 			builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+		builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // the backdrop's sky
 	};
@@ -3432,6 +3530,17 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData("gAerialPerspectiveHistoryImages", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, historyIt);
 	}
 	{
+		ImageBinding binding{.sampler = {}, .imageView = *myFogVolumeImage.view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData("gFogVolume", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+		pipeline.SetDescriptorData("gFogVolumeImage", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
+	}
+	for (uint32_t cellsIt = 0; cellsIt < myFogScatteringImages.size(); cellsIt++)
+	{
+		ImageBinding binding{.sampler = {}, .imageView = *myFogScatteringImages[cellsIt].view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData("gFogScattering", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, cellsIt);
+		pipeline.SetDescriptorData("gFogScatteringImages", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, cellsIt);
+	}
+	{
 		ImageBinding binding{.sampler = {}, .imageView = *mySkyEyeViewImage.view, .layout = ImageLayout::kGeneral};
 		pipeline.SetDescriptorData("gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_SKY_EYE_VIEW_TEXTURE);
 		pipeline.SetDescriptorData("gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_SKY_EYE_VIEW_RW_TEXTURE);
@@ -4038,6 +4147,7 @@ void Renderer::RestartSequences()
 	myReflectionHistoryValid = false;
 	myGlassHistoryValid = false;
 	myAerialPerspectiveHistoryValid = false;
+	myFogHistoryValid = false;
 }
 
 void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs& inputs)
@@ -4444,6 +4554,25 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			}
 			data.sceneDepths[viewIt] = camera.farPlane > 0.0F ? std::min(depth, camera.farPlane) : depth;
 		}
+		// the fog's near volume (see ComputeFogScattering): where the fog is on, to each view's reach (meters), the last
+		// frame's cells kept where the passes ran then
+		bool fogVolume = frame.aerialPerspective && data.fog[0] > 0.0F;
+		data.fogVolume = fogVolume ? 1U : 0U;
+		data.fogHistory = myFogHistoryValid && fogVolume ? 1U : 0U;
+		data.fogHistoryBlend = renderer::kFogHistoryBlend;
+		for (uint32_t viewIt = 0; viewIt < 4; viewIt++)
+		{
+			float reach = fogVolume && viewIt < data.viewCount
+							  ? std::min(data.sceneDepths[viewIt] * data.metersPerUnit, static_cast<float>(SHADER_TYPES_FOG_VOLUME_FAR))
+							  : 0.0F;
+			data.fogReach[viewIt] = reach;
+			data.fogPreviousReach[viewIt] = myFogReaches[viewIt];
+			myFogReaches[viewIt] = reach;
+		}
+		myFogHistoryValid = fogVolume;
+		myGraph.SetEnabled(myFogCullPass, fogVolume);
+		myGraph.SetEnabled(myFogScatteringPass, fogVolume);
+		myGraph.SetEnabled(myFogIntegratePass, fogVolume);
 		auto& buffer = myAerialPerspectiveDataBuffers[frame.frameIndex];
 		auto memory = buffer.Map();
 		std::memcpy(memory.data(), &data, sizeof(data));
@@ -4958,6 +5087,9 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myGraph.Bind(myAerialPerspective[volumeIt], *myAerialPerspectiveImages[volumeIt].image);
 	for (uint32_t historyIt = 0; historyIt < myAerialPerspectiveHistoryImages.size(); historyIt++)
 		myGraph.Bind(myAerialPerspectiveHistory[historyIt], *myAerialPerspectiveHistoryImages[historyIt].image);
+	myGraph.Bind(myFogVolume, *myFogVolumeImage.image);
+	for (uint32_t cellsIt = 0; cellsIt < myFogScatteringImages.size(); cellsIt++)
+		myGraph.Bind(myFogScattering[cellsIt], *myFogScatteringImages[cellsIt].image);
 	myGraph.Bind(mySkyEyeView, *mySkyEyeViewImage.image);
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
 	{

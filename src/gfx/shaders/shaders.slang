@@ -27,6 +27,7 @@ __include types;
 #include "tonemap.slang"
 #include "composite.slang"
 #include "aerialperspective.slang"
+#include "fogvolume.slang"
 #include "uiblur.slang"
 #include "cull.slang"
 #include "bvh.slang"
