@@ -713,6 +713,36 @@ float3 StarCoefficient(LensData lens, float edge)
 	return edge * fNumber * fNumber * kWavelengths / (31.0062767 * max(lens.focalLength, 1e-3));
 }
 
+// the sum of the starburst's gather's weights over its steps past the first-th to the last-th (see ComputeStarburst: the
+// fade over the distance squared, a step a half texel): the first few as they are, the rest by their integral (the
+// steps' weights as the midpoints' of unit spans), the faded half of the reach in four pieces
+float StarTail(float first, float last)
+{
+	const float reach = float(SHADER_TYPES_STAR_REACH);
+	last = min(last, reach);
+	if (!(last > first))
+		return 0.0;
+	float sum = 0.0;
+	float at = first;
+	float plain = min(last, 0.5 * reach);
+	while (at < 3.0 && at < plain)
+	{
+		at += 1.0;
+		sum += 1.0 / (at * at);
+	}
+	if (plain > at)
+		sum += 1.0 / (at + 0.5) - 1.0 / (plain + 0.5);
+	float from = max(at, 0.5 * reach) + 0.5;
+	float to = last + 0.5;
+	if (to > from)
+		for (uint pieceIt = 0; pieceIt < 4u; pieceIt++)
+		{
+			float x = from + (float(pieceIt) + 0.5) * (to - from) * 0.25;
+			sum += (1.0 - smoothstep(0.5 * reach, reach, x)) / (x * x) * ((to - from) * 0.25);
+		}
+	return sum;
+}
+
 // the starburst's near field (the aperture's blades' diffraction, and an anamorphic lens's cylinder's streak across, see
 // FlareStarburst), of every point of the image: a thread per half texel gathers along each of the spikes' directions (the
 // blades' edges' normals either way: an even count's opposite edges share a line, twice as bright; an odd count's 2N
@@ -766,12 +796,7 @@ void ComputeStarburst(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float strongest = max(max(bladeCoefficient.r, cylinderCoefficient.r), max(max(bladeCoefficient.g, cylinderCoefficient.g), max(bladeCoefficient.b, cylinderCoefficient.b)));
 	float shortestStep = 2.0 * min(mmPerPixel.x, mmPerPixel.y);
 	float reach = min(float(SHADER_TYPES_STAR_REACH), sqrt(brightest * strongest / (shortestStep * kFlareLeastVisible)));
-	if (reach < 1.0)
-	{
-		star[texel] = float4(streaks, 1.0);
-		return;
-	}
-	uint stepCount = uint(ceil(reach));
+	uint stepCount = reach < 1.0 ? 0u : uint(ceil(reach));
 	uint bladeDirectionCount = edge > 0.0 ? (evenBlades ? lens.bladeCount : 2u * lens.bladeCount) : 0u;
 	uint directionCount = bladeDirectionCount + (cylinder ? 2u : 0u);
 	float sector = bladeDirectionCount > 0u ? 2.0 * 3.14159265 / float(bladeDirectionCount) : 0.0;
@@ -781,6 +806,8 @@ void ComputeStarburst(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float2 center = float2(texel) + 0.5;
 	float2 low = 0.5 * viewport.xy + 0.5;
 	float2 high = 0.5 * (viewport.xy + viewport.zw) - 0.5;
+	// (the half texel's own radiance: what the steps past the reach are taken to hold, at most, see below)
+	float3 own = max(source.SampleLevel(linear, center / float2(size), 0.0).rgb, 0.0);
 	float3 sum = 0.0;
 	for (uint directionIt = 0; directionIt < directionCount; directionIt++)
 	{
@@ -792,6 +819,8 @@ void ComputeStarburst(uint3 dispatchThreadId : SV_DispatchThreadID)
 		float stepMm = length(2.0 * onView * mmPerPixel);
 		float3 coefficient = (blade ? bladeCoefficient : cylinderCoefficient) / stepMm;
 		float3 along = 0.0;
+		float3 last = own;
+		uint taken = 0u;
 		for (uint stepIt = 1u; stepIt <= stepCount; stepIt++)
 		{
 			float2 at = center - float(stepIt) * onView;
@@ -799,8 +828,18 @@ void ComputeStarburst(uint3 dispatchThreadId : SV_DispatchThreadID)
 				break;
 			float distance = float(stepIt);
 			float fade = 1.0 - smoothstep(0.5 * float(SHADER_TYPES_STAR_REACH), float(SHADER_TYPES_STAR_REACH), distance);
-			along += max(source.SampleLevel(linear, at / float2(size), 0.0).rgb, 0.0) * (fade / (distance * distance));
+			last = max(source.SampleLevel(linear, at / float2(size), 0.0).rgb, 0.0);
+			along += last * (fade / (distance * distance));
+			taken = stepIt;
 		}
+		// the steps past the reach, to SHADER_TYPES_STAR_REACH or the view's edge: taken to hold what the last step did, no
+		// more than the half texel's own (a lone bright point at the last step isn't what is past it), by their weights'
+		// sum (StarTail). the reach is as far as the brightest point around would show, a tile's; what is evenly bright
+		// (a sky) adds as much again from each step past it, less with each but together a few percent of itself at
+		// f/16, more or less of which each tile took by its reach: the sky in blocks, a tile each (the user's report)
+		float2 toEdge = abs(center - lerp(low, high, step(onView, float2(0.0, 0.0)))) / max(abs(onView), 1e-6);
+		float within = min(float(SHADER_TYPES_STAR_REACH), floor(min(toEdge.x, toEdge.y)));
+		along += min(own, last) * StarTail(float(taken), within);
 		sum += along * coefficient;
 	}
 	star[texel] = float4(sum + streaks, 1.0);
