@@ -74,7 +74,7 @@ void ComputeMain(
 					diskRay = ray;
 				}
 				else
-					color.rgb = EnvironmentRadiance(gEnvironment[0], ray, 0.0);
+					color.rgb = EnvironmentRadianceClear(gEnvironment[0], ray, 0.0);
 				break;
 			}
 		}

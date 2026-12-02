@@ -391,10 +391,36 @@ static const uint kCloudShadowStepCount = 32u;
 // finest) while a texel waits its turn, the texels across the level's edge from the eye being the other side's until then
 static const float kCloudShadowLevelBlend = 0.7;
 static const float kCloudShadowLevelReach = 0.9;
+// how far about the eye the shadow's change is counted (km: see ComputeCloudShadow): the ground whose light the scene
+// about the eye is lit by, and the shadows a few seconds of wind from it
+static const float kCloudShadowNear = 0.3;
 
 float3 CloudShadowDirection(float3 toLight)
 {
 	return normalize(float3(toLight.x, max(toLight.y, kCloudShadowLeastRise), toLight.z));
+}
+
+// what the layer lets through of the air's light at a level's texel: the texel's place (the clouds' frame's: the
+// world's less AerialPerspectiveData::cloudShadowPlace, where the wind has taken them) nearest the levels' middle
+// (cloudShadowMiddle: the first view's eye's place in the map) of those the level's extent apart, km across the
+// ground (place: the world's, where the light's ray leaves the layer's base), and the layer's optical depth from its
+// base toward the light in kCloudShadowStepCount steps, by the density with its detail, as fine as the steps resolve
+float CloudShadowThrough(AerialPerspectiveData data, uint level, uint2 texel, out float2 place)
+{
+	float extent = CloudShadowExtent(level);
+	float2 middle = data.cloudShadowMiddle.xy;
+	place = (float2(texel) + 0.5) * (extent / float(SHADER_TYPES_CLOUD_SHADOW_SIZE));
+	place = middle + (frac((place - middle) / extent + 0.5) - 0.5) * extent + data.cloudShadowPlace.xy;
+	float bottom = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + data.clouds.y;
+	float3 toLight = CloudShadowDirection(data.sun.xyz);
+	float step = data.clouds.z / toLight.y / float(kCloudShadowStepCount);
+	float depth = 0.0;
+	for (uint stepIt = 0; stepIt < kCloudShadowStepCount; stepIt++)
+	{
+		float3 at = float3(place.x, bottom, place.y) + toLight * ((float(stepIt) + 0.5) * step);
+		depth += CloudDensity(data, at, (at.y - bottom) / data.clouds.z, true, step);
+	}
+	return exp(-depth * step * data.clouds.w);
 }
 
 // a thread per texel of the levels made this frame, the levels side by side along x: a texel of each block in turn
@@ -419,21 +445,60 @@ void ComputeCloudShadow(uint3 id : SV_DispatchThreadID)
 		texel = texel * SHADER_TYPES_CLOUD_SHADOW_TURN + CloudShadowTurn(data.frame);
 	if (level >= SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT || texel.x >= size || texel.y >= size)
 		return;
-	// (the texel's place nearest the first view's eye, km across the ground)
-	float extent = CloudShadowExtent(level);
-	float2 eye = gViewData[gPushConstants.frameIndex][0].eyePosition.xz * (data.metersPerUnit * 1e-3);
-	float2 place = (float2(texel) + 0.5) * (extent / float(size));
-	place = eye + (frac((place - eye) / extent + 0.5) - 0.5) * extent;
-	float bottom = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + data.clouds.y;
-	float3 toLight = CloudShadowDirection(data.sun.xyz);
-	float step = data.clouds.z / toLight.y / float(kCloudShadowStepCount);
-	float depth = 0.0;
-	for (uint stepIt = 0; stepIt < kCloudShadowStepCount; stepIt++)
+	float2 place;
+	float through = CloudShadowThrough(data, level, texel, place);
+	// how much the shadow changes about the eye as the wind takes it over the ground, for what follows it (the indirect
+	// lighting's histories, see Renderer::myCloudShadowRate): what the finest level holds
+	// SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH either side of a texel within kCloudShadowNear of the eye along the wind
+	// (the shadow that was over it and the one that will be), summed for the host with the texels counted
+	// (gGiStatistics, which it reads frames later). none while all of the map is made, nor without wind
+	float2 wind = data.cloudMotion.xz;
+	float speed = length(wind);
+	float2 fromEye = place - data.cloudShadowPlace.xy - data.cloudShadowMiddle.xy; // (from the eye's place in the map: the ground about it)
+	if (whole && level == 0u && speed > 0.0 && dot(fromEye, fromEye) < kCloudShadowNear * kCloudShadowNear)
 	{
-		float3 at = float3(place.x, bottom, place.y) + toLight * ((float(stepIt) + 0.5) * step);
-		depth += CloudDensity(data, at, (at.y - bottom) / data.clouds.z, true, step);
+		int2 reach = int2(round(wind / speed * (SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH * float(size) / CloudShadowExtent(0u))));
+		RWTexture2D<float4> finest = gRWTextures[SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE];
+		float change = abs(finest[uint2(int2(texel) + reach + int(size)) % size].r - finest[uint2(int2(texel) - reach + int(size)) % size].r);
+		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW], uint(change * SHADER_TYPES_CLOUD_SHADOW_CHANGE_SCALE + 0.5));
+		InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW + 1u], 1u);
 	}
-	gRWTextures[SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE + level][texel] = float4(exp(-depth * step * data.clouds.w), 0.0, 0.0, 0.0);
+	gRWTextures[SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE + level][texel] = float4(through, 0.0, 0.0, 0.0);
+}
+
+// the texels that entered a level of the map at its seams this frame: the map is in the clouds' frame, through which
+// the first view's eye goes (its own moving, and the wind's against it), and a texel is the place nearest the eye of
+// those a level's extent apart, another one once the eye has passed the seam half an extent from it. a thread per
+// texel of a band either side of each seam (AerialPerspectiveData::cloudShadow's z texels, as many as the eye went of
+// the finest level's; a coarser level's fewer), per level and axis (the levels' bands side by side along x, the axes'
+// within them): those whose place is another than last frame's are made now, so that a level holds what its lookups
+// read however fast the eye or the wind goes (a share of the map a frame alone, a time lapse's shadows were the
+// turns' texels' of a second's drift, a kilometre apart: a dither over the ground)
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeCloudShadowSeam(uint3 id : SV_DispatchThreadID)
+{
+	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	const uint size = SHADER_TYPES_CLOUD_SHADOW_SIZE;
+	uint band = uint(data.cloudShadow.z);
+	if (band == 0u || id.y >= size)
+		return;
+	uint level = id.x / (4u * band);
+	uint axis = (id.x % (4u * band)) / (2u * band);
+	int beside = int(id.x % (2u * band)) - int(band);
+	if (level >= SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT)
+		return;
+	float extent = CloudShadowExtent(level);
+	float eye = data.cloudShadowMiddle.xy[axis];
+	float went = data.cloudShadowPlace.zw[axis];
+	int seam = int(floor(frac(eye / extent + 0.5) * float(size)));
+	uint column = uint(seam + beside + int(size)) % size;
+	float along = (float(column) + 0.5) * (extent / float(size));
+	if (floor((along - eye) / extent + 0.5) == floor((along - (eye - went)) / extent + 0.5))
+		return;
+	uint2 texel = axis == 0u ? uint2(column, id.y) : uint2(id.y, column);
+	float2 place;
+	gRWTextures[SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE + level][texel] = float4(CloudShadowThrough(data, level, texel, place), 0.0, 0.0, 0.0);
 }
 
 // what the clouds let through of the air's light (from toLight, a unit vector) to a point (the world's, the scene's
@@ -448,8 +513,8 @@ float CloudShadowAt(AerialPerspectiveData data, float3 position, float3 toLight)
 		return 1.0;
 	float3 along = CloudShadowDirection(toLight);
 	float km = data.metersPerUnit * 1e-3;
-	float2 place = position.xz * km + along.xz * (under / along.y);
-	float2 fromEye = abs(place - gViewData[gPushConstants.frameIndex][0].eyePosition.xz * km);
+	float2 place = position.xz * km + along.xz * (under / along.y) - data.cloudShadowPlace.xy; // (the map's frame: the clouds')
+	float2 fromEye = abs(place - data.cloudShadowMiddle.xy); // (from the levels' middle, the eye's place in the map)
 	float away = max(fromEye.x, fromEye.y);
 	SamplerState wrap = gSamplers[SHADER_TYPES_DEFAULT_SAMPLER];
 	const uint last = SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT - 1u;
@@ -472,6 +537,30 @@ float CloudShadowAt(AerialPerspectiveData data, float3 position, float3 toLight)
 	return gTextures[SHADER_TYPES_CLOUD_SHADOW_TEXTURE + last].SampleLevel(wrap, place / SHADER_TYPES_CLOUD_WEATHER_TILE, 0.0).r;
 }
 
+// how many frames the clouds' shadow at a place (the world's, the scene's units) takes to change by
+// kCloudShadowFollowChange of the air's light as the wind takes it over the place (AerialPerspectiveData::cloudMotion,
+// a frame's drift): by what the map holds SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH (km) either side of it along the wind,
+// the shadow that was there and the one that will be (wider than a frame's drift: what keeps a place's indirect light
+// gathers it from that far around, and the map's texels are metres across); kCloudShadowStill where it doesn't change
+// (no shadow, no wind, an even one). what keeps light over frames at a place (the surface cache's entries, the near
+// field's pixels) holds no more frames than these: it follows a shadow's edge as it passes, and keeps its whole
+// history everywhere else, and under an overcast or a clear sky. a cloud's edge at 10 m/s and 60 frames a second: 60
+static const float kCloudShadowFollowChange = 0.25;
+static const float kCloudShadowStill = 65535.0;
+float CloudShadowFrames(AerialPerspectiveData data, float3 position)
+{
+	// (its way this frame's, its pace the frames' usual one, AerialPerspectiveData::cloudShadow's w: by one frame's,
+	// a long frame cut every history under a shadow's edge)
+	float2 drift = data.cloudMotion.xz;
+	float speed = data.cloudShadow.w;
+	if (!(data.cloudShadow.x > 0.0) || !(speed > 0.0) || !any(drift != 0.0))
+		return kCloudShadowStill;
+	const float kReach = SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH;
+	float3 reach = float3(drift.x, 0.0, drift.y) * (kReach / (length(drift) * data.metersPerUnit * 1e-3));
+	float change = abs(CloudShadowAt(data, position + reach, data.sun.xyz) - CloudShadowAt(data, position - reach, data.sun.xyz));
+	return min(kCloudShadowFollowChange * 2.0 * kReach / (speed * max(change, 1e-6)), kCloudShadowStill);
+}
+
 // what the clouds let through along a pixel's ray (from the eye of view, a unit direction) of the sun's or the moon's
 // disk behind them, by all of their optical depth along it in kCloudDiskStepCount steps: the march (CloudMarch) holds a
 // cloud opaque past a hundredth let through, and its image is a ray per 4x4 pixels kept over frames, while a disk shows
@@ -487,7 +576,7 @@ float CloudDiskTransmittance(AerialPerspectiveData data, ViewData view, float3 r
 	float top;
 	float start;
 	float end;
-	if (!CloudSpan(data, view, ray, origin, bottom, top, start, end))
+	if (!CloudSpan(data, view.eyePosition.xyz, ray, origin, bottom, top, start, end))
 		return 1.0;
 	float3 shift = float3(view.eyePosition.x, 0.0, view.eyePosition.z) * (data.metersPerUnit * 1e-3);
 	float step = (end - start) / float(kCloudDiskStepCount);
@@ -500,14 +589,14 @@ float CloudDiskTransmittance(AerialPerspectiveData data, ViewData view, float3 r
 	return exp(-depth * step * data.clouds.w);
 }
 
-// where a ray from the eye of view (a unit direction) passes through the clouds' layer: from start to end (km, no farther
-// than kCloudFarthestPath), with the planet's center under the eye (origin, km: the planet's frame keeps the eye over its
-// pole) and the layer's spheres' radii (bottom, top); false where it doesn't (from under the layer, a ray that meets the
-// ground first)
-bool CloudSpan(AerialPerspectiveData data, ViewData view, float3 ray, out float3 origin, out float bottom, out float top, out float start, out float end)
+// where a ray from an eye (its position, the scene's; a unit direction) passes through the clouds' layer: from start to
+// end (km, no farther than kCloudFarthestPath), with the planet's center under the eye (origin, km: the planet's frame
+// keeps the eye over its pole) and the layer's spheres' radii (bottom, top); false where it doesn't (from under the
+// layer, a ray that meets the ground first)
+bool CloudSpan(AerialPerspectiveData data, float3 eyePosition, float3 ray, out float3 origin, out float bottom, out float top, out float start, out float end)
 {
 	const float radius = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
-	origin = float3(0.0, radius + AerialPerspectiveAltitude(data, view.eyePosition.y), 0.0);
+	origin = float3(0.0, radius + AerialPerspectiveAltitude(data, eyePosition.y), 0.0);
 	bottom = radius + data.clouds.y;
 	top = bottom + data.clouds.z;
 	start = 0.0;
@@ -552,20 +641,19 @@ float CloudSurfaceDistance(AerialPerspectiveData data, ViewData view, float2 loc
 	return length(world.xyz / world.w - view.eyePosition.xyz) * data.metersPerUnit * 1e-3;
 }
 
-// what a pixel's ray (from the eye of view, a unit direction; its place in its view's viewport local, of the view index'th
-// view) passes through of the clouds: the light they and the air in front of them add (rgb), what they let through of
-// what is behind (a), and their mean distance (km, by what each step adds; 0 where there are none), marched through their
-// layer in steps offset by a share of one (offset's x), lit several together at a point of one of them (by
-// offset's y: a step as likely as what it adds, and within it as likely as the light it adds comes from there, deeper in
-// a dense step, less; at its start, a step deep in a dense cloud would take the light of its inside for its edge's; the
-// march toward the sun is most of a step's cost) by the sun's light (the sun's or the moon's through the atmosphere and the cloud
-// toward it: CloudDepthToSun, CloudSunScattering) and the sky's around (the environment's mean, brighter toward the
-// layer's top), the air in front from the aerial perspective's volume at the clouds' mean distance (the light they add
-// seen through it, the air's own where they hide what is behind); nothing below the horizon. what was drawn (surface: its
-// distance, km) within the layer or past where the ray enters it ends the march there (pixelAngle: the angle between the
-// view's neighbouring pixels' rays there, radians); what stands nearer is in front of
-// the clouds, which the composite doesn't lay over it (CloudsOverSurface)
-float4 CloudMarch(AerialPerspectiveData data, ViewData view, float3 ray, float2 local, uint viewIndex, float2 offset, float surface, float pixelAngle, out float distance)
+// what a ray (from an eye, its position the scene's; a unit direction) passes through of the clouds: the light they add
+// (rgb, without the air in front of them), what they let through of what is behind (a), and their mean distance (km, by
+// what each step adds; 0 where there are none), marched through their layer in steps offset by a share of one (offset's
+// x), lit several together at a point of one of them (by offset's y: a step as likely as what it adds, and within it as
+// likely as the light it adds comes from there, deeper in a dense step, less; at its start, a step deep in a dense cloud
+// would take the light of its inside for its edge's; the march toward the sun is most of a step's cost) by the sun's
+// light (the sun's or the moon's through the atmosphere and the cloud toward it: CloudDepthToSun, CloudSunScattering)
+// and the sky's around (the environment's mean, brighter toward the layer's top), as finely as quality (as
+// AerialPerspectiveData::cloudQuality); nothing below the horizon. what was drawn (surface: its distance, km) within the
+// layer or past where the ray enters it ends the march there (pixelAngle: the angle between the view's neighbouring
+// pixels' rays there, radians); what stands nearer is in front of the clouds, which the composite doesn't lay over it
+// (CloudsOverSurface)
+float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray, float2 offset, float surface, float pixelAngle, float4 quality, out float distance)
 {
 	distance = 0.0;
 	float3 origin;
@@ -573,12 +661,12 @@ float4 CloudMarch(AerialPerspectiveData data, ViewData view, float3 ray, float2 
 	float top;
 	float start;
 	float end;
-	if (!CloudSpan(data, view, ray, origin, bottom, top, start, end))
+	if (!CloudSpan(data, eyePosition, ray, origin, bottom, top, start, end))
 		return float4(0.0, 0.0, 0.0, 1.0);
 	if (surface > start)
 		end = min(end, surface);
 	// (the clouds are where the eye is across the ground: km)
-	float3 shift = float3(view.eyePosition.x, 0.0, view.eyePosition.z) * (data.metersPerUnit * 1e-3);
+	float3 shift = float3(eyePosition.x, 0.0, eyePosition.z) * (data.metersPerUnit * 1e-3);
 	float3 sun = data.sun.xyz;
 	float cosine = dot(ray, sun);
 	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
@@ -587,11 +675,11 @@ float4 CloudMarch(AerialPerspectiveData data, ViewData view, float3 ray, float2 
 	float transmittance = 1.0;
 	float distanceSum = 0.0;
 	float weightSum = 0.0;
-	// (how finely: see AerialPerspectiveData::cloudQuality)
-	float stepRate = data.cloudQuality.x;
-	float nearStep = data.cloudQuality.y;
-	uint stepCount = uint(data.cloudQuality.z);
-	uint litStepCount = uint(data.cloudQuality.w);
+	// (how finely: as AerialPerspectiveData::cloudQuality)
+	float stepRate = quality.x;
+	float nearStep = quality.y;
+	uint stepCount = uint(quality.z);
+	uint litStepCount = uint(quality.w);
 	uint closingStepCount = stepCount / 8u;
 	float along = start + max(start * stepRate, nearStep) / kCloudFineShare * offset.x;
 	bool inside = false;
@@ -697,10 +785,21 @@ float4 CloudMarch(AerialPerspectiveData data, ViewData view, float3 ray, float2 
 	if (!(weightSum > 0.0))
 		return float4(0.0, 0.0, 0.0, 1.0);
 	distance = distanceSum / weightSum;
+	return float4(light, transmittance);
+}
+
+// a view's pixel's ray's (its place in the view's viewport local, of the view index'th view): CloudMarchFrom its eye as
+// finely as the clouds' quality, with the air in front from the aerial perspective's volume at the clouds' mean distance
+// (the light they add seen through it, the air's own where they hide what is behind)
+float4 CloudMarch(AerialPerspectiveData data, ViewData view, float3 ray, float2 local, uint viewIndex, float2 offset, float surface, float pixelAngle, out float distance)
+{
+	float4 clouds = CloudMarchFrom(data, view.eyePosition.xyz, ray, offset, surface, pixelAngle, data.cloudQuality, distance);
+	if (!(distance > 0.0))
+		return clouds;
 	float3 airLight;
 	float3 airTransmittance;
 	AerialPerspectiveAt(data, local, viewIndex, distance * 1e3 / data.metersPerUnit, airLight, airTransmittance);
-	return float4(airTransmittance * light + (1.0 - transmittance) * airLight, transmittance);
+	return float4(airTransmittance * clouds.rgb + (1.0 - clouds.a) * airLight, clouds.a);
 }
 
 // the pixel of each block of SHADER_TYPES_CLOUD_DOWNSCALE by SHADER_TYPES_CLOUD_DOWNSCALE (4x4) whose turn it is in a
@@ -771,7 +870,9 @@ void ComputeClouds(uint3 id : SV_DispatchThreadID)
 // the reprojection missed or what changed (a cloud seen through from a new place, a setting) isn't kept for the frames
 // until each pixel's turn comes round (fast turns and flights left brighter and darker patches, fading slowly). the
 // wind's drift is left to that range: followed, a few hundredths of a pixel a frame, the history was filtered again every
-// frame and blurred between each pixel's turns, a comb along the clouds' edges
+// frame and blurred between each pixel's turns, a comb along the clouds' edges; but for a drift that carries the clouds
+// half a pixel a frame or more (AerialPerspectiveData::cloudMotion's w: a time lapse's), which the history follows as
+// it does the view's moving: left, each pixel held the clouds of its own last turn, streaks as long as a turn's drift
 static const float kCloudRayShare = 0.25;
 
 [shader("compute")]
@@ -828,10 +929,17 @@ void ComputeCloudsResolve(uint3 id : SV_DispatchThreadID)
 			}
 		float2 local = (float2(pixel) + 0.5 - view.viewport.xy) / view.viewport.zw;
 		float3 ray = ViewRay(view, local * 2.0 - 1.0 + view.jitter.xy);
-		// (the clouds' point from the last frame's eye: at infinity, where none are about)
-		float3 seen = weightSum > 0.0
-						  ? ray * (distanceSum / weightSum * 1e3 / data.metersPerUnit) + (view.eyePosition.xyz - view.previousEyePosition.xyz)
-						  : ray;
+		// (the clouds' point from the last frame's eye: at infinity, where none are about; and where the wind had it
+		// then, where the history follows the drift, AerialPerspectiveData::cloudMotion's w: a time lapse's, which
+		// carries the clouds pixels across the view a frame)
+		bool follows = data.cloudMotion.w > 0.0;
+		float3 seen = ray;
+		if (weightSum > 0.0)
+		{
+			seen = ray * (distanceSum / weightSum * 1e3 / data.metersPerUnit) + (view.eyePosition.xyz - view.previousEyePosition.xyz);
+			if (follows)
+				seen -= data.cloudMotion.xyz * (1e3 / data.metersPerUnit);
+		}
 		float4 clip = mul(view.previousViewProjection, float4(seen, 0.0));
 		if (clip.w > 0.0)
 		{
@@ -854,7 +962,7 @@ void ComputeCloudsResolve(uint3 id : SV_DispatchThreadID)
 				// (within the range of what the rays about see, and half as much either side of it: a range of nine rays is
 				// narrower than what the pixels between them hold of fine shapes, which it cut to blocks 4 pixels across; and
 				// not at all where the view hasn't moved, each pixel's own rays its history then)
-				if (view.previousEyePosition.w < 2.0)
+				if (view.previousEyePosition.w < 2.0 || follows)
 				{
 					float4 slack = (high - low) * 0.5;
 					kept = clamp(kept, low - slack, high + slack);
@@ -894,8 +1002,157 @@ float3 CloudsOverSurface(AerialPerspectiveData data, ViewData view, uint2 pixel,
 	float top;
 	float start;
 	float end;
-	if (!CloudSpan(data, view, ViewRay(view, local * 2.0 - 1.0), origin, bottom, top, start, end) ||
+	if (!CloudSpan(data, view.eyePosition.xyz, ViewRay(view, local * 2.0 - 1.0), origin, bottom, top, start, end) ||
 		!(CloudSurfaceDistance(data, view, local, depth) > start))
 		return color;
 	return CloudsOver(data, view, pixel, color);
+}
+
+// the clouds in the environment (docs/volumetrics-plan.md, step 7c): a map of the sky's upper half as the first view's
+// eye sees it (SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE, with mips), of the light the clouds add along each direction and
+// what they let through of the sky behind, which the environment's lookups take (EnvironmentRadiance: reflections, the
+// indirect lighting's rays, the fog's light around) with what they change of its irradiance (ComputeCloudIrradiance).
+// a direction's place in it (the world's, y up; below the horizon, the horizon's) and a place's direction: the
+// hemisphere's octahedral map, the zenith at its middle, the horizon along its edges
+float2 CloudEnvironmentUv(float3 d)
+{
+	d.y = max(d.y, 0.0);
+	float2 p = d.xz / max(abs(d.x) + d.y + abs(d.z), 1e-6);
+	return float2(p.x + p.y, p.x - p.y) * 0.5 + 0.5;
+}
+
+float3 CloudEnvironmentDirection(float2 uv)
+{
+	float2 e = uv * 2.0 - 1.0;
+	float2 p = float2(e.x + e.y, e.x - e.y) * 0.5;
+	return normalize(float3(p.x, max(1.0 - abs(p.x) - abs(p.y), 0.0), p.y));
+}
+
+// the texel of each block of side each way (SHADER_TYPES_CLOUD_ENVIRONMENT_TURN, or a smaller power of two) whose turn
+// it is in a frame (the frame's number's bits reversed, every other one each way: an order that spreads them; a
+// block of 2's corners across, then the other two)
+uint2 CloudEnvironmentTurn(uint frame, uint side)
+{
+	if (side < SHADER_TYPES_CLOUD_ENVIRONMENT_TURN)
+	{
+		uint few = frame % (side * side);
+		return uint2(((few + 1u) >> 1u) & 1u, few & 1u) % side;
+	}
+	uint turn = reversebits(frame % (SHADER_TYPES_CLOUD_ENVIRONMENT_TURN * SHADER_TYPES_CLOUD_ENVIRONMENT_TURN)) >> 28u;
+	return uint2((turn & 1u) | ((turn >> 1u) & 2u), ((turn >> 1u) & 1u) | ((turn >> 2u) & 2u));
+}
+
+// how finely the map's rays are marched (as AerialPerspectiveData::cloudQuality: half the low quality's steps, twice as
+// long: the pass's time is its longest ray's, a few thousand rays not filling the gpu, and the map is seen blurred),
+// and the angle between its neighbouring texels' directions, about (radians)
+static const float4 kCloudEnvironmentQuality = float4(0.012, 0.03, 64.0, 4.0);
+static const float kCloudEnvironmentTexelAngle = 2.5 / float(SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE);
+
+// a thread per texel of the map's first level made this frame: a texel of each block in turn, of blocks as small as
+// the clouds' drift asks, every texel where the map isn't whole (AerialPerspectiveData::cloudEnvironment's y: the
+// blocks' side). its direction's ray from the first view's eye through
+// the clouds (CloudMarchFrom, its steps' offset the texel's own, the same every time: nothing gathers it over frames),
+// and the air in front of them: the light they add through what the atmosphere lets through from the eye to their mean
+// distance (the transmittance table's to the atmosphere's top from the eye over the same from there), and as much of
+// the clear sky's radiance along the direction as it doesn't, where they hide the sky: far clouds fade into the sky's
+// colour toward the horizon, as the backdrop's do into the aerial perspective's
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeCloudEnvironment(uint3 id : SV_DispatchThreadID)
+{
+	uint frameIndex = gPushConstants.frameIndex;
+	AerialPerspectiveData data = gAerialPerspectiveData[frameIndex][0];
+	const uint size = SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE;
+	uint side = max(uint(data.cloudEnvironment.y), 1u);
+	uint2 texel = id.xy * side + CloudEnvironmentTurn(data.frame, side);
+	if (texel.x >= size || texel.y >= size)
+		return;
+	ViewData view = gViewData[frameIndex][0];
+	gShadingViewId = 0u; // the sky from the first view's eye (see SkyGlow)
+	float3 direction = CloudEnvironmentDirection((float2(texel) + 0.5) / float(size));
+	float2 offset = float2(frac(52.9829189 * frac(dot(float2(texel), float2(0.06711056, 0.00583715)))), 0.5);
+	float distance;
+	float4 clouds = CloudMarchFrom(data, view.eyePosition.xyz, direction, offset, kCloudNothingDrawn, kCloudEnvironmentTexelAngle, kCloudEnvironmentQuality, distance);
+	if (distance > 0.0)
+	{
+		SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
+		Texture2D table = gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE];
+		float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + AerialPerspectiveAltitude(data, view.eyePosition.y);
+		float there = sqrt(r * r + distance * distance + 2.0 * r * distance * direction.y);
+		float3 air = saturate(SkyTransmittance(table, linear, r, direction.y) / max(SkyTransmittance(table, linear, there, (r * direction.y + distance) / there), 1e-6));
+		float3 sky = SkyGlow(gEnvironment[0], EnvironmentDirection(direction)) * gPushConstants.environmentIntensity;
+		clouds.rgb = clouds.rgb * air + sky * (1.0 - air) * (1.0 - clouds.a);
+	}
+	gRWTextures[SHADER_TYPES_CLOUD_ENVIRONMENT_RW_TEXTURE][texel] = clouds;
+}
+
+// the clouds along a direction (the world's) as the environment's lookups take them, for a roughness: the map's level
+// for it (as the environment's own levels go by the roughness), the light they add (rgb) and what they let through (a);
+// none below the horizon, fading in over as much of it as the roughness (a lobe across the horizon takes its upper part's)
+float4 CloudEnvironmentAt(float3 direction, float roughness)
+{
+	Texture2D map = gTextures[SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE];
+	uint width;
+	uint height;
+	uint levelCount;
+	map.GetDimensions(0u, width, height, levelCount);
+	float4 clouds = map.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], CloudEnvironmentUv(direction), roughness * float(levelCount - 1u));
+	return lerp(float4(0.0, 0.0, 0.0, 1.0), clouds, saturate(1.0 + direction.y / max(roughness, 0.05)));
+}
+
+// what the clouds change of the environment's irradiance (SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE, a texel a
+// coefficient, as EnvironmentData::irradiance: see EnvironmentIrradiance, which adds them): the sum, over the texels of
+// the map's SHADER_TYPES_CLOUD_IRRADIANCE_LEVEL-th level, of the light the clouds add less the clear sky's they hide, by
+// the coefficient's basis function along the direction (in the panorama's space, as the environment's are) and the
+// texel's solid angle (the octahedron's face's point's distance cubed, inverted; the hemisphere's 2 pi in all), by the
+// cosine lobe's share of its band (1, 2/3, 1/4), per unit of the environment's intensity. a group, a thread per texel
+// for its change (the lookups), then a thread per coefficient for the sum
+groupshared float4 gCloudIrradianceChanges[SHADER_TYPES_CLOUD_IRRADIANCE_SIZE * SHADER_TYPES_CLOUD_IRRADIANCE_SIZE];
+
+// a texel of the level's point on the octahedron's face (its direction, the world's, once normalized)
+float3 CloudIrradiancePoint(uint2 texel)
+{
+	float2 e = (float2(texel) + 0.5) / float(SHADER_TYPES_CLOUD_IRRADIANCE_SIZE) * 2.0 - 1.0;
+	float2 p = float2(e.x + e.y, e.x - e.y) * 0.5;
+	return float3(p.x, max(1.0 - abs(p.x) - abs(p.y), 0.0), p.y);
+}
+
+[shader("compute")]
+[numthreads(SHADER_TYPES_CLOUD_IRRADIANCE_SIZE, SHADER_TYPES_CLOUD_IRRADIANCE_SIZE, 1)]
+void ComputeCloudIrradiance(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint index : SV_GroupIndex)
+{
+	const uint size = SHADER_TYPES_CLOUD_IRRADIANCE_SIZE;
+	gShadingViewId = 0u;
+	{
+		float3 onFace = CloudIrradiancePoint(id.xy);
+		float away = length(onFace);
+		float weight = 1.0 / (away * away * away);
+		float4 clouds = gTextures[SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE].Load(int3(id.xy, SHADER_TYPES_CLOUD_IRRADIANCE_LEVEL));
+		float3 change = clouds.rgb / max(gPushConstants.environmentIntensity, 1e-6) - SkyGlow(gEnvironment[0], EnvironmentDirection(onFace / away)) * (1.0 - clouds.a);
+		gCloudIrradianceChanges[index] = any(groupId != 0u) ? float4(0.0, 0.0, 0.0, 0.0) : float4(change * weight, weight);
+	}
+	GroupMemoryBarrierWithGroupSync();
+	if (index >= 9u || any(groupId != 0u))
+		return;
+	float3 sum = 0.0;
+	float solidAngle = 0.0;
+	for (uint texelIt = 0; texelIt < size * size; texelIt++)
+	{
+		float3 n = EnvironmentDirection(normalize(CloudIrradiancePoint(uint2(texelIt % size, texelIt / size))));
+		float basis[9] = {
+			0.282095,
+			0.488603 * n.y,
+			0.488603 * n.z,
+			0.488603 * n.x,
+			1.092548 * n.x * n.y,
+			1.092548 * n.y * n.z,
+			0.315392 * (3.0 * n.z * n.z - 1.0),
+			1.092548 * n.x * n.z,
+			0.546274 * (n.x * n.x - n.y * n.y),
+		};
+		sum += gCloudIrradianceChanges[texelIt].rgb * basis[index];
+		solidAngle += gCloudIrradianceChanges[texelIt].a;
+	}
+	float band = index == 0u ? 1.0 : (index < 4u ? 2.0 / 3.0 : 0.25);
+	gRWTextures[SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE][uint2(index, 0u)] = float4(sum * (2.0 * kPi / solidAngle) * band, 0.0);
 }

@@ -890,7 +890,11 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	if (!fresh)
 	{
 		// (what moves never by the still blend: its light changes as it moves)
-		float least = EmitterViewStill(view) && !moves ? gi.nearStillBlend : gi.nearBlend;
+		// (nor by more frames than the clouds' shadow takes to change at the surface, as the wind takes it over it:
+		// CloudShadowFrames)
+		float least = gi.nearBlend;
+		if (EmitterViewStill(view) && !moves)
+			least = min(max(gi.nearStillBlend, 1.0 / CloudShadowFrames(gAerialPerspectiveData[gPushConstants.frameIndex][0], surface.position)), gi.nearBlend);
 		// (the gather's frames count by how much of the frame is the pixel's own surface's, GiNearUpsample's own: its rays
 		// move over the pixels, GiNearOffset, so a pixel between surfaces, whose neighbours' light is another surface's,
 		// keeps what the frames with rays of its own gave it)

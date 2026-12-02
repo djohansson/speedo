@@ -31,10 +31,26 @@ float3 EnvironmentIrradiance(EnvironmentData environment, float3 n)
 		1.092548 * n.x * n.z,
 		0.546274 * (n.x * n.x - n.y * n.y),
 	};
+	// (and what the clouds change of it: see ComputeCloudIrradiance)
+	bool clouds = gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0;
 	float3 result = 0.0;
 	for (uint i = 0; i < 9; i++)
-		result += environment.irradiance[i].rgb * basis[i];
+	{
+		float3 coefficient = environment.irradiance[i].rgb;
+		if (clouds)
+			coefficient += gTextures[SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE].Load(int3(i, 0, 0)).rgb;
+		result += coefficient * basis[i];
+	}
 	return max(result, 0.0) * gPushConstants.environmentIntensity;
+}
+
+// the environment's mean radiance (its irradiance's first term's), with the clouds', scaled by the intensity
+float3 EnvironmentMean(EnvironmentData environment)
+{
+	float3 coefficient = environment.irradiance[0].rgb;
+	if (gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0)
+		coefficient += gTextures[SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE].Load(int3(0, 0, 0)).rgb;
+	return max(coefficient * 0.282095, 0.0) * gPushConstants.environmentIntensity;
 }
 
 // the moon's disk along d (see EnvironmentData::skyMoon): a sphere lit by the sun on its phase, its normal at the disk's
@@ -186,8 +202,9 @@ float3 BackdropHorizon(EnvironmentData environment, float3 direction, float y)
 
 // the radiance reflected along r, prefiltered for a roughness (the split sum's first term), scaled by the intensity.
 // roughness 0 is the panorama itself, as the backdrop shows it. the sky is evaluated where it is sharper than its
-// panorama: below the first prefiltered level's roughness, blending into it
-float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughness)
+// panorama: below the first prefiltered level's roughness, blending into it. without the clouds (EnvironmentRadiance
+// has them)
+float3 EnvironmentRadianceClear(EnvironmentData environment, float3 r, float roughness)
 {
 	float lod = roughness * (environment.levelCount - 1.0);
 	float3 d = EnvironmentDirection(r);
@@ -206,13 +223,26 @@ float3 BackdropRadiance(EnvironmentData environment, float3 r, out float3 disks)
 {
 	disks = 0.0;
 	if (!(environment.skySunRadiance.w > 0.0))
-		return EnvironmentRadiance(environment, r, 0.0);
+		return EnvironmentRadianceClear(environment, r, 0.0);
 	float3 d = EnvironmentDirection(r);
 	disks = SkySunDisk(environment, d);
 	if (environment.skyMoonRadiance.w > 0.0)
 		disks += SkyMoonDisk(environment, d);
 	disks *= gPushConstants.environmentIntensity;
 	return (SkyGlow(environment, d) + SkyStars(environment, d)) * gPushConstants.environmentIntensity;
+}
+
+// the environment's radiance along r for a roughness with the clouds in front of it (CloudEnvironmentAt: what they let
+// through of it and the light they add, from their map of the sky as the eye sees it): what reflections, the indirect
+// lighting's rays and the fog take of the environment. the backdrop has the clouds themselves (see BackdropRadiance)
+float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughness)
+{
+	float3 clear = EnvironmentRadianceClear(environment, r, roughness);
+	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	if (!(data.cloudEnvironment.x > 0.0))
+		return clear;
+	float4 clouds = CloudEnvironmentAt(r, roughness);
+	return clear * clouds.a + clouds.rgb;
 }
 
 // the radiance the sheen (KHR_materials_sheen's Charlie lobe) reflects along r for a sheen roughness, scaled by the

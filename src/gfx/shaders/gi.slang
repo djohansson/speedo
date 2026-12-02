@@ -3981,6 +3981,17 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 	uint movedStamp = gGiFlags[GiFlagIndex(gi, blockIndex) + 1u];
 	bool moving = movedStamp != 0u && gi.frameStamp - movedStamp < kGiCacheMovedFrameCount;
 	uint cap = min(active ? gi.cacheSampleCount : gi.cacheIdleSampleCount, 0xFFFFu);
+	// where the clouds' shadow changes as the wind takes it over the voxel, no more samples than the frames it changes
+	// in hold (CloudShadowFrames; a settled entry's rays are every other frame's, an idle one's every
+	// kGiCacheIdleFrameCount-th's), at least a settled entry's (kGiCacheSettledCount): an entry under a shadow's edge
+	// follows it, the others keep their window. down to 32 samples, as where something moves, the entries a time
+	// lapse's clouds' edges swept over were as noisy as that for as long as they kept coming: the bounce a few seconds
+	// late is not seen, its noise is
+	{
+		float frames = CloudShadowFrames(gAerialPerspectiveData[gPushConstants.frameIndex][0], center);
+		float rays = active ? (gi.cacheSettled != 0u && !moving ? 0.5 : 1.0) : 1.0 / float(kGiCacheIdleFrameCount);
+		cap = min(cap, uint(max(frames * rays, float(kGiCacheSettledCount))));
+	}
 	if (moving)
 	{
 		// where something moved in the block lately, a window cut as far as the entry's light has changed: by how far its

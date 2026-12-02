@@ -10,7 +10,7 @@ The air already has a volume: Aerial Perspective (Hillaire 2020; docs/notes/sky.
 - **Fog's own settings**: only its visibility and height. Its phase is fixed (`SHADER_TYPES_FOG_G`), its albedo white.
 - **Settings in one place**: the fog and the air are in the Physical Sky window, under the sun's and the sky's own settings. The environment's light (intensity, rotation, backdrop, merged lights) is split between that window and the Environment menu.
 
-Status: steps 1 to 6 done (the banks' first iteration: one floor per scene, their structure within the near volume alone); step 7 begun: the cloud layer in the sky (7a) and its shadows (7b); the clouds in the environment's light (7c) next. Independent of the reservoir work on branches (docs/regir-plan.md): the emitters' scattering samples the light tree (`EmitterPick`), or ReGIR's grid if that lands.
+Status: steps 1 to 6 done (the banks' first iteration: one floor per scene, their structure within the near volume alone); step 7: the cloud layer in the sky (7a), its shadows (7b) and the clouds in the environment's light (7c) done; rain curtains and lightning later. Independent of the reservoir work on branches (docs/regir-plan.md): the emitters' scattering samples the light tree (`EmitterPick`), or ReGIR's grid if that lands.
 
 The look the user is after: the reference pictures in `temp/inspiration/volumetrics/` (screenshots of a game's trailer, kept out of the repository): ground fog in banks between a city's towers under broken clouds, lit by a low sun; a rain curtain under a storm cell at sunset; sun shafts through trees into a meadow's mist; and a night storm, lightning lighting the clouds from within, every lamp along a pier haloed in the wet air.
 
@@ -44,6 +44,6 @@ The look the user is after: the reference pictures in `temp/inspiration/volumetr
 7. **Clouds**: a cloud layer marched per pixel at low resolution with its own history (as Schneider's Nubis and Hillaire's Frostbite clouds), lit by the sun with a multiple scattering approximation and the sky's light, casting shadows on the scene (a shadow map of the layer) and on the fog; a storm's rain curtain as a dense column under a cloud; lightning as a short-lived light inside a cloud, lighting it and the fog from within. In parts:
    - 7a, the layer in the sky: done (docs/notes/sky.md, "Clouds"), a ray a block of 4x4 pixels a frame kept at every pixel over frames, the light diffused through a thick cloud besides Wrenninge's octaves.
    - 7b, their shadows: done (docs/notes/sky.md, "Clouds"): a map over the ground of what the layer lets through of the sun's light, read by the lights' falloff (surfaces, traced hits, the indirect lighting, relit as the shadow drifts) and by the fog's and the air's sun (their shafts).
-   - 7c, in the environment: the sky's light and reflections with the clouds (the panorama redrawn with them, or their image in the environment's lookups).
+   - 7c, in the environment: done (docs/notes/sky.md, "Clouds"): a map of the clouds over the sky from the eye, a share of it marched a frame, which the environment's lookups lay over its radiance (reflections, the indirect lighting's rays, the fog), and what they change of its irradiance.
    - Later: rain curtains and lightning.
 8. **Later**: Volumetric ReSTIR (Lin et al. 2021) if the scattering of many lights stays noisy.

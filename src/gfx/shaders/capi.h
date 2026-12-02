@@ -317,6 +317,12 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// first: each SHADER_TYPES_CLOUD_SHADOW_SIZE texels each way, repeating, the last over SHADER_TYPES_CLOUD_WEATHER_TILE
 	// km, each before it over a SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE-th of the next's
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_SHADOW_TEXTURE, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT),
+	// the clouds in the environment (see ComputeCloudEnvironment, CloudEnvironmentAt): the sky's upper half as the first
+	// view's eye sees it, SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE texels each way with mips (RGBA16F: the light the clouds add
+	// along a direction and what they let through of the sky behind), which the environment's lookups take; and what they
+	// change of its irradiance (ComputeCloudIrradiance: 9 texels in a row, RGBA32F, as EnvironmentData::irradiance)
+	SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE,
+	SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE,
 	// the slots before the models' textures (see the scene's kModelTextureFirstSlot)
 	SHADER_TYPES_FIXED_TEXTURE_COUNT
 };
@@ -394,6 +400,8 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_RAYS_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT),
+	SHADER_TYPES_CLOUD_ENVIRONMENT_RW_TEXTURE, // (its first level)
+	SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE,
 	SHADER_TYPES_FIXED_RW_TEXTURE_COUNT
 };
 
@@ -503,6 +511,13 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #define SHADER_TYPES_CLOUD_SHADOW_SIZE 1024u
 #define SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE 3.0
 #define SHADER_TYPES_CLOUD_SHADOW_TURN 8u
+// the clouds in the environment (SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE): its texels each way, the texels each way of
+// the blocks a texel of which is made a frame, and its level the irradiance is summed over (of _IRRADIANCE_SIZE texels
+// each way)
+#define SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE 512u
+#define SHADER_TYPES_CLOUD_ENVIRONMENT_TURN 4u
+#define SHADER_TYPES_CLOUD_IRRADIANCE_LEVEL 5u
+#define SHADER_TYPES_CLOUD_IRRADIANCE_SIZE 16u
 
 // order independent transparency: the blended fragments, in a list per pixel (gOitHeads: the first node of each pixel's,
 // row by row, PushConstants::framebufferWidth wide; SHADER_TYPES_OIT_NONE ends a list), of nodes in gOitNodes (taken in
@@ -822,8 +837,23 @@ struct AerialPerspectiveData
 	alignas(16) FLOAT4(cloudDetail);
 	alignas(16) FLOAT4(cloudQuality);
 	// the clouds' shadow (SHADER_TYPES_CLOUD_SHADOW_TEXTURE): x whether the lights take it (1), y whether the map is whole
-	// (1: a share of it is made this frame; 0: all of it)
+	// (1: a share of it is made this frame; 0: all of it), z the texels either side of a level's seam that are made
+	// besides (ComputeCloudShadowSeam; 0: none entered), w how far the wind takes the clouds a frame as the frames
+	// usually go (km: a running mean, see CloudShadowFrames). its frame (cloudShadowPlace): xy where the wind has
+	// taken the clouds (km along x and z, wrapped by SHADER_TYPES_CLOUD_WEATHER_TILE): the map's texels are the
+	// clouds' places, the world's less this; zw how far the levels' middle went in that frame since the last (km).
+	// and the levels' middle in that frame (cloudShadowMiddle's xy): the first view's eye's place in the map, where
+	// the light's ray from it leaves the layer's base
 	alignas(16) FLOAT4(cloudShadow);
+	alignas(16) FLOAT4(cloudShadowPlace);
+	alignas(16) FLOAT4(cloudShadowMiddle);
+	// how far the wind took the clouds this frame (xyz, km: cloudPlace's change), and w whether what keeps them over
+	// frames follows it (1: a time lapse's drift, see ComputeCloudsResolve)
+	alignas(16) FLOAT4(cloudMotion);
+	// the clouds in the environment (SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE): x whether the environment's lookups take
+	// them (1: there are clouds, and the map was made), y the texels each way of the blocks a texel of which is made
+	// this frame (SHADER_TYPES_CLOUD_ENVIRONMENT_TURN, or fewer where the clouds drift fast; 1: every texel)
+	alignas(16) FLOAT4(cloudEnvironment);
 };
 
 // the camera's lens (View > Cameras... > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each frame
@@ -1692,7 +1722,15 @@ struct CullView
 #define SHADER_TYPES_GI_STATISTIC_WORLD_HELD (SHADER_TYPES_GI_STATISTIC_WORLD_FIRST + SHADER_TYPES_GI_WORLD_COUNTER_COUNT)
 #define SHADER_TYPES_GI_STATISTIC_WORLD_LIVE (SHADER_TYPES_GI_STATISTIC_WORLD_HELD + 1u)
 #define SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT 32u
-#define SHADER_TYPES_GI_STATISTIC_COUNT (SHADER_TYPES_GI_STATISTIC_WORLD_LIVE + 1u)
+// and how much the clouds' shadow changes about the eye (ComputeCloudShadow's, not the indirect lighting's own, which
+// follows it: see Renderer::myCloudShadowRate): the sum over the texels counted of what the shadow differs by across
+// SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH either side of each along the wind, in SHADER_TYPES_CLOUD_SHADOW_CHANGE_SCALE-ths
+// of the light, and how many were counted
+#define SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW (SHADER_TYPES_GI_STATISTIC_WORLD_LIVE + 1u)
+#define SHADER_TYPES_CLOUD_SHADOW_CHANGE_SCALE 4096.0f
+// how far either side of a place along the wind the shadow's change there is taken across (km: see CloudShadowFrames)
+#define SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH 0.02f
+#define SHADER_TYPES_GI_STATISTIC_COUNT (SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW + 2u)
 // the world cache's storage (gGiWorld, uints): its counters of the frame (from 0, cleared each frame: the slots of sums
 // taken, the samples added, the cells made, the cells taken back from what wasn't added to lately, the samples a level
 // found no cell for (every one probed added to this frame: a policy's, reported), that found no slot (the slots'

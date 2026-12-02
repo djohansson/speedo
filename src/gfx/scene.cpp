@@ -483,6 +483,9 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeClouds", SLANG_STAGE_COMPUTE},
 			{"ComputeCloudsResolve", SLANG_STAGE_COMPUTE},
 			{"ComputeCloudShadow", SLANG_STAGE_COMPUTE}, // see the Cloud Shadow pass
+			{"ComputeCloudEnvironment", SLANG_STAGE_COMPUTE}, // see the Cloud Environment and Cloud Irradiance passes
+			{"ComputeCloudIrradiance", SLANG_STAGE_COMPUTE},
+			{"ComputeCloudShadowSeam", SLANG_STAGE_COMPUTE}, // see the Cloud Shadow pass
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,
@@ -4294,7 +4297,7 @@ struct Scene::Impl
 				.cloudBase = mySettings.cloudBase.load(std::memory_order_relaxed),
 				.cloudThickness = mySettings.cloudThickness.load(std::memory_order_relaxed),
 				.cloudVisibility = mySettings.cloudVisibility.load(std::memory_order_relaxed),
-				.cloudDrift = glm::vec3(myCloudDrift),
+				.cloudDrift = myCloudDrift,
 				.cloudShape =
 					glm::vec4(
 						mySettings.cloudFormation.load(std::memory_order_relaxed),

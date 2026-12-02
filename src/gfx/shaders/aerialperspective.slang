@@ -227,7 +227,7 @@ float4 AerialPerspectiveAmbient(float3 position)
 float3 FogAround(EnvironmentData environment, float3 direction, float forwardShare)
 {
 	const float kForwardRoughness = 0.2;
-	float3 mean = max(environment.irradiance[0].rgb * 0.282095, 0.0) * gPushConstants.environmentIntensity;
+	float3 mean = EnvironmentMean(environment);
 	return forwardShare * EnvironmentRadiance(environment, direction, kForwardRoughness) + (1.0 - forwardShare) * mean;
 }
 

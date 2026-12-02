@@ -180,7 +180,7 @@ struct FrameInputs
 	float cloudBase = environment::kCloudDefaultBase;
 	float cloudThickness = environment::kCloudDefaultThickness;
 	float cloudVisibility = environment::kCloudDefaultVisibility;
-	glm::vec3 cloudDrift{0.0F};
+	glm::dvec3 cloudDrift{0.0}; // (doubles: a frame's drift is the difference of two, and a time lapse takes them far)
 	glm::vec4 cloudShape{
 		environment::kCloudDefaultFormation, environment::kCloudDefaultHeapSize, environment::kCloudDefaultHeapHeight, environment::kCloudDefaultIrregularity};
 	glm::vec4 cloudDetail{
@@ -861,7 +861,13 @@ private:
 	FrameGraph::PassId myGiLightStaticPass;
 	std::vector<LightData> myGiLights;
 	std::array<float, 4> myGiFog{};
-	std::array<float, 14> myGiCloudShadow{}; // and the clouds' shadow they were lit under (renderer::GiCloudShadow)
+	std::array<float, 12> myGiCloudShadow{}; // and the clouds they were lit under (renderer::GiCloudShadow)
+	// and their shadow's drift (see InternalPlanGi): the updates the world cache's window may hold while it changes
+	// (renderer::CloudShadowWindow of myCloudShadowRate), how much it has changed since the static voxels were last lit,
+	// and whether they are lit again this frame
+	uint32_t myGiCloudWindow = 0xFFFF;
+	float myGiCloudShadowChange = 0.0F;
+	bool myGiCloudRelight = false;
 	bool myGiLightsChanged = false;
 	// and whether they changed a little (the same lights, turned and dimmed a little: the sky's sun as the time of day
 	// advances), for how many frames more the surface cache follows them rather than starting over (see
@@ -871,6 +877,8 @@ private:
 	// while the cache follows them: the most samples a voxel's mean is of (see InternalPlanGi), and the frames since the
 	// lights last changed
 	uint32_t myGiLightsFollowSampleCount = 32;
+	// the frames over which the scene's light is as good as still (see InternalPlanGi): what the still histories go by
+	uint32_t myLightStillFrameCount = 0xFFFF;
 	uint32_t myGiLightsStillFrames = 0;
 	// whether the emitters started or stopped lighting this frame (the static voxels' kept part of their light is then made
 	// again, see GiData::lightsOnly)
@@ -1120,7 +1128,29 @@ private:
 	bool myCloudShadowWhole = false;
 	bool myCloudShadowAll = false;
 	glm::vec3 myCloudShadowLight{0.0F, 1.0F, 0.0F};
-	glm::vec3 myCloudShadowEye{0.0F};
+	glm::dvec2 myCloudShadowEye{0.0}; // the first view's eye in the clouds' frame the frame before (km across the ground)
+	uint32_t myCloudShadowBand = 0; // the texels either side of a level's seam made this frame (ComputeCloudShadowSeam)
+	// how fast the shadow changes near the eye: the mean change a frame of what the layer lets through of the air's light
+	// over the ground about the eye, as the kernel counted it a few frames ago (see ComputeCloudShadow's count,
+	// SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW); 0 without the shadow
+	float myCloudShadowRate = 0.0F;
+	// where the wind had taken the clouds the frame before (FrameInputs::cloudDrift), and how far it takes them a
+	// frame (km)
+	glm::dvec3 myCloudDriftLast{0.0};
+	float myCloudSpeed = 0.0F; // (a running mean of the frames': their usual pace)
+	bool myCloudFollow = false; // whether what keeps the clouds over frames follows their drift (cloudMotion's w)
+	// the clouds in the environment (see ComputeCloudEnvironment): their map of the sky with its mips, its first level's
+	// view for the kernel that makes it, what they change of the environment's irradiance (ComputeCloudIrradiance), whether
+	// the map was made last frame, and the blocks a texel of which is made this frame
+	FrameGraph::ImageId myCloudEnvironment{};
+	std::unique_ptr<ImageView> myCloudEnvironmentLevelView;
+	AerialPerspectiveVolume myCloudIrradianceImage;
+	FrameGraph::ImageId myCloudIrradiance{};
+	FrameGraph::PassId myCloudEnvironmentPass;
+	FrameGraph::PassId myCloudEnvironmentMipsPass;
+	FrameGraph::PassId myCloudIrradiancePass;
+	bool myCloudEnvironmentMade = false;
+	uint32_t myCloudEnvironmentSide = 1; // the texels each way of the blocks a texel of which is made this frame
 	// the sky's view of itself from each split view's eye (gTextures' SHADER_TYPES_SKY_EYE_VIEW_TEXTURE, see
 	// ComputeSkyEyeView): the views' tables stacked along y, each made again when its eye's altitude, the sun or the air
 	// changed, by what each was made for (the altitude, km, -1 never; the sun; the aerosols)
