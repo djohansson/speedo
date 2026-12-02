@@ -1,5 +1,5 @@
-// the Metal backend's device: an MTL::Device (the instance's, retained), one queue family of one queue for every queue
-// type (compute and transfer alias graphics, see docs/backends-plan.md), and the pipeline
+// the Metal backend's device: an MTL::Device (the instance's, retained, checked for Metal 4), one queue family of one
+// queue for every queue type (compute and transfer alias graphics, see docs/backends-plan.md), and the pipeline
 #include <rhi/metal/backend.h>
 
 #include <rhi/crashreport.h>
@@ -247,6 +247,13 @@ Device<kMetal>::Device(CreateDescType&& desc, const Instance<kMetal>& /*instance
 	ZoneScopedN("Device()");
 
 	myDevice = reinterpret_cast<MTL::Device*>(GetPhysicalDevice())->retain();
+	// Metal 4, which the backend is on throughout (docs/backends-plan.md, "Metal 4"), failing hard, named, where the device
+	// lacks it, before its first Metal 4 object (the residency set, which Metal's api validation asserts on otherwise): CI's
+	// macOS runner's paravirtual gpu, for one (docs/notes/build.md, "CI")
+	ENSUREF(
+		myDevice->supportsFamily(MTL::GPUFamilyMetal4),
+		"{}: no Metal 4 (MTLGPUFamilyMetal4), which the Metal backend's queues, compiler, argument tables and residency set need",
+		myDevice->name()->utf8String());
 	myAllocator = new metal::AllocatorObject(myDevice); //NOLINT(cppcoreguidelines-owning-memory): the device's handle
 	metal::RegisterDevice(*myAllocator);
 	// timestamps where the device has the timestamp counter set and samples it where encoders begin and end (see

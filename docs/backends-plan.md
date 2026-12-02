@@ -39,7 +39,7 @@ Each is named in rhi for what the platform lacks, as `drawIndirectCountEmulated`
 
 ## Metal
 
-Sources: `rhi/metal`, using metal-cpp (Apple's header-only C++ wrapper, overlay port `ports/metal-cpp`), so the project stays C and C++.
+Sources: `rhi/metal`, using metal-cpp (Apple's header-only C++ wrapper, overlay port `ports/metal-cpp`), so the project stays C and C++. The device requires Metal 4 (`MTLGPUFamilyMetal4`), and fails hard naming it where it is missing (CI's macOS runner's paravirtual gpu: docs/notes/build.md, "CI").
 
 | rhi | Metal |
 | --- | --- |
