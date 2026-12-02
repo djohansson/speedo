@@ -102,15 +102,26 @@ void ComputeFogCull(uint3 id : SV_DispatchThreadID)
 // sequence (Roberts 2018: its offsets cover the cell evenly as the frames go on), and how much of a cell's history it
 // keeps each frame (AerialPerspectiveData::fogHistoryBlend)
 static const float3 kFogVolumeSequence = float3(0.819172513, 0.671043529, 0.549700478);
+// the most frames a cell counts (past 1 / (1 - fogHistoryBlend) the blend keeps the same share), and those it holds before
+// a frame's light is bounded by what it and its neighbours hold (kFogFireflyRise times it, or kFogFireflyFloor of white at
+// the view's exposure more)
+static const float kFogFrameCountMost = 255.0;
+static const float kFogFireflyFrameCount = 8.0;
+static const float kFogFireflyRise = 8.0;
+static const float kFogFireflyFloor = 1.0 / 64.0;
 
 // the emitters' candidates a block of the near volume's cells shares (see ComputeFogScattering): kFogBlockCandidateCount
-// points picked down the light tree (EmitterPick) at the block's middle, each's place (xyz) and density per area there (w;
+// points picked down the light tree (EmitterPickAt) at the block's middle, each's place (xyz) and density per area there (w;
 // 0 for none), its normal (xyz; w 1 where it emits both ways) and radiance, and whether a cell of the block takes them
-static const uint kFogBlockCandidateCount = 16u;
+static const uint kFogBlockCandidateCount = 64u;
 groupshared float4 gFogCandidatePlaces[kFogBlockCandidateCount];
 groupshared float4 gFogCandidateNormals[kFogBlockCandidateCount];
 groupshared float3 gFogCandidateEmissions[kFogBlockCandidateCount];
 groupshared uint gFogBlockLit;
+// each cell resamples every kFogCandidateStride-th of them, from an offset in a 2x2 pattern, and its light is blended over
+// its neighbours' (every share among a cell's 3x3)
+static const uint kFogCandidateStride = 4u;
+groupshared float4 gFogEmitterLights[SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE * SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE];
 
 // the near volume's cells (gFogScatteringImages[AerialPerspectiveData::historySlot]): a thread per cell and view, in blocks
 // of SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE cells each way across and a slice deep, offset every frame (the dispatch a block
@@ -118,17 +129,18 @@ groupshared uint gFogBlockLit;
 // seen as their squares; a slice deep, so that a pixel's ray goes through as many blocks as slices, whose errors average
 // out: blocks of 4 cells each way, 4 slices deep, sharing 8 candidates, left blotches 4 cells wide and doubled the
 // frames' difference in Bistro's night fog), each the
-// light the fog scatters there per meter toward the eye (rgb) and its extinction per meter (a), at a point of the cell,
+// light the fog scatters there per meter toward the eye (rgb) and the frames it gathers (a), at a point of the cell,
 // turned every frame (kFogVolumeSequence), so that the cell's history gathers its mean: the fog's medium there (the layer
 // near the ground, its density by the altitude); the sky's sun's or moon's light through the atmosphere and the fog above
 // (or the strongest directional light's where the physical sky doesn't light the scene), shadowed by its shadow views where
 // it casts light shafts; the light around, the indirect lighting's probes' where they hold the point, else the
 // environment's (FogAround); the punctual lights (FogLightsAt), their inverse square no nearer than half the cell's width;
-// and an emitter point resampled by its light there from the block's kFogBlockCandidateCount (picked at the block's middle
-// rather than kFogEmitterCandidateCount down the tree at every cell: those walks were 3.5 ms of 4.9 at Bistro's night fog
-// at 2240x1260), shadowed by a ray through the BVHs. a cell past what its pixels and its neighbours' see (ComputeFogCull)
-// takes the sun's light unshadowed and the environment's alone. the history is where the cell's middle was in the last
-// frame's view, blended in by fogHistoryBlend. the first slice is the eye's, which ComputeFogCull writes
+// and an emitter point resampled by its light there from its share of the block's kFogBlockCandidateCount (picked at the
+// block's middle rather than kFogEmitterCandidateCount down the tree at every cell: those walks were 3.5 ms of 4.9 at
+// Bistro's night fog at 2240x1260), shadowed by a ray through the BVHs, blended over its neighbours. a cell past what its
+// pixels and its neighbours' see (ComputeFogCull) takes the sun's light unshadowed and the environment's alone. the
+// history is where the cell's middle was in the last frame's view. the first slice is the eye's, which ComputeFogCull
+// writes
 [shader("compute")]
 [numthreads(SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE, SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE, 1)]
 void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint local : SV_GroupIndex)
@@ -139,7 +151,8 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	const int side = int(SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE);
 	uint viewId = min(id.z / SHADER_TYPES_FOG_VOLUME_SLICE_COUNT, max(data.viewCount, 1u) - 1u);
 	uint slice = id.z % SHADER_TYPES_FOG_VOLUME_SLICE_COUNT;
-	uint shifts = ShadowHash(uint2(data.frame, 0x9e3779b9u));
+	// (the blocks' offset per slice as well: offset alike, a pixel's ray took every slice's blocks' errors on the same squares)
+	uint shifts = ShadowHash(uint2(data.frame, slice * 0x9e3779b9u + 0x7f4a7c15u));
 	int2 shift = int2(shifts % uint(side), (shifts >> 8u) % uint(side));
 	int2 cellId = int2(id.xy) - shift;
 	bool inside = id.z / SHADER_TYPES_FOG_VOLUME_SLICE_COUNT < data.viewCount && all(cellId >= 0) &&
@@ -208,9 +221,14 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 		float2 middleNdc = clamp(middleCell / size, 0.0, 1.0) * 2.0 - 1.0;
 		// (cell n is between slices n - 1 and n)
 		float3 middle = eye + ViewRay(view, middleNdc) * (FogVolumeDistance(float(slice) - 0.5, reach) / metersPerUnit);
+		// (the candidates' numbers spread evenly over [0, 1), from an offset per block turned every frame by the golden ratio,
+		// so that the block's candidates spread evenly over the tree's picks, and the frames' between each other's: picked
+		// at random, they bunched, and every cell of the block took the same bunch, the fog's flicker in Bistro's night fog)
 		EmitterRandom pickRandom = EmitterRandomAt(uint2(group.x + group.y * 1024u, group.z * kFogBlockCandidateCount + local), data.frame + 2u);
+		uint blockHash = ShadowHash(uint2(group.x + group.y * 1024u, group.z));
+		float turn = frac(float(blockHash >> 8u) * (1.0 / 16777216.0) + float(data.frame % 4096u) * 0.618033989);
 		float probability;
-		uint triangle = EmitterPick(pickRandom, middle, float3(0.0), probability);
+		uint triangle = EmitterPickAt((float(local) + turn) / float(kFogBlockCandidateCount), middle, float3(0.0), probability);
 		float2 barycentrics = EmitterBarycentrics(pickRandom);
 		gFogCandidatePlaces[local] = float4(0.0);
 		if (triangle != ~0u && probability > 0.0)
@@ -222,8 +240,6 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 		}
 	}
 	GroupMemoryBarrierWithGroupSync();
-	if (!lit)
-		return;
 
 	// the sky's sun's or moon's light, or the directional light's (see ComputeAerialPerspective), and the light around
 	float3 sun = data.sun.xyz;
@@ -233,13 +249,17 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 						  ? SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], linear, r, muSun) * SkySunVisible(position, sun)
 						  : data.airColor.rgb;
 	sunLight *= exp(-FogDepthToSky(data, altitude, muSun));
-	float4 cell = float4(0.0, 0.0, 0.0, extinction);
-	if (extinction > 0.0 && hidden)
+	// (a: the frames the cell's light gathers, this one's; none for a hidden cell's, which the light around alone lights)
+	float4 cell = float4(0.0, 0.0, 0.0, hidden ? 0.0 : 1.0);
+	// and the emitters' light here (per meter as the cell's), and whether the cell has it
+	float3 emitted = 0.0;
+	float emittedCount = 0.0;
+	if (lit && extinction > 0.0 && hidden)
 	{
 		float3 light = sunLight * (SkyCornetteShanksPhase(dot(ray, sun), data.fogScattering.w) * data.sun.w) + FogAround(gEnvironment[0], ray, data.fogForwardShare);
 		cell.rgb = min(data.fogScattering.rgb * (extinction * light), 60000.0);
 	}
-	else if (extinction > 0.0)
+	else if (lit && extinction > 0.0)
 	{
 		if (data.shaftLight != SHADER_TYPES_NO_SHADOW && any(sunLight > 0.0))
 			sunLight *= AerialPerspectiveShadow(data.shaftLight, point);
@@ -250,17 +270,20 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 		float width = length(ViewRay(view, ndc + float2(2.0 / size.x, 0.0)) - ray) * at;
 		float nearest = 0.5 * max(width, 1e-3) / metersPerUnit;
 		light += FogLightsAt(data, point, ray, nearest * nearest, random);
-		// the emitters': a point of the block's candidates, resampled by its light here (its luminance over its density at
-		// the block's middle), shadowed
+		// the emitters': a point of the cell's share of the block's candidates (every kFogCandidateStride-th, from an offset
+		// that differs between neighbours and turns every frame: spread evenly over the tree's picks as the block's are),
+		// resampled by its light here (its luminance over its density at the block's middle), shadowed
 		if (blockLit)
 		{
+			emittedCount = 1.0;
+			uint share = ((cellAt.x & 1u) + 2u * (cellAt.y & 1u) + data.frame) % kFogCandidateStride;
 			float total = 0.0;
 			uint chosen = ~0u;
 			float chosenTarget = 0.0;
 			float3 chosenLight = 0.0;
 			float3 chosenToPoint = 0.0;
 			float chosenSpan = 0.0;
-			for (uint candidateIt = 0; candidateIt < kFogBlockCandidateCount; candidateIt++)
+			for (uint candidateIt = share; candidateIt < kFogBlockCandidateCount; candidateIt += kFogCandidateStride)
 			{
 				float4 candidatePlace = gFogCandidatePlaces[candidateIt];
 				if (!(candidatePlace.w > 0.0))
@@ -287,13 +310,42 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 					chosenSpan = span;
 				}
 			}
+			uint candidateCount = kFogBlockCandidateCount / kFogCandidateStride;
 			if (chosen != ~0u && ShadowOccluder(point, chosenToPoint, chosenSpan * 0.999, gEmitterData[frameIndex][0].movingBvh != 0u) < 0.0)
-				light += chosenLight * (total / (float(kFogBlockCandidateCount) * chosenTarget));
+				emitted = min(data.fogScattering.rgb * (extinction * chosenLight * (total / (float(candidateCount) * chosenTarget))), 60000.0);
 		}
 		cell.rgb = min(data.fogScattering.rgb * (extinction * light), 60000.0);
 	}
 
-	// the history: where the cell's middle was in the last frame's view
+	// the emitters' light over the cell's neighbours in its block (a tent over the 3x3 that have it), whose shares of the
+	// candidates are the others: what a frame adds to a cell's history stands for the block's candidates whole, at the
+	// cost of a share. the block's candidates were nearly all of the fog's flicker in Bistro's night fog (its frames'
+	// difference, the fog's light alone at a held pose: 0.0087 with the emitters, 0.0005 without; each cell resampling 16
+	// candidates shared with its block 0.0080, 64 of them 0.0039, but 2.70 ms rather than 1.78), not the cells' own picks
+	// and points (four picks a cell 0.0083, a point fixed per cell 0.0079)
+	gFogEmitterLights[local] = float4(emitted, emittedCount);
+	GroupMemoryBarrierWithGroupSync();
+	if (!lit)
+		return;
+	if (emittedCount > 0.0)
+	{
+		int2 at = int2(local % SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE, local / SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE);
+		float4 sum = 0.0;
+		for (int y = -1; y <= 1; y++)
+			for (int x = -1; x <= 1; x++)
+			{
+				int2 neighbour = at + int2(x, y);
+				if (any(neighbour < 0) || any(neighbour >= side))
+					continue;
+				float4 other = gFogEmitterLights[uint(neighbour.y * side + neighbour.x)];
+				sum += float4(other.rgb, 1.0) * (float((2 - abs(x)) * (2 - abs(y))) * other.a);
+			}
+		cell.rgb += sum.rgb / max(sum.a, 1e-6);
+	}
+
+	// the history: where the cell's middle was in the last frame's view, its frames averaged alike until it holds as many as
+	// fogHistoryBlend keeps (a cell new to the view, or seen again past a surface that hid it, took a twentieth of its first
+	// frame's lone sample after it, and kept its noise for as many frames)
 	if (data.fogHistory != 0u && view.previousEyePosition.w > 0.0)
 	{
 		float3 middle = eye + ViewRay(view, (float2(cellAt.xy) + 0.5) / size * 2.0 - 1.0) * (FogVolumeDistance(float(slice) - 0.5, reach) / metersPerUnit);
@@ -310,7 +362,37 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 				float depth = float(SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT);
 				float3 uvw = float3(uv, (float(viewId * SHADER_TYPES_FOG_VOLUME_SLICE_COUNT) + last + 1.0) / depth);
 				float4 kept = gFogScattering[data.historySlot ^ 1u].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], uvw, 0.0);
-				cell = lerp(cell, kept, data.fogHistoryBlend);
+				// (a hidden cell holds what it gathered as it is, its frames too, while it has any: the main depth's jitter
+				// moves a thin surface's edge from frame to frame, a baluster's or a window's frame, and a cell past it
+				// hidden in one frame and not the next started over from a lone sample each time it was seen, a bright
+				// splotch fading over the frames after, popping up over Bistro's lit facades in its night fog)
+				if (hidden && kept.a > 0.0)
+					cell = kept;
+				else
+				{
+					float weight = max(1.0 / (kept.a + 1.0), 1.0 - data.fogHistoryBlend);
+					// (a frame's light no more than kFogFireflyRise times the most the cell and its neighbours across hold,
+					// or kFogFireflyFloor of white at the view's exposure more, by the light the slice adds over its length,
+					// once it holds kFogFireflyFrameCount frames: an emitter point far brighter here than its density at the
+					// block's middle had it came in a twentieth and faded over twenty frames, a splotch beside the lamps)
+					if (kept.a >= kFogFireflyFrameCount)
+					{
+						float most = EmitterLuminance(kept.rgb);
+						float2 across = 1.0 / size;
+						for (uint neighbourIt = 0; neighbourIt < 4u; neighbourIt++)
+						{
+							float2 step = neighbourIt < 2u ? float2(neighbourIt == 0u ? -across.x : across.x, 0.0) : float2(0.0, neighbourIt == 2u ? -across.y : across.y);
+							most = max(most, EmitterLuminance(gFogScattering[data.historySlot ^ 1u].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], uvw + float3(step, 0.0), 0.0).rgb));
+						}
+						float bound = max(kFogFireflyRise * most, EmitterLuminance(kept.rgb) + kFogFireflyFloor / (max(view.exposure, 1e-6) * max(end - start, 1e-6)));
+						float luminance = EmitterLuminance(cell.rgb);
+						if (luminance > bound)
+							cell.rgb *= bound / luminance;
+					}
+					cell.rgb = lerp(kept.rgb, cell.rgb, weight);
+					if (!hidden)
+						cell.a = min(kept.a + 1.0, kFogFrameCountMost);
+				}
 			}
 		}
 	}
@@ -318,8 +400,9 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 }
 
 // the near volume (gFogVolumeImage): a thread per cell of a view's viewport (z the view), summing its cells along its ray
-// from the eye, each's light constant over its slice and its transmittance exponential (Hillaire 2015's integration): what
-// reaches the eye from up to each slice (rgb) and what the fog lets through up to it (a)
+// from the eye, each's light constant over its slice and its transmittance exponential (Hillaire 2015's integration), its
+// extinction the medium's at its middle: what reaches the eye from up to each slice (rgb) and what the fog lets through up
+// to it (a)
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ComputeFogIntegrate(uint3 id : SV_DispatchThreadID)
@@ -331,6 +414,9 @@ void ComputeFogIntegrate(uint3 id : SV_DispatchThreadID)
 	uint first = id.z * SHADER_TYPES_FOG_VOLUME_SLICE_COUNT;
 	float reach = data.fogReach[min(id.z, 3u)];
 	Texture3D<float4> cells = gFogScattering[data.historySlot];
+	ViewData view = gViewData[frameIndex][id.z];
+	float3 ray = ViewRay(view, (float2(id.xy) + 0.5) / float2(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT) * 2.0 - 1.0);
+	float3 origin = float3(0.0, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + AerialPerspectiveAltitude(data, view.eyePosition.y), 0.0); // km
 	float3 light = 0.0;
 	float transmittance = 1.0;
 	float previous = 0.0;
@@ -338,11 +424,13 @@ void ComputeFogIntegrate(uint3 id : SV_DispatchThreadID)
 	for (uint slice = 1; slice < SHADER_TYPES_FOG_VOLUME_SLICE_COUNT; slice++)
 	{
 		float distance = FogVolumeDistance(float(slice), reach);
-		float length = distance - previous;
-		float4 cell = cells.Load(int4(id.xy, first + slice, 0));
-		float through = exp(-cell.a * length);
-		// (where it lets nearly all through, the light over the length: 1 - through rounds to nothing)
-		light += transmittance * (cell.a * length > 1e-4 ? cell.rgb * ((1.0 - through) / cell.a) : cell.rgb * length);
+		float span = distance - previous;
+		float3 cellLight = cells.Load(int4(id.xy, first + slice, 0)).rgb;
+		float altitude = length(origin + ray * (0.5 * (previous + distance) * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
+		float extinction = FogExtinction(data, altitude) * 1e-3; // per meter
+		float through = exp(-extinction * span);
+		// (where it lets nearly all through, the light over the span: 1 - through rounds to nothing)
+		light += transmittance * (extinction * span > 1e-4 ? cellLight * ((1.0 - through) / extinction) : cellLight * span);
 		transmittance *= through;
 		gFogVolumeImage[uint3(id.xy, first + slice)] = float4(light, transmittance);
 		previous = distance;

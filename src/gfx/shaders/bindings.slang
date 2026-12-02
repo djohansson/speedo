@@ -119,8 +119,8 @@ struct GlobalTexturesSet
 	// what it lets through (a), sampled trilinearly, written as a storage image (gFogVolumeImage), always in the general
 	// layout; the views' stacked along z
 	Texture3D<float4> gFogVolume;
-	// and its cells (see ComputeFogScattering): each's light it scatters per meter (rgb) and its extinction per meter (a),
-	// kept over frames, the frame's and the last's (AerialPerspectiveData::historySlot)
+	// and its cells (see ComputeFogScattering): each's light it scatters per meter (rgb) and the frames it gathers (a), kept
+	// over frames, the frame's and the last's (AerialPerspectiveData::historySlot)
 	Texture3D<float4> gFogScattering[2];
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES)]]

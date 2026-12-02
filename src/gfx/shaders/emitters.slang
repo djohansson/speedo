@@ -162,11 +162,15 @@ float EmitterImportance(EmitterNode node, float3 position, float3 normal)
 }
 
 // a triangle for a surface, down the tree from its root (gEmitterTree), each child by its importance's share of the two
-// (EmitterImportance): the triangle (~0 where no node may light the surface), and the probability it was picked with
-uint EmitterPick(inout EmitterRandom random, float3 position, float3 normal, out float probability)
+// (EmitterImportance): the triangle (~0 where no node may light the surface), and the probability it was picked with. each
+// child by a number of random's (EmitterPick), or by one number in [0, 1) the whole way down (EmitterPickAt: the number
+// taken again over the child's share at each node, as pbrt's light tree does, so that numbers spread evenly pick triangles
+// spread evenly by their probability)
+uint EmitterPickBy(inout EmitterRandom random, bool one, float number, float3 position, float3 normal, out float probability)
 {
 	probability = 1.0;
 	uint node = 0;
+	float u = number;
 	for (uint depthIt = 0; depthIt < SHADER_TYPES_EMITTER_NODE_DEPTH_MOST; depthIt++)
 	{
 		uint bits = asuint(gEmitterTree[node].axis.w);
@@ -178,19 +182,36 @@ uint EmitterPick(inout EmitterRandom random, float3 position, float3 normal, out
 		if (!(first + other > 0.0))
 			break;
 		float share = first / (first + other);
-		if (random.Next() < share)
+		if (!one)
+			u = random.Next();
+		if (u < share)
 		{
 			node = node + 1u;
 			probability *= share;
+			u = u / share;
 		}
 		else
 		{
 			node = second;
 			probability *= 1.0 - share;
+			u = (u - share) / (1.0 - share);
 		}
+		u = min(u, 0.99999994);
 	}
 	probability = 0.0;
 	return ~0u;
+}
+
+uint EmitterPick(inout EmitterRandom random, float3 position, float3 normal, out float probability)
+{
+	return EmitterPickBy(random, false, 0.0, position, normal, probability);
+}
+
+uint EmitterPickAt(float number, float3 position, float3 normal, out float probability)
+{
+	EmitterRandom unused;
+	unused.state = 0u;
+	return EmitterPickBy(unused, true, number, position, normal, probability);
 }
 
 // a point of a triangle, uniformly by area
