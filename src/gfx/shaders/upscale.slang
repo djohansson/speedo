@@ -68,6 +68,11 @@ static const float kUpscaleLumaSwingDeviationRange = 0.5;
 static const float kUpscaleLumaDriftBlend = 1.0 / 8.0;
 static const float kUpscaleLumaDriftLeast = 0.4;
 static const float kUpscaleLumaDriftRange = 0.4;
+// ours: the history relit (see ComputeUpscaleShadingChange): the least change of the clouds' shadow at a pixel in a
+// frame that counts (of the air's light: a fifth of a percent; a history's lag behind less is nothing seen), and the
+// most the history is relit by a frame (log2: a halving or a doubling)
+static const float kUpscaleRelightLeast = 0.002;
+static const float kUpscaleRelightMost = 1.0;
 // the shading change's samples (SHADING_CHANGE_SET_SIZE), the first of its pyramid's levels it reads, and how many
 static const int kUpscaleShadingChangeSetSize = 5;
 static const int kUpscaleShadingChangeMipStart = 0;
@@ -581,7 +586,47 @@ void ComputeUpscaleShadingChange(uint3 dispatchThreadId : SV_DispatchThreadID)
 		if (change > 0.0)
 			shadingChange = max(shadingChange, change) * scale;
 	}
-	gRWTextures[SHADER_TYPES_UPSCALE_SHADING_CHANGE_RW_TEXTURE].Store(uint2(pixel), float4(saturate(shadingChange), 0.0, 0.0, 0.0));
+	// ours, not FSR's: how much brighter or darker the light is here than the last frame (g: log2), which the
+	// accumulation takes its history by (UpscaleReprojectHistoryColor), where a light is known to change: the air's
+	// light through the clouds' shadow as the wind carries it over what the pixel shows. what the shadow's map holds
+	// there now against where it was a frame ago is how much the sun's light changed; how much of the surface's light
+	// is the sun's is taken as a diffuse surface's: the sun's on it (its light by the surface's facing, through its
+	// shadow views and the clouds) against the light around it (the indirect lighting's, else the environment's
+	// irradiance). so the history of a sunlit wall dims with the sun, and a shaded one's stays (the sky's light and the
+	// bounce change far less, and are left to the accumulation). a change over many frames by a few percent each (the
+	// sun through a cloud's edge as a time lapse's
+	// wind carries it past) is under what the shading change counts, and the history lagged it: each pixel kept what it
+	// held until a sample of its own landed on it, its neighbours until theirs, a sparkle over everything sunlit for
+	// as long as the light went on changing (the user's report). measured instead, from the frames' lumas about the
+	// pixel, the change followed the light as well, but the frames' noise and the jitter's were in it, a few percent
+	// a frame over everything it relit
+	float relight = 0.0;
+	AerialPerspectiveData aerial = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	int2 renderPixel = clamp(pixel * 2, int2(0), UpscaleRenderSize() - 1);
+	ShadowSurface surface;
+	if (aerial.cloudShadow.x > 0.0 && aerial.airLight != SHADER_TYPES_NO_SHADOW && any(aerial.cloudMotion.xz != 0.0) &&
+		ShadowSurfaceAt(renderPixel, view, surface))
+	{
+		float now = CloudShadowAt(aerial, surface.position, aerial.sun.xyz);
+		float last = CloudShadowAt(aerial, surface.position + aerial.cloudMotion.xyz * (1e3 / aerial.metersPerUnit), aerial.sun.xyz);
+		float facing = dot(surface.normal, aerial.sun.xyz);
+		if (abs(now - last) > kUpscaleRelightLeast && facing > 0.0)
+		{
+			const float3 kLuminance = float3(0.2126, 0.7152, 0.0722);
+			LightData light = gLights[aerial.airLight];
+			float sun = dot(light.intensity.rgb, kLuminance) * facing / kPi *
+						AerialPerspectiveShadow(aerial.airLight, surface.position + surface.normal * (2.0 * surface.metersPerPixel));
+			// (the light around it the indirect lighting's probes' where they hold the point, a little off the surface,
+			// AerialPerspectiveAmbient: among buildings the open sky's irradiance was several times what a wall gets, and
+			// the history took half the sun's change)
+			float around = max(dot(EnvironmentIrradiance(gEnvironment[0], surface.normal), kLuminance), 0.0);
+			float4 probes = AerialPerspectiveAmbient(surface.position + surface.normal * (0.1 / aerial.metersPerUnit));
+			around = lerp(around, max(dot(probes.rgb, kLuminance), 0.0), saturate(probes.a));
+			relight = log2((sun * now + around + kUpscaleEpsilon) / (sun * last + around + kUpscaleEpsilon));
+		}
+	}
+	gRWTextures[SHADER_TYPES_UPSCALE_SHADING_CHANGE_RW_TEXTURE].Store(
+		uint2(pixel), float4(saturate(shadingChange), clamp(relight, -kUpscaleRelightMost, kUpscaleRelightMost), 0.0, 0.0));
 }
 
 // how much of what the pixel sees the last frame didn't (ComputeDisocclusions), by how much nearer the depth pushed to
@@ -929,6 +974,7 @@ struct UpscaleParams
 	float shadingChange;
 	float accumulation;
 	float lumaInstabilityFactor;
+	float relight; // (ours: the light's change since the last frame, log2: see ComputeUpscaleShadingChange)
 	float farthestDepthInMeters;
 	bool existingSample;
 	bool newSample;
@@ -1009,6 +1055,12 @@ UpscaleParams UpscaleInitParams(int2 outputPixel)
 	float2 farthestDepthUv = UpscaleClampUv(params.renderUvJittered, renderSize / 2, UpscaleTextureSize(SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_MIP_TEXTURE));
 	params.farthestDepthInMeters = gTextures[SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_MIP_TEXTURE].SampleLevel(linearClamp, farthestDepthUv, 0.0).r;
 	params.newSample = !params.existingSample || !UpscaleHasHistory();
+	params.relight = gTextures[SHADER_TYPES_UPSCALE_SHADING_CHANGE_TEXTURE]
+						 .SampleLevel(
+							 linearClamp,
+							 UpscaleClampUv(params.renderUvJittered, UpscaleShadingChangeRenderSize(), UpscaleTextureSize(SHADER_TYPES_UPSCALE_SHADING_CHANGE_TEXTURE)),
+							 0.0)
+						 .g;
 	float4 masks = gTextures[SHADER_TYPES_UPSCALE_REACTIVE_TEXTURE].SampleLevel(linearClamp, params.renderUvSampler, 0.0);
 	params.reactiveMask = saturate(masks[kUpscaleReactive]);
 	params.disocclusion = saturate(masks[kUpscaleDisocclusion]);
@@ -1023,7 +1075,8 @@ void UpscaleReprojectHistoryColor(UpscaleParams params, inout UpscaleData data)
 {
 	float4 history = UpscaleSampleLanczos2(
 		gTextures[SHADER_TYPES_UPSCALE_COLOR_TEXTURE + (UpscaleParity() ^ 1u)], params.reprojectedUv, UpscaleDisplaySize());
-	data.historyColor = UpscaleRgbToYCoCg(history.rgb * UpscaleExposure(params.view));
+	// (as the light is now: relit, see ComputeUpscaleShadingChange)
+	data.historyColor = UpscaleRgbToYCoCg(history.rgb * (exp2(params.relight) * UpscaleExposure(params.view)));
 	data.lock = history.w;
 }
 

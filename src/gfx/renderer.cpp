@@ -671,7 +671,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		myUpscaleShadingChangeMips[levelIt] = myGraph.CreateImage(
 			{.name = std::format("Upscale Shading Change Mip {}", levelIt), .format = Format::kR16G16Sfloat, .downscale = 2U << levelIt});
 	myUpscaleFarthestDepthMip = myGraph.CreateImage({.name = "Upscale Farthest Depth Mip", .format = Format::kR16Sfloat, .downscale = 2});
-	myUpscaleShadingChange = myGraph.CreateImage({.name = "Upscale Shading Change", .format = Format::kR16Sfloat, .downscale = 2});
+	myUpscaleShadingChange = myGraph.CreateImage({.name = "Upscale Shading Change", .format = Format::kR16G16Sfloat, .downscale = 2});
 	myUpscaleReactive = myGraph.CreateImage({.name = "Upscale Reactive", .format = Format::kR8G8B8A8Unorm});
 	myUpscaleLumaInstability = myGraph.CreateImage({.name = "Upscale Luma Instability", .format = Format::kR16Sfloat});
 	myUpscaleDepth = myGraph.CreateBuffer(
@@ -2828,6 +2828,15 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			for (auto image : myUpscaleShadingChangeMips)
 				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			// (and the surface, the sun's shadow views and the clouds' shadow, for how its light changes: see the kernel's
+			// relight)
+			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto shadow : myCloudShadow)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // (the probes' light around it)
 			builder.Use(myUpscaleShadingChange, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[upscaleKernel, halfExtent](FrameGraph::PassContext& context) { upscaleKernel(context, kUpscaleShadingChangeEntryPoint, halfExtent()); });
@@ -2862,7 +2871,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, useKept](FrameGraph::PassBuilder& builder)
 		{
 			builder.Use(myComposite, ResourceUse::Sampled(PipelineStage::kComputeShader));
-			for (auto image : {myUpscaleDilatedMotion, myUpscaleReactive, myUpscaleLumaInstability, myUpscaleFarthestDepthMip})
+			// (the shading change's: the light's change its history is taken by, see ComputeUpscaleShadingChange)
+			for (auto image : {myUpscaleDilatedMotion, myUpscaleReactive, myUpscaleLumaInstability, myUpscaleFarthestDepthMip, myUpscaleShadingChange})
 				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			useKept(builder, myUpscaleColor);
 			useKept(builder, std::span(&myUpscaleNewLocks, 1));
