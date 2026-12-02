@@ -362,6 +362,9 @@ if ($config -eq 'sanitize' -or $config -eq 'tsan')
 			$suppressions = Join-Path $root 'tsan-suppressions.txt'
 			if (Test-Path $suppressions) { "suppressions=$suppressions" }) -join ' ')
 	}
+	# the Vulkan loader's drivers kept loaded to the end (the loader's switch for sanitizers): unloaded, what a driver's
+	# globals held (its static initializers', lavapipe's) is a leak to LeakSanitizer, and its frames unnamed
+	if (-not $env:VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING) { $env:VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING = '1' }
 }
 
 if (-not $Work)

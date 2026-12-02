@@ -167,6 +167,9 @@ if ($config -eq 'sanitize' -or $config -eq 'tsan')
 			$suppressions = Join-Path $root 'tsan-suppressions.txt'
 			if (Test-Path $suppressions) { "suppressions=$suppressions" }) -join ' ')
 	}
+	# (and the Vulkan loader's drivers kept loaded to the end, as assettest.ps1 keeps them: lavapipe's globals' blocks a
+	# leak to LeakSanitizer otherwise)
+	if (-not $env:VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING) { $env:VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING = '1' }
 }
 $kosmicKrisp = $driver -match 'kosmickrisp'
 if ($vulkan) { Write-Host "driver: $(if ($driver) { $driver } else { 'the system''s' })" }

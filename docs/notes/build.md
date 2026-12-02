@@ -60,6 +60,8 @@ Scripts are PowerShell under `scripts/`: the setup helpers (`env.ps1`, `platform
 
 `<triplet>-tsan` is the same with `SPEEDO_SANITIZE=thread` (tsan combines with neither asan nor ubsan); assettest sets `TSAN_OPTIONS` (including `tsan-suppressions.txt`) and fails a run on `WARNING: ThreadSanitizer`.
 
+For both, assettest and visualtest keep the Vulkan loader's drivers loaded until the process exits (`VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1`, the loader's switch for sanitizers). A driver unloaded at `vkDestroyInstance` takes its globals with it, so what they held (lavapipe's static initializers' allocations) is a leak to LeakSanitizer, with its frames unnamed.
+
 - Print with `std::println`, never `std::cout` or `std::cerr`: libc++'s `operator<<` races on the stream's width across threads.
 - A sanitized build (`SPEEDO_SANITIZE`, also a compile definition) leaves fatal signals to the sanitizer: the application's own handler allocates and can deadlock against the sanitizer's lock.
 - Third-party code whose reports are its idioms goes in `sanitize-ignorelist.txt` by function name (`fun:`; FASTBuild compiles preprocessed sources, so `src:` entries only see the `.cpp`). FASTBuild does not track the file: touch the affected sources after changing it. Where the fix is a line, patch the port instead (`ports/tinybvh/0001-neon-slice-rows.patch`).
