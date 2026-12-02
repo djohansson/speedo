@@ -26,7 +26,7 @@ env:
 
 jobs:
   # the tag names src/version.h's version (the packages' names and the client's crash reports carry it), and the draft
-  # release the packages are attached to
+  # release the packages are attached to, its notes headed by the requirements
   prepare:
     name: Prepare
     runs-on: ubuntu-26.04
@@ -44,7 +44,8 @@ jobs:
         run: |
           $version = "$(& scripts/version.ps1)"
           if ($env:TAG -ne "v$version") { throw "the tag $env:TAG isn't src/version.h's version, v$version" }
-          gh release create $env:TAG --draft --verify-tag --title "Speedo $version" --generate-notes
+          # the requirements (scripts/package/release-notes.md) above the notes GitHub generates
+          gh release create $env:TAG --draft --verify-tag --title "Speedo $version" --notes-file scripts/package/release-notes.md --generate-notes
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   package:

@@ -12,7 +12,7 @@
 
 ![Water poured into a glass, splashing among ice cubes on a dark table, the glass, water and ice refracting the lit backdrop](docs/screenshots/glass-of-water.jpg)
 
-speedo is a real-time renderer that produces physically based images at interactive frame rates. It runs on macOS (Apple silicon), Windows (x64) and Linux (x64), on Vulkan, Metal and D3D12, and is built with the same LLVM toolchain and libc++ on all three. It renders with or without hardware ray tracing, and without a display or a GPU, which is how CI tests it.
+speedo is a real-time renderer that produces physically based images at interactive frame rates. It runs on macOS 27 (Apple silicon), Windows (x64) and Linux (x64), on Vulkan, Metal and D3D12, and is built with the same LLVM toolchain and libc++ on all three. It renders with or without hardware ray tracing, and without a display or a GPU, which is how CI tests it.
 
 <!-- one row, the same height: each image's width in proportion to its aspect ratio (1.90, 1.78, 1.78, 1.00) -->
 <p align="center">
@@ -41,7 +41,7 @@ Every scene of the set against its path traced reference, with the platform it w
 
 ## Installing
 
-Each GitHub release has an installer per platform with its sha256: a `.dmg` for macOS on Apple silicon, an `.msi` for Windows x64 (AVX2), and an AppImage for Linux x64 (AVX2, glibc 2.43 or newer, as on Ubuntu 26.04). The installers are not signed yet: on macOS use System Settings > Privacy & Security > Open Anyway (or `xattr -dr com.apple.quarantine /Applications/Speedo.app`), on Windows SmartScreen's More info > Run anyway. The first launch offers to download the test models. Installed clients ship precompiled shaders and no shader compiler; on macOS the Vulkan driver is bundled.
+Each GitHub release has an installer per platform with its sha256: a `.dmg` for macOS, an `.msi` for Windows x64 (AVX2), and an AppImage for Linux x64 (AVX2, glibc 2.43 or newer, as on Ubuntu 26.04). The `.dmg` needs macOS 27 or later, and so a Mac with Apple silicon (M1 or later, or the MacBook Neo): Speedo draws with Metal 4, through Metal or through Vulkan on Metal, and every Mac that runs macOS 27 has it, but not a macOS virtual machine, whose GPU lacks it. The installers are not signed yet: on macOS use System Settings > Privacy & Security > Open Anyway (or `xattr -dr com.apple.quarantine /Applications/Speedo.app`), on Windows SmartScreen's More info > Run anyway. The first launch offers to download the test models. Installed clients ship precompiled shaders and no shader compiler; on macOS the Vulkan driver is bundled.
 
 ## Using the client
 

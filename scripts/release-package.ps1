@@ -97,6 +97,31 @@ $hash = (Get-FileHash -Algorithm SHA256 $package).Hash.ToLowerInvariant()
 "$hash  $name" | Set-Content -NoNewline "$package.sha256"
 Write-Host "$name sha256 $hash"
 
+# macOS: the system the package needs (Info.plist's LSMinimumSystemVersion, the binaries' too: the building SDK's major
+# version, see docs/notes/build.md's packages), which the release notes and README.md tell users. A newer SDK raises it:
+# where the notes say another, a release isn't attached to (a test packaging warns)
+if ($IsMacOS)
+{
+	$plist = Join-Path $root 'build/package/stage/Speedo.app/Contents/Info.plist'
+	$minimum = & plutil -extract LSMinimumSystemVersion raw $plist
+	if ($LASTEXITCODE -ne 0)
+	{
+		throw "no LSMinimumSystemVersion in $plist"
+	}
+	Write-Host "$name needs macOS $minimum or later"
+	$major = ($minimum -split '\.')[0]
+	$notes = Get-Content -Raw (Join-Path $root 'scripts/package/release-notes.md')
+	if ($notes -notmatch "macOS $major or later")
+	{
+		$message = "the package needs macOS $minimum, which scripts/package/release-notes.md doesn't say: update it and README.md's Installing (and the draft's notes, made from the file when the tag was pushed)"
+		if ($Tag)
+		{
+			throw $message
+		}
+		Write-Warning $message
+	}
+}
+
 if ($Tag)
 {
 	Invoke-Native gh release upload $Tag $package "$package.sha256" --clobber
