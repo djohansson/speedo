@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-Bumps the version in src/version.h, commits it and tags the release, which .github/workflows/release.yml packages.
+Bumps the version in src/version.h, commits it and tags the release, which .github/workflows/release.yml packages
+(macOS's: scripts/release-package.ps1).
 
 .DESCRIPTION
 -Bump major|minor|patch (patch by default) raises that part of src/version.h's version and zeroes the parts after it;
@@ -8,8 +9,10 @@ Bumps the version in src/version.h, commits it and tags the release, which .gith
 and the tag v<version> new. It commits src/version.h ("release: v<version>") and tags that commit v<version> (annotated).
 
 Nothing is pushed unless -Push: then master and the tag go to origin, and the tag starts the release workflow, which
-checks it against src/version.h, makes the tag's draft release and attaches each platform's package and its sha256 (see
-docs/notes/build.md's releases); the draft is published by hand once checked. Without -Push it prints the push command.
+checks it against src/version.h, makes the tag's draft release and attaches Windows' and Linux's packages and their
+sha256s (see docs/notes/build.md's releases). macOS's is made on a Mac whose gpu has Metal 4, once the draft exists:
+scripts/release-package.ps1 -Tag v<version>, from the tag's checkout. The draft is published by hand once checked.
+Without -Push it prints the push command.
 To undo an unpushed release: git tag -d v<version>, then git reset --hard HEAD~1.
 
 .EXAMPLE
@@ -104,3 +107,4 @@ else
 {
 	Write-Host "to release: git push origin master $tag (the tag starts the release workflow)"
 }
+Write-Host "then macOS's package, on a Mac with Metal 4, once the draft exists: scripts/release-package.ps1 -Tag $tag"

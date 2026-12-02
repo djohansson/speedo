@@ -1,9 +1,12 @@
-# Releases (the user's ask, 2026-11-07; docs/notes/build.md's releases): a tag v<major>.<minor>.<patch> builds each
-# platform's release preset on CI's runners, packages it (scripts/package.ps1: a .dmg, an .msi, an AppImage) and attaches
-# each package and its sha256 to a draft release of the tag, published by hand once checked. Run by hand (no tag), it
-# packages alone, the packages kept as the run's artifacts: a test of the packaging. Uses the vcpkg binary cache as CI does
-# (a port the cache lacks for a platform is built on its runner, and uploaded where the repository holds the cache's key:
-# see ci.yml; CI alone prunes it).
+# Releases (the user's ask, 2026-11-07; docs/notes/build.md's releases): a tag v<major>.<minor>.<patch> builds Windows'
+# and Linux's release presets on CI's runners, packages them (scripts/package.ps1: an .msi, an AppImage) and attaches
+# each package and its sha256 to a draft release of the tag, published by hand once checked. macOS's .dmg isn't made
+# here (the user's call, 2026-12-02): packaging records the pipelines' archive with the client on Metal, and the macOS
+# runner's paravirtual gpu has no Metal 4, so a Mac with it runs scripts/release-package.ps1 -Tag v<version> once the
+# draft exists, which attaches the .dmg and its sha256 the same way. Run by hand (no tag), it packages alone, the packages
+# kept as the run's artifacts: a test of the packaging. Uses the vcpkg binary cache as CI does (a port the cache lacks for
+# a platform is built on its runner, and uploaded where the repository holds the cache's key: see ci.yml; CI alone
+# prunes it).
 name: Release
 
 on:
@@ -51,10 +54,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # the runners CI uses, for the binary cache's packages (see ci.yml)
-          - name: macOS arm64
-            runner: xcode-27
-            triplet: arm64-osx-clang
+          # the runners CI uses, for the binary cache's packages (see ci.yml); macOS's is made on a Mac (see above)
           - name: Windows x64
             runner: windows-2025-vs2026
             triplet: x64-windows-clang

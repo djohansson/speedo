@@ -142,7 +142,7 @@ Debug and profile builds are instrumented with [Tracy](https://github.com/wolfpl
 
 ## Releasing
 
-`scripts/release.ps1 -Bump patch|minor|major` (or `-Version <x.y.z>`) raises the version in `src/version.h`, commits it and tags `v<version>` on a clean `master`; `-Push` pushes both. The tag starts the release workflow, which builds and packages each platform and attaches the installers to a draft release, published by hand. `scripts/package.ps1` builds the local platform's installer from a release build. See [build](docs/notes/build.md) ("Releases").
+`scripts/release.ps1 -Bump patch|minor|major` (or `-Version <x.y.z>`) raises the version in `src/version.h`, commits it and tags `v<version>` on a clean `master`; `-Push` pushes both. The tag starts the release workflow, which builds and packages Windows and Linux and attaches the installers to a draft release, published by hand; macOS's is made on a Mac whose GPU has Metal 4 (`scripts/release-package.ps1 -Tag v<version>`), which attaches it to the same draft. `scripts/package.ps1` builds the local platform's installer from a release build. See [build](docs/notes/build.md) ("Releases").
 
 ## Documentation
 
