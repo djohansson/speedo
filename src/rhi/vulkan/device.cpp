@@ -2,6 +2,7 @@
 #include <core/std_extra.h>
 #include <rhi/device.h>
 #include <rhi/rhi.h>
+#include <rhi/unsupported.h>
 #include <rhi/vulkan/crashreport.h>
 #include <rhi/vulkan/utils.h>
 
@@ -336,17 +337,19 @@ Device<kVk>::Device(CreateDescType&& desc, const Instance<kVk>& instance)
 	// mode and front face, shader draw parameters, shader non semantic info, inline uniform blocks, push descriptors) are
 	// core in it, the features of theirs that are optional checked here
 	auto apiVersion = physicalDeviceInfo.deviceProperties.properties.apiVersion;
-	ENSUREF(
-		apiVersion >= kVulkanApiVersion, "{} supports Vulkan {}.{}, not {}.{}", physicalDeviceInfo.deviceProperties.properties.deviceName,
-		VK_API_VERSION_MAJOR(apiVersion), VK_API_VERSION_MINOR(apiVersion), VK_API_VERSION_MAJOR(kVulkanApiVersion),
-		VK_API_VERSION_MINOR(kVulkanApiVersion));
+	REQUIREF(
+		apiVersion >= kVulkanApiVersion, "The GPU, {}, supports Vulkan {}.{}, and Speedo needs {}.{}: update the GPU's driver.",
+		physicalDeviceInfo.deviceProperties.properties.deviceName, VK_API_VERSION_MAJOR(apiVersion), VK_API_VERSION_MINOR(apiVersion),
+		VK_API_VERSION_MAJOR(kVulkanApiVersion), VK_API_VERSION_MINOR(kVulkanApiVersion));
 	for (auto [supported, name] : std::initializer_list<std::pair<VkBool32, const char*>>{
 			 {physicalDeviceInfo.deviceFeatures13Ex.dynamicRendering, "dynamicRendering"},
 			 {physicalDeviceInfo.deviceFeatures13Ex.synchronization2, "synchronization2"},
 			 {physicalDeviceInfo.deviceFeatures11Ex.shaderDrawParameters, "shaderDrawParameters"}, // SV_StartInstanceLocation
 			 {physicalDeviceInfo.deviceFeatures12Ex.timelineSemaphore, "timelineSemaphore"},
 			 {physicalDeviceInfo.deviceFeatures14Ex.pushDescriptor, "pushDescriptor"}})
-		ENSUREF(supported == VK_TRUE, "Vulkan device feature not supported: {}", name);
+		REQUIREF(
+			supported == VK_TRUE, "The GPU, {}, lacks the Vulkan feature {}, which Speedo needs: update the GPU's driver.",
+			physicalDeviceInfo.deviceProperties.properties.deviceName, name);
 
 	// the swapchain's, unless nothing is presented (headless, see InstanceCreateDesc::presentation)
 	std::vector<const char*> requiredExtensions;
@@ -354,7 +357,10 @@ Device<kVk>::Device(CreateDescType&& desc, const Instance<kVk>& instance)
 		requiredExtensions.emplace_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
 
 	for (const char* extensionName : requiredExtensions)
-		ENSUREF(SupportsExtension(extensionName, GetDesc().physicalDevice), "Vulkan device extension not supported: {}", extensionName);
+		REQUIREF(
+			SupportsExtension(extensionName, GetDesc().physicalDevice),
+			"The GPU, {}, lacks the Vulkan extension {}, which Speedo needs: update the GPU's driver.",
+			physicalDeviceInfo.deviceProperties.properties.deviceName, extensionName);
 
 	std::vector<const char*> desiredExtensions = requiredExtensions;
 

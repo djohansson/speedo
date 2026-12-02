@@ -1,4 +1,5 @@
 #include <rhi/instance.h>
+#include <rhi/unsupported.h>
 #include <rhi/vulkan/crashreport.h>
 #include <rhi/vulkan/utils.h>
 
@@ -656,7 +657,9 @@ Instance<kVk>::Instance(InstanceCreateDesc<kVk>&& desc)
 	}
 
 	for (const char* extensionName : requiredExtensions)
-		ENSUREF(SupportsExtension(extensionName, myInstance), "Vulkan instance extension not supported: {}", extensionName);
+		REQUIREF(
+			SupportsExtension(extensionName, myInstance),
+			"The Vulkan driver lacks the instance extension {}, which Speedo needs: update the GPU's driver.", extensionName);
 
 	info.pApplicationInfo = &myConfig.appInfo;
 	info.enabledLayerCount = static_cast<uint32_t>(requiredLayers.size());
@@ -668,7 +671,12 @@ Instance<kVk>::Instance(InstanceCreateDesc<kVk>&& desc)
 	info.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
 #endif
 
-	VK_CHECK(vkCreateInstance(&info, &myHostAllocationCallbacks, &myInstance));
+	// no driver at all (the loader found none, or none of the api's version): the user's to fix, not a bug
+	VkResult created = vkCreateInstance(&info, &myHostAllocationCallbacks, &myInstance);
+	REQUIREF(
+		created != VK_ERROR_INCOMPATIBLE_DRIVER, "No Vulkan {}.{} driver found, which Speedo needs: install or update the GPU's driver.",
+		VK_API_VERSION_MAJOR(kVulkanApiVersion), VK_API_VERSION_MINOR(kVulkanApiVersion));
+	VK_CHECK(created);
 
 	InitInstanceExtensions(myInstance);
 
@@ -677,7 +685,15 @@ Instance<kVk>::Instance(InstanceCreateDesc<kVk>&& desc)
 
 	uint32_t physicalDeviceCount = 0;
 	VK_CHECK(vkEnumeratePhysicalDevices(myInstance, &physicalDeviceCount, nullptr));
-	ENSUREF(physicalDeviceCount > 0, "Failed to find GPUs with Vulkan support.");
+	// (on macOS the driver is KosmicKrisp, which takes only gpus with Metal 4: mesa's kosmickrisp/bridge/mtl_device.m)
+#if defined(__OSX__)
+	constexpr std::string_view kNoGpuRemedy =
+		"Speedo's Vulkan driver for macOS, KosmicKrisp, needs a GPU with Metal 4, as its Metal renderer does: every Mac with "
+		"Apple silicon that runs macOS 27 has it, but a macOS virtual machine's GPU doesn't.";
+#else
+	constexpr std::string_view kNoGpuRemedy = "install or update the GPU's driver.";
+#endif
+	REQUIREF(physicalDeviceCount > 0, "No GPU with Vulkan found, which Speedo needs: {}", kNoGpuRemedy);
 	
 	myPhysicalDevices.resize(physicalDeviceCount);
 	VK_CHECK(vkEnumeratePhysicalDevices(myInstance, &physicalDeviceCount, myPhysicalDevices.data()));

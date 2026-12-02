@@ -55,7 +55,7 @@ struct Download
 [[nodiscard]] std::shared_ptr<Download> Start(Set set);
 
 // the ui (ui thread): File > Download Test Assets..., and the window offering the sets (on a first launch with none of them,
-// unless automated: SPEEDO_AUTOLOAD_EXIT or SPEEDO_BACKGROUND; the choice is remembered in the user profile,
+// unless automated, see AutomatedRun; the choice is remembered in the user profile,
 // test-assets.txt, and a chosen set unfinished is resumed at startup), and a download's progress
 void DrawMenuItem();
 void Draw();

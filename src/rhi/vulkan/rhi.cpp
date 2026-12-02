@@ -1,6 +1,7 @@
 #include <rhi/rhi.h>
 #include <rhi/capi.h>
 #include <rhi/swapchain.h>
+#include <rhi/unsupported.h>
 #include <rhi/vulkan/utils.h>
 
 #include <core/assert.h>
@@ -110,10 +111,10 @@ std::vector<Device<kVk>> DetectAndCreateDevices(Instance<kVk>& instance, Surface
 			return kDeviceTypePriority[lhsDeviceType] < kDeviceTypePriority[rhsDeviceType];
 		});
 
-	ENSUREF(
-		!graphicsDeviceCandidates.empty(), "Failed to find a suitable GPU: one supporting Vulkan {}.{}{}",
+	REQUIREF(
+		!graphicsDeviceCandidates.empty(), "No GPU supports Vulkan {}.{}{}, which Speedo needs: update the GPU's driver.",
 		VK_API_VERSION_MAJOR(kVulkanApiVersion), VK_API_VERSION_MINOR(kVulkanApiVersion),
-		surface != VK_NULL_HANDLE ? " that can present to the window" : "");
+		surface != VK_NULL_HANDLE ? " and can present to the window" : "");
 
 	// the best candidate only: everything draws on the primary device (GetPrimaryDevice), and each device made its own
 	// queues and pipeline for nothing. RenderDoc refuses a second logical device (a discrete gpu and an integrated one

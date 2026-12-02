@@ -39,7 +39,7 @@ Each is named in rhi for what the platform lacks, as `drawIndirectCountEmulated`
 
 ## Metal
 
-Sources: `rhi/metal`, using metal-cpp (Apple's header-only C++ wrapper, overlay port `ports/metal-cpp`), so the project stays C and C++. The device requires Metal 4 (`MTLGPUFamilyMetal4`), and fails hard naming it where it is missing (CI's macOS runner's paravirtual gpu: docs/notes/build.md, "CI").
+Sources: `rhi/metal`, using metal-cpp (Apple's header-only C++ wrapper, overlay port `ports/metal-cpp`), so the project stays C and C++. The device requires Metal 4 (`MTLGPUFamilyMetal4`), and where it is missing (a virtual machine's paravirtual gpu, CI's macOS runner's: docs/notes/build.md, "CI") tells the user and ends the process (docs/notes/rhi.md, "A device that can't run a backend").
 
 | rhi | Metal |
 | --- | --- |
@@ -68,7 +68,7 @@ Notes:
 
 ## D3D12
 
-Sources: `rhi/d3d12`, built on Windows. Dependencies: `directx-headers`, `directx-dxc`, `d3d12-memory-allocator`. The device requires shader model 6.8, enhanced barriers and resource binding tier 3, and fails hard naming what is missing.
+Sources: `rhi/d3d12`, built on Windows. Dependencies: `directx-headers`, `directx-dxc`, `d3d12-memory-allocator`. The device requires shader model 6.8, enhanced barriers and resource binding tier 3, and tells the user what is missing (docs/notes/rhi.md, "A device that can't run a backend").
 
 | rhi | D3D12 |
 | --- | --- |

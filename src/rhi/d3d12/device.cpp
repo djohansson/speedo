@@ -1,5 +1,5 @@
 // the D3D12 backend's device: an ID3D12Device10 of the instance's adapter, checked for what the backend relies on (shader
-// model 6.8, enhanced barriers, resource binding tier 3: each failing hard, named), its state behind the allocator handle
+// model 6.8, enhanced barriers, resource binding tier 3: each told to the user, named), its state behind the allocator handle
 // (D3D12MA, the host visible pool, the descriptor heaps, see backend.h), three queue families (direct, compute, copy:
 // D3D12's queue types, as dedicated as Vulkan's backend takes them), and the pipeline
 #include <rhi/d3d12/backend.h>
@@ -7,6 +7,7 @@
 #include <rhi/crashreport.h>
 #include <rhi/device.h>
 #include <rhi/rhi.h>
+#include <rhi/unsupported.h>
 
 #include <core/application.h>
 #include <core/profiling.h>
@@ -78,26 +79,26 @@ static void CALLBACK OnMessage(
 	}
 }
 
-// what the backend relies on, failing hard naming what the device lacks
+// what the backend relies on, told to the user naming what the device lacks (rhi::Unsupported)
 static void CheckFeatures(ID3D12Device10* device, std::string_view name)
 {
 	D3D12_FEATURE_DATA_SHADER_MODEL shaderModel{.HighestShaderModel = D3D_SHADER_MODEL_6_8};
-	ENSUREF(
+	REQUIREF(
 		SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &shaderModel, sizeof(shaderModel))) &&
 			shaderModel.HighestShaderModel >= D3D_SHADER_MODEL_6_8,
-		"{}: no shader model 6.8 (the shaders' SV_StartInstanceLocation, see docs/backends-plan.md): update the driver, or the D3D12 runtime (the Agility SDK)",
+		"The GPU, {}, has no Direct3D 12 shader model 6.8 (the shaders' SV_StartInstanceLocation), which Speedo's D3D12 renderer needs: update the GPU's driver.",
 		name);
 	D3D12_FEATURE_DATA_D3D12_OPTIONS12 options12{};
-	ENSUREF(
+	REQUIREF(
 		SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, &options12, sizeof(options12))) &&
 			options12.EnhancedBarriersSupported,
-		"{}: no enhanced barriers (the backend's barriers and layouts): update the driver, or the D3D12 runtime (the Agility SDK)",
+		"The GPU, {}, has no Direct3D 12 enhanced barriers (the renderer's barriers and layouts), which Speedo's D3D12 renderer needs: update the GPU's driver.",
 		name);
 	D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
-	ENSUREF(
+	REQUIREF(
 		SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options))) &&
 			options.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3,
-		"{}: resource binding tier {} (the descriptor sets' tables, partly bound, need tier 3)",
+		"The GPU, {}, has Direct3D 12 resource binding tier {}, and Speedo's D3D12 renderer needs tier 3 (the descriptor sets' tables, partly bound).",
 		name,
 		static_cast<int>(options.ResourceBindingTier));
 }

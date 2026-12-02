@@ -34,6 +34,11 @@ namespace windowedapplication
 struct RecentFile;
 }
 
+// whether the client runs for a script, not for a person: headless (PlatformIsHeadless), its window in the background
+// (SPEEDO_BACKGROUND=1) or exiting after so many frames (SPEEDO_AUTOLOAD_EXIT). Nothing then waits on a person: no
+// test assets offered, no alert when the gpu can't run the client (see rhi::Unsupported)
+[[nodiscard]] bool AutomatedRun();
+
 // the client's windowed application (see platform::WindowedApplication): it owns the rhi, draws the scene (gfx::Scene)
 // through the window's views, and runs the user interface (platform::ImGuiLayer, drawn by gfx::ImGuiRenderer), the frame loop and the loads
 class WindowedApplication : public platform::WindowedApplication

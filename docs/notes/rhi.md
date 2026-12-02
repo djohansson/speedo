@@ -15,6 +15,7 @@ rhi (src/rhi) is the graphics backend abstraction, templated on `GraphicsApi` (V
 - [Pipelines own their layouts, by name](#pipelines-own-their-layouts-by-name)
 - [Pipeline caches: kept in check](#pipeline-caches-kept-in-check)
 - [`rhitest`: rhi checked against Vulkan](#rhitest-rhi-checked-against-vulkan)
+- [A device that can't run a backend](#a-device-that-cant-run-a-backend)
 - [Crash reports](#crash-reports)
 - [Vulkan 1.4](#vulkan-14)
 - [Gotcha: explicit specialization ordering](#gotcha-explicit-specialization-ordering)
@@ -109,6 +110,10 @@ Each backend keeps the pipelines it made in files of the profile (`PipelineCreat
 ## `rhitest`: rhi checked against Vulkan
 
 `src/tools/rhitest.cpp` (kernels `rhitest*.slang`) tests rhi generic in the backend: compute, images, an image in the general layout handed between the compute and graphics queues (`RunQueues`), the environment kernels, draws, indirect draws and blits, compared against Vulkan.
+
+## A device that can't run a backend
+
+What a backend needs of the hardware or its driver is checked with `REQUIREF` (`rhi/unsupported.h`), not `ENSUREF`: no driver or GPU (Vulkan's `vkCreateInstance` failing with `VK_ERROR_INCOMPATIBLE_DRIVER`, no physical device, no adapter), Vulkan 1.4 and its required features and extensions, Metal 4 (`MTLGPUFamilyMetal4`: a macOS virtual machine's paravirtual gpu lacks it), D3D12's feature level 12.1, shader model 6.8, enhanced barriers and resource binding tier 3. It isn't a bug, so it neither traps nor writes a crash report: `rhi::Unsupported` prints the message (what is missing, and what to do: update the driver, or the Mac that runs Speedo), hands it to the handler the application set (`rhi::SetUnsupportedHandler`) and ends the process with status 1. The client's handler shows it in the system's alert (`platform::ShowErrorDialog`) where a person launched it, and not in an automated run (`client::AutomatedRun`: headless, `SPEEDO_BACKGROUND=1` or `SPEEDO_AUTOLOAD_EXIT`), whose log has it. `rhitest` sets none: the message alone. `ENSUREF` stays for what the code gets wrong.
 
 ## Crash reports
 

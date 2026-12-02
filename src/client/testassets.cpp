@@ -1,4 +1,5 @@
 #include "testassets.h"
+#include "windowedapplication.h"
 
 #include <core/application.h>
 #include <core/file.h>
@@ -637,10 +638,7 @@ void Draw()
 	{
 		const char* test = std::getenv("SPEEDO_DOWNLOAD_TEST_ASSETS");
 		gTest = test != nullptr ? test : "";
-		const char* exitFrames = std::getenv("SPEEDO_AUTOLOAD_EXIT");
-		const char* background = std::getenv("SPEEDO_BACKGROUND");
-		bool automated = (exitFrames != nullptr && *exitFrames != '\0') || (background != nullptr && std::string_view(background) == "1") ||
-						 PlatformIsHeadless();
+		bool automated = AutomatedRun();
 		auto choice = ReadChoice();
 		if (gTest == "offer")
 			gOfferRequested = true;

@@ -4,6 +4,7 @@
 
 #include <rhi/rhi.h>
 #include <rhi/swapchain.h>
+#include <rhi/unsupported.h>
 
 #include <core/assert.h>
 #include <core/uuids_extra.h>
@@ -44,7 +45,10 @@ RHIRegistration<kD3D12>::~RHIRegistration()
 static std::vector<Device<kD3D12>> DetectAndCreateDevices(Instance<kD3D12>& instance, bool asyncCompute)
 {
 	const auto& physicalDevices = instance.GetPhysicalDevices();
-	ENSUREF(!physicalDevices.empty(), "Failed to find a D3D12 adapter (feature level 12.1; WARP with SPEEDO_D3D12_WARP=1 or a d3d10warp.dll's path)");
+	REQUIREF(
+		!physicalDevices.empty(),
+		"No GPU supports Direct3D 12 at feature level 12.1, which Speedo's D3D12 renderer needs: update the GPU's driver. (WARP, "
+		"the CPU's: SPEEDO_D3D12_WARP=1, or a d3d10warp.dll's path.)");
 
 	std::vector<Device<kD3D12>> devices;
 	devices.emplace_back(

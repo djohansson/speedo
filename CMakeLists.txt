@@ -245,6 +245,7 @@ target_include_directories(
 # dialogs and imgui, all but its drawing (its context, fonts and style, its frames, and its binding to the window), between
 # core and rhi (whose surfaces are made for the platform's windows)
 set(PLATFORM_SOURCE_FILES
+	${SPEEDO_SOURCE_DIR}/platform/dialog.cpp
 	${SPEEDO_SOURCE_DIR}/platform/glfw.cpp
 	${SPEEDO_SOURCE_DIR}/platform/imgui_extra.cpp
 	${SPEEDO_SOURCE_DIR}/platform/imguilayer.cpp
@@ -271,6 +272,9 @@ target_link_libraries(
 	PRIVATE
 		glfw
 		Vulkan::Headers # glfwCreateWindowSurface's types (PlatformCreateVulkanSurface)
+		# ShowErrorDialog's (platform/dialog.cpp)
+		$<$<PLATFORM_ID:Darwin>:$<LINK_LIBRARY:FRAMEWORK,CoreFoundation>>
+		$<$<PLATFORM_ID:Windows>:user32>
 )
 
 ###############################################################################
@@ -430,6 +434,7 @@ add_dependencies(shadercompileworker shadercompiler)
 ###############################################################################
 
 set(RHI_SOURCE_FILES
+	${SPEEDO_SOURCE_DIR}/rhi/unsupported.cpp
 	${SPEEDO_SOURCE_DIR}/rhi/vulkan/accelerationstructure.cpp
 	${SPEEDO_SOURCE_DIR}/rhi/vulkan/buffer.cpp
 	${SPEEDO_SOURCE_DIR}/rhi/vulkan/command.cpp

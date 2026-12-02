@@ -1,6 +1,10 @@
 #include "framecapture.h"
 #include "windowedapplicationdetail.h"
 
+#include <platform/dialog.h>
+
+#include <rhi/unsupported.h>
+
 #include <core/runtimings.h>
 
 namespace client::inline SPEEDO_GRAPHICS_API_NAMESPACE
@@ -28,7 +32,23 @@ const bool gDrawUi = []
 	return setting == nullptr || std::string_view(setting) != "0";
 }();
 
+// a gpu that can't run the backend (rhi::Unsupported's message): the system's alert where a person launched the client,
+// before the process ends (scripts' runs read the message in the log)
+void ShowUnsupported(std::string_view message)
+{
+	if (!AutomatedRun())
+		platform::ShowErrorDialog("Speedo can't run on this computer", message);
+}
+
 } // namespace windowedapplication
+
+bool AutomatedRun()
+{
+	const char* exitFrames = std::getenv("SPEEDO_AUTOLOAD_EXIT");
+	const char* background = std::getenv("SPEEDO_BACKGROUND");
+	return (exitFrames != nullptr && *exitFrames != '\0') || (background != nullptr && std::string_view(background) == "1") ||
+		   PlatformIsHeadless();
+}
 
 void WindowedApplication::OnInputStateChanged(const core::InputState& input)
 {
@@ -452,6 +472,7 @@ WindowedApplication::WindowedApplication(
 	: platform::WindowedApplication(appName, std::forward<core::Environment>(env))
 	, myRHI((rhi::SetCrashReportDirectory(
 				 (std::get<std::filesystem::path>(GetEnv().variables["UserProfilePath"]) / "crashes").string()),
+			 rhi::SetUnsupportedHandler(windowedapplication::ShowUnsupported),
 			 std::make_unique<RHI>(RHIInitializationData{
 		  .name = appName,
 		  // the window the platform made: the one we draw in. none headless (PlatformIsHeadless): no surface or swapchain,

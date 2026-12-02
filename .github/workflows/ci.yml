@@ -151,7 +151,7 @@ jobs:
         run: ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest" -TimeoutSeconds 1800 -Jobs 1
 
       # Metal's checks that need no gpu: the runner's (Apple's paravirtual one: Apple1 to Apple5's and Mac2's families, the
-      # probe of 2026-11-24, "CI" in docs/notes/build.md) has no Metal 4, which the backend needs (the device fails hard
+      # probe of 2026-11-24, "CI" in docs/notes/build.md) has no Metal 4, which the backend needs (the device stops,
       # naming it), so rhitest's Metal run and the visual checks on Metal wait for a runner image whose gpu has it. rhitest's
       # compile checks (its kernel compiled to MSL, the layouts spir-v's), then every shader set an install loads compiled to
       # MSL (shaderprecompile, as scripts/package.ps1 runs it), into a dir of its own. Not blocking yet: its check run shows it

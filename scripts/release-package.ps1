@@ -6,7 +6,7 @@ the release workflow doesn't make.
 .DESCRIPTION
 macOS's package is made on a Mac whose gpu has Metal 4 (the user's call, 2026-12-02): package.ps1 records the pipelines'
 binary archive by running the build's client on Metal, which GitHub's macOS runners can't (their paravirtual gpu has no
-Metal 4, and the Metal device fails hard without it: docs/notes/build.md, "CI"). So the release workflow packages Windows
+Metal 4, and the Metal device stops without it: docs/notes/build.md, "CI"). So the release workflow packages Windows
 and Linux, and this script, run here once the workflow's Prepare job has made the tag's draft release, packages macOS.
 
 It configures and builds the release preset (this platform's unless -Preset), runs package.ps1 on it and writes the

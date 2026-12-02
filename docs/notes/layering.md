@@ -31,6 +31,7 @@ This note describes how the layers (core, platform, rhi, gfx, client) divide the
 
 - `platform::Window` holds a native handle and `WindowState`; `platform/capi.h` has the handle types and the C entry points `main.c` calls (`PlatformInit`, `PlatformWaitEvents`, `PlatformWakeMain`, `PlatformTerminate`, `PlatformCreateVulkanSurface`). Callbacks translate glfw's input into core's vocabulary (`core/capi.h`), so nothing above platform includes glfw.
 - `platform::WindowedApplication` makes the window, runs `mainCalls` on the main thread, wakes the loop on `RequestExit`, and handles window changes.
+- `platform::ShowErrorDialog` (`platform/dialog.h`) shows the system's modal alert, a CFUserNotification on macOS and a message box on Windows; Linux has none (glfw offers none), so the caller's printed message stands alone. The client shows rhi's unsupported device message with it (docs/notes/rhi.md, "A device that can't run a backend").
 - `platform::ImGuiLayer` owns imgui's context, fonts and style, builds frames on the ui thread (`BeginFrame`, `Fade`, `EndFrame`) and keeps a triple buffer of draw data for the draw thread (`TakeFrame`). `platform::imgui` is the glfw backend side; its input callbacks run on the main thread and take a mutex that `NewFrame` holds until `ImGui::NewFrame` is done, since imgui's input queue is not thread safe.
 
 ### rhi

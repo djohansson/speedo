@@ -4,6 +4,7 @@
 
 #include <rhi/rhi.h>
 #include <rhi/swapchain.h>
+#include <rhi/unsupported.h>
 
 #include <core/assert.h>
 #include <core/uuids_extra.h>
@@ -44,7 +45,7 @@ RHIRegistration<kMetal>::~RHIRegistration()
 static std::vector<Device<kMetal>> DetectAndCreateDevices(Instance<kMetal>& instance, bool asyncCompute)
 {
 	const auto& physicalDevices = instance.GetPhysicalDevices();
-	ENSUREF(!physicalDevices.empty(), "Failed to find a Metal device");
+	REQUIREF(!physicalDevices.empty(), "No Metal GPU found: Speedo needs a Mac with Apple silicon.");
 
 	std::vector<Device<kMetal>> devices;
 	devices.emplace_back(
