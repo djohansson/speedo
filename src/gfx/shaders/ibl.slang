@@ -148,12 +148,17 @@ float3 SkyGlow(EnvironmentData environment, float3 d)
 // atmosphere, its edge soft over a fifth of its radius (a pixel or two; the angle as twice the asin of half the chord,
 // which keeps its precision where acos of the cosine loses it); then the night's: the moon's disk on its phase and the
 // stars
+float3 SkySunDisk(EnvironmentData environment, float3 d)
+{
+	float radius = acos(environment.skySun.w);
+	float angle = 2.0 * asin(min(0.5 * length(d - environment.skySun.xyz), 1.0));
+	return environment.skySunRadiance.rgb * (1.0 - smoothstep(radius * 0.9, radius * 1.1, angle));
+}
+
 float3 SkyRadiance(EnvironmentData environment, float3 d)
 {
 	float3 color = SkyGlow(environment, d);
-	float radius = acos(environment.skySun.w);
-	float angle = 2.0 * asin(min(0.5 * length(d - environment.skySun.xyz), 1.0));
-	color += environment.skySunRadiance.rgb * (1.0 - smoothstep(radius * 0.9, radius * 1.1, angle));
+	color += SkySunDisk(environment, d);
 	if (environment.skyMoonRadiance.w > 0.0)
 		color += SkyMoonDisk(environment, d);
 	return color + SkyStars(environment, d);
@@ -191,6 +196,23 @@ float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughnes
 	if (environment.skySunRadiance.w > 0.0 && lod < 1.0)
 		sampled = lerp(SkyRadiance(environment, d), sampled, lod);
 	return sampled * gPushConstants.environmentIntensity;
+}
+
+// the backdrop along r under the clouds: the environment's radiance as the backdrop shows it (EnvironmentRadiance at
+// roughness 0), with the sky's sun's and moon's disks apart (disks), for the composite to take them through the clouds
+// by all of what is in their way (see CloudDiskTransmittance): a disk is a hundred thousand times as bright as the
+// cloud its light falls on, and shows through what the clouds' image holds as opaque
+float3 BackdropRadiance(EnvironmentData environment, float3 r, out float3 disks)
+{
+	disks = 0.0;
+	if (!(environment.skySunRadiance.w > 0.0))
+		return EnvironmentRadiance(environment, r, 0.0);
+	float3 d = EnvironmentDirection(r);
+	disks = SkySunDisk(environment, d);
+	if (environment.skyMoonRadiance.w > 0.0)
+		disks += SkyMoonDisk(environment, d);
+	disks *= gPushConstants.environmentIntensity;
+	return (SkyGlow(environment, d) + SkyStars(environment, d)) * gPushConstants.environmentIntensity;
 }
 
 // the radiance the sheen (KHR_materials_sheen's Charlie lobe) reflects along r for a sheen roughness, scaled by the

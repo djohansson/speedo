@@ -49,8 +49,19 @@ float LightFog(LightData light, float3 position, float3 toLight)
 	return exp(-FogDepthAlong(data, altitude, AerialPerspectiveAltitude(data, light.positionRange.y), km));
 }
 
+// how much of a light's intensity the clouds let through to position, toward it (toLight): the air's light's (the sky's
+// sun's or moon's: a directional light from where AerialPerspectiveData::sun is), by the clouds' shadow's map
+// (CloudShadowAt); the other lights' all of it (they are under the clouds, or not the sky's)
+float LightClouds(LightData light, float3 position, float3 toLight)
+{
+	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	if (!(data.cloudShadow.x > 0.0) || light.type != SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL || dot(toLight, data.sun.xyz) < 0.9995)
+		return 1.0;
+	return CloudShadowAt(data, position, toLight);
+}
+
 // the direction from position towards a light (toLight), and how much of its intensity reaches there unshadowed: by
-// distance and a spot light's cone, through the fog near the ground (LightFog)
+// distance and a spot light's cone, through the fog near the ground (LightFog) and the clouds (LightClouds)
 float LightFalloff(LightData light, float3 position, out float3 toLight)
 {
 	float attenuation = 1.0;
@@ -79,5 +90,5 @@ float LightFalloff(LightData light, float3 position, out float3 toLight)
 			attenuation *= cone * cone;
 		}
 	}
-	return attenuation > 0.0 ? attenuation * LightFog(light, position, toLight) : 0.0;
+	return attenuation > 0.0 ? attenuation * LightFog(light, position, toLight) * LightClouds(light, position, toLight) : 0.0;
 }

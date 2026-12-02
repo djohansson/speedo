@@ -1264,7 +1264,7 @@ float3 GiHitIrradiance(GiData gi, float3 position, float3 normal, float random, 
 		float nDotL = dot(normal, toLight);
 		if (attenuation * nDotL <= 0.0)
 			continue;
-		float3 unshadowed = light.intensity.rgb * attenuation * LightFog(light, position, toLight) * nDotL;
+		float3 unshadowed = light.intensity.rgb * attenuation * LightFog(light, position, toLight) * LightClouds(light, position, toLight) * nDotL;
 		float weight = dot(unshadowed, float3(0.2126, 0.7152, 0.0722));
 		if (weight <= 0.0)
 			continue;
@@ -2093,7 +2093,7 @@ float3 GiDirectRadiance(GiData gi, uint3 at, GiVoxel voxel, float4 albedo, bool 
 		if (attenuation * nDotL <= 0.0)
 			continue;
 		float visibility = GiVisibility(gi, position + normal * push, toLight, distance - push, moving);
-		irradiance += light.intensity.rgb * attenuation * LightFog(light, position, toLight) * nDotL * visibility;
+		irradiance += light.intensity.rgb * attenuation * LightFog(light, position, toLight) * LightClouds(light, position, toLight) * nDotL * visibility;
 	}
 	return emission + albedo.rgb / 3.14159265 * irradiance + (emitters ? GiEmitterRadiance(gi, at, voxel, albedo, moving, open) : 0.0);
 }

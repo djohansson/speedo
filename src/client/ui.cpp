@@ -639,6 +639,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.cloudBillowSize, kDefaults.cloudBillowSize, "SPEEDO_CLOUD_BILLOW_SIZE", number(kMinCloudBillowSize, kMaxCloudBillowSize));
 	apply(settings.cloudDetail, kDefaults.cloudDetail, "SPEEDO_CLOUD_DETAIL", number(0.0F, 1.0F));
 	apply(settings.cloudSoftness, kDefaults.cloudSoftness, "SPEEDO_CLOUD_SOFTNESS", number(kMinCloudSoftness, kMaxCloudSoftness));
+	// their shadows (SPEEDO_CLOUD_SHADOWS=0 off)
+	apply(settings.cloudShadows, kDefaults.cloudShadows, "SPEEDO_CLOUD_SHADOWS", unless("0"));
 	// and how finely they are marched (SPEEDO_CLOUD_QUALITY=low|medium|high|ultra, see gfx::environment::kCloudQualities)
 	apply(
 		settings.cloudQuality,
@@ -1223,6 +1225,8 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_CLOUD_BILLOW_SIZE", settings.cloudBillowSize.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultBillowSize);
 		append("SPEEDO_CLOUD_DETAIL", settings.cloudDetail.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultDetail);
 		append("SPEEDO_CLOUD_SOFTNESS", settings.cloudSoftness.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultSoftness);
+		if (!settings.cloudShadows.load(std::memory_order_relaxed))
+			text += " SPEEDO_CLOUD_SHADOWS=0";
 		if (auto quality = settings.cloudQuality.load(std::memory_order_relaxed);
 			quality != gfx::environment::kCloudDefaultQuality && quality < gfx::environment::kCloudQualities.size())
 			text += std::format(" SPEEDO_CLOUD_QUALITY={}", gfx::environment::kCloudQualities[quality].name);
@@ -2534,6 +2538,12 @@ void WindowedApplication::PrepareDraw()
 						"How finely the clouds are marched: higher shows the fine detail farther away and in finer shapes (small "
 						"billows), with less grain, and costs more (the Clouds pass's time).");
 				}
+				bool cloudShadows = settings.cloudShadows.load(std::memory_order_relaxed);
+				if (SmallCheckbox("Cloud Shadows", &cloudShadows))
+					settings.cloudShadows.store(cloudShadows, std::memory_order_relaxed);
+				SetItemTooltip(
+					"The clouds shade the sun's (or the moon's) light: their shadows drift over the scene, and the sun shines in "
+					"shafts between them where there is fog or haze.");
 				dragBank(
 					"Cloud Coverage",
 					settings.cloudCoverage,

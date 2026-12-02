@@ -58,6 +58,38 @@ static_assert(sizeof(PushConstants) <= 128);
 		banks ? frame.fogBankHeight * 1e-3F : 1.0F};
 }
 
+// whether the frame has clouds (AerialPerspectiveData::clouds): on, where the physical sky lights the scene and its air is
+// drawn
+[[nodiscard]] bool Clouds(const FrameInputs& frame)
+{
+	return frame.aerialPerspective && frame.skyLighting && frame.cloudCoverage > 0.0F && frame.cloudThickness > 0.0F && frame.cloudVisibility > 0.0F;
+}
+
+// what the clouds' shadow on the scene is by, for the indirect lighting, whose voxels keep the sun's light as it was when
+// they were last lit (see Renderer::myGiCloudShadow): the clouds' settings, and where the wind has taken them in steps of
+// kGiCloudShadowDrift km, so that the voxels are lit again a step at a time rather than every frame (a step is a
+// fraction of a shadow's edge, which the surface cache's following then smooths over); nothing where they cast none
+constexpr float kGiCloudShadowDrift = 0.005F;
+[[nodiscard]] std::array<float, 14> GiCloudShadow(const FrameInputs& frame)
+{
+	if (!Clouds(frame) || !frame.cloudShadows)
+		return {};
+	return {1.0F,
+			frame.cloudCoverage,
+			frame.cloudBase,
+			frame.cloudThickness,
+			frame.cloudVisibility,
+			frame.cloudShape.x,
+			frame.cloudShape.y,
+			frame.cloudShape.z,
+			frame.cloudShape.w,
+			frame.cloudDetail.x,
+			frame.cloudDetail.y,
+			frame.cloudDetail.w,
+			std::floor(frame.cloudDrift.x / kGiCloudShadowDrift),
+			std::floor(frame.cloudDrift.z / kGiCloudShadowDrift)};
+}
+
 // the gpu's culling: ComputeCull, the Main layout's sixth compute entry point. a job per draw list and view drawing it
 // (the main pass's phases and the scatter passes' lists by the main views, the shadows' by the shadow views), and the
 // views, main then shadow
@@ -156,6 +188,8 @@ constexpr uint8_t kFogCullEntryPoint = 82;
 constexpr uint8_t kCloudNoiseEntryPoint = 83;
 constexpr uint8_t kCloudsEntryPoint = 84;
 constexpr uint8_t kCloudsResolveEntryPoint = 85;
+// and their shadow's map (ComputeCloudShadow)
+constexpr uint8_t kCloudShadowEntryPoint = 86;
 // the resolve where the rays trace the BVHs (see ComputeGiResolveTraced)
 constexpr uint8_t kGiResolveTracedEntryPoint = 41;
 // the visibility buffer's shading (see ComputeMainVisibility)
@@ -195,7 +229,7 @@ constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
 // was 53, the lens's, once entry points were added before it, and 79, the Glass History's, once that was)
-constexpr uint8_t kRayQueryReplayEntryPoint = 86;
+constexpr uint8_t kRayQueryReplayEntryPoint = 87;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -526,6 +560,14 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// (half floats: a cloud's height is the root of how far its heap rises over the coverage's cut, which 8 bits would step)
 	myCloudWeatherImage = createCloudImage(
 		"Cloud Weather", {.width = SHADER_TYPES_CLOUD_WEATHER_SIZE, .height = SHADER_TYPES_CLOUD_WEATHER_SIZE, .depth = 1}, Format::kR16G16B16A16Sfloat);
+	// (and their shadow over the ground, a map per level about the eye: see ComputeCloudShadow)
+	for (uint32_t levelIt = 0; levelIt < myCloudShadow.size(); levelIt++)
+	{
+		auto name = std::format("Cloud Shadow {}", levelIt);
+		myCloudShadowImages[levelIt] =
+			createCloudImage(name, {.width = SHADER_TYPES_CLOUD_SHADOW_SIZE, .height = SHADER_TYPES_CLOUD_SHADOW_SIZE, .depth = 1}, Format::kR16Sfloat);
+		myCloudShadow[levelIt] = myGraph.ImportImage(name);
+	}
 	myCloudNoise[0] = myGraph.ImportImage("Cloud Shape");
 	myCloudNoise[1] = myGraph.ImportImage("Cloud Detail");
 	myCloudWeather = myGraph.ImportImage("Cloud Weather");
@@ -1226,6 +1268,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCausticPhotons, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myShadowTransmittance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
@@ -1270,6 +1314,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.DepthAttachment(myScatterDepth, LoadOp::kClear);
 			builder.Use(myScatterBackDepth, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kFragmentShader));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 			builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 			builder.Contents(SubpassContents::kSecondaryCommandBuffers);
 		},
@@ -1360,6 +1406,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.DepthAttachment(myDepth, LoadOp::kLoad);
 				useOitLists(builder, PipelineStage::kFragmentShader, kOitAccess);
 				builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kFragmentShader));
+				for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+					builder.Use(shadow, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 				if (phase == MainPassPhase::kTransmissive)
 				{
@@ -1432,6 +1480,44 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// nothing of theirs is the pre-pass's
 	prepass(false);
 
+	// the clouds' noises and weather (see ComputeCloudNoise), when they are first on and when the weather's setting
+	// changes, and their shadow's map (ComputeCloudShadow), a share of it each frame they cast one: before the passes
+	// that light anything, which read it wherever they take the air's light (see LightClouds, CloudShadowAt)
+	myCloudNoisePass = myGraph.AddPass(
+		"Cloud Noise",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto noise : myCloudNoise)
+				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[this, bindKernel](FrameGraph::PassContext& context)
+		{
+			ComputePipelineVariant variant{.entryPoint = kCloudNoiseEntryPoint};
+			auto& pipeline = bindKernel(context.cmd, variant);
+			// (z the shape's slices, the detail's, then the weather's one: see ComputeCloudNoise)
+			CommandEncoder(context.cmd).DispatchThreads(
+				pipeline.GetComputeLaunchParameters(variant),
+				std::max(SHADER_TYPES_CLOUD_WEATHER_SIZE, SHADER_TYPES_CLOUD_SHAPE_SIZE),
+				std::max(SHADER_TYPES_CLOUD_WEATHER_SIZE, SHADER_TYPES_CLOUD_SHAPE_SIZE),
+				SHADER_TYPES_CLOUD_SHAPE_SIZE + SHADER_TYPES_CLOUD_DETAIL_SIZE + 1);
+		});
+	myCloudShadowPass = myGraph.AddPass(
+		"Cloud Shadow",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto noise : myCloudNoise)
+				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto shadow : myCloudShadow)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[this, kernel](FrameGraph::PassContext& context)
+		{
+			// (a texel of each block in turn, or all of them, the levels side by side: see ComputeCloudShadow)
+			uint32_t size = myCloudShadowAll ? SHADER_TYPES_CLOUD_SHADOW_SIZE : SHADER_TYPES_CLOUD_SHADOW_SIZE / SHADER_TYPES_CLOUD_SHADOW_TURN;
+			kernel(context.cmd, ComputePipelineVariant{.entryPoint = kCloudShadowEntryPoint}, size * SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT, size);
+		});
 	// the buffers made for a clipmap hold whatever their memory held before: zero before anything reads them (the
 	// kernels guard against what isn't finite, but a finite value that is wrong is light; made over Bistro's, the
 	// volumes of the square were cyan and red for a while)
@@ -1518,6 +1604,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassBuilder& builder)
 		{
 			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			// (read: what the voxels kept, carried by GI Shift)
 			builder.Use(myGiRadiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			// (read: how far the entries' fast means are ahead, carried by GI Shift, and written back)
@@ -1620,6 +1708,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.AsyncCompute();
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiRadiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiDirect, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			// (the emitters' light the voxels keep: the frame's lighting takes it from the surface cache's entries, see
@@ -1790,6 +1880,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowTraceList, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myShadowTraceTiles, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myShadowRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
@@ -1803,6 +1895,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowTraceList, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myShadowBlocker, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
@@ -2111,6 +2205,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassBuilder& builder)
 		{
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // the probes' light
 			for (auto volume : myAerialPerspective)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
@@ -2151,6 +2247,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassBuilder& builder)
 		{
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // the probes' light
 			for (auto cells : myFogScattering) // the last frame's read, the frame's written
 				builder.Use(cells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
@@ -2184,28 +2282,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				pipeline.GetComputeLaunchParameters(variant), SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, viewCount);
 		});
 
-	// the clouds (see ComputeCloudNoise, ComputeClouds, ComputeCloudsResolve): their noises and weather, when they are
-	// first on and when the weather's setting changes, then each frame they are on their rays (through the aerial perspective's and the fog's volumes for the air in front of them)
-	// and their image, which the composite lays over the backdrop
-	myCloudNoisePass = myGraph.AddPass(
-		"Cloud Noise",
-		[this](FrameGraph::PassBuilder& builder)
-		{
-			for (auto noise : myCloudNoise)
-				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
-			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
-		},
-		[this, bindKernel](FrameGraph::PassContext& context)
-		{
-			ComputePipelineVariant variant{.entryPoint = kCloudNoiseEntryPoint};
-			auto& pipeline = bindKernel(context.cmd, variant);
-			// (z the shape's slices, the detail's, then the weather's one: see ComputeCloudNoise)
-			CommandEncoder(context.cmd).DispatchThreads(
-				pipeline.GetComputeLaunchParameters(variant),
-				std::max(SHADER_TYPES_CLOUD_WEATHER_SIZE, SHADER_TYPES_CLOUD_SHAPE_SIZE),
-				std::max(SHADER_TYPES_CLOUD_WEATHER_SIZE, SHADER_TYPES_CLOUD_SHAPE_SIZE),
-				SHADER_TYPES_CLOUD_SHAPE_SIZE + SHADER_TYPES_CLOUD_DETAIL_SIZE + 1);
-		});
+	// the clouds' rays, each frame they are on (see ComputeClouds: through the aerial perspective's and the fog's volumes
+	// for the air in front of them), and their image (ComputeCloudsResolve), which the composite lays over the backdrop
 	myCloudsPass = myGraph.AddPass(
 		"Clouds",
 		[this](FrameGraph::PassBuilder& builder)
@@ -2263,6 +2341,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myScatterLight, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowMask, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -2387,6 +2467,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+					builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			},
 			[this, kernel](FrameGraph::PassContext& context)
@@ -2568,6 +2650,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // the backdrop's sky
 		for (auto clouds : myClouds) // and its clouds, filtered (see CloudsOver)
 			builder.Use(clouds, ResourceUse::Sampled(PipelineStage::kComputeShader));
+		// (and their noises, for what they let through of the sun's and the moon's disks: see CloudDiskTransmittance)
+		for (auto noise : myCloudNoise)
+			builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+		builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 	};
 	myComputeMainPass = myGraph.AddPass(
 		"ComputeMain",
@@ -3668,6 +3754,13 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData("gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_CLOUD_WEATHER_TEXTURE);
 		pipeline.SetDescriptorData("gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE);
 	}
+	for (uint32_t levelIt = 0; levelIt < myCloudShadowImages.size(); levelIt++)
+	{
+		ImageBinding binding{.sampler = {}, .imageView = *myCloudShadowImages[levelIt].view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData("gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_CLOUD_SHADOW_TEXTURE + levelIt);
+		pipeline.SetDescriptorData(
+			"gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE + levelIt);
+	}
 	// (the clouds' image and the frame's rays read by the composite and the Clouds Resolve pass, which leave them read only;
 	// their storage views for the passes that write them, the Clouds Resolve pass reading the last frame's image through
 	// it too)
@@ -4297,6 +4390,7 @@ void Renderer::RestartSequences()
 	myAerialPerspectiveHistoryValid = false;
 	myFogHistoryValid = false;
 	myCloudHistoryValid = false;
+	myCloudShadowWhole = false;
 }
 
 void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs& inputs)
@@ -4717,8 +4811,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		std::copy_n(glm::value_ptr(glm::vec4(frame.fogBankDrift, floor)), 4, data.fogBankPlace);
 		// the clouds (see AerialPerspectiveData::clouds): where they are on and the physical sky lights the scene (their
 		// air is the aerial perspective's)
-		bool clouds = frame.aerialPerspective && frame.skyLighting && frame.cloudCoverage > 0.0F && frame.cloudThickness > 0.0F &&
-					  frame.cloudVisibility > 0.0F;
+		bool clouds = renderer::Clouds(frame);
 		std::copy_n(
 			glm::value_ptr(
 				clouds ? glm::vec4(std::min(frame.cloudCoverage, 1.0F), frame.cloudBase, frame.cloudThickness, 3.912F / (frame.cloudVisibility * 1e-3F))
@@ -4769,6 +4862,26 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		bool cloudHistory =
 			clouds && myCloudHistoryValid && cloudSettings == myCloudSettings && myGraph.IsPersistentValid(myClouds[(myFrameCount & 1) ^ 1]);
 		std::copy_n(glm::value_ptr(glm::vec4(frame.cloudDrift, cloudHistory ? 1.0F : 0.0F)), 4, data.cloudPlace);
+		// their shadow (see ComputeCloudShadow): its map whole where it was made last frame for these settings, and neither
+		// the light nor the eye has jumped since the last frame (a turn of kCloudShadowTurnDegrees, kCloudShadowMoveDistance
+		// km, the width of its nearest level's blend into the next: less, the frames' shares follow them); else all of it
+		// is made this frame
+		{
+			constexpr float kCloudShadowTurnDegrees = 2.0F;
+			constexpr float kCloudShadowMoveDistance = 0.15F;
+			bool cloudShadow = clouds && frame.cloudShadows;
+			glm::vec3 light = glm::make_vec3(data.sun);
+			glm::vec3 eye = frame.cameras.empty() ? glm::vec3(0.0F) : glm::vec3(glm::inverse(frame.cameras[0].view)[3]) * (data.metersPerUnit * 1e-3F);
+			bool whole = cloudShadow && myCloudShadowWhole && cloudSettings == myCloudSettings &&
+						 glm::dot(light, myCloudShadowLight) >= core::Cos(glm::radians(kCloudShadowTurnDegrees)) &&
+						 glm::distance(eye, myCloudShadowEye) <= kCloudShadowMoveDistance;
+			std::copy_n(glm::value_ptr(glm::vec4(cloudShadow ? 1.0F : 0.0F, whole ? 1.0F : 0.0F, 0.0F, 0.0F)), 4, data.cloudShadow);
+			myGraph.SetEnabled(myCloudShadowPass, cloudShadow);
+			myCloudShadowAll = !whole;
+			myCloudShadowWhole = cloudShadow;
+			myCloudShadowLight = light;
+			myCloudShadowEye = eye;
+		}
 		myCloudSettings = cloudSettings;
 		myCloudHistoryValid = clouds;
 		// the fog's near volume (see ComputeFogScattering): where the fog is on and as thick as kFogVolumeVisibility or
@@ -5310,6 +5423,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	for (uint32_t noiseIt = 0; noiseIt < myCloudNoiseImages.size(); noiseIt++)
 		myGraph.Bind(myCloudNoise[noiseIt], *myCloudNoiseImages[noiseIt].image);
 	myGraph.Bind(myCloudWeather, *myCloudWeatherImage.image);
+	for (uint32_t levelIt = 0; levelIt < myCloudShadow.size(); levelIt++)
+		myGraph.Bind(myCloudShadow[levelIt], *myCloudShadowImages[levelIt].image);
 	myGraph.Bind(mySkyEyeView, *mySkyEyeViewImage.image);
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
 	{
@@ -5938,8 +6053,12 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	// lights, which are among them), and the fog they come through, and when the emissive surfaces start or stop lighting
 	myGiEmittersToggled = myGiEmittersLit != myEmittersOn;
 	auto fog = renderer::FogData(frame);
+	// (and the clouds' shadow they come through, as the wind takes it over the scene: a change of the sun's light the
+	// lights don't show, gradual as the sun's own turning is, below)
+	auto cloudShadow = renderer::GiCloudShadow(frame);
+	bool cloudShadowChanged = cloudShadow != myGiCloudShadow;
 	myGiLightsChanged = frame.lights.size() != myGiLights.size() || !std::ranges::equal(std::as_bytes(frame.lights), std::as_bytes(std::span(myGiLights))) ||
-						fog != myGiFog || myGiEmittersLit != myEmittersOn;
+						fog != myGiFog || myGiEmittersLit != myEmittersOn || cloudShadowChanged;
 	// a change is gradual where the same lights only turned and dimmed a little (the sky's sun as the time of day
 	// advances, drawn again every 0.05 degrees): the surface cache then keeps what it has and follows them, sampling as
 	// where something moves (at most 32 samples, see GiCacheUpdate), for kGiLightsFollowFrameCount frames after the
@@ -5984,6 +6103,10 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		}
 		float frames = static_cast<float>(myGiLightsStillFrames + 1);
 		float window = 65535.0F;
+		// (the clouds' shadow's steps: the cache's means over about a second, a few of the steps)
+		constexpr float kCloudShadowFollowSampleCount = 64.0F;
+		if (cloudShadowChanged)
+			window = kCloudShadowFollowSampleCount;
 		if (turn > 0.0F)
 			window = std::min(window, kFollowTurnDegrees * frames / turn);
 		if (dim > 0.0F)
@@ -6001,6 +6124,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	{
 		myGiLights.assign(frame.lights.begin(), frame.lights.end());
 		myGiFog = fog;
+		myGiCloudShadow = cloudShadow;
 	}
 	myGiEmittersLit = myEmittersOn;
 

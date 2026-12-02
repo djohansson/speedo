@@ -495,6 +495,8 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 				sunLight *= exp(-FogDepthToSky(data, altitude, muSun));
 			if (shafts && at <= sceneReach && any(sunLight > 0.0))
 				sunLight *= AerialPerspectiveShadow(data.shaftLight, eye + ray * (at / metersPerUnit));
+			// (and the clouds' shadow: their shafts in the air and the fog under them)
+			sunLight *= CloudShadowAt(data, eye + ray * (at / metersPerUnit), sun);
 			// the light scattered more than once: the sky's, as under an open sky, where the probes don't hold the air (the
 			// fog's the sky's whole light, see skyAround)
 			float3 around = ambient.rgb + (1.0 - ambient.a) * SkyMultipleScattering(multipleTable, linear, r, muSun) * data.sun.w;

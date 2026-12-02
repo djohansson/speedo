@@ -331,11 +331,11 @@ static const float kCloudFarthestPath = 60.0;
 static const uint kCloudSunStepCount = 6u;
 
 // the optical depth of the clouds from a point (km from the planet's center) toward the sun (a unit vector) to their
-// layer's top, by kCloudSunStepCount steps growing as the cubes (the first a 216th of the way, 23 m of 5 km), the first
-// kCloudSunDetailStepCount with the detail, so that a cloud's billows shade each other; the clouds where the planet's
-// frame has moved over the ground (shift: the eye's place across it, km; see CloudMarch). (as the squares, the first
+// layer's top, by kCloudSunStepCount steps growing as the cubes (the first a 216th of the way, 23 m of 5 km), by the
+// density with its detail as fine as each step resolves (the first steps all of it, so that a cloud's billows shade each
+// other; the long ones the detail's mean: without it they took the thin of a cloud the detail erodes away for cloud, as
+// the shadow's map did, see ComputeCloudShadow); the clouds where the planet's frame has moved over the ground (shift: the eye's place across it, km; see CloudMarch). (as the squares, the first
 // step 0.14 km of 5, the billows 0.1 to 0.3 km across took no shade of their own: a cloud was shaded as a smooth heap)
-static const uint kCloudSunDetailStepCount = 2u;
 
 
 float CloudDepthToSun(AerialPerspectiveData data, float3 p, float3 shift, float3 toSun, float bottom, float top)
@@ -353,10 +353,151 @@ float CloudDepthToSun(AerialPerspectiveData data, float3 p, float3 shift, float3
 		float3 at = p + toSun * (0.5 * (previous + along));
 		float height = (length(at) - bottom) / (top - bottom);
 		if (height >= 0.0 && height <= 1.0)
-			depth += CloudDensity(data, at + shift, height, stepIt < kCloudSunDetailStepCount, along - previous) * (along - previous);
+			depth += CloudDensity(data, at + shift, height, true, along - previous) * (along - previous);
 		previous = along;
 	}
 	return depth * data.clouds.w;
+}
+
+// the clouds' shadow (docs/volumetrics-plan.md, step 7b): a map over the ground (SHADER_TYPES_CLOUD_SHADOW_TEXTURE) of what
+// the layer lets through of the air's light (the sun's or the moon's, AerialPerspectiveData::sun), by where the light's
+// ray leaves the layer's base: under the layer every point's ray toward the light passes all of it, from there, so the
+// map is two dimensional (the planet's curve aside: flat over the tens of kilometers it holds). in
+// SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT levels about the first view's eye, the finest first, each
+// SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE times as far across as the one before (CloudShadowExtent), so that its texels are
+// small where they are seen from near (one map over the weather's tile had them 29 m everywhere: blocks across the
+// ground under the eye). a level's texels are the world's (km across the ground over its extent, repeating), each made
+// for its place nearest the eye, so that the eye's moving moves nothing in it; past the last level's half extent, the
+// clouds a tile over. the texel of each block of SHADER_TYPES_CLOUD_SHADOW_TURN each way whose turn it is in a frame (an
+// order that spreads them: the frame's number's bits reversed, every other one each way)
+uint2 CloudShadowTurn(uint frame)
+{
+	uint turn = reversebits(frame % (SHADER_TYPES_CLOUD_SHADOW_TURN * SHADER_TYPES_CLOUD_SHADOW_TURN)) >> 26u;
+	return uint2((turn & 1u) | ((turn >> 1u) & 2u) | ((turn >> 2u) & 4u), ((turn >> 1u) & 1u) | ((turn >> 2u) & 2u) | ((turn >> 3u) & 4u));
+}
+
+// how far across a level of the map is (km)
+float CloudShadowExtent(uint level)
+{
+	return SHADER_TYPES_CLOUD_WEATHER_TILE / pow(SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE, float(SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT - 1u - level));
+}
+
+// the light's direction the map is made along and read by: the light's, no lower than kCloudShadowLeastRise over the
+// horizon (lower, its way through the layer is tens of kilometers, and its light on the ground next to none)
+static const float kCloudShadowLeastRise = 0.08;
+static const uint kCloudShadowStepCount = 32u;
+// a level is read to kCloudShadowLevelReach of its half extent from the eye (the square about it), blending into the next
+// from kCloudShadowLevelBlend: the margin past it is what the eye may move (a tenth of the half extent: 0.11 km at the
+// finest) while a texel waits its turn, the texels across the level's edge from the eye being the other side's until then
+static const float kCloudShadowLevelBlend = 0.7;
+static const float kCloudShadowLevelReach = 0.9;
+
+float3 CloudShadowDirection(float3 toLight)
+{
+	return normalize(float3(toLight.x, max(toLight.y, kCloudShadowLeastRise), toLight.z));
+}
+
+// a thread per texel of the levels made this frame, the levels side by side along x: a texel of each block in turn
+// (CloudShadowTurn), or every texel where the map isn't whole (AerialPerspectiveData::cloudShadow's y: the first frame, a
+// change of the clouds' settings, a jump of the light or of the eye). the layer's optical depth from its base toward the
+// light in kCloudShadowStepCount steps, by the density with its detail, as fine as the steps resolve (see CloudDensity's
+// reach: the detail's noises at their means where the steps are longer than their cells). without the detail, which
+// erodes away the thin of a cloud, the shadows were those of clouds larger than the ones seen: sunlit ground under a
+// clear sky toward the sun was in shadow (the user's report; against a march from each point of the ground, the map held
+// shadow over a few times the ground the march did)
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeCloudShadow(uint3 id : SV_DispatchThreadID)
+{
+	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	const uint size = SHADER_TYPES_CLOUD_SHADOW_SIZE;
+	bool whole = data.cloudShadow.y > 0.0;
+	uint across = whole ? size / SHADER_TYPES_CLOUD_SHADOW_TURN : size;
+	uint level = id.x / across;
+	uint2 texel = uint2(id.x % across, id.y);
+	if (whole)
+		texel = texel * SHADER_TYPES_CLOUD_SHADOW_TURN + CloudShadowTurn(data.frame);
+	if (level >= SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT || texel.x >= size || texel.y >= size)
+		return;
+	// (the texel's place nearest the first view's eye, km across the ground)
+	float extent = CloudShadowExtent(level);
+	float2 eye = gViewData[gPushConstants.frameIndex][0].eyePosition.xz * (data.metersPerUnit * 1e-3);
+	float2 place = (float2(texel) + 0.5) * (extent / float(size));
+	place = eye + (frac((place - eye) / extent + 0.5) - 0.5) * extent;
+	float bottom = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + data.clouds.y;
+	float3 toLight = CloudShadowDirection(data.sun.xyz);
+	float step = data.clouds.z / toLight.y / float(kCloudShadowStepCount);
+	float depth = 0.0;
+	for (uint stepIt = 0; stepIt < kCloudShadowStepCount; stepIt++)
+	{
+		float3 at = float3(place.x, bottom, place.y) + toLight * ((float(stepIt) + 0.5) * step);
+		depth += CloudDensity(data, at, (at.y - bottom) / data.clouds.z, true, step);
+	}
+	gRWTextures[SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE + level][texel] = float4(exp(-depth * step * data.clouds.w), 0.0, 0.0, 0.0);
+}
+
+// what the clouds let through of the air's light (from toLight, a unit vector) to a point (the world's, the scene's
+// units) under their layer: the finest level that holds its place, blended into the next toward its edge; all of it in
+// the layer or over it (not yet: the layer's part above the point)
+float CloudShadowAt(AerialPerspectiveData data, float3 position, float3 toLight)
+{
+	if (!(data.cloudShadow.x > 0.0))
+		return 1.0;
+	float under = data.clouds.y - AerialPerspectiveAltitude(data, position.y); // km
+	if (!(under > 0.0))
+		return 1.0;
+	float3 along = CloudShadowDirection(toLight);
+	float km = data.metersPerUnit * 1e-3;
+	float2 place = position.xz * km + along.xz * (under / along.y);
+	float2 fromEye = abs(place - gViewData[gPushConstants.frameIndex][0].eyePosition.xz * km);
+	float away = max(fromEye.x, fromEye.y);
+	SamplerState wrap = gSamplers[SHADER_TYPES_DEFAULT_SAMPLER];
+	const uint last = SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT - 1u;
+	for (uint level = 0; level < last; level++)
+	{
+		float extent = CloudShadowExtent(level);
+		float half = 0.5 * extent;
+		if (away < half * kCloudShadowLevelReach)
+		{
+			float shadow = gTextures[SHADER_TYPES_CLOUD_SHADOW_TEXTURE + level].SampleLevel(wrap, place / extent, 0.0).r;
+			float next = smoothstep(half * kCloudShadowLevelBlend, half * kCloudShadowLevelReach, away);
+			if (next > 0.0)
+				shadow = lerp(
+					shadow,
+					gTextures[SHADER_TYPES_CLOUD_SHADOW_TEXTURE + level + 1u].SampleLevel(wrap, place / (extent * SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE), 0.0).r,
+					next);
+			return shadow;
+		}
+	}
+	return gTextures[SHADER_TYPES_CLOUD_SHADOW_TEXTURE + last].SampleLevel(wrap, place / SHADER_TYPES_CLOUD_WEATHER_TILE, 0.0).r;
+}
+
+// what the clouds let through along a pixel's ray (from the eye of view, a unit direction) of the sun's or the moon's
+// disk behind them, by all of their optical depth along it in kCloudDiskStepCount steps: the march (CloudMarch) holds a
+// cloud opaque past a hundredth let through, and its image is a ray per 4x4 pixels kept over frames, while a disk shows
+// through a thousand times less. for the few pixels on a disk (see BackdropRadiance)
+static const uint kCloudDiskStepCount = 48u;
+
+float CloudDiskTransmittance(AerialPerspectiveData data, ViewData view, float3 ray)
+{
+	if (!(data.clouds.x > 0.0))
+		return 1.0;
+	float3 origin;
+	float bottom;
+	float top;
+	float start;
+	float end;
+	if (!CloudSpan(data, view, ray, origin, bottom, top, start, end))
+		return 1.0;
+	float3 shift = float3(view.eyePosition.x, 0.0, view.eyePosition.z) * (data.metersPerUnit * 1e-3);
+	float step = (end - start) / float(kCloudDiskStepCount);
+	float depth = 0.0;
+	for (uint stepIt = 0; stepIt < kCloudDiskStepCount; stepIt++)
+	{
+		float3 p = origin + ray * (start + (float(stepIt) + 0.5) * step);
+		depth += CloudDensity(data, p + shift, (length(p) - bottom) / (top - bottom), true, step);
+	}
+	return exp(-depth * step * data.clouds.w);
 }
 
 // where a ray from the eye of view (a unit direction) passes through the clouds' layer: from start to end (km, no farther

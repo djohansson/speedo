@@ -323,6 +323,9 @@ public:
 		std::atomic<float> cloudSoftness = environment::kCloudDefaultSoftness;
 		// and how finely they are marched: an index of environment::kCloudQualities
 		std::atomic<uint8_t> cloudQuality = environment::kCloudDefaultQuality;
+		// and whether they shade the sun's (or the moon's) light on the scene and in the fog and the air under them (Cloud
+		// Shadows, SPEEDO_CLOUD_SHADOWS=0 off)
+		std::atomic<bool> cloudShadows = true;
 	};
 
 	// which of the installed model's animations plays (see Model::Animate), and its clock. the ui thread reads and

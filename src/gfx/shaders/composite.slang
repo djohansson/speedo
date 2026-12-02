@@ -54,6 +54,9 @@ void ComputeMain(
 		// Bistro, 2026-11-06)
 		if (color.a == 0.0 && !inView)
 			color.rgb = 0.0;
+		// (the sun's and the moon's disks apart where there are clouds, and the pixel's ray: see BackdropRadiance)
+		float3 disks = 0.0;
+		float3 diskRay = 0.0;
 		if (color.a == 0.0 && gPushConstants.environmentBackdrop != 0u && !data)
 		{
 			for (uint viewIt = 0; viewIt < gPushConstants.viewCount; viewIt++)
@@ -65,7 +68,13 @@ void ComputeMain(
 				float2 ndc = local * 2.0 - 1.0;
 				float3 ray = ViewRay(view, ndc);
 				gShadingViewId = viewIt; // the sky from this view's eye (see SkyRadiance)
-				color.rgb = EnvironmentRadiance(gEnvironment[0], ray, 0.0);
+				if (gAerialPerspectiveData[frameIndex][0].clouds.x > 0.0)
+				{
+					color.rgb = BackdropRadiance(gEnvironment[0], ray, disks);
+					diskRay = ray;
+				}
+				else
+					color.rgb = EnvironmentRadiance(gEnvironment[0], ray, 0.0);
 				break;
 			}
 		}
@@ -107,11 +116,15 @@ void ComputeMain(
 			float3 transmittance;
 			FogToSkyFromEye(aerial, pixelView, pixelViewIndex, local, ViewRay(pixelView, local * 2.0 - 1.0), light, transmittance);
 			color.rgb = color.rgb * transmittance + light;
+			disks *= transmittance;
 		}
 		// and the clouds over the backdrop (see ComputeCloudsResolve), after its fog: they have the air and the fog in front of
 		// them already (see CloudMarch)
 		if (color.a == 0.0 && inView && gPushConstants.environmentBackdrop != 0u && !data && !voxelWorld)
 			color.rgb = CloudsOver(aerial, pixelView, xy, color.rgb);
+		// (and the disks through the clouds, where the pixel is on one)
+		if (any(disks > 0.0) && !voxelWorld)
+			color.rgb += disks * CloudDiskTransmittance(aerial, pixelView, diskRay);
 
 		// how much of the pixel the blended layers cover, temporal upscaling's reactive mask (see UpscaleReactiveMask): they
 		// draw no motion of their own, so their history would follow what is behind them; so does a transmissive surface,

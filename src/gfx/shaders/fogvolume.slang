@@ -367,6 +367,8 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	float3 sunLight = data.skyLighting != 0u
 						  ? SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], linear, r, muSun) * SkySunVisible(position, sun)
 						  : data.airColor.rgb;
+	// (under the clouds' shadow: their shafts in the fog)
+	sunLight *= CloudShadowAt(data, point, sun);
 	// (through the haze above, and the banks: their mean for a hidden cell, else their noise a few steps toward the sun)
 	float bankDepth = hidden ? FogLayerDepthToSky(data.fog.z, data.fog.w, altitude - data.fogBankPlace.w, muSun)
 							 : FogBankDepthToSun(data, point * metersPerUnit, altitude, sun, jitter.z);

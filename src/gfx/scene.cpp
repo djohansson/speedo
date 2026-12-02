@@ -482,6 +482,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeCloudNoise", SLANG_STAGE_COMPUTE}, // see the Cloud Noise, Clouds and Clouds Resolve passes
 			{"ComputeClouds", SLANG_STAGE_COMPUTE},
 			{"ComputeCloudsResolve", SLANG_STAGE_COMPUTE},
+			{"ComputeCloudShadow", SLANG_STAGE_COMPUTE}, // see the Cloud Shadow pass
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,
@@ -4307,6 +4308,7 @@ struct Scene::Impl
 						mySettings.cloudDetail.load(std::memory_order_relaxed),
 						mySettings.cloudSoftness.load(std::memory_order_relaxed)),
 				.cloudQuality = mySettings.cloudQuality.load(std::memory_order_relaxed),
+				.cloudShadows = mySettings.cloudShadows.load(std::memory_order_relaxed),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
 				.cameras = std::move(shadowCameras),

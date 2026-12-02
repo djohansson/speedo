@@ -218,6 +218,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_CLOUD_BILLOW_SIZE` | km, 0.3 to 6. 1.25. | Scene. The size at which the billows' pattern repeats, the largest about a third of it. |
 | `SPEEDO_CLOUD_DETAIL` | 0 to 1. 0.75. | Scene. How much the fine noise erodes the clouds' surfaces. |
 | `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.08. | Scene. How gradually a cloud's edge fades in. |
+| `SPEEDO_CLOUD_SHADOWS` | `0` off. On. | Scene. The clouds shade the sun's (or the moon's) light on the scene and in the fog and the air under them. |
 | `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. `medium`. | Scene. How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
 
 ## Lighting, shadows and ray tracing

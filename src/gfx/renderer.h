@@ -186,6 +186,7 @@ struct FrameInputs
 	glm::vec4 cloudDetail{
 		environment::kCloudDefaultBillows, environment::kCloudDefaultBillowSize, environment::kCloudDefaultDetail, environment::kCloudDefaultSoftness};
 	uint8_t cloudQuality = environment::kCloudDefaultQuality; // of environment::kCloudQualities
+	bool cloudShadows = false; // whether they shade the air's light (AerialPerspectiveData::cloudShadow)
 	// whether the sky is the environment (its views from the eyes are made then, see ComputeSkyEyeView), and the aerosols
 	// its tables were made for (see environment::SkyAerosols: a change makes the views again)
 	bool sky = false;
@@ -860,6 +861,7 @@ private:
 	FrameGraph::PassId myGiLightStaticPass;
 	std::vector<LightData> myGiLights;
 	std::array<float, 4> myGiFog{};
+	std::array<float, 14> myGiCloudShadow{}; // and the clouds' shadow they were lit under (renderer::GiCloudShadow)
 	bool myGiLightsChanged = false;
 	// and whether they changed a little (the same lights, turned and dimmed a little: the sky's sun as the time of day
 	// advances), for how many frames more the surface cache follows them rather than starting over (see
@@ -1110,6 +1112,15 @@ private:
 	float myCloudNoiseIrregularity = 0.0F; // the shape's the weather was made with
 	bool myCloudHistoryValid = false;
 	std::array<float, 16> myCloudSettings{}; // the last frame's (AerialPerspectiveData's clouds, cloudShape, cloudDetail, cloudQuality)
+	// the clouds' shadow's maps, a level each (see ComputeCloudShadow), whether they were made last frame (whole), whether
+	// all of their texels are made this frame, and the light's direction and the eye's place (km) they were last made for
+	std::array<AerialPerspectiveVolume, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT> myCloudShadowImages;
+	std::array<FrameGraph::ImageId, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT> myCloudShadow{};
+	FrameGraph::PassId myCloudShadowPass;
+	bool myCloudShadowWhole = false;
+	bool myCloudShadowAll = false;
+	glm::vec3 myCloudShadowLight{0.0F, 1.0F, 0.0F};
+	glm::vec3 myCloudShadowEye{0.0F};
 	// the sky's view of itself from each split view's eye (gTextures' SHADER_TYPES_SKY_EYE_VIEW_TEXTURE, see
 	// ComputeSkyEyeView): the views' tables stacked along y, each made again when its eye's altitude, the sun or the air
 	// changed, by what each was made for (the altitude, km, -1 never; the sun; the aerosols)

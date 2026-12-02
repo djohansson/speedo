@@ -83,6 +83,8 @@ extern "C"
 // gRWTextures slots 0 to this - 1: the output's images (a window's swapchain images), by PushConstants::outputIndex. a
 // window's swapchain is asked for at most this many (RHIInitializationData::maxSwapchainImageCount)
 #define SHADER_TYPES_OUTPUT_IMAGE_COUNT 8u
+// the levels of the clouds' shadow's map about the eye (see SHADER_TYPES_CLOUD_SHADOW_TEXTURE), each a slot
+#define SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT 4u
 // the gTextures and gRWTextures slots: each list's constants an enum's, each the slot after the one before it, the counter
 // both languages keep, so that no two constants are one slot and the models' textures, from SHADER_TYPES_FIXED_TEXTURE_
 // COUNT, come after them all (as #defines, a slot's number was its writer's to keep apart from the others'). a constant
@@ -310,6 +312,11 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	SHADER_TYPES_CLOUD_WEATHER_TEXTURE,
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_RAYS_TEXTURE, 2u),
+	// the clouds' shadow over the ground (see ComputeCloudShadow, CloudShadowAt): R16F, what the layer lets through of the
+	// air's light (the sun's or the moon's), by where its ray leaves the layer's base, in levels about the eye, the finest
+	// first: each SHADER_TYPES_CLOUD_SHADOW_SIZE texels each way, repeating, the last over SHADER_TYPES_CLOUD_WEATHER_TILE
+	// km, each before it over a SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE-th of the next's
+	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_SHADOW_TEXTURE, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT),
 	// the slots before the models' textures (see the scene's kModelTextureFirstSlot)
 	SHADER_TYPES_FIXED_TEXTURE_COUNT
 };
@@ -386,6 +393,7 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE,
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_RAYS_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT),
 	SHADER_TYPES_FIXED_RW_TEXTURE_COUNT
 };
 
@@ -488,6 +496,13 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #define SHADER_TYPES_CLOUD_DOWNSCALE 4u
 #define SHADER_TYPES_CLOUD_DETAIL_TILE 0.8
 #define SHADER_TYPES_CLOUD_WEATHER_TILE 60.0
+// the clouds' shadow's map (SHADER_TYPES_CLOUD_SHADOW_TEXTURE): a level's texels each way, how many times as far across
+// each level is as the one before (the finest 2.2 km of 2 m texels, the last the weather's tile of 59 m ones), and the
+// texels each way of the blocks a texel of which is made a frame (all of it over _TURN squared frames: the clouds drift
+// a coarse texel in seconds)
+#define SHADER_TYPES_CLOUD_SHADOW_SIZE 1024u
+#define SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE 3.0
+#define SHADER_TYPES_CLOUD_SHADOW_TURN 8u
 
 // order independent transparency: the blended fragments, in a list per pixel (gOitHeads: the first node of each pixel's,
 // row by row, PushConstants::framebufferWidth wide; SHADER_TYPES_OIT_NONE ends a list), of nodes in gOitNodes (taken in
@@ -806,6 +821,9 @@ struct AerialPerspectiveData
 	alignas(16) FLOAT4(cloudShape);
 	alignas(16) FLOAT4(cloudDetail);
 	alignas(16) FLOAT4(cloudQuality);
+	// the clouds' shadow (SHADER_TYPES_CLOUD_SHADOW_TEXTURE): x whether the lights take it (1), y whether the map is whole
+	// (1: a share of it is made this frame; 0: all of it)
+	alignas(16) FLOAT4(cloudShadow);
 };
 
 // the camera's lens (View > Cameras... > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each frame
