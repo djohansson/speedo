@@ -21,6 +21,11 @@ real change and not on a run's noise: a check whose measures move should be look
 messages in a file of its own appended to its log), and a check fails on a client's validation messages, load failures
 or sanitizer reports, as assettest's client runs do: CI's checks of the client itself.
 
+-Jobs <n> runs n clients at once (by default as many as the machine's cores, memory and gpu memory take, as assettest.ps1's:
+Get-ClientJobs in gpu.ps1; one at a time where the clients take ray queries on macOS), a check's two runs side by side
+too, each worker with a user profile dir of its own under <work> (user-1 to user-n, made from <work>/user, which a first
+run alone warms where there is none); one at a time, <work>/user alone. The results print in the checks' order.
+
 -Only <names> runs those checks alone, -Skip <names> every check but those. A Vulkan client
 (SPEEDO_GRAPHICS_API=vulkan) needs a driver: on macOS the mesa port's KosmicKrisp unless VK_DRIVER_FILES is set (lavapipe's, say, beside it: install/arm64-osx-release/share/vulkan/icd.d/lvp_icd.aarch64.json);
 the Metal and D3D12 clients take none. The ray query check needs a driver with ray queries other than KosmicKrisp
@@ -39,6 +44,7 @@ param(
 	[string[]] $Skip,
 	[string] $Size = '640x360',
 	[int] $TimeoutSeconds = 600,
+	[int] $Jobs = 0, # 0: from the machine's resources (see gpu.ps1's Get-ClientJobs)
 	[switch] $Validate
 )
 # the clients don't record Tracy's events (SPEEDO_TRACY=0, see core/profiling.h): a profile build's grew their memory
@@ -345,24 +351,34 @@ function Resolve-Asset([string] $Path)
 	return $Path
 }
 
-# one client run: the scene's variables, its side's, and the pinned ones; returns whether it captured
-function Invoke-Capture($Check, [string] $Side, [hashtable] $Variables, [string] $Directory)
+# one client run (a check's side: the reference's or the capture's): the scene's variables, its side's, and the pinned
+# ones, started in user profile dir user (Start-Capture), and once it ended or ran past its time, its log gathered and
+# whether it captured (Complete-Capture: the run's Ok, what it says in the check's Lines)
+function New-Capture($Entry, [string] $Side, [hashtable] $Variables)
 {
-	$capture = Join-Path $Directory "$Side.bmp"
-	$log = Join-Path $Directory "$Side.log"
-	Remove-Item -LiteralPath $capture -ErrorAction SilentlyContinue
+	[pscustomobject]@{
+		Entry = $Entry; Side = $Side; Variables = $Variables; Process = $null; Start = $null; Done = $false; Ok = $false
+		Capture = (Join-Path $Entry.Directory "$Side.bmp"); Log = (Join-Path $Entry.Directory "$Side.log")
+	}
+}
+
+function Start-Capture($Run, [string] $User)
+{
+	$check = $Run.Entry.Check
+	$log = $Run.Log
+	Remove-Item -LiteralPath $Run.Capture -ErrorAction SilentlyContinue
 	$set = [ordered]@{}
 	foreach ($name in $pinned.Keys) { $set[$name] = $pinned[$name] }
 	# a research check's model in its own conditions: its exposure its conversion.yaml's (set variables come first)
-	if ($Check.Conditions) { $set.Remove('SPEEDO_AUTO_EXPOSURE'); $set.Remove('SPEEDO_EXPOSURE') }
-	if ($Check.Size) { $set.SPEEDO_WINDOW_SIZE = $Check.Size }
-	$set.SPEEDO_AUTOLOAD_MODEL = Resolve-Asset $Check.Model
-	$set.SPEEDO_AUTOLOAD_EXIT = "$($Check.Frames)"
-	$set.SPEEDO_CAPTURE = $capture
-	if ($Check.Environment) { $set.SPEEDO_AUTOLOAD_ENVIRONMENT = Resolve-Asset $Check.Environment }
+	if ($check.Conditions) { $set.Remove('SPEEDO_AUTO_EXPOSURE'); $set.Remove('SPEEDO_EXPOSURE') }
+	if ($check.Size) { $set.SPEEDO_WINDOW_SIZE = $check.Size }
+	$set.SPEEDO_AUTOLOAD_MODEL = Resolve-Asset $check.Model
+	$set.SPEEDO_AUTOLOAD_EXIT = "$($check.Frames)"
+	$set.SPEEDO_CAPTURE = $Run.Capture
+	if ($check.Environment) { $set.SPEEDO_AUTOLOAD_ENVIRONMENT = Resolve-Asset $check.Environment }
 	# the scene's own settings (both runs'), then the side's
-	if ($Check.Variables) { foreach ($name in $Check.Variables.Keys) { $set[$name] = $Check.Variables[$name] } }
-	foreach ($name in $Variables.Keys) { $set[$name] = $Variables[$name] }
+	if ($check.Variables) { foreach ($name in $check.Variables.Keys) { $set[$name] = $check.Variables[$name] } }
+	foreach ($name in $Run.Variables.Keys) { $set[$name] = $Run.Variables[$name] }
 	# -Validate: this client's layer messages in a file of their own, appended to its log after it
 	if ($validating)
 	{
@@ -372,32 +388,46 @@ function Invoke-Capture($Check, [string] $Side, [hashtable] $Variables, [string]
 	foreach ($name in $set.Keys) { [Environment]::SetEnvironmentVariable($name, $set[$name]) }
 	try
 	{
-		$user = Join-Path $Work 'user'
-		$process = Start-Process -FilePath $clientExe -ArgumentList '-u', "`"$user`"" -WorkingDirectory $root -PassThru -NoNewWindow `
+		$Run.Process = Start-Process -FilePath $clientExe -ArgumentList '-u', "`"$User`"" -WorkingDirectory $root -PassThru -NoNewWindow `
 			-RedirectStandardOutput $log -RedirectStandardError "$log.stderr"
 	}
 	finally
 	{
 		foreach ($name in $set.Keys) { [Environment]::SetEnvironmentVariable($name, $null) }
 	}
-	$null = $process.Handle
+	$null = $Run.Process.Handle
+	$Run.Start = Get-Date
+	if (-not $Run.Entry.Start) { $Run.Entry.Start = $Run.Start }
 	# the system kept from idle sleep while the client runs (macOS): asleep, it stops the client, whose crash watch then
 	# reports a hang on waking (as the quick tier's clients did, 2026-11-13, see assettest.ps1's Invoke-ClientRuns)
 	if ($IsMacOS -and (Get-Command caffeinate -ErrorAction SilentlyContinue))
 	{
-		$null = Start-Process -FilePath caffeinate -ArgumentList '-i', '-w', $process.Id
+		$null = Start-Process -FilePath caffeinate -ArgumentList '-i', '-w', $Run.Process.Id
 	}
-	if (-not $process.WaitForExit($TimeoutSeconds * 1000))
+}
+
+# whether a run is still going: not ended and within its time
+function Test-CaptureRunning($Run)
+{
+	-not $Run.Process.HasExited -and ((Get-Date) - $Run.Start).TotalSeconds -le $TimeoutSeconds
+}
+
+function Complete-Capture($Run)
+{
+	$Run.Done = $true
+	$Run.Entry.End = Get-Date
+	$log = $Run.Log
+	$lines = $Run.Entry.Lines
+	if (-not $Run.Process.HasExited)
 	{
-		Write-Host "  $Side timed out after $TimeoutSeconds s (log: $log)"
+		$lines.Add("  $($Run.Side) timed out after $TimeoutSeconds s (log: $log)")
 		# (one that doesn't end when killed: the gpu wedged, and every check after would hang as well)
-		if (-not (Stop-Client $process))
+		if (-not (Stop-Client $Run.Process))
 		{
-			Write-GpuWedged $process $log
-			Write-Host "STOP: the gpu wedged in $($Check.Name): reboot, then run again"
-			exit 3
+			Write-GpuWedged $Run.Process $log
+			$script:wedged = "$($Run.Entry.Check.Name)"
 		}
-		return $false
+		return
 	}
 	# one log: what the client printed to stdout, then to stderr, then the validation layer's messages
 	foreach ($part in "$log.stderr", "$log.validation")
@@ -408,27 +438,91 @@ function Invoke-Capture($Check, [string] $Side, [hashtable] $Variables, [string]
 			Remove-Item -LiteralPath $part -ErrorAction SilentlyContinue
 		}
 	}
-	if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $capture))
+	if ($Run.Process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $Run.Capture))
 	{
-		Write-Host "  $Side failed (exit $($process.ExitCode), log: $log)"
-		return $false
+		$lines.Add("  $($Run.Side) failed (exit $($Run.Process.ExitCode), log: $log)")
+		return
 	}
 	$problems = @(Select-String -LiteralPath $log -Pattern $problemPattern | ForEach-Object Line | Group-Object | Sort-Object Name |
 		Select-Object -First 5 | ForEach-Object { '      {0,5} {1}' -f $_.Count, $_.Name })
 	if ($problems.Count -gt 0)
 	{
-		Write-Host "  $Side failed (log: $log):"
-		$problems | ForEach-Object { Write-Host $_ }
-		return $false
+		$lines.Add("  $($Run.Side) failed (log: $log):")
+		$problems | ForEach-Object { $lines.Add($_) }
+		return
 	}
-	return $true
+	$Run.Ok = $true
 }
 
+# a check whose runs all ended: compared, its result added to its lines (and counted)
+function Complete-Check($Entry)
+{
+	$check = $Entry.Check
+	$directory = $Entry.Directory
+	$lines = $Entry.Lines
+	$Entry.Done = $true
+	$seconds = [int]($Entry.End - $Entry.Start).TotalSeconds
+	if (@($Entry.Runs | Where-Object { -not $_.Ok }).Count -gt 0)
+	{
+		$lines.Add("FAIL $($check.Name) ($seconds s): a client failed")
+		$script:failed++
+		return
+	}
+	# without ray queries the capture traced through the BVHs as the reference did: nothing was compared
+	if ($check.NeedsRayQueries -and -not (Select-String -LiteralPath (Join-Path $directory 'capture.log') -Pattern 'ray query structures' -Quiet))
+	{
+		$lines.Add("SKIP $($check.Name) ($seconds s): the device has no ray queries")
+		$script:ran--
+		return
+	}
+	$arguments = @((Join-Path $directory 'reference.bmp'), (Join-Path $directory 'capture.bmp'), '--diff', (Join-Path $directory 'differences.bmp')) + $check.Thresholds
+	# the image scaled to the capture's size, kept as reference.bmp
+	if ($check.Image)
+	{
+		$image = Resolve-Asset $check.Image
+		if (-not [IO.Path]::IsPathRooted($image)) { $image = Join-Path $root "resources/$image" }
+		$arguments[0] = $image
+		$arguments += @('--fit', (Join-Path $directory 'reference.bmp'))
+	}
+	$output = & $compareExe @arguments
+	$exitCode = $LASTEXITCODE
+	$output | Set-Content -LiteralPath (Join-Path $directory 'compare.txt')
+	$summary = ($output | Where-Object { $_ -match '^mean \|log2\||^mean luminance ratio|^FAIL' }) -join '; '
+	if ($exitCode -eq 0)
+	{
+		$lines.Add("PASS $($check.Name) ($seconds s): $summary")
+	}
+	else
+	{
+		$lines.Add("FAIL $($check.Name) ($seconds s): $summary")
+		$script:failed++
+	}
+}
 $failed = 0
 $ran = 0
+$wedged = $null
 # the gpu's lock (macOS: see gpu.ps1), alone where a check to run takes ray queries (SPEEDO_RAY_QUERY=1, which the ray
 # query check's capture sets, runs on macOS only with it set), held to the end
-Enter-GpuLock 'visualtest' (Test-GpuAlone)
+$alone = Test-GpuAlone
+Enter-GpuLock 'visualtest' $alone
+# how many clients at once: -Jobs, or as many as the machine takes (assettest.ps1's bounds); one where they take ray
+# queries on macOS (which restart the gpu when other gpu work runs beside them, see gpu.ps1)
+if ($Jobs -le 0)
+{
+	$Jobs, $jobsReasons = Get-ClientJobs
+	Write-Host "visualtest: $Jobs clients at once (the least of $jobsReasons; -Jobs <n> to choose)"
+}
+$Jobs = [Math]::Max(1, $Jobs)
+if ($alone -and $Jobs -gt 1)
+{
+	Write-Host "Ray queries on macOS (SPEEDO_RAY_QUERY=1): the clients one at a time (-Jobs $Jobs asked for)"
+	$Jobs = 1
+}
+
+# the checks to run (the others skipped, said at once) and their client runs: a research check's capture alone, the
+# others' reference and capture
+$entries = [System.Collections.Generic.List[object]]::new()
+$queue = [System.Collections.Generic.List[object]]::new()
 foreach ($check in $checks)
 {
 	if ($Only -and $check.Name -notin $Only) { continue }
@@ -459,45 +553,96 @@ foreach ($check in $checks)
 	$ran++
 	$directory = Join-Path $Work $check.Name
 	New-Item -ItemType Directory -Force -Path $directory | Out-Null
-	$start = Get-Date
+	$entry = [pscustomobject]@{
+		Check = $check; Directory = $directory; Runs = @(); Start = $null; End = $null; Done = $false
+		Lines = [System.Collections.Generic.List[string]]::new()
+	}
 	# a research check's reference is its image, the others' a run of their own
-	$captured = ($check.Image -or (Invoke-Capture $check 'reference' $check.Reference $directory)) -and (Invoke-Capture $check 'capture' $check.Capture $directory)
-	$seconds = [int]((Get-Date) - $start).TotalSeconds
-	if (-not $captured)
+	$entry.Runs = @(if (-not $check.Image) { New-Capture $entry 'reference' $check.Reference }) + @(New-Capture $entry 'capture' $check.Capture)
+	$entries.Add($entry)
+	foreach ($run in $entry.Runs) { $queue.Add($run) }
+}
+# the longest first (by their frames), so that the end isn't one long check's alone
+$sorted = @($queue | Sort-Object -Stable -Property @{ Expression = { $_.Entry.Check.Frames }; Descending = $true })
+$queue.Clear()
+foreach ($run in $sorted) { $queue.Add($run) }
+
+# a run that ended: completed, and its check where it was the last of its runs
+function Complete-Run($Run)
+{
+	Complete-Capture $Run
+	if (-not $Run.Entry.Done -and @($Run.Entry.Runs | Where-Object { -not $_.Done }).Count -eq 0)
 	{
-		Write-Host "FAIL $($check.Name) ($seconds s): a client failed"
-		$failed++
-		continue
+		Complete-Check $Run.Entry
 	}
-	# without ray queries the capture traced through the BVHs as the reference did: nothing was compared
-	if ($check.NeedsRayQueries -and -not (Select-String -LiteralPath (Join-Path $directory 'capture.log') -Pattern 'ray query structures' -Quiet))
+}
+
+# each worker's user profile dir: <work>/user alone at one at a time, else <work>/user-<n>, a new one made from
+# <work>/user, so that its caches are warm; where there is none, the shortest run first, alone, warms it (every worker
+# making the pipelines at once, cold, takes longer than one then the rest, as assettest.ps1's warm-up found)
+$shared = Join-Path $Work 'user'
+$users = @{}
+foreach ($worker in 1..$Jobs) { $users[$worker] = if ($Jobs -eq 1) { $shared } else { Join-Path $Work "user-$worker" } }
+$missing = @(1..$Jobs | Where-Object { $Jobs -gt 1 -and -not (Test-Path -LiteralPath $users[$_]) })
+if ($missing.Count -gt 0)
+{
+	if (-not (Test-Path -LiteralPath $shared) -and $queue.Count -gt 0)
 	{
-		Write-Host "SKIP $($check.Name) ($seconds s): the device has no ray queries"
-		$ran--
-		continue
+		$first = $queue[$queue.Count - 1]
+		$queue.RemoveAt($queue.Count - 1)
+		Start-Capture $first $shared
+		while (Test-CaptureRunning $first) { Start-Sleep -Milliseconds 200 }
+		Complete-Run $first
 	}
-	$arguments = @((Join-Path $directory 'reference.bmp'), (Join-Path $directory 'capture.bmp'), '--diff', (Join-Path $directory 'differences.bmp')) + $check.Thresholds
-	# the image scaled to the capture's size, kept as reference.bmp
-	if ($check.Image)
+	if (Test-Path -LiteralPath $shared)
 	{
-		$image = Resolve-Asset $check.Image
-		if (-not [IO.Path]::IsPathRooted($image)) { $image = Join-Path $root "resources/$image" }
-		$arguments[0] = $image
-		$arguments += @('--fit', (Join-Path $directory 'reference.bmp'))
+		foreach ($worker in $missing)
+		{
+			if ($IsMacOS) { & cp -c -R $shared $users[$worker] }
+			else { Copy-Item -LiteralPath $shared -Destination $users[$worker] -Recurse }
+		}
 	}
-	$output = & $compareExe @arguments
-	$exitCode = $LASTEXITCODE
-	$output | Set-Content -LiteralPath (Join-Path $directory 'compare.txt')
-	$summary = ($output | Where-Object { $_ -match '^mean \|log2\||^mean luminance ratio|^FAIL' }) -join '; '
-	if ($exitCode -eq 0)
+}
+
+# the runs, $Jobs at once, each on a free worker; the checks' results printed in their order as they are done
+$running = @{}
+$printed = 0
+while (-not $wedged)
+{
+	foreach ($worker in 1..$Jobs)
 	{
-		Write-Host "PASS $($check.Name) ($seconds s): $summary"
+		$run = $running[$worker]
+		if ($run -and -not (Test-CaptureRunning $run))
+		{
+			Complete-Run $run
+			$running.Remove($worker)
+			$run = $null
+			if ($wedged) { break }
+		}
+		if (-not $run -and $queue.Count -gt 0)
+		{
+			$next = $queue[0]
+			$queue.RemoveAt(0)
+			Start-Capture $next $users[$worker]
+			$running[$worker] = $next
+		}
 	}
-	else
+	while ($printed -lt $entries.Count -and $entries[$printed].Done)
 	{
-		Write-Host "FAIL $($check.Name) ($seconds s): $summary"
-		$failed++
+		$entries[$printed].Lines | ForEach-Object { Write-Host $_ }
+		$printed++
 	}
+	if ($running.Count -eq 0 -and $queue.Count -eq 0) { break }
+	Start-Sleep -Milliseconds 200
+}
+# a client that didn't end when killed: the gpu wedged, and every client after would hang as well. the others running
+# stopped, what ended printed
+if ($wedged)
+{
+	foreach ($run in @($running.Values)) { $null = Stop-Client $run.Process }
+	for (; $printed -lt $entries.Count; $printed++) { $entries[$printed].Lines | ForEach-Object { Write-Host $_ } }
+	Write-Host "STOP: the gpu wedged in ${wedged}: reboot, then run again"
+	exit 3
 }
 Write-Host "visual: $($ran - $failed) pass, $failed fail."
 exit $(if ($failed -gt 0) { 1 } else { 0 })

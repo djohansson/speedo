@@ -31,7 +31,7 @@ Thresholds fail it with exit 1 (2 on an error): `--max`, `--mean`, `--over <leve
 
 ## scripts/visualtest.ps1
 
-`pwsh scripts/visualtest.ps1 -Preset <preset> [-Work <dir>] [-Only <names>] [-Size WxH] [-TimeoutSeconds <n>] [-Validate]`. Each check runs the client once or twice, compares, and keeps captures, logs and `differences.bmp` under `<work>/<check>`; `-Size` is the window size and `-TimeoutSeconds` how long each client run gets. A client crash, timeout, load failure, assert, validation message or sanitizer report fails it too. Thresholds are a few times what was measured when the check was made: a check whose measures move should be looked at, not loosened. `-Validate` turns on the validation layer (Metal's api validation, D3D12's debug layer). A Vulkan client needs a driver; on macOS the mesa port's KosmicKrisp unless `VK_DRIVER_FILES` names another.
+`pwsh scripts/visualtest.ps1 -Preset <preset> [-Work <dir>] [-Only <names>] [-Size WxH] [-TimeoutSeconds <n>] [-Jobs <n>] [-Validate]`. Each check runs the client once or twice, compares, and keeps captures, logs and `differences.bmp` under `<work>/<check>`; `-Size` is the window size and `-TimeoutSeconds` how long each client run gets. The client runs go `-Jobs` at once, by default as many as the machine takes (assettest's bounds, `Get-ClientJobs` in `gpu.ps1`; one at a time where they take ray queries on macOS), each worker with a user profile dir of its own made from `<work>/user`; the results print in the checks' order. A check's measures are its own clients', the same side by side as alone. A client crash, timeout, load failure, assert, validation message or sanitizer report fails it too. Thresholds are a few times what was measured when the check was made: a check whose measures move should be looked at, not loosened. `-Validate` turns on the validation layer (Metal's api validation, D3D12's debug layer). A Vulkan client needs a driver; on macOS the mesa port's KosmicKrisp unless `VK_DRIVER_FILES` names another.
 
 | Check | Compares | Scene |
 |---|---|---|
@@ -69,7 +69,7 @@ The quick tier's client runs can each save their last frame (`scripts/assettest.
 
 ## CI
 
-Each platform's job runs `visualtest.ps1 -Validate` on lavapipe, mesa's cpu Vulkan driver. A Windows job on D3D12 under WARP runs `traced-shadows`, `shadow-atlas`, `emitters` and `ray-queries`. The macOS job also runs the checks on Metal on the runner's gpu, without the ray query check. Details: docs/notes/build.md, "CI".
+Each platform's job runs `visualtest.ps1 -Validate -Jobs 1` on lavapipe, mesa's cpu Vulkan driver (one client at a time: a cpu driver's client takes every core). A Windows job on D3D12 under WARP runs `traced-shadows`, `shadow-atlas`, `emitters` and `ray-queries`. The macOS job also runs the checks on Metal on the runner's gpu, without the ray query check. Details: docs/notes/build.md, "CI".
 
 ## Open steps
 

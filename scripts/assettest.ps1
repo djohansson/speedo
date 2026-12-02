@@ -38,7 +38,7 @@ own (see -GraphicsApi), unless the variable is set.
 
 Client runs go -Jobs at once (by default as many as the machine's cores, memory and gpu memory take, each over what a
 client takes of it, the least of them: 11 on a 32-thread machine with 64 GB and a 16 GB gpu, printed with its bounds;
-see Get-ClientJobs. one with KosmicKrisp's ray queries, which the client asks for only with
+see Get-ClientJobs in gpu.ps1. one with KosmicKrisp's ray queries, which the client asks for only with
 SPEEDO_RAY_QUERY=1 on macOS, and which made the gpu restart and the machine panic when several clients traced at once), each worker with a user profile dir of its own under <work> (user-1 to
 user-N), and a model to the same worker (by a hash of its name), whose caches stay warm, each worker's longest first (by
 what they took last time, <work>/logs/<preset>/durations.tsv); a worker with none of its own left takes the shortest
@@ -91,7 +91,7 @@ param(
 	[string[]] $GraphicsApi,
 	[string] $Preset,
 	[string] $Work,
-	[int] $Jobs = 0, # 0: from the machine's resources (see Get-ClientJobs)
+	[int] $Jobs = 0, # 0: from the machine's resources (see gpu.ps1's Get-ClientJobs)
 	[string] $Captures,
 	[string] $CaptureSize = '480x270',
 	[Parameter(ValueFromRemainingArguments = $true)] [string[]] $Inputs
@@ -135,82 +135,6 @@ if ($Presentation)
 }
 $check = -not $ClientOnly
 
-# how many clients run at once by default: as many as the machine's resources take, each bound the resource over what
-# a client takes of it, the least of them, 1 to 16. measured on the quick tier's clients (validated, headless, both
-# apis, warm; 2026-11-15, 32 logical cores, 64 GB, RTX 4070 Ti SUPER of 16 GB): 4 at once took 120 s, 8 103 s, 12 88 s,
-# no resource saturated (the cpu 30, 39 and 49% on average, each client slower alongside more: the summed clients 465,
-# 711 and 944 s, the shared gpu and its driver's work at a client's start, not looked into further); a client takes
-# about 3.5 GB of memory (7.4 at most, while it compiles the shaders) and about 1 GB of the gpu's (2.1 at most; 13.5 GB
-# in all at 12). a gpu's own memory where it has its own (a discrete gpu's, found on Windows in the display adapters'
-# registry, on Linux in an amd gpu's sysfs or nvidia-smi); a gpu that shares the system's (Apple's, lavapipe's) takes
-# from the memory's bound instead
-function Get-ClientJobs
-{
-	$kCoresPerClient = 2
-	# (a client peaks at about 7 GB, the user saw on Windows, 2026-11-19, not all at once: at 4.0, 11 clients at once on a
-	# 63 GB machine were too many for it; at 5.5, 10)
-	$kMemoryPerClientGB = 5.5
-	$kMemoryReserveGB = 8.0 # the system's and the other processes'
-	# (a client of Sponza alone peaks at 1.8 GB of gpu memory and 0.2 shared; 10 at once of the quick set took 29 GB, twice
-	# a 16 GB gpu's, and crawled, paged, till they timed out, and 5 at once 23.3: the user's measures, 2026-11-19, who
-	# chose 4 at once there. at 1.2, 11 at once)
-	$kGpuMemoryPerClientGB = 3.4
-	$kGpuMemoryReserveGB = 2.0 # the desktop's and the other processes'
-
-	$cores = [Environment]::ProcessorCount
-	$memoryGB = 0.0
-	$gpuMemoryGB = 0.0
-	try
-	{
-		if ($IsWindows)
-		{
-			$memoryGB = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB
-			# each display adapter's memory size (64 bits, where Win32_VideoController's AdapterRAM stops at 4 GB)
-			$class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
-			foreach ($adapter in Get-ChildItem $class -ErrorAction SilentlyContinue)
-			{
-				$size = (Get-ItemProperty $adapter.PSPath -Name 'HardwareInformation.qwMemorySize' -ErrorAction SilentlyContinue).'HardwareInformation.qwMemorySize'
-				if ($size) { $gpuMemoryGB = [Math]::Max($gpuMemoryGB, [double]$size / 1GB) }
-			}
-		}
-		elseif ($IsMacOS)
-		{
-			$memoryGB = [double](& sysctl -n hw.memsize) / 1GB
-		}
-		else
-		{
-			$line = Get-Content /proc/meminfo | Where-Object { $_ -match '^MemTotal:\s+(\d+) kB' } | Select-Object -First 1
-			if ($line -match '(\d+) kB') { $memoryGB = [double]$Matches[1] / 1MB }
-			foreach ($vram in Get-ChildItem /sys/class/drm/card*/device/mem_info_vram_total -ErrorAction SilentlyContinue)
-			{
-				$gpuMemoryGB = [Math]::Max($gpuMemoryGB, [double](Get-Content $vram) / 1GB)
-			}
-			if ($gpuMemoryGB -eq 0 -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue))
-			{
-				$mib = & nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1
-				if ($mib) { $gpuMemoryGB = [double]$mib / 1KB }
-			}
-		}
-	}
-	catch
-	{
-		[Console]::Error.WriteLine("assettest: couldn't read the machine's memory ($($_.Exception.Message)): the cores' bound alone")
-	}
-
-	$byCores = [Math]::Floor($cores / $kCoresPerClient)
-	$bounds = [ordered]@{ "$cores logical cores" = $byCores }
-	if ($memoryGB -gt 0)
-	{
-		$bounds[('{0:F0} GB of memory' -f $memoryGB)] = [Math]::Floor(($memoryGB - $kMemoryReserveGB) / $kMemoryPerClientGB)
-	}
-	if ($gpuMemoryGB -gt 0)
-	{
-		$bounds[('{0:F0} GB of gpu memory' -f $gpuMemoryGB)] = [Math]::Floor(($gpuMemoryGB - $kGpuMemoryReserveGB) / $kGpuMemoryPerClientGB)
-	}
-	$jobs = [int][Math]::Min(16, [Math]::Max(1, ($bounds.Values | Measure-Object -Minimum).Minimum))
-	$reasons = ($bounds.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value)" }) -join ', '
-	return @($jobs, $reasons)
-}
 if ($Jobs -le 0)
 {
 	$Jobs, $jobsReasons = Get-ClientJobs
