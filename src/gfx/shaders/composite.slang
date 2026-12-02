@@ -93,9 +93,11 @@ void ComputeMain(
 		{
 			float3 light;
 			float3 transmittance;
-			AerialPerspectiveAtDepth(
-				aerial, pixelView, pixelViewIndex, xy, gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(xy, 0)).r, light, transmittance);
+			float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(xy, 0)).r;
+			AerialPerspectiveAtDepth(aerial, pixelView, pixelViewIndex, xy, depth, light, transmittance);
 			color.rgb = color.rgb * transmittance + light;
+			// and the clouds in front of it, where it stands in or past their layer (see CloudsOverSurface)
+			color.rgb = CloudsOverSurface(aerial, pixelView, xy, depth, color.rgb);
 		}
 		else if (aerialOn && aerial.fog.x > 0.0 && gPushConstants.environmentBackdrop != 0u)
 		{
@@ -106,6 +108,10 @@ void ComputeMain(
 			FogToSkyFromEye(aerial, pixelView, pixelViewIndex, local, ViewRay(pixelView, local * 2.0 - 1.0), light, transmittance);
 			color.rgb = color.rgb * transmittance + light;
 		}
+		// and the clouds over the backdrop (see ComputeCloudsResolve), after its fog: they have the air and the fog in front of
+		// them already (see CloudMarch)
+		if (color.a == 0.0 && inView && gPushConstants.environmentBackdrop != 0u && !data && !voxelWorld)
+			color.rgb = CloudsOver(aerial, pixelView, xy, color.rgb);
 
 		// how much of the pixel the blended layers cover, temporal upscaling's reactive mask (see UpscaleReactiveMask): they
 		// draw no motion of their own, so their history would follow what is behind them; so does a transmissive surface,

@@ -301,6 +301,15 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// TEXTURE): each pixel's distance from the eye and its normal (EmitterPackNormal), -1 where nothing opaque is drawn, by
 	// which a refraction's hit takes the light the main pass gave the point (see TracedScreenSeen)
 	SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE,
+	// the clouds' (see clouds.slang): their weather over the ground (RGBA16F: the cover's regions in r, the clouds' type in
+	// g, their heaps in b, made when the clouds are first on and when their irregularity changes), their image at the
+	// frame's size (RGBA16F: the light the clouds and the air in front of them add, and what they let through of what is
+	// behind), the frame's and the last's by AerialPerspectiveData::historySlot, and the frame's rays through them, at a
+	// SHADER_TYPES_CLOUD_DOWNSCALE-th of its size each way (the same, and in the second R32F their mean distance, km, 0
+	// where they hold none)
+	SHADER_TYPES_CLOUD_WEATHER_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_RAYS_TEXTURE, 2u),
 	// the slots before the models' textures (see the scene's kModelTextureFirstSlot)
 	SHADER_TYPES_FIXED_TEXTURE_COUNT
 };
@@ -374,6 +383,9 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_GLASS_HISTORY_RW_TEXTURE,
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_SIDES_HISTORY_RW_TEXTURE, 2u),
 	SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE,
+	SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_RAYS_RW_TEXTURE, 2u),
 	SHADER_TYPES_FIXED_RW_TEXTURE_COUNT
 };
 
@@ -461,6 +473,21 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #define SHADER_TYPES_UI_BLUR_GROUP_SIZE 64u
 // the gSamplers slot of a linear sampler that clamps to the edge (for screen space lookups)
 #define SHADER_TYPES_CLAMP_SAMPLER 3u
+// and of the default one, linear, repeating and anisotropic (what a texture without a sampler of its own takes), for
+// what tiles (the clouds' noises)
+#define SHADER_TYPES_DEFAULT_SAMPLER 2u
+// the clouds (docs/volumetrics-plan.md, step 7; see clouds.slang, AerialPerspectiveData::clouds): their shape's noise, a
+// tile of _SHAPE_SIZE texels each way (3d: simplex-Worley and Worley at three frequencies), their detail's (_DETAIL_SIZE,
+// Worley at three frequencies), and their weather over the ground (_WEATHER_SIZE, 2d), made by a kernel; their rays a frame, one
+// per _DOWNSCALE by _DOWNSCALE pixels, through one of them turned every frame, which their image at the frame's size takes
+// (the pixel whose turn it is) and keeps over frames; and the tiles' sizes (km): the detail's, the weather's (the shape's
+// is a setting: AerialPerspectiveData::cloudDetail's y)
+#define SHADER_TYPES_CLOUD_SHAPE_SIZE 128u
+#define SHADER_TYPES_CLOUD_DETAIL_SIZE 64u
+#define SHADER_TYPES_CLOUD_WEATHER_SIZE 1024u
+#define SHADER_TYPES_CLOUD_DOWNSCALE 4u
+#define SHADER_TYPES_CLOUD_DETAIL_TILE 0.8
+#define SHADER_TYPES_CLOUD_WEATHER_TILE 60.0
 
 // order independent transparency: the blended fragments, in a list per pixel (gOitHeads: the first node of each pixel's,
 // row by row, PushConstants::framebufferWidth wide; SHADER_TYPES_OIT_NONE ends a list), of nodes in gOitNodes (taken in
@@ -764,6 +791,21 @@ struct AerialPerspectiveData
 	// they lie on (the scene's, ModelDesc::floor: their scale height is above it)
 	alignas(16) FLOAT4(fogBanks);
 	alignas(16) FLOAT4(fogBankPlace);
+	// the clouds (docs/volumetrics-plan.md, step 7; see clouds.slang): x how much of the sky they cover (0 for none), y the
+	// altitude of their base (km over the planet's surface), z their layer's thickness (km), w their extinction within a
+	// cloud (per km); cloudPlace: xyz where the wind has taken them (km, the world's), w whether the last frame's image
+	// is valid (1; it has the clouds' history); and their shape (see clouds.slang's CloudShape): cloudShape x how far their
+	// formations are separate heaps rather than masses (0 to 1), y the heaps' size (km between them), z their height (km),
+	// w their outlines' irregularity (0 to 1); cloudDetail x how deep the billows cut a heap (the share of its height), y
+	// the billows' size (km: the shape's tile), z how much the finer noise erodes their edges (0 to 1), w their edges'
+	// softness (the density under which they fade); and how finely they are marched (cloudQuality, see gfx::environment::
+	// CloudQuality): x a step's length as a share of the distance from the eye, y the shortest (km), z the steps a ray takes
+	// at most, w how many are lit together
+	alignas(16) FLOAT4(clouds);
+	alignas(16) FLOAT4(cloudPlace);
+	alignas(16) FLOAT4(cloudShape);
+	alignas(16) FLOAT4(cloudDetail);
+	alignas(16) FLOAT4(cloudQuality);
 };
 
 // the camera's lens (View > Cameras... > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each frame

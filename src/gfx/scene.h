@@ -301,6 +301,28 @@ public:
 		std::atomic<float> fogBankSize = environment::kFogBankDefaultSize;
 		std::atomic<float> fogBankWind = environment::kFogBankDefaultWind;
 		std::atomic<float> fogBankWindDirection = environment::kFogBankDefaultWindDirection;
+		// the clouds, a layer of the air between two altitudes, lit by the physical sky's sun (see
+		// environment::kCloudDefault*; View > Environment > Environment... > Clouds, SPEEDO_CLOUDS=1 and SPEEDO_CLOUD_*), off by
+		// default: how much of the sky they cover, their base's altitude and thickness (km), their visibility within a cloud
+		// (m), the wind aloft (m/s, and the direction it blows toward, degrees), and their shape (Cloud Shape,
+		// SPEEDO_CLOUD_FORMATION and the rest: see environment::kCloudDefaultFormation)
+		std::atomic<bool> clouds = false;
+		std::atomic<float> cloudCoverage = environment::kCloudDefaultCoverage;
+		std::atomic<float> cloudBase = environment::kCloudDefaultBase;
+		std::atomic<float> cloudThickness = environment::kCloudDefaultThickness;
+		std::atomic<float> cloudVisibility = environment::kCloudDefaultVisibility;
+		std::atomic<float> cloudWind = environment::kCloudDefaultWind;
+		std::atomic<float> cloudWindDirection = environment::kCloudDefaultWindDirection;
+		std::atomic<float> cloudFormation = environment::kCloudDefaultFormation;
+		std::atomic<float> cloudHeapSize = environment::kCloudDefaultHeapSize;
+		std::atomic<float> cloudHeapHeight = environment::kCloudDefaultHeapHeight;
+		std::atomic<float> cloudIrregularity = environment::kCloudDefaultIrregularity;
+		std::atomic<float> cloudBillows = environment::kCloudDefaultBillows;
+		std::atomic<float> cloudBillowSize = environment::kCloudDefaultBillowSize;
+		std::atomic<float> cloudDetail = environment::kCloudDefaultDetail;
+		std::atomic<float> cloudSoftness = environment::kCloudDefaultSoftness;
+		// and how finely they are marched: an index of environment::kCloudQualities
+		std::atomic<uint8_t> cloudQuality = environment::kCloudDefaultQuality;
 	};
 
 	// which of the installed model's animations plays (see Model::Animate), and its clock. the ui thread reads and

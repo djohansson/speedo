@@ -173,6 +173,19 @@ struct FrameInputs
 	float fogBankCoverage = environment::kFogBankDefaultCoverage;
 	float fogBankSize = environment::kFogBankDefaultSize;
 	glm::vec3 fogBankDrift{0.0F};
+	// the clouds (AerialPerspectiveData::clouds): how much of the sky they cover (0 for none), their base's altitude and
+	// their layer's thickness (km), their visibility within a cloud (m), where the wind has taken them (km, the world's),
+	// and their shape (AerialPerspectiveData::cloudShape and cloudDetail, in their order)
+	float cloudCoverage = 0.0F;
+	float cloudBase = environment::kCloudDefaultBase;
+	float cloudThickness = environment::kCloudDefaultThickness;
+	float cloudVisibility = environment::kCloudDefaultVisibility;
+	glm::vec3 cloudDrift{0.0F};
+	glm::vec4 cloudShape{
+		environment::kCloudDefaultFormation, environment::kCloudDefaultHeapSize, environment::kCloudDefaultHeapHeight, environment::kCloudDefaultIrregularity};
+	glm::vec4 cloudDetail{
+		environment::kCloudDefaultBillows, environment::kCloudDefaultBillowSize, environment::kCloudDefaultDetail, environment::kCloudDefaultSoftness};
+	uint8_t cloudQuality = environment::kCloudDefaultQuality; // of environment::kCloudQualities
 	// whether the sky is the environment (its views from the eyes are made then, see ComputeSkyEyeView), and the aerosols
 	// its tables were made for (see environment::SkyAerosols: a change makes the views again)
 	bool sky = false;
@@ -1079,6 +1092,24 @@ private:
 	FrameGraph::PassId myFogIntegratePass;
 	bool myFogHistoryValid = false;
 	std::array<float, 4> myFogReaches{};
+	// the clouds' noises (gCloudNoise: their shape's and their detail's) and their weather, made when the clouds are
+	// first on and when the heaps' irregularity, which the weather is made with, changes (see ComputeCloudNoise), the
+	// frame's rays through them (see ComputeClouds), and their image, the frame's and the last's (see
+	// ComputeCloudsResolve), whose history is valid where the passes ran last frame, the graph kept it and the clouds'
+	// settings are as they were
+	std::array<AerialPerspectiveVolume, 2> myCloudNoiseImages;
+	AerialPerspectiveVolume myCloudWeatherImage;
+	std::array<FrameGraph::ImageId, 2> myCloudNoise{};
+	FrameGraph::ImageId myCloudWeather{};
+	std::array<FrameGraph::ImageId, 2> myCloudRays{};
+	std::array<FrameGraph::ImageId, 2> myClouds{};
+	FrameGraph::PassId myCloudNoisePass;
+	FrameGraph::PassId myCloudsPass;
+	FrameGraph::PassId myCloudsResolvePass;
+	bool myCloudNoiseMade = false;
+	float myCloudNoiseIrregularity = 0.0F; // the shape's the weather was made with
+	bool myCloudHistoryValid = false;
+	std::array<float, 16> myCloudSettings{}; // the last frame's (AerialPerspectiveData's clouds, cloudShape, cloudDetail, cloudQuality)
 	// the sky's view of itself from each split view's eye (gTextures' SHADER_TYPES_SKY_EYE_VIEW_TEXTURE, see
 	// ComputeSkyEyeView): the views' tables stacked along y, each made again when its eye's altitude, the sun or the air
 	// changed, by what each was made for (the altitude, km, -1 never; the sun; the aerosols)

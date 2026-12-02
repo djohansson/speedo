@@ -223,6 +223,24 @@ constexpr float kMinFogBankVisibility = 0.01F;
 constexpr float kMinFogBankSize = 1.0F;
 constexpr float kMaxFogBankSize = 5000.0F;
 constexpr float kMaxFogBankWind = 30.0F;
+// the clouds' (see Scene::Settings::clouds): their base's altitude and thickness (km), their visibility within a cloud (m)
+// and the wind aloft (m/s, a jet stream's at most)
+constexpr float kMinCloudBase = 0.1F;
+constexpr float kMaxCloudBase = 12.0F;
+constexpr float kMinCloudThickness = 0.1F;
+constexpr float kMaxCloudThickness = 10.0F;
+constexpr float kMinCloudVisibility = 5.0F;
+constexpr float kMaxCloudVisibility = 5000.0F;
+constexpr float kMaxCloudWind = 60.0F;
+// and their shape's (see gfx::environment::kCloudDefaultFormation): the heaps' size and height, and the billows' size (km)
+constexpr float kMinCloudHeapSize = 0.3F;
+constexpr float kMaxCloudHeapSize = 10.0F;
+constexpr float kMinCloudHeapHeight = 0.2F;
+constexpr float kMaxCloudHeapHeight = 10.0F;
+constexpr float kMinCloudBillowSize = 0.3F;
+constexpr float kMaxCloudBillowSize = 6.0F;
+constexpr float kMinCloudSoftness = 0.01F;
+constexpr float kMaxCloudSoftness = 0.5F;
 // what lights the scene where the physical sky is switched off and it replaced nothing this session (see the Environment
 // window's Physical Sky): a uniform gray, as gfx::environment::ParseUniform reads it
 constexpr std::string_view kEnvironmentWithoutSky = "uniform:0.3,0.3,0.3";
@@ -602,6 +620,38 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.fogBankSize, kDefaults.fogBankSize, "SPEEDO_FOG_BANK_SIZE", number(kMinFogBankSize, kMaxFogBankSize));
 	apply(settings.fogBankWind, kDefaults.fogBankWind, "SPEEDO_FOG_BANK_WIND", number(0.0F, kMaxFogBankWind));
 	apply(settings.fogBankWindDirection, kDefaults.fogBankWindDirection, "SPEEDO_FOG_BANK_WIND_DIRECTION", number(-360.0F, 360.0F));
+	// the clouds (SPEEDO_CLOUDS=1 on), how much of the sky they cover (0 to 1), their base and thickness (km), their
+	// visibility within a cloud (m), and the wind aloft (m/s and degrees)
+	apply(settings.clouds, kDefaults.clouds, "SPEEDO_CLOUDS", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
+	apply(settings.cloudCoverage, kDefaults.cloudCoverage, "SPEEDO_CLOUD_COVERAGE", number(0.0F, 1.0F));
+	apply(settings.cloudBase, kDefaults.cloudBase, "SPEEDO_CLOUD_BASE", number(kMinCloudBase, kMaxCloudBase));
+	apply(settings.cloudThickness, kDefaults.cloudThickness, "SPEEDO_CLOUD_THICKNESS", number(kMinCloudThickness, kMaxCloudThickness));
+	apply(settings.cloudVisibility, kDefaults.cloudVisibility, "SPEEDO_CLOUD_VISIBILITY", number(kMinCloudVisibility, kMaxCloudVisibility));
+	apply(settings.cloudWind, kDefaults.cloudWind, "SPEEDO_CLOUD_WIND", number(0.0F, kMaxCloudWind));
+	apply(settings.cloudWindDirection, kDefaults.cloudWindDirection, "SPEEDO_CLOUD_WIND_DIRECTION", number(-360.0F, 360.0F));
+	// and their shape: masses to heaps (0 to 1), the heaps' size and height (km) and irregularity (0 to 1), how deep the
+	// billows cut them (0 to 1), the billows' size (km), the detail's erosion (0 to 1) and the edges' softness
+	apply(settings.cloudFormation, kDefaults.cloudFormation, "SPEEDO_CLOUD_FORMATION", number(0.0F, 1.0F));
+	apply(settings.cloudHeapSize, kDefaults.cloudHeapSize, "SPEEDO_CLOUD_HEAP_SIZE", number(kMinCloudHeapSize, kMaxCloudHeapSize));
+	apply(settings.cloudHeapHeight, kDefaults.cloudHeapHeight, "SPEEDO_CLOUD_HEAP_HEIGHT", number(kMinCloudHeapHeight, kMaxCloudHeapHeight));
+	apply(settings.cloudIrregularity, kDefaults.cloudIrregularity, "SPEEDO_CLOUD_IRREGULARITY", number(0.0F, 1.0F));
+	apply(settings.cloudBillows, kDefaults.cloudBillows, "SPEEDO_CLOUD_BILLOWS", number(0.0F, 1.0F));
+	apply(settings.cloudBillowSize, kDefaults.cloudBillowSize, "SPEEDO_CLOUD_BILLOW_SIZE", number(kMinCloudBillowSize, kMaxCloudBillowSize));
+	apply(settings.cloudDetail, kDefaults.cloudDetail, "SPEEDO_CLOUD_DETAIL", number(0.0F, 1.0F));
+	apply(settings.cloudSoftness, kDefaults.cloudSoftness, "SPEEDO_CLOUD_SOFTNESS", number(kMinCloudSoftness, kMaxCloudSoftness));
+	// and how finely they are marched (SPEEDO_CLOUD_QUALITY=low|medium|high|ultra, see gfx::environment::kCloudQualities)
+	apply(
+		settings.cloudQuality,
+		kDefaults.cloudQuality,
+		"SPEEDO_CLOUD_QUALITY",
+		[](const char* value) -> std::optional<uint8_t>
+		{
+			for (size_t qualityIt = 0; qualityIt < gfx::environment::kCloudQualities.size(); qualityIt++)
+				if (gfx::environment::kCloudQualities[qualityIt].name == value)
+					return static_cast<uint8_t>(qualityIt);
+			std::println(stderr, "SPEEDO_CLOUD_QUALITY={} not understood (low, medium, high or ultra)", value);
+			return std::nullopt;
+		});
 }
 
 // a shutter's seconds as a camera shows them: a fraction under a second
@@ -1149,6 +1199,33 @@ void WindowedApplication::InternalCopyScene()
 			append("SPEEDO_FOG_BANK_WIND", settings.fogBankWind.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultWind);
 			append("SPEEDO_FOG_BANK_WIND_DIRECTION", settings.fogBankWindDirection.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultWindDirection);
 		}
+	}
+	// the clouds, where they are on
+	if (settings.clouds.load(std::memory_order_relaxed))
+	{
+		text += " SPEEDO_CLOUDS=1";
+		auto append = [&text](const char* name, float value, float defaultValue)
+		{
+			if (value != defaultValue)
+				text += std::format(" {}={:.4g}", name, static_cast<double>(value));
+		};
+		append("SPEEDO_CLOUD_COVERAGE", settings.cloudCoverage.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultCoverage);
+		append("SPEEDO_CLOUD_BASE", settings.cloudBase.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultBase);
+		append("SPEEDO_CLOUD_THICKNESS", settings.cloudThickness.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultThickness);
+		append("SPEEDO_CLOUD_VISIBILITY", settings.cloudVisibility.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultVisibility);
+		append("SPEEDO_CLOUD_WIND", settings.cloudWind.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultWind);
+		append("SPEEDO_CLOUD_WIND_DIRECTION", settings.cloudWindDirection.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultWindDirection);
+		append("SPEEDO_CLOUD_FORMATION", settings.cloudFormation.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultFormation);
+		append("SPEEDO_CLOUD_HEAP_SIZE", settings.cloudHeapSize.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultHeapSize);
+		append("SPEEDO_CLOUD_HEAP_HEIGHT", settings.cloudHeapHeight.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultHeapHeight);
+		append("SPEEDO_CLOUD_IRREGULARITY", settings.cloudIrregularity.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultIrregularity);
+		append("SPEEDO_CLOUD_BILLOWS", settings.cloudBillows.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultBillows);
+		append("SPEEDO_CLOUD_BILLOW_SIZE", settings.cloudBillowSize.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultBillowSize);
+		append("SPEEDO_CLOUD_DETAIL", settings.cloudDetail.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultDetail);
+		append("SPEEDO_CLOUD_SOFTNESS", settings.cloudSoftness.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultSoftness);
+		if (auto quality = settings.cloudQuality.load(std::memory_order_relaxed);
+			quality != gfx::environment::kCloudDefaultQuality && quality < gfx::environment::kCloudQualities.size())
+			text += std::format(" SPEEDO_CLOUD_QUALITY={}", gfx::environment::kCloudQualities[quality].name);
 	}
 	// the scene's unit (View > Units): by name where it is one of the units', else the custom meters per unit
 	if (float metersPerUnit = settings.metersPerUnit.load(std::memory_order_relaxed); metersPerUnit != 1.0F)
@@ -2223,7 +2300,7 @@ void WindowedApplication::PrepareDraw()
 			auto& settings = App().GetScene().GetSettings();
 			bool sky = App().GetScene().IsSkyInstalled();
 			// its sections fold (the user's ask, 2026-12-02: all of them open, the window was taller than a small screen): the
-			// light's and the sun's open at first. what goes with the physical sky is grayed without it
+			// light's, the sun's and the clouds' open at first. what goes with the physical sky is grayed without it
 			auto dragBank = [](const char* label, std::atomic<float>& setting, float speed, float least, float most, const char* format, ImGuiSliderFlags flags, const char* tooltip)
 			{
 				float value = setting.load(std::memory_order_relaxed);
@@ -2253,9 +2330,9 @@ void WindowedApplication::PrepareDraw()
 							{ windowedapplication::LoadSceneEnvironment(path, progress); });
 				}
 				SetItemTooltip(
-					"Lights the scene with a physical sky and sun: the time of day and the place put the sun, and the air's haze "
-					"and the fog are drawn. Off, the panorama it replaced lights the scene, or a plain gray: the sun's and the "
-					"air's settings wait for it.");
+					"Lights the scene with a physical sky and sun: the time of day and the place put the sun, and the air's haze, "
+					"the fog and the clouds are drawn. Off, the panorama it replaced lights the scene, or a plain gray: the sun's, "
+					"the air's and the clouds' settings wait for it.");
 				if (!sky)
 					TextDisabled("%s", current.empty() ? "None" : current.c_str());
 				if (SmallButton("Open Panorama..."))
@@ -2436,6 +2513,164 @@ void WindowedApplication::PrepareDraw()
 					ImGuiSliderFlags_None,
 					"Which way the banks drift: degrees from the scene's +x toward its +z. Drag, or double-click to type.");
 				EndDisabled();
+				EndDisabled();
+			}
+			// the clouds (Scene::Settings::clouds; docs/volumetrics-plan.md, step 7), with the physical sky
+			bool clouds = settings.clouds.load(std::memory_order_relaxed);
+			if (CollapsingHeader("Clouds##Section", ImGuiTreeNodeFlags_DefaultOpen))
+			{
+				BeginDisabled(!skyLighting);
+				if (SmallCheckbox("Clouds", &clouds))
+					settings.clouds.store(clouds, std::memory_order_relaxed);
+				SetItemTooltip("A layer of clouds over the scene, lit by the sun and the sky, drifting with the wind aloft. With the physical sky.");
+				BeginDisabled(!clouds);
+				// how finely they are marched (Scene::Settings::cloudQuality)
+				{
+					static constexpr std::array<const char*, 4> kNames{"Low", "Medium", "High", "Ultra"};
+					int quality = std::clamp(static_cast<int>(settings.cloudQuality.load(std::memory_order_relaxed)), 0, static_cast<int>(kNames.size()) - 1);
+					if (Combo("Cloud Quality", &quality, kNames.data(), static_cast<int>(kNames.size())))
+						settings.cloudQuality.store(static_cast<uint8_t>(quality), std::memory_order_relaxed);
+					SetItemTooltip(
+						"How finely the clouds are marched: higher shows the fine detail farther away and in finer shapes (small "
+						"billows), with less grain, and costs more (the Clouds pass's time).");
+				}
+				dragBank(
+					"Cloud Coverage",
+					settings.cloudCoverage,
+					0.005F,
+					0.0F,
+					1.0F,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How much of the sky the clouds cover: 0 clear, 1 overcast. Drag, or double-click to type.");
+				dragBank(
+					"Cloud Base",
+					settings.cloudBase,
+					0.02F,
+					ui::kMinCloudBase,
+					ui::kMaxCloudBase,
+					"%.3g km",
+					ImGuiSliderFlags_Logarithmic,
+					"How high the clouds' base is over the ground. Drag, or double-click to type.");
+				dragBank(
+					"Cloud Thickness",
+					settings.cloudThickness,
+					0.02F,
+					ui::kMinCloudThickness,
+					ui::kMaxCloudThickness,
+					"%.3g km",
+					ImGuiSliderFlags_Logarithmic,
+					"How deep the clouds' layer is: the tallest heaps reach its top. Drag, or double-click to type.");
+				dragBank(
+					"Cloud Visibility",
+					settings.cloudVisibility,
+					1.0F,
+					ui::kMinCloudVisibility,
+					ui::kMaxCloudVisibility,
+					"%.3g m",
+					ImGuiSliderFlags_Logarithmic,
+					"How far one sees within a cloud: less for denser, darker clouds. Drag, or double-click to type.");
+				dragBank(
+					"Cloud Wind",
+					settings.cloudWind,
+					0.1F,
+					0.0F,
+					ui::kMaxCloudWind,
+					"%.3g m/s",
+					ImGuiSliderFlags_None,
+					"How fast the clouds drift. Drag, or double-click to type.");
+				dragBank(
+					"Cloud Wind Direction",
+					settings.cloudWindDirection,
+					1.0F,
+					-360.0F,
+					360.0F,
+					"%.0f deg",
+					ImGuiSliderFlags_None,
+					"Which way the clouds drift: degrees from the scene's +x toward its +z. Drag, or double-click to type.");
+				EndDisabled();
+				EndDisabled();
+			}
+			// their shape (Scene::Settings::cloudFormation and the rest)
+			if (CollapsingHeader("Cloud Shape"))
+			{
+				BeginDisabled(!clouds || !skyLighting);
+				dragBank(
+					"Formation",
+					settings.cloudFormation,
+					0.005F,
+					0.0F,
+					1.0F,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"From masses kilometers across (0) to separate cumulus heaps (1): toward 1 the masses wear away where no heap stands "
+					"and gather on those that do. Drag, or double-click to type.");
+				dragBank(
+					"Heap Size",
+					settings.cloudHeapSize,
+					0.01F,
+					ui::kMinCloudHeapSize,
+					ui::kMaxCloudHeapSize,
+					"%.3g km",
+					ImGuiSliderFlags_Logarithmic,
+					"How far apart the heaps stand, and so how large they are across. Drag, or double-click to type.");
+				dragBank(
+					"Heap Height",
+					settings.cloudHeapHeight,
+					0.01F,
+					ui::kMinCloudHeapHeight,
+					ui::kMaxCloudHeapHeight,
+					"%.3g km",
+					ImGuiSliderFlags_Logarithmic,
+					"How tall a full heap rises over its base, within the layer's thickness: low for flat fair weather cumulus, high for "
+					"towers. Drag, or double-click to type.");
+				dragBank(
+					"Irregularity",
+					settings.cloudIrregularity,
+					0.005F,
+					0.0F,
+					1.0F,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How irregular the heaps' outlines are: 0 round, 1 lumpy and run together with their neighbours. Drag, or double-click to type.");
+				dragBank(
+					"Billows",
+					settings.cloudBillows,
+					0.005F,
+					0.0F,
+					1.0F,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How deep the billows cut into a heap: 0 a smooth dome, 1 broken into separate puffs. Drag, or double-click to type.");
+				dragBank(
+					"Billow Size",
+					settings.cloudBillowSize,
+					0.01F,
+					ui::kMinCloudBillowSize,
+					ui::kMaxCloudBillowSize,
+					"%.3g km",
+					ImGuiSliderFlags_Logarithmic,
+					"How large the billows are: the size at which their pattern repeats, the largest about a third of it. Drag, or "
+					"double-click to type.");
+				dragBank(
+					"Detail",
+					settings.cloudDetail,
+					0.005F,
+					0.0F,
+					1.0F,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How much the fine noise erodes the clouds' surfaces: wisps under them, small billows over them. Drag, or double-click "
+					"to type.");
+				dragBank(
+					"Edge Softness",
+					settings.cloudSoftness,
+					0.002F,
+					ui::kMinCloudSoftness,
+					ui::kMaxCloudSoftness,
+					"%.3f",
+					ImGuiSliderFlags_Logarithmic,
+					"How gradually a cloud's edge fades in: low for crisp edges, high for hazy ones. Drag, or double-click to type.");
 				EndDisabled();
 			}
 			PopItemWidth();
@@ -4166,7 +4401,7 @@ void WindowedApplication::PrepareDraw()
 				// there too): the window and the browser of panoramas
 				if (MenuItem("Environment...", nullptr, gShowEnvironment))
 					gShowEnvironment = !gShowEnvironment;
-				SetItemTooltip("Its settings: the physical sky or a panorama, its light, the sun's time and place, the air's haze and the fog.");
+				SetItemTooltip("Its settings: the physical sky or a panorama, its light, the sun's time and place, the air's haze, the fog and the clouds.");
 				if (MenuItem("Open Panorama...", SHORTCUT_LABEL("E"), gShowBrowser && gBrowserPurpose == BrowserPurpose::kEnvironment))
 					openPanorama();
 				SetItemTooltip("Lights the scene with a panorama (an .hdr file) instead, from the file browser.");

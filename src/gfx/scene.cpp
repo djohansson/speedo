@@ -178,14 +178,15 @@ static std::vector<DescriptorPoolSize> DescriptorPoolSizes()
 		{.type = rhi::DescriptorType::kSampler, .count = kGlobalResourceBaseCount * SHADER_TYPES_GLOBAL_SAMPLER_COUNT},
 		{.type = rhi::DescriptorType::kCombinedImageSampler, .count = kGlobalResourceBaseCount * SHADER_TYPES_GLOBAL_SAMPLER_COUNT},
 		{.type = rhi::DescriptorType::kSampledImage,
-		 // gTextures, gMainStencil, gGiVolumes, gVisibility, gAerialPerspective, gAerialPerspectiveHistory, gFogVolume and
-		 // gFogScattering
-		 .count = kGlobalResourceBaseCount * (SHADER_TYPES_GLOBAL_TEXTURE_COUNT + 1 + SHADER_TYPES_GI_VOLUME_COUNT + 1 + 2 + 2 + 1 + 2)},
+		 // gTextures, gMainStencil, gGiVolumes, gVisibility, gAerialPerspective, gAerialPerspectiveHistory, gFogVolume,
+		 // gFogScattering and gCloudNoise
+		 .count = kGlobalResourceBaseCount * (SHADER_TYPES_GLOBAL_TEXTURE_COUNT + 1 + SHADER_TYPES_GI_VOLUME_COUNT + 1 + 2 + 2 + 1 + 2 + 2)},
 		{.type = rhi::DescriptorType::kStorageImage,
 		 // gRWTextures, gDepthPyramid, gShadowDepthPyramid, gGiVolumeImages, gMainColor, gShadowTransmittanceImage,
-		 // gAerialPerspectiveImages, gAerialPerspectiveHistoryImages, gFogVolumeImage and gFogScatteringImages
+		 // gAerialPerspectiveImages, gAerialPerspectiveHistoryImages, gFogVolumeImage, gFogScatteringImages and
+		 // gCloudNoiseImages
 		 .count = kGlobalResourceBaseCount * (SHADER_TYPES_GLOBAL_RW_TEXTURE_COUNT + SHADER_TYPES_DEPTH_PYRAMID_LEVEL_COUNT +
-											  SHADER_TYPES_SHADOW_DEPTH_PYRAMID_LEVEL_COUNT + SHADER_TYPES_GI_VOLUME_COUNT + 2 + 2 + 2 + 1 + 2)},
+											  SHADER_TYPES_SHADOW_DEPTH_PYRAMID_LEVEL_COUNT + SHADER_TYPES_GI_VOLUME_COUNT + 2 + 2 + 2 + 1 + 2 + 2)},
 		{.type = rhi::DescriptorType::kUniformTexelBuffer, .count = kBufferBaseCount},
 		{.type = rhi::DescriptorType::kStorageTexelBuffer, .count = kBufferBaseCount},
 		{.type = rhi::DescriptorType::kUniformBuffer, .count = kBufferBaseCount},
@@ -210,7 +211,7 @@ static constexpr uint32_t kModelTextureFirstSlot = SHADER_TYPES_FIXED_TEXTURE_CO
 
 static constexpr uint32_t kModelTextureMaxCount = SHADER_TYPES_GLOBAL_TEXTURE_COUNT - kModelTextureFirstSlot;
 
-static constexpr uint32_t kDefaultSamplerId = 2;
+static constexpr uint32_t kDefaultSamplerId = SHADER_TYPES_DEFAULT_SAMPLER;
 
 // the sampler slots a model's samplers go in: all but the default's and the clamping one's
 // (SHADER_TYPES_CLAMP_SAMPLER)
@@ -478,6 +479,9 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeFogScattering", SLANG_STAGE_COMPUTE}, // see the Fog Cull, Fog Scattering and Fog Integrate passes
 			{"ComputeFogIntegrate", SLANG_STAGE_COMPUTE},
 			{"ComputeFogCull", SLANG_STAGE_COMPUTE},
+			{"ComputeCloudNoise", SLANG_STAGE_COMPUTE}, // see the Cloud Noise, Clouds and Clouds Resolve passes
+			{"ComputeClouds", SLANG_STAGE_COMPUTE},
+			{"ComputeCloudsResolve", SLANG_STAGE_COMPUTE},
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,
@@ -789,8 +793,9 @@ struct Scene::Impl
 	// the motion blur's shutter is a share of, and the frames the lens has appeared for (the grain's seed). the draw thread's
 	double myFrameSeconds = 1.0 / 60.0;
 	uint32_t myLensFrame = 0;
-	// where the wind has taken the fog's banks (meters, the world's: see UpdateSky). the draw thread's
+	// where the wind has taken the fog's banks (meters, the world's) and the clouds (km: see UpdateSky). the draw thread's
 	glm::dvec3 myFogBankDrift{0.0};
+	glm::dvec3 myCloudDrift{0.0};
 
 
 	// the loaded model's textures and their views, by slot (from kModelTextureFirstSlot)
@@ -1317,6 +1322,13 @@ struct Scene::Impl
 			double direction = glm::radians(static_cast<double>(mySettings.fogBankWindDirection.load(std::memory_order_relaxed)));
 			double wind = mySettings.fogBankWind.load(std::memory_order_relaxed);
 			myFogBankDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * elapsed);
+		}
+		// and the clouds with the wind aloft (km)
+		if (mySettings.clouds.load(std::memory_order_relaxed))
+		{
+			double direction = glm::radians(static_cast<double>(mySettings.cloudWindDirection.load(std::memory_order_relaxed)));
+			double wind = mySettings.cloudWind.load(std::memory_order_relaxed);
+			myCloudDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * elapsed * 1e-3);
 		}
 		float speed = mySettings.timeSpeed.load(std::memory_order_relaxed);
 		if (mySettings.advanceTime.load(std::memory_order_relaxed) && speed != 0.0F)
@@ -4277,6 +4289,24 @@ struct Scene::Impl
 				.fogBankCoverage = mySettings.fogBankCoverage.load(std::memory_order_relaxed),
 				.fogBankSize = mySettings.fogBankSize.load(std::memory_order_relaxed),
 				.fogBankDrift = glm::vec3(myFogBankDrift),
+				.cloudCoverage = mySettings.clouds.load(std::memory_order_relaxed) ? mySettings.cloudCoverage.load(std::memory_order_relaxed) : 0.0F,
+				.cloudBase = mySettings.cloudBase.load(std::memory_order_relaxed),
+				.cloudThickness = mySettings.cloudThickness.load(std::memory_order_relaxed),
+				.cloudVisibility = mySettings.cloudVisibility.load(std::memory_order_relaxed),
+				.cloudDrift = glm::vec3(myCloudDrift),
+				.cloudShape =
+					glm::vec4(
+						mySettings.cloudFormation.load(std::memory_order_relaxed),
+						mySettings.cloudHeapSize.load(std::memory_order_relaxed),
+						mySettings.cloudHeapHeight.load(std::memory_order_relaxed),
+						mySettings.cloudIrregularity.load(std::memory_order_relaxed)),
+				.cloudDetail =
+					glm::vec4(
+						mySettings.cloudBillows.load(std::memory_order_relaxed),
+						mySettings.cloudBillowSize.load(std::memory_order_relaxed),
+						mySettings.cloudDetail.load(std::memory_order_relaxed),
+						mySettings.cloudSoftness.load(std::memory_order_relaxed)),
+				.cloudQuality = mySettings.cloudQuality.load(std::memory_order_relaxed),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
 				.cameras = std::move(shadowCameras),

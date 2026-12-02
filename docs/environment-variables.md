@@ -203,6 +203,22 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FOG_BANK_SIZE` | m, 1 to 5000. 40. | Scene. How large the banks are across. |
 | `SPEEDO_FOG_BANK_WIND` | m/s, 0 to 30. 1.5. | Scene. How fast the banks drift. |
 | `SPEEDO_FOG_BANK_WIND_DIRECTION` | degrees, -360 to 360. 0. | Scene. Which way the banks drift: from the scene's +x toward its +z. |
+| `SPEEDO_CLOUDS` | `1` on. Off. | Scene. A layer of clouds in the sky, where the physical sky lights the scene and its aerial perspective or the fog is on. |
+| `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.4. | Scene. How much of the sky they cover. |
+| `SPEEDO_CLOUD_BASE` | km, 0.1 to 12. 1.5. | Scene. The layer's base over the ground. |
+| `SPEEDO_CLOUD_THICKNESS` | km, 0.1 to 10. 3.5. | Scene. The layer's depth, to the tallest clouds' tops. |
+| `SPEEDO_CLOUD_VISIBILITY` | m, 5 to 5000. 60. | Scene. Visibility within a cloud where it is densest. |
+| `SPEEDO_CLOUD_WIND` | m/s, 0 to 60. 10. | Scene. How fast the clouds drift. |
+| `SPEEDO_CLOUD_WIND_DIRECTION` | degrees, -360 to 360. 30. | Scene. Which way they drift: from the scene's +x toward its +z. |
+| `SPEEDO_CLOUD_FORMATION` | 0 to 1. 0.6. | Scene. From masses kilometres across (0) to separate cumulus heaps (1). |
+| `SPEEDO_CLOUD_HEAP_SIZE` | km, 0.3 to 10. 1.5. | Scene. How far apart the heaps stand, and so how large they are across. |
+| `SPEEDO_CLOUD_HEAP_HEIGHT` | km, 0.2 to 10. 2.5. | Scene. How tall a full heap rises over its base, within the layer's thickness. |
+| `SPEEDO_CLOUD_IRREGULARITY` | 0 to 1. 0.7. | Scene. How irregular the heaps' outlines are: 0 round, 1 lumpy and run together. |
+| `SPEEDO_CLOUD_BILLOWS` | 0 to 1. 0.5. | Scene. How deep the billows cut into a heap: 0 a smooth dome, 1 separate puffs. |
+| `SPEEDO_CLOUD_BILLOW_SIZE` | km, 0.3 to 6. 1.25. | Scene. The size at which the billows' pattern repeats, the largest about a third of it. |
+| `SPEEDO_CLOUD_DETAIL` | 0 to 1. 0.75. | Scene. How much the fine noise erodes the clouds' surfaces. |
+| `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.08. | Scene. How gradually a cloud's edge fades in. |
+| `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. `medium`. | Scene. How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
 
 ## Lighting, shadows and ray tracing
 

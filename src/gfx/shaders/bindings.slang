@@ -122,6 +122,9 @@ struct GlobalTexturesSet
 	// and its cells (see ComputeFogScattering): each's light it scatters per meter (rgb) and the frames it gathers (a), kept
 	// over frames, the frame's and the last's (AerialPerspectiveData::historySlot)
 	Texture3D<float4> gFogScattering[2];
+	// the clouds' noises (see ComputeCloudNoise): their shape's and their detail's, tiling, sampled through the default
+	// sampler (SHADER_TYPES_DEFAULT_SAMPLER), written once as storage images (gCloudNoiseImages)
+	Texture3D<float4> gCloudNoise[2];
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES)]]
 ParameterBlock<GlobalTexturesSet> gSetGlobalTextures;
@@ -133,6 +136,7 @@ ParameterBlock<GlobalTexturesSet> gSetGlobalTextures;
 #define gAerialPerspectiveHistory gSetGlobalTextures.gAerialPerspectiveHistory
 #define gFogVolume gSetGlobalTextures.gFogVolume
 #define gFogScattering gSetGlobalTextures.gFogScattering
+#define gCloudNoise gSetGlobalTextures.gCloudNoise
 
 struct GlobalRwTexturesSet
 {
@@ -151,6 +155,7 @@ struct GlobalRwTexturesSet
 	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gAerialPerspectiveHistoryImages[2];
 	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gFogVolumeImage;
 	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gFogScatteringImages[2];
+	[[vk::image_format("rgba8")]] RWTexture3D<float4> gCloudNoiseImages[2];
 	// the bloom's levels (see ComputeBloomDown), a storage view per level of its chain (SHADER_TYPES_BLOOM_TEXTURE sampled)
 	[[vk::image_format("rgba16f")]] RWTexture2D<float4> gBloomLevels[SHADER_TYPES_BLOOM_LEVEL_COUNT];
 };
@@ -166,6 +171,7 @@ ParameterBlock<GlobalRwTexturesSet> gSetGlobalRwTextures;
 #define gAerialPerspectiveHistoryImages gSetGlobalRwTextures.gAerialPerspectiveHistoryImages
 #define gFogVolumeImage gSetGlobalRwTextures.gFogVolumeImage
 #define gFogScatteringImages gSetGlobalRwTextures.gFogScatteringImages
+#define gCloudNoiseImages gSetGlobalRwTextures.gCloudNoiseImages
 #define gBloomLevels gSetGlobalRwTextures.gBloomLevels
 
 struct GlobalSamplersSet

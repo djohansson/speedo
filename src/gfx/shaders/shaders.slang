@@ -28,6 +28,8 @@ __include types;
 #include "composite.slang"
 #include "aerialperspective.slang"
 #include "fogvolume.slang"
+#include "noise.slang"
+#include "clouds.slang"
 #include "uiblur.slang"
 #include "cull.slang"
 #include "bvh.slang"

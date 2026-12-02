@@ -110,6 +110,49 @@ constexpr float kFogBankDefaultSize = 40.0F;
 constexpr float kFogBankDefaultWind = 1.5F;
 constexpr float kFogBankDefaultWindDirection = 0.0F;
 
+// the clouds (see AerialPerspectiveData::clouds; docs/volumetrics-plan.md, step 7): a layer of the air between two
+// altitudes, off by default. how much of the sky they cover (0 to 1), their base's altitude and the layer's thickness
+// (km), their visibility within a cloud (m: a cumulus's tens of metres), and the wind aloft (m/s, the direction it blows
+// toward in degrees from +x toward +z, the scene's), by default fair weather's cumulus in a light breeze, the tallest
+// heaping 3.5 km over their base
+constexpr float kCloudDefaultCoverage = 0.4F;
+constexpr float kCloudDefaultBase = 1.5F;
+constexpr float kCloudDefaultThickness = 3.5F;
+constexpr float kCloudDefaultVisibility = 60.0F;
+constexpr float kCloudDefaultWind = 10.0F;
+constexpr float kCloudDefaultWindDirection = 30.0F;
+// and their shape (see clouds.slang's CloudShape): how far their formations are separate heaps rather than masses
+// kilometers across (0 to 1), the heaps' size (km between them) and height (km), their outlines' irregularity (0 to 1),
+// how deep the billows cut a heap (the share of its height), the billows' size (km), how much the finer noise erodes
+// their edges (0 to 1), and their edges' softness (the density under which they fade)
+constexpr float kCloudDefaultFormation = 0.6F;
+constexpr float kCloudDefaultHeapSize = 1.5F;
+constexpr float kCloudDefaultHeapHeight = 2.5F;
+constexpr float kCloudDefaultIrregularity = 0.7F;
+constexpr float kCloudDefaultBillows = 0.5F;
+constexpr float kCloudDefaultBillowSize = 1.25F;
+constexpr float kCloudDefaultDetail = 0.75F;
+constexpr float kCloudDefaultSoftness = 0.08F;
+// how finely the clouds are marched (Scene::Settings::cloudQuality; Clouds > Cloud Quality, SPEEDO_CLOUD_QUALITY=low|
+// medium|high|ultra): a march's steps as a share of the distance from the eye (stepRate) and no shorter than nearStep
+// (km), the steps a ray takes at most, and how many are lit together (see clouds.slang's CloudMarch). finer steps and
+// more of them for less grain and banding in thin and far clouds and fine shapes, at their cost
+struct CloudQuality
+{
+	std::string_view name;
+	float stepRate;
+	float nearStep;
+	uint32_t stepCount;
+	uint32_t litStepCount;
+};
+constexpr std::array<CloudQuality, 4> kCloudQualities{{
+	{.name = "low", .stepRate = 0.006F, .nearStep = 0.015F, .stepCount = 128, .litStepCount = 6},
+	{.name = "medium", .stepRate = 0.004F, .nearStep = 0.01F, .stepCount = 192, .litStepCount = 4},
+	{.name = "high", .stepRate = 0.0025F, .nearStep = 0.006F, .stepCount = 288, .litStepCount = 3},
+	{.name = "ultra", .stepRate = 0.0015F, .nearStep = 0.004F, .stepCount = 448, .litStepCount = 2},
+}};
+constexpr uint8_t kCloudDefaultQuality = 1;
+
 // how much of the light around the fog that it scatters toward the eye comes from behind it within 60 degrees (see
 // FogAround): three quarters at the default asymmetry, and by the phase's share there at others (0.28 at 0, 0.87 at 0.8)
 [[nodiscard]] float FogForwardShare(float anisotropy);

@@ -151,6 +151,11 @@ constexpr uint8_t kGlassHistoryEntryPoint = 79;
 constexpr uint8_t kFogScatteringEntryPoint = 80;
 constexpr uint8_t kFogIntegrateEntryPoint = 81;
 constexpr uint8_t kFogCullEntryPoint = 82;
+// the clouds: their noises and weather, the frame's rays, and their image (see ComputeCloudNoise, ComputeClouds,
+// ComputeCloudsResolve)
+constexpr uint8_t kCloudNoiseEntryPoint = 83;
+constexpr uint8_t kCloudsEntryPoint = 84;
+constexpr uint8_t kCloudsResolveEntryPoint = 85;
 // the resolve where the rays trace the BVHs (see ComputeGiResolveTraced)
 constexpr uint8_t kGiResolveTracedEntryPoint = 41;
 // the visibility buffer's shading (see ComputeMainVisibility)
@@ -190,7 +195,7 @@ constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
 // was 53, the lens's, once entry points were added before it, and 79, the Glass History's, once that was)
-constexpr uint8_t kRayQueryReplayEntryPoint = 83;
+constexpr uint8_t kRayQueryReplayEntryPoint = 86;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -491,6 +496,44 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		myFogScatteringImages[cellsIt] = createFogVolume(name);
 		myFogScattering[cellsIt] = myGraph.ImportImage(name);
 	}
+	// the clouds' noises (gCloudNoise: their shape's, their detail's, 3d) and their weather (2d), made by a kernel (see
+	// ComputeCloudNoise), the frame's rays through them at a SHADER_TYPES_CLOUD_DOWNSCALE-th of its size (see ComputeClouds),
+	// and their image at its size, the frame's and the last's (see ComputeCloudsResolve)
+	auto createCloudImage = [&device](std::string_view name, Extent3d extent, Format format)
+	{
+		ImageCreateDesc desc{device.CreateDeviceObjectCreateDesc(name)};
+		desc.extent = extent;
+		desc.format = format;
+		desc.tiling = ImageTiling::kOptimal;
+		desc.usageFlags = ImageUsage::kStorage | ImageUsage::kSampled;
+		desc.memoryFlags = MemoryProperty::kDeviceLocal;
+		desc.imageAspectFlags = ImageAspect::kColor;
+		desc.layout = ImageLayout::kUndefined;
+		AerialPerspectiveVolume image;
+		image.image = std::make_unique<Image>(std::move(desc));
+		image.view = std::make_unique<ImageView>(ImageViewCreateDesc{
+			device.CreateDeviceObjectCreateDesc(std::format("{} View", name)), *image.image, format, ImageAspect::kColor});
+		return image;
+	};
+	myCloudNoiseImages[0] = createCloudImage(
+		"Cloud Shape",
+		{.width = SHADER_TYPES_CLOUD_SHAPE_SIZE, .height = SHADER_TYPES_CLOUD_SHAPE_SIZE, .depth = SHADER_TYPES_CLOUD_SHAPE_SIZE},
+		Format::kR8G8B8A8Unorm);
+	myCloudNoiseImages[1] = createCloudImage(
+		"Cloud Detail",
+		{.width = SHADER_TYPES_CLOUD_DETAIL_SIZE, .height = SHADER_TYPES_CLOUD_DETAIL_SIZE, .depth = SHADER_TYPES_CLOUD_DETAIL_SIZE},
+		Format::kR8G8B8A8Unorm);
+	// (half floats: a cloud's height is the root of how far its heap rises over the coverage's cut, which 8 bits would step)
+	myCloudWeatherImage = createCloudImage(
+		"Cloud Weather", {.width = SHADER_TYPES_CLOUD_WEATHER_SIZE, .height = SHADER_TYPES_CLOUD_WEATHER_SIZE, .depth = 1}, Format::kR16G16B16A16Sfloat);
+	myCloudNoise[0] = myGraph.ImportImage("Cloud Shape");
+	myCloudNoise[1] = myGraph.ImportImage("Cloud Detail");
+	myCloudWeather = myGraph.ImportImage("Cloud Weather");
+	// (their light and what they let through, and their mean distance, which the image's history is reprojected by)
+	myCloudRays[0] = myGraph.CreateImage({.name = "Cloud Rays", .format = Format::kR16G16B16A16Sfloat, .downscale = SHADER_TYPES_CLOUD_DOWNSCALE});
+	myCloudRays[1] = myGraph.CreateImage({.name = "Cloud Ray Distances", .format = Format::kR32Sfloat, .downscale = SHADER_TYPES_CLOUD_DOWNSCALE});
+	for (uint32_t cloudsIt = 0; cloudsIt < myClouds.size(); cloudsIt++)
+		myClouds[cloudsIt] = myGraph.CreateImage({.name = std::format("Clouds {}", cloudsIt), .format = Format::kR16G16B16A16Sfloat, .persistent = true});
 	// the sky's views from the eyes (see ComputeSkyEyeView): a table per split view, stacked along y
 	{
 		ImageCreateDesc desc{device.CreateDeviceObjectCreateDesc("Sky Eye View")};
@@ -2141,6 +2184,66 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				pipeline.GetComputeLaunchParameters(variant), SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, viewCount);
 		});
 
+	// the clouds (see ComputeCloudNoise, ComputeClouds, ComputeCloudsResolve): their noises and weather, when they are
+	// first on and when the weather's setting changes, then each frame they are on their rays (through the aerial perspective's and the fog's volumes for the air in front of them)
+	// and their image, which the composite lays over the backdrop
+	myCloudNoisePass = myGraph.AddPass(
+		"Cloud Noise",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto noise : myCloudNoise)
+				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[this, bindKernel](FrameGraph::PassContext& context)
+		{
+			ComputePipelineVariant variant{.entryPoint = kCloudNoiseEntryPoint};
+			auto& pipeline = bindKernel(context.cmd, variant);
+			// (z the shape's slices, the detail's, then the weather's one: see ComputeCloudNoise)
+			CommandEncoder(context.cmd).DispatchThreads(
+				pipeline.GetComputeLaunchParameters(variant),
+				std::max(SHADER_TYPES_CLOUD_WEATHER_SIZE, SHADER_TYPES_CLOUD_SHAPE_SIZE),
+				std::max(SHADER_TYPES_CLOUD_WEATHER_SIZE, SHADER_TYPES_CLOUD_SHAPE_SIZE),
+				SHADER_TYPES_CLOUD_SHAPE_SIZE + SHADER_TYPES_CLOUD_DETAIL_SIZE + 1);
+		});
+	myCloudsPass = myGraph.AddPass(
+		"Clouds",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto noise : myCloudNoise)
+				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto volume : myAerialPerspective)
+				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader)); // where a ray meets what is drawn
+			for (auto rays : myCloudRays)
+				builder.Use(rays, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[this, kernel](FrameGraph::PassContext& context)
+		{
+			auto extent = myGraph.GetExtent();
+			kernel(
+				context.cmd,
+				ComputePipelineVariant{.entryPoint = kCloudsEntryPoint},
+				(extent.width + SHADER_TYPES_CLOUD_DOWNSCALE - 1) / SHADER_TYPES_CLOUD_DOWNSCALE,
+				(extent.height + SHADER_TYPES_CLOUD_DOWNSCALE - 1) / SHADER_TYPES_CLOUD_DOWNSCALE);
+		});
+	myCloudsResolvePass = myGraph.AddPass(
+		"Clouds Resolve",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto rays : myCloudRays)
+				builder.Use(rays, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto clouds : myClouds) // the last frame's read (through its storage view), the frame's written
+				builder.Use(clouds, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+		},
+		[this, kernel](FrameGraph::PassContext& context)
+		{
+			auto extent = myGraph.GetExtent();
+			kernel(context.cmd, ComputePipelineVariant{.entryPoint = kCloudsResolveEntryPoint}, extent.width, extent.height);
+		});
+
 	// the visibility buffer's shading (see ComputeMainVisibility): the opaque triangles' pixels shaded from what the
 	// pre-pass wrote, every view's at once, before Main draws the rest over them (the blended draws, points and lines),
 	// loading the color. where the frame has materials with an extended layer and without, its tiles are sorted first (Main
@@ -2463,6 +2566,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // the backdrop's sky
+		for (auto clouds : myClouds) // and its clouds, filtered (see CloudsOver)
+			builder.Use(clouds, ResourceUse::Sampled(PipelineStage::kComputeShader));
 	};
 	myComputeMainPass = myGraph.AddPass(
 		"ComputeMain",
@@ -3551,6 +3656,38 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData("gFogScattering", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, cellsIt);
 		pipeline.SetDescriptorData("gFogScatteringImages", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, cellsIt);
 	}
+	// the clouds' noises, weather and image, always in the general layout
+	for (uint32_t noiseIt = 0; noiseIt < myCloudNoiseImages.size(); noiseIt++)
+	{
+		ImageBinding binding{.sampler = {}, .imageView = *myCloudNoiseImages[noiseIt].view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData("gCloudNoise", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, noiseIt);
+		pipeline.SetDescriptorData("gCloudNoiseImages", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, noiseIt);
+	}
+	{
+		ImageBinding binding{.sampler = {}, .imageView = *myCloudWeatherImage.view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData("gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_CLOUD_WEATHER_TEXTURE);
+		pipeline.SetDescriptorData("gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE);
+	}
+	// (the clouds' image and the frame's rays read by the composite and the Clouds Resolve pass, which leave them read only;
+	// their storage views for the passes that write them, the Clouds Resolve pass reading the last frame's image through
+	// it too)
+	for (auto [image, slot, rwSlot] : std::array{
+			 std::tuple{myClouds[0], uint32_t{SHADER_TYPES_CLOUD_TEXTURE}, uint32_t{SHADER_TYPES_CLOUD_RW_TEXTURE}},
+			 std::tuple{myClouds[1], uint32_t{SHADER_TYPES_CLOUD_TEXTURE} + 1, uint32_t{SHADER_TYPES_CLOUD_RW_TEXTURE} + 1},
+			 std::tuple{myCloudRays[0], uint32_t{SHADER_TYPES_CLOUD_RAYS_TEXTURE}, uint32_t{SHADER_TYPES_CLOUD_RAYS_RW_TEXTURE}},
+			 std::tuple{myCloudRays[1], uint32_t{SHADER_TYPES_CLOUD_RAYS_TEXTURE} + 1, uint32_t{SHADER_TYPES_CLOUD_RAYS_RW_TEXTURE} + 1}})
+	{
+		pipeline.SetDescriptorData(
+			"gTextures",
+			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kShaderReadOnly},
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			slot);
+		pipeline.SetDescriptorData(
+			"gRWTextures",
+			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kGeneral},
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+			rwSlot);
+	}
 	{
 		ImageBinding binding{.sampler = {}, .imageView = *mySkyEyeViewImage.view, .layout = ImageLayout::kGeneral};
 		pipeline.SetDescriptorData("gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_SKY_EYE_VIEW_TEXTURE);
@@ -4159,6 +4296,7 @@ void Renderer::RestartSequences()
 	myGlassHistoryValid = false;
 	myAerialPerspectiveHistoryValid = false;
 	myFogHistoryValid = false;
+	myCloudHistoryValid = false;
 }
 
 void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs& inputs)
@@ -4577,6 +4715,62 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		// (and their floor's altitude over the planet's surface, the scene's lowest point: km)
 		float floor = std::max(frame.sceneFloor - data.groundHeight, 0.0F) * data.metersPerUnit * 1e-3F;
 		std::copy_n(glm::value_ptr(glm::vec4(frame.fogBankDrift, floor)), 4, data.fogBankPlace);
+		// the clouds (see AerialPerspectiveData::clouds): where they are on and the physical sky lights the scene (their
+		// air is the aerial perspective's)
+		bool clouds = frame.aerialPerspective && frame.skyLighting && frame.cloudCoverage > 0.0F && frame.cloudThickness > 0.0F &&
+					  frame.cloudVisibility > 0.0F;
+		std::copy_n(
+			glm::value_ptr(
+				clouds ? glm::vec4(std::min(frame.cloudCoverage, 1.0F), frame.cloudBase, frame.cloudThickness, 3.912F / (frame.cloudVisibility * 1e-3F))
+					   : glm::vec4(0.0F)),
+			4,
+			data.clouds);
+		// (their shape, within what the kernels divide by)
+		std::copy_n(
+			glm::value_ptr(glm::vec4(
+				std::clamp(frame.cloudShape.x, 0.0F, 1.0F),
+				std::max(frame.cloudShape.y, 1e-2F),
+				std::max(frame.cloudShape.z, 1e-2F),
+				std::clamp(frame.cloudShape.w, 0.0F, 1.0F))),
+			4,
+			data.cloudShape);
+		std::copy_n(
+			glm::value_ptr(glm::vec4(
+				std::clamp(frame.cloudDetail.x, 0.0F, 1.0F),
+				std::max(frame.cloudDetail.y, 1e-2F),
+				std::clamp(frame.cloudDetail.z, 0.0F, 1.0F),
+				std::clamp(frame.cloudDetail.w, 1e-3F, 1.0F))),
+			4,
+			data.cloudDetail);
+		// (and how finely they are marched)
+		const auto& quality = environment::kCloudQualities[std::min<size_t>(frame.cloudQuality, environment::kCloudQualities.size() - 1)];
+		std::copy_n(
+			glm::value_ptr(glm::vec4(quality.stepRate, quality.nearStep, static_cast<float>(quality.stepCount), static_cast<float>(quality.litStepCount))),
+			4,
+			data.cloudQuality);
+		// (their noises and weather made the first frame they are on, and again where the heaps' irregularity, which the
+		// weather is made with, has changed: see ComputeCloudNoise)
+		bool cloudNoise = clouds && (!myCloudNoiseMade || data.cloudShape[3] != myCloudNoiseIrregularity);
+		myGraph.SetEnabled(myCloudNoisePass, cloudNoise);
+		if (cloudNoise)
+		{
+			myCloudNoiseMade = true;
+			myCloudNoiseIrregularity = data.cloudShape[3];
+		}
+		myGraph.SetEnabled(myCloudsPass, clouds);
+		myGraph.SetEnabled(myCloudsResolvePass, clouds);
+		// (their image's history where the passes ran last frame, the graph kept it, and their settings are as they were
+		// then: a still view's pixels keep theirs as it is (see ComputeCloudsResolve), so a change starts the image over)
+		std::array<float, 16> cloudSettings{};
+		std::copy_n(data.clouds, 4, cloudSettings.data());
+		std::copy_n(data.cloudShape, 4, cloudSettings.data() + 4);
+		std::copy_n(data.cloudDetail, 4, cloudSettings.data() + 8);
+		std::copy_n(data.cloudQuality, 4, cloudSettings.data() + 12);
+		bool cloudHistory =
+			clouds && myCloudHistoryValid && cloudSettings == myCloudSettings && myGraph.IsPersistentValid(myClouds[(myFrameCount & 1) ^ 1]);
+		std::copy_n(glm::value_ptr(glm::vec4(frame.cloudDrift, cloudHistory ? 1.0F : 0.0F)), 4, data.cloudPlace);
+		myCloudSettings = cloudSettings;
+		myCloudHistoryValid = clouds;
 		// the fog's near volume (see ComputeFogScattering): where the fog is on and as thick as kFogVolumeVisibility or
 		// thicker, or has banks, to each view's reach (meters), the last frame's cells kept where the passes ran then
 		bool fogVolume = frame.aerialPerspective && (data.fog[0] >= 3.912F / renderer::kFogVolumeVisibility || banks);
@@ -5113,6 +5307,9 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myGraph.Bind(myFogVolume, *myFogVolumeImage.image);
 	for (uint32_t cellsIt = 0; cellsIt < myFogScatteringImages.size(); cellsIt++)
 		myGraph.Bind(myFogScattering[cellsIt], *myFogScatteringImages[cellsIt].image);
+	for (uint32_t noiseIt = 0; noiseIt < myCloudNoiseImages.size(); noiseIt++)
+		myGraph.Bind(myCloudNoise[noiseIt], *myCloudNoiseImages[noiseIt].image);
+	myGraph.Bind(myCloudWeather, *myCloudWeatherImage.image);
 	myGraph.Bind(mySkyEyeView, *mySkyEyeViewImage.image);
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
 	{
