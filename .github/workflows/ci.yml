@@ -610,6 +610,10 @@ jobs:
           key: shader-cache-${{ github.job }}-${{ matrix.sanitizer }}-${{ hashFiles('src/gfx/**', 'vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}
           restore-keys: shader-cache-${{ github.job }}-${{ matrix.sanitizer }}-
 
+      # but the two checks a sanitizer's client takes over an hour for on the runner (the Linux job's take 5 to 7 minutes
+      # each): research-cornell-box's 256 frames (past 3600 s under asan in each run, 3499 s under tsan once, past 3600
+      # twice) and furnace's capture (past 3600 s under tsan twice). The other checks took up to 32 minutes under tsan,
+      # and the job's limit is four hours
       - name: Visual checks (lavapipe, ${{ matrix.sanitizer }})
         id: visual
         if: ${{ !cancelled() && steps.lavapipe.outcome == 'success' }}
@@ -617,7 +621,7 @@ jobs:
           SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
           SPEEDO_GRAPHICS_API: vulkan
           SPEEDO_GPU_HANG_TIMEOUT: '3600'
-        run: ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-${{ matrix.sanitizer }}" -Work "$env:RUNNER_TEMP/visualtest" -TimeoutSeconds 3600
+        run: ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-${{ matrix.sanitizer }}" -Work "$env:RUNNER_TEMP/visualtest" -TimeoutSeconds 3600 -Skip research-cornell-box, furnace
 
       # the least recently used past 1 GB (see scripts/prune-shader-cache.ps1) before the cache is kept
       - name: Prune the shader cache

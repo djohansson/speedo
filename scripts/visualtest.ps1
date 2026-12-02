@@ -21,8 +21,8 @@ real change and not on a run's noise: a check whose measures move should be look
 messages in a file of its own appended to its log), and a check fails on a client's validation messages, load failures
 or sanitizer reports, as assettest's client runs do: CI's checks of the client itself.
 
--Only <names> runs those checks alone. A Vulkan client (SPEEDO_GRAPHICS_API=vulkan) needs a driver: on macOS the mesa
-port's KosmicKrisp unless VK_DRIVER_FILES is set (lavapipe's, say, beside it: install/arm64-osx-release/share/vulkan/icd.d/lvp_icd.aarch64.json);
+-Only <names> runs those checks alone, -Skip <names> every check but those. A Vulkan client
+(SPEEDO_GRAPHICS_API=vulkan) needs a driver: on macOS the mesa port's KosmicKrisp unless VK_DRIVER_FILES is set (lavapipe's, say, beside it: install/arm64-osx-release/share/vulkan/icd.d/lvp_icd.aarch64.json);
 the Metal and D3D12 clients take none. The ray query check needs a driver with ray queries other than KosmicKrisp
 (two clients tracing, one after the other, which is more than the rule there allows without asking): lavapipe's. On
 Metal it runs only where SPEEDO_RAY_QUERY=1 asks for it, as the client takes ray queries on macOS: Metal's ray tracing
@@ -36,6 +36,7 @@ param(
 	[Parameter(Mandatory = $true)] [string] $Preset,
 	[string] $Work,
 	[string[]] $Only, # not -Check: PowerShell's names are case-insensitive, and the loop's $check would overwrite it
+	[string[]] $Skip,
 	[string] $Size = '640x360',
 	[int] $TimeoutSeconds = 600,
 	[switch] $Validate
@@ -46,8 +47,9 @@ if (-not $env:SPEEDO_TRACY) { $env:SPEEDO_TRACY = '0' }
 $ErrorActionPreference = 'Stop'
 # the gpu's lock and stopping a client past its time (Enter-GpuLock, Stop-Client: see gpu.ps1)
 . (Join-Path $PSScriptRoot 'gpu.ps1')
-# -Only a,b from a shell (pwsh -File) comes as one string
+# -Only a,b (and -Skip) from a shell (pwsh -File) comes as one string
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+$Skip = @($Skip | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 
 $root = Split-Path -Parent $PSScriptRoot
 $exe = if ($IsWindows) { '.exe' } else { '' }
@@ -430,6 +432,11 @@ Enter-GpuLock 'visualtest' (Test-GpuAlone)
 foreach ($check in $checks)
 {
 	if ($Only -and $check.Name -notin $Only) { continue }
+	if ($check.Name -in $Skip)
+	{
+		Write-Host "SKIP $($check.Name) (-Skip)"
+		continue
+	}
 	if ($check.NeedsRayQueries -and $kosmicKrisp)
 	{
 		Write-Host "SKIP $($check.Name) (ray queries on KosmicKrisp: run it on lavapipe)"
