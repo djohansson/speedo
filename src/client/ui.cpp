@@ -2358,11 +2358,11 @@ void WindowedApplication::PrepareDraw()
 				bool advance = settings.advanceTime.load(std::memory_order_relaxed);
 				if (SmallCheckbox("Advance Time", &advance))
 					settings.advanceTime.store(advance, std::memory_order_relaxed);
-				SetItemTooltip("The time of day moves on by itself, Time Speed times as fast as real time.");
+				SetItemTooltip("The time of day moves on by itself, Time Speed times as fast as real time, and the winds carry the clouds and the fog's banks as many times as fast.");
 				float speed = settings.timeSpeed.load(std::memory_order_relaxed);
 				if (DragFloat("Time Speed", &speed, 1.0F, 0.1F, 100000.0F, "%.4gx", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
 					settings.timeSpeed.store(speed, std::memory_order_relaxed);
-				SetItemTooltip("How many times as fast as real time the time of day advances: 60 is an hour a minute, 3600 an hour a second.");
+				SetItemTooltip("How many times as fast as real time the time of day advances, and the clouds and the fog's banks drift with it: 60 is an hour a minute, 3600 an hour a second.");
 				float latitude = settings.latitude.load(std::memory_order_relaxed);
 				if (DragFloat("Latitude", &latitude, 0.1F, -90.0F, 90.0F, "%.2f deg", ImGuiSliderFlags_AlwaysClamp))
 					settings.latitude.store(latitude, std::memory_order_relaxed);
@@ -2506,7 +2506,7 @@ void WindowedApplication::PrepareDraw()
 					ui::kMaxFogBankWind,
 					"%.2g m/s",
 					ImGuiSliderFlags_None,
-					"How fast the banks drift. Drag, or double-click to type.");
+					"How fast the banks drift (Time Speed times as fast while the time advances). Drag, or double-click to type.");
 				dragBank(
 					"Wind Direction",
 					settings.fogBankWindDirection,
@@ -2588,7 +2588,7 @@ void WindowedApplication::PrepareDraw()
 					ui::kMaxCloudWind,
 					"%.3g m/s",
 					ImGuiSliderFlags_None,
-					"How fast the clouds drift. Drag, or double-click to type.");
+					"How fast the clouds drift (Time Speed times as fast while the time advances). Drag, or double-click to type.");
 				dragBank(
 					"Cloud Wind Direction",
 					settings.cloudWindDirection,

@@ -184,7 +184,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_SKY_WITH_MODEL_LIGHTS` | Not `0` on. Off. | Scene. Keeps the physical sky where the model has its own directional light (which otherwise replaces it). |
 | `SPEEDO_ENVIRONMENT_ROTATION` | Degrees. 0. | Scene. Turns the environment and its sun about the vertical axis. |
 | `SPEEDO_TIME_OF_DAY` | Hours (`18.5`) or `h:m` (`18:30`), 0 to 24. 10.5. | Scene. Local solar time: sun, moon, stars. |
-| `SPEEDO_TIME_SPEED` | Times real time, negative backwards. Stands still. | Scene. Advances the time of day (60 is an hour a minute). |
+| `SPEEDO_TIME_SPEED` | Times real time, negative backwards. Stands still. | Scene. Advances the time of day (60 is an hour a minute), and the winds (`SPEEDO_CLOUD_WIND`, `SPEEDO_FOG_BANK_WIND`) carry the clouds and the fog's banks as many times as fast. |
 | `SPEEDO_LATITUDE` | Degrees, -90 to 90. 48.86. | Scene. Where on Earth the sky is seen from. |
 | `SPEEDO_DAY_OF_YEAR` | 1 to 365. 172. | Scene. The date: sun height and moon place. |
 | `SPEEDO_YEAR` | 1900 to 2200. Current year. | Scene. The year for the moon's place and phase. |
@@ -201,14 +201,14 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FOG_BANK_HEIGHT` | m, 1 to 5000. 10. | Scene. Height at which the banks are about a third as dense as at the ground. |
 | `SPEEDO_FOG_BANK_COVERAGE` | 0 to 1. 0.5. | Scene. How much of the ground the banks cover. |
 | `SPEEDO_FOG_BANK_SIZE` | m, 1 to 5000. 40. | Scene. How large the banks are across. |
-| `SPEEDO_FOG_BANK_WIND` | m/s, 0 to 30. 1.5. | Scene. How fast the banks drift. |
+| `SPEEDO_FOG_BANK_WIND` | m/s, 0 to 30. 1.5. | Scene. How fast the banks drift, in the scene's time (`SPEEDO_TIME_SPEED`). |
 | `SPEEDO_FOG_BANK_WIND_DIRECTION` | degrees, -360 to 360. 0. | Scene. Which way the banks drift: from the scene's +x toward its +z. |
 | `SPEEDO_CLOUDS` | `1` on. Off. | Scene. A layer of clouds in the sky, where the physical sky lights the scene and its aerial perspective or the fog is on. |
 | `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.4. | Scene. How much of the sky they cover. |
 | `SPEEDO_CLOUD_BASE` | km, 0.1 to 12. 1.5. | Scene. The layer's base over the ground. |
 | `SPEEDO_CLOUD_THICKNESS` | km, 0.1 to 10. 3.5. | Scene. The layer's depth, to the tallest clouds' tops. |
 | `SPEEDO_CLOUD_VISIBILITY` | m, 5 to 5000. 60. | Scene. Visibility within a cloud where it is densest. |
-| `SPEEDO_CLOUD_WIND` | m/s, 0 to 60. 10. | Scene. How fast the clouds drift. |
+| `SPEEDO_CLOUD_WIND` | m/s, 0 to 60. 10. | Scene. How fast the clouds drift, in the scene's time (`SPEEDO_TIME_SPEED`). |
 | `SPEEDO_CLOUD_WIND_DIRECTION` | degrees, -360 to 360. 30. | Scene. Which way they drift: from the scene's +x toward its +z. |
 | `SPEEDO_CLOUD_FORMATION` | 0 to 1. 0.6. | Scene. From masses kilometres across (0) to separate cumulus heaps (1). |
 | `SPEEDO_CLOUD_HEAP_SIZE` | km, 0.3 to 10. 1.5. | Scene. How far apart the heaps stand, and so how large they are across. |

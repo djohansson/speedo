@@ -263,7 +263,7 @@ public:
 		// call (View > Environment > Environment... > Year, SPEEDO_YEAR, which Copy Scene always writes)
 		std::atomic<int> year = environment::CurrentYear();
 		std::atomic<bool> advanceTime = false;
-		std::atomic<float> timeSpeed = 60.0F;
+		std::atomic<float> timeSpeed = 1.0F;
 		// how clear the sky's air is: how far one sees through it, km (see environment::SkyAerosols; View > Environment >
 		// Visibility, SPEEDO_VISIBILITY): the sky, its sun's light and the aerial perspective go by it
 		std::atomic<float> visibility = environment::kSkyDefaultVisibility;
