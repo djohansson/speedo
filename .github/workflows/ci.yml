@@ -2,8 +2,8 @@
 # -Client (the importers, images, environments, the lens check) on the profile build, and the client itself, headless and
 # validated on lavapipe, mesa's cpu Vulkan driver, in scripts/visualtest.ps1's checks (the user's asks: Linux and Windows
 # from 2026-11-10, macOS from 2026-11-13; the client's full sets stay too heavy for a hosted runner's software Vulkan, the
-# user's call of 2026-11-06), on Windows on D3D12 too, on WARP (2026-11-15, no job needing it), and on macOS on Metal too,
-# on the runner's paravirtual gpu (2026-11-24, not blocking yet). macOS, Windows and
+# user's call of 2026-11-06), on Windows on D3D12 too, on WARP (2026-11-15, no job needing it), and on macOS Metal's
+# checks that need no gpu (2026-11-24, not blocking yet: the runner's paravirtual gpu has no Metal 4). macOS, Windows and
 # Linux, which the shared vcpkg binary cache (docs/notes/build.md) holds packages for: setup restores them, LLVM too, rather
 # than build them on a hosted runner. A job per platform builds the three configurations in turn: their packages are the
 # same (each holds its debug and release builds), and a job per configuration would restore them, about 2 GB, three times.
@@ -130,8 +130,7 @@ jobs:
       # where the shaders are unchanged, in part where they changed (the SPIR-V's 83 s on 4 of a desktop's cores,
       # 2026-11-24; the DXIL's 158 s on its 32). A job's own (github.job: the formats and variants differ), saved where the
       # sources changed (the key) and the job passed, pruned to 1 GB after the checks, the least recently used first (the
-      # client dates what it uses; a full set is 249 MB of SPIR-V, 95 of DXIL). macOS's holds the SPIR-V and the MSL, for
-      # the lavapipe checks and the Metal checks
+      # client dates what it uses; a full set is 249 MB of SPIR-V, 95 of DXIL). macOS's holds the lavapipe checks' SPIR-V
       - name: Cache shaders
         if: ${{ !cancelled() && steps.profile.outcome == 'success' }}
         uses: actions/cache@v6
@@ -150,28 +149,23 @@ jobs:
           SPEEDO_GPU_HANG_TIMEOUT: '1200'
         run: ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest" -TimeoutSeconds 1800
 
-      # the client on Metal, on the runner's gpu: Apple's paravirtual one, which runs the backend although it is no Apple7
-      # (Apple5's and Mac2's families, no ray tracing, no timestamps: the probe of 2026-11-24, "CI" in docs/notes/build.md).
-      # rhitest's Metal checks, then the visual checks, both with Metal's api validation; visualtest.ps1 skips the ray query
-      # check on Metal (SPEEDO_RAY_QUERY unset) and takes no Vulkan driver for it (the VK_DRIVER_FILES above is lavapipe's).
-      # rhitest's Metal checks alone: against Vulkan's on lavapipe two of its environment's tables differ on any Metal gpu
-      # (the M4 Pro's too), not looked into yet. Not blocking until a few runs have passed: its check run shows it
+      # Metal's checks that need no gpu: the runner's (Apple's paravirtual one: Apple1 to Apple5's and Mac2's families, the
+      # probe of 2026-11-24, "CI" in docs/notes/build.md) has no Metal 4, which the backend needs (the device fails hard
+      # naming it), so rhitest's Metal run and the visual checks on Metal wait for a runner image whose gpu has it. rhitest's
+      # compile checks (its kernel compiled to MSL, the layouts spir-v's), then every shader set an install loads compiled to
+      # MSL (shaderprecompile, as scripts/package.ps1 runs it), into a dir of its own. Not blocking yet: its check run shows it
       - name: Metal checks
         id: metal
         if: ${{ !cancelled() && steps.profile.outcome == 'success' }}
         continue-on-error: true
-        env:
-          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
-          SPEEDO_GRAPHICS_API: metal
-          SPEEDO_GPU_HANG_TIMEOUT: '1200'
-          MTL_DEBUG_LAYER: '1'
         run: |
-          & "build/$env:TRIPLET-profile/rhitest" src/tools metal
+          & "build/$env:TRIPLET-profile/rhitest" src/tools compile
           $rhitest = $LASTEXITCODE
-          ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest-metal"
-          $visual = $LASTEXITCODE
+          & "build/$env:TRIPLET-profile/shaderprecompile" src/gfx/shaders "$env:RUNNER_TEMP/msl" msl
+          $msl = $LASTEXITCODE
           if ($rhitest -ne 0) { Write-Host "rhitest failed (exit $rhitest)" }
-          if ($rhitest -ne 0 -or $visual -ne 0) { exit 1 }
+          if ($msl -ne 0) { Write-Host "shaderprecompile failed (exit $msl)" }
+          if ($rhitest -ne 0 -or $msl -ne 0) { exit 1 }
 
       # the least recently used past 1 GB (see scripts/prune-shader-cache.ps1) before the cache is kept
       - name: Prune the shader cache
@@ -189,10 +183,10 @@ jobs:
           path: ${{ runner.temp }}/abis-macos.txt
           retention-days: 1
 
-      # also when the job was cancelled (its timeout too: the logs of the checks that ran), and where the Metal checks
-      # failed (the job passes then)
+      # also when the job was cancelled (its timeout too: the logs of the checks that ran). The Metal checks' output is the
+      # step's own
       - name: Upload logs
-        if: ${{ failure() || cancelled() || steps.metal.outcome == 'failure' }}
+        if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: logs-macos
@@ -200,7 +194,6 @@ jobs:
             temp/vcpkg/buildtrees/*/*.log
             ${{ runner.temp }}/assettest/logs
             ${{ runner.temp }}/visualtest
-            ${{ runner.temp }}/visualtest-metal
           if-no-files-found: ignore
 
   windows:
@@ -706,7 +699,7 @@ jobs:
           $lavapipe = 'The visual checks on lavapipe'
           $checks = @(
             @{ Name = 'Vulkan (macOS arm64)'; Job = 'macos'; Output = 'vulkan'; Checks = $lavapipe },
-            @{ Name = 'Metal (macOS arm64)'; Job = 'macos'; Output = 'metal'; Checks = 'rhitest and the visual checks on the runner''s paravirtual gpu, but ray-queries (not blocking yet)' },
+            @{ Name = 'Metal (macOS arm64)'; Job = 'macos'; Output = 'metal'; Checks = 'The shaders compiled to MSL, rhitest''s and the client''s (no gpu: the runner''s has no Metal 4; not blocking yet)' },
             @{ Name = 'Vulkan (Windows x64)'; Job = 'windows'; Output = 'vulkan'; Checks = $lavapipe },
             @{ Name = 'Vulkan (Linux x64)'; Job = 'linux'; Output = 'vulkan'; Checks = $lavapipe })
           foreach ($check in $checks)

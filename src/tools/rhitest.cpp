@@ -1,5 +1,6 @@
 // rhitest [shader dir [backend...]]: rhi's compute work on each backend the build has, or those named (vulkan, metal,
-// d3d12; docs/backends-plan.md, steps 3 and 4), on a
+// d3d12; docs/backends-plan.md, steps 3 and 4; compile names none: the shader compile checks alone, which run first and
+// need no device, as CI's macOS runner's Metal checks run them), on a
 // headless RHI: a kernel (tools/rhitest.slang) writing each thread's index times 3 plus a push constant into a storage
 // buffer, dispatched twice (its set from the pool, then pushed), and an image kernel (tools/rhitestimage.slang) reading
 // an uploaded image loaded and sampled, writing a storage image and a buffer, then handed between the compute and
@@ -1012,6 +1013,15 @@ bool CheckEnvironment(const char* backend, const std::vector<EnvironmentOutput>&
 int main(int argc, char** argv)
 {
 	std::filesystem::path shaderDir = std::filesystem::absolute(argc > 1 ? argv[1] : "src/tools");
+	for (int argIt = 2; argIt < argc; argIt++)
+	{
+		std::string_view name(argv[argIt]);
+		if (name != "vulkan" && name != "metal" && name != "d3d12" && name != "compile")
+		{
+			std::println(stderr, "rhitest: no backend {} (vulkan, metal, d3d12, or compile: the compile checks alone)", name);
+			return 2;
+		}
+	}
 	std::filesystem::path profile = std::filesystem::temp_directory_path() / "speedo-rhitest";
 	std::filesystem::create_directories(profile);
 
@@ -1066,8 +1076,8 @@ int main(int argc, char** argv)
 #endif
 	}
 
-	// the backends the arguments after the shader dir name (vulkan, metal, d3d12), else every one the build has; another
-	// backend's checks against Vulkan's need Vulkan's run
+	// the backends the arguments after the shader dir name (vulkan, metal, d3d12, or compile: none), else every one the
+	// build has; another backend's checks against Vulkan's need Vulkan's run
 	auto runs = [argc, argv](std::string_view backend)
 	{
 		if (argc <= 2)
