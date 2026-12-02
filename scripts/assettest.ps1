@@ -63,7 +63,7 @@ isn't woken then. Not with -Presentation, which tests what headless clients don'
 
 -Captures <dir> saves each client run's last frame as <dir>/<label>.bmp (SPEEDO_CAPTURE; not the presentation tests'),
 for scripts/quickcompare.ps1 to compare with the references (the visual A/B check, docs/visual-testing-plan.md): the
-runs pinned so that a frame repeats (SPEEDO_REPEATABLE=1, the date, time and place, a fixed time step for the sky and the animations, a manual exposure,
+runs pinned so that a frame repeats (SPEEDO_REPEATABLE=1, the date, time and place, a fixed time step for the sky, the animations paused, a manual exposure,
 no grain, motion blur or glare), without the ui, at -CaptureSize (default 480x270), unsettled (the exit's 30 frames).
 
 -Presentation also runs the client through View > Presentation's options and fullscreen switches (SPEEDO_PRESENTATION_TEST:
@@ -496,7 +496,10 @@ if ($Client)
 		New-Item -ItemType Directory -Force -Path $Captures | Out-Null
 		$pinned = [ordered]@{
 			SPEEDO_REPEATABLE = '1'; SPEEDO_UI = '0'; SPEEDO_WINDOW_SIZE = $CaptureSize
-			SPEEDO_AUTO_EXPOSURE = '0'; SPEEDO_EXPOSURE = '0'; SPEEDO_TIME_FRAME_SECONDS = '0.0166667'; SPEEDO_ANIMATION_FRAME_SECONDS = '0.0166667'
+			SPEEDO_AUTO_EXPOSURE = '0'; SPEEDO_EXPOSURE = '0'; SPEEDO_TIME_FRAME_SECONDS = '0.0166667'
+			# (the animations paused half a second in: playing, from a restart at the count's start and a fixed step a
+			# frame, CesiumMan's walk was at another place in its stride now and then, a difference in every A/B run)
+			SPEEDO_ANIMATION_TIME = '0.5'
 			SPEEDO_YEAR = '2026'; SPEEDO_DAY_OF_YEAR = '172'; SPEEDO_TIME_OF_DAY = '10:30'; SPEEDO_LATITUDE = '57.7'
 			SPEEDO_GRAIN = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_LENS_GLARE = '0'
 		}
