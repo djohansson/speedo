@@ -1,5 +1,6 @@
-// the Metal backend's device: an MTL::Device (the instance's, retained, checked for Metal 4), one queue family of one
-// queue for every queue type (compute and transfer alias graphics, see docs/backends-plan.md), and the pipeline
+// the Metal backend's device: an MTL::Device (the instance's, retained, checked for Metal 4), a queue family of one
+// queue for each queue type (graphics, compute, transfer: an MTL4CommandQueue each, see InternalCreateQueues), and the
+// pipeline
 #include <rhi/metal/backend.h>
 
 #include <rhi/crashreport.h>

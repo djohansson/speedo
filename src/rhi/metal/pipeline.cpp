@@ -1,7 +1,7 @@
 // the Metal backend's pipelines: compute pipeline states, each from its entry point's library with the variant's
 // specialization as function constant 0 (graphics ones come with the render passes, step 5), bound on the command
 // buffer's object for the next dispatch with the push constants; no descriptor pool (an array of sets is a buffer of its
-// own, see descriptorset.cpp) and no pipeline cache yet (binary archives, later)
+// own, see descriptorset.cpp) and no pipeline cache of its own (the device's binary archive, see device.cpp)
 #include <rhi/metal/backend.h>
 
 #include <rhi/pipeline.h>

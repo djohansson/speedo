@@ -12,7 +12,7 @@
 
 ![Water poured into a glass, splashing among ice cubes on a dark table, the glass, water and ice refracting the lit backdrop](docs/screenshots/glass-of-water.jpg)
 
-speedo is a real-time renderer that produces physically based images at interactive frame rates. It runs on macOS 27 (Apple silicon), Windows (x64) and Linux (x64), on Vulkan, Metal and D3D12, and is built with the same LLVM toolchain and libc++ on all three. It renders with or without hardware ray tracing, and without a display or a GPU, which is how CI tests it.
+speedo is a real-time renderer that produces physically based images at interactive frame rates. It runs on macOS 27 (Apple silicon), Windows (x64) and Linux (x64), on Vulkan, Metal and D3D12, and is built with the same LLVM toolchain and libc++ on all three. It traces rays with the GPU's ray tracing hardware where there is some, and in software on the GPU otherwise, with the same features either way. For automated tests it can also run without a window, even on a CPU-based Vulkan driver, which is how CI tests every push.
 
 <!-- one row, the same height: each image's width in proportion to its aspect ratio (1.90, 1.78, 1.78, 1.00) -->
 <p align="center">
@@ -35,8 +35,8 @@ Every scene of the set against its path traced reference, with the platform it w
 - **Ray tracing:** soft shadows, glossy reflections, refraction through glass and caustics. Rays are traced with hardware ray queries where the device has them, or in software through BVHs on the GPU; every ray traced feature works either way, with smaller budgets in software. The choice can be changed while the client runs. On macOS software tracing is the default, as Metal's ray tracing can restart the GPU. [rendering](docs/notes/rendering.md)
 - **Rendering:** a frame graph, a visibility buffer, GPU culling with two-phase occlusion, order independent transparency, transmission, subsurface scattering, reversed depth, and up to four views in split screen. [rendering](docs/notes/rendering.md)
 - **Camera:** physical exposure with auto exposure, lens models with vignetting, aberrations, distortion and glare (including anamorphic lenses), depth of field, motion blur, film grain, and temporal upscaling with a port of AMD FSR 3.1. [rendering](docs/notes/rendering.md)
-- **Sky:** a physical atmosphere, the sun, moon and stars positioned by date and time of day, aerial perspective and fog. [sky](docs/notes/sky.md)
-- **Engine:** a task-based executor; Vulkan 1.4 on all platforms, Metal on macOS and D3D12 on Windows, behind one rendering hardware interface; shaders in Slang, compiled in parallel worker processes, cached, and reloaded while the client runs; crash reports with GPU breadcrumbs; a headless mode. [core](docs/notes/core.md), [layering](docs/notes/layering.md), [rhi](docs/notes/rhi.md)
+- **Sky:** a physical atmosphere, the sun, moon and stars positioned by date and time of day, aerial perspective, volumetric fog under any environment, lit by the sun, the model's lights and its emissive surfaces, with optional banks of low fog drifting in the wind, and an optional layer of clouds, which shadow the ground and light the scene through the sky. [sky](docs/notes/sky.md)
+- **Engine:** a task-based executor; Vulkan 1.4 on all platforms, Metal on macOS and D3D12 on Windows, behind one rendering hardware interface, whose compute passes can run on a queue of their own beside the graphics work (async compute: the indirect lighting's, by default, on Metal); shaders in Slang, compiled in parallel worker processes, cached, and reloaded while the client runs; crash reports with GPU breadcrumbs; a headless mode. [core](docs/notes/core.md), [layering](docs/notes/layering.md), [rhi](docs/notes/rhi.md)
 - **Testing:** importer checks against reference decodes, the client run over the test sets under graphics API validation, and image checks against references, known answers and path traced renders, run by CI on every push. [visual testing](docs/visual-testing-plan.md), [assets](docs/notes/assets.md)
 
 ## Installing
@@ -63,7 +63,7 @@ Run the bootstrap script for your platform from the repository root:
 | Linux    | `./setup_linux.sh` |
 | Windows  | `setup_windows.bat` |
 
-The bootstrap script installs PowerShell 7.5+ if needed and runs `setup.ps1`. Setup installs the platform SDK the toolchain builds against (the Xcode Command Line Tools, Visual Studio's C++ build tools and the Windows SDK, or `build-essential`), CMake and a few packages, the pinned vcpkg release, and every dependency, including the LLVM toolchain, from the project's public binary cache. A package the cache lacks is built locally. It also generates `CMakeUserPresets.json` and the VS Code launch and task configurations. Re-run it after OS or SDK updates. See [build](docs/notes/build.md).
+The bootstrap script installs PowerShell 7.5+ if needed and runs `setup.ps1`. Setup installs the platform SDK the toolchain builds against (the Xcode Command Line Tools, Visual Studio's C++ build tools and the Windows SDK, or `build-essential`), CMake and a few packages, the pinned vcpkg release, and every dependency, including the LLVM toolchain, from the project's public binary cache. A package the cache lacks is built locally. The repository's large files (images, models, fonts) are Git LFS objects in the same bucket: setup installs Git LFS's filters in the clone and fetches them, so a clone that hasn't run setup has pointer files in their place. It also generates `CMakeUserPresets.json` and the VS Code launch and task configurations. Re-run it after OS or SDK updates. See [build](docs/notes/build.md).
 
 ### 2. Configure and build
 
@@ -117,6 +117,7 @@ All built into the preset's build directory and run from the repository root:
 | `assettest` | Imports models, images and environments and checks the results, the BVHs and the lens prescriptions. |
 | `rhitest` | Checks each graphics backend's compute, images, draws and blits against each other. |
 | `imagecompare` | Compares a capture with a reference; what the visual checks pass or fail by. |
+| `imagesheet` | Measures and converts images, and composes them into the scripts' review sheets and charts. |
 | `convergence` | Measures how long a still view's lighting takes to settle, from a series of captures. |
 | `filebench`, `taskbench`, `neuralbench` | Benchmarks of file reading and importing, the task system, and a neural radiance cache's compute. |
 | `shaderprecompile` | Compiles every shader variant into the precompiled sets the installers ship. |
@@ -130,9 +131,9 @@ The test sets (Morgan McGuire's Computer Graphics Archive, Khronos glTF-Sample-A
 pwsh -Command '$p = & scripts/fetch-test-assets.ps1 -Quick; & scripts/assettest.ps1 -Preset arm64-osx-clang-profile -Client -Validate -Headless -Work <work dir> @p'
 ```
 
-`-Quick` selects a model or two per feature; without it, the full sets. `scripts/visualtest.ps1 -Preset <preset>` renders scenes repeatably and compares them with `imagecompare` against references, known answers and path traced renders. See [visual testing](docs/visual-testing-plan.md) and [assets](docs/notes/assets.md).
+`-Quick` selects a model or two per feature; without it, the full sets. `scripts/quickcompare.ps1 -Preset <preset> -Captures <work dir>/captures` then compares the quick set's captures with the platform's references in `tests/references`. `scripts/visualtest.ps1 -Preset <preset>` renders scenes repeatably and compares them with `imagecompare` against references, known answers and path traced renders. See [visual testing](docs/visual-testing-plan.md) and [assets](docs/notes/assets.md).
 
-CI runs on every push to `master` and on pull requests, on GitHub's hosted runners without GPUs: each platform builds the debug, profile and release configurations and runs the importer checks and the visual checks, on lavapipe (Vulkan) and WARP (D3D12); on Metal, the shaders are compiled alone, as the macOS runner's GPU has no Metal 4. See [build](docs/notes/build.md) ("CI").
+CI runs on every push to `master` and on pull requests, on GitHub's hosted runners without GPUs: each platform builds the debug, profile and release configurations and runs the importer checks and the visual checks, on lavapipe (Vulkan) and WARP (D3D12); on Metal, the shaders are compiled alone, as the macOS runner's GPU has no Metal 4. Linux also builds the `sanitize` and `tsan` presets and runs the visual checks under them. See [build](docs/notes/build.md) ("CI").
 
 [Environment variables](docs/environment-variables.md) start the client in a known state (model, camera, settings, a capture and an exit) and control the renderer's tuning and diagnostics.
 
@@ -153,6 +154,8 @@ Debug and profile builds are instrumented with [Tracy](https://github.com/wolfpl
 | [docs/visual-testing-plan.md](docs/visual-testing-plan.md) | How the rendered images are checked. |
 | [docs/performance-plan.md](docs/performance-plan.md) | How frame times and the lighting's convergence are measured. |
 | [docs/backlog.md](docs/backlog.md) | Open work. |
+| `docs/*-plan.md` | Plans for larger pieces of work: the [backends](docs/backends-plan.md) (Metal 4, async compute), [shader compilation](docs/shader-compile-plan.md), the [world cache](docs/world-cache-plan.md), the [research scenes](docs/research-scenes-plan.md) and [their review](docs/research-scenes-review-plan.md), [volumetrics](docs/volumetrics-plan.md), [ReGIR](docs/regir-plan.md). |
+| [docs/research-scenes/overview.md](docs/research-scenes/overview.md) | The glTF research scenes against their path traced references. |
 | [CLAUDE.md](CLAUDE.md) | Conventions and workflow rules for contributors and AI agents. |
 
 ## Repository layout
@@ -168,4 +171,6 @@ Debug and profile builds are instrumented with [Tracy](https://github.com/wolfpl
 | `scripts/` | Setup, test, asset, cache, packaging and release scripts (PowerShell), CMake toolchains and vcpkg triplets. |
 | `.github/workflows/` | CI, and the release workflow on `v*` tags. |
 | `ports/` | vcpkg overlay ports: patched dependencies, mesa's Vulkan drivers, FASTBuild's cache plugin. |
-| `resources/` | Fonts and hand-made test models; downloaded test assets go here. |
+| `resources/` | Fonts, icons, the test assets' manifests and hand-made test models; downloaded test assets go here. |
+| `tests/references/` | The reference captures of the quick tier's visual A/B check, per platform. |
+| `docs/` | The subsystem notes, plans, the environment variables and the screenshots. |

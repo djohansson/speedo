@@ -43,7 +43,7 @@ A bootstrap script, `setup_osx.sh`, `setup_linux.sh` or `setup_windows.bat` (run
 
 Then configure and build a preset, `cmake --preset <name> && cmake --build build/<name>` (below), and run the client from the repository root. The programs and their options: README.md.
 
-Scripts are PowerShell under `scripts/`: the setup helpers (`env.ps1`, `platform.ps1`, `platforms/`), the caches (`binarycache.ps1`, `seed-binary-cache.ps1`, `prune-binary-cache.ps1`, `prune-shader-cache.ps1`), packaging (`package.ps1`, `release.ps1`, `version.ps1`, `fetch-warp.ps1`) and the test and measurement scripts (`fetch-test-assets.ps1`, `assettest.ps1`, `visualtest.ps1`, `researchcompare.ps1`, `shadercheck.ps1`, `perfbaseline.ps1`, `update-gltf-manifest.ps1`), described in docs/notes/assets.md, docs/visual-testing-plan.md and the plans.
+Scripts are PowerShell under `scripts/`: the setup helpers (`env.ps1`, `platform.ps1`, `platforms/`), the caches and large files (`binarycache.ps1`, `seed-binary-cache.ps1`, `prune-binary-cache.ps1`, `prune-shader-cache.ps1`, `lfs-b2.ps1`, `lfs-prefetch.ps1`), packaging (`package.ps1`, `release.ps1`, `release-package.ps1`, `version.ps1`, `fetch-warp.ps1`) and the test and measurement scripts (`fetch-test-assets.ps1`, `assettest.ps1`, `quickcompare.ps1`, `visualtest.ps1`, `researchcompare.ps1`, `shadercheck.ps1`, `perfbaseline.ps1`, `update-gltf-manifest.ps1`, and `gpu.ps1`, the gpu lock they take), described in docs/notes/assets.md, docs/visual-testing-plan.md and the plans.
 
 ### Presets: always configure via `cmake --preset <name>`, never a hand-reconstructed command
 
@@ -56,7 +56,7 @@ Scripts are PowerShell under `scripts/`: the setup helpers (`env.ps1`, `platform
 
 ### Sanitizers: the sanitize and tsan presets
 
-`<triplet>-sanitize` is the profile configuration with `SPEEDO_SANITIZE=address,undefined`: the project's own targets are compiled with `-fsanitize=` and `-fno-sanitize-recover=all` (the first report aborts), the vcpkg packages as they are. The runtimes are compiler-rt's, built by the host llvm. The sanitizers replace malloc, so a sanitize build has no mimalloc. Run it on the quick tier: `pwsh scripts/assettest.ps1 -Preset <triplet>-sanitize -Client ...`, which sets the sanitizer options and `llvm-symbolizer` and fails a run on `ERROR: AddressSanitizer` or `runtime error:`. A cold shader compile is very slow under asan, hence assettest's warm-up (docs/notes/assets.md).
+`<triplet>-sanitize` is the profile configuration with `SPEEDO_SANITIZE=address,undefined`: the project's own targets are compiled with `-fsanitize=` and `-fno-sanitize-recover=all` (the first report aborts), the vcpkg packages as they are. The runtimes are compiler-rt's, built by the host llvm. The sanitizers replace malloc, so a sanitize build has no mimalloc. Run it on the quick tier: `pwsh scripts/assettest.ps1 -Preset <triplet>-sanitize -Client ...`, which sets the sanitizer options (`LSAN_OPTIONS` with `lsan-suppressions.txt`: leaks that aren't ours, Slang's) and `llvm-symbolizer` and fails a run on `ERROR: AddressSanitizer` or `runtime error:`. A cold shader compile is very slow under asan, hence assettest's warm-up (docs/notes/assets.md).
 
 `<triplet>-tsan` is the same with `SPEEDO_SANITIZE=thread` (tsan combines with neither asan nor ubsan); assettest sets `TSAN_OPTIONS` (including `tsan-suppressions.txt`) and fails a run on `WARNING: ThreadSanitizer`.
 
@@ -103,7 +103,7 @@ Every preset builds a client for every graphics api the platform has (Vulkan; Me
 | `ktx` | `0007-version-without-bash.patch` (IT policy blocks msys2's `bash.exe`; do not add ports that need an msys2 shell without patching that out); built without KTX's ETC decoder (see "Licenses"); `0008` SSE kernels with AVX2 |
 | `glfw3` | lists Cocoa's HiDPI display modes so full screen on a Retina display can use them; retire when upstream does |
 | `mimalloc` | macOS: dyld frees thread-local blocks through the interposed `free` that mimalloc does not own; the patch forwards foreign pointers to `malloc_zone_from_ptr`; retire when upstream fixes it |
-| `tracy` | libc++ includes (`0005`, `0006`), generator pitfalls (`0007`, `0008`), and `0010`: the UDP broadcast's socket without `getaddrinfo`, whose `dlopen` could deadlock with dyld before `main` on macOS (wolfpld/tracy#1528's diff); retire when a release has it |
+| `tracy` | libc++ includes (`0005`, `0006`) and its atomic `shared_ptr` (`0009`, a shim), generator pitfalls (`0007`, `0008`), and `0010`: the UDP broadcast's socket without `getaddrinfo`, whose `dlopen` could deadlock with dyld before `main` on macOS (wolfpld/tracy#1528's diff); retire when a release has it |
 | `draco` | Ninja, link groups, `<iterator>` include |
 | `ppqsort` | libc++ include |
 | `glslang` | no PCH (see the FASTBuild section) |

@@ -29,5 +29,5 @@ A feature's or pass's cost is the frame time it frees when left out. A pass can 
 - **Convergence**: blend rates and history lengths as times with a floor in samples, so settling doesn't slow with the frame rate; more rays after a reset or in a new area; a shorter chain of delays; a warm start saved per scene and time of day; static voxels relit over frames when the sun moves. The surface cache's tail is the main item. Still to measure: settling after a change, a camera jump and a time of day change.
 - **Cheaper rays**: shadow maps of static casters cached (virtual shadow maps later), and on the software path budgets driven by the frame time and fewer rays for settled probes.
 - **Fewer pixels**: the upscaler standing in for the traced shadows', near field's and emitters' own temporal filters; DLSS and MetalFX behind the same interface.
-- **Rich worlds**: instances of models, streaming with level of detail, async compute, recording on several threads, quality presets aimed at a frame time.
+- **Rich worlds**: instances of models, streaming with level of detail, recording on several threads, quality presets aimed at a frame time.
 - **Desktop gpu baselines**, with Nsight for per dispatch times.

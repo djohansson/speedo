@@ -1,6 +1,6 @@
 # Visual testing: how speedo checks what the client draws
 
-Running the client headless proves that it runs, not that it draws the right thing. Visual testing checks the output: captures are made repeatable (`SPEEDO_REPEATABLE` and the variables that pin the rest), `imagecompare` measures how far two captures differ, and `scripts/visualtest.ps1` runs checks that compare the renderer with its own reference view, another setting of itself, a known answer or a path traced image. Most checks need no stored images, so they hold on every driver and survive an intended change of the look. CI runs them on lavapipe, WARP and Metal.
+Running the client headless proves that it runs, not that it draws the right thing. Visual testing checks the output: captures are made repeatable (`SPEEDO_REPEATABLE` and the variables that pin the rest), `imagecompare` measures how far two captures differ, and `scripts/visualtest.ps1` runs checks that compare the renderer with its own reference view, another setting of itself, a known answer or a path traced image. Most checks need no stored images, so they hold on every driver and survive an intended change of the look. CI runs them on lavapipe and WARP.
 
 ## Running the client for a test
 
@@ -31,7 +31,7 @@ Thresholds fail it with exit 1 (2 on an error): `--max`, `--mean`, `--over <leve
 
 ## scripts/visualtest.ps1
 
-`pwsh scripts/visualtest.ps1 -Preset <preset> [-Work <dir>] [-Only <names>] [-Size WxH] [-TimeoutSeconds <n>] [-Jobs <n>] [-Validate]`. Each check runs the client once or twice, compares, and keeps captures, logs and `differences.bmp` under `<work>/<check>`; `-Size` is the window size and `-TimeoutSeconds` how long each client run gets. The client runs go `-Jobs` at once, by default as many as the machine takes (assettest's bounds, `Get-ClientJobs` in `gpu.ps1`; one at a time where they take ray queries on macOS), each worker with a user profile dir of its own made from `<work>/user`; the results print in the checks' order. A check's measures are its own clients', the same side by side as alone. A client crash, timeout, load failure, assert, validation message or sanitizer report fails it too. Thresholds are a few times what was measured when the check was made: a check whose measures move should be looked at, not loosened. `-Validate` turns on the validation layer (Metal's api validation, D3D12's debug layer). A Vulkan client needs a driver; on macOS the mesa port's KosmicKrisp unless `VK_DRIVER_FILES` names another.
+`pwsh scripts/visualtest.ps1 -Preset <preset> [-Work <dir>] [-Only <names>] [-Skip <names>] [-Size WxH] [-TimeoutSeconds <n>] [-Jobs <n>] [-Validate]`. Each check runs the client once or twice, compares, and keeps captures, logs and `differences.bmp` under `<work>/<check>`; `-Size` is the window size and `-TimeoutSeconds` how long each client run gets. The client runs go `-Jobs` at once, by default as many as the machine takes (assettest's bounds, `Get-ClientJobs` in `gpu.ps1`; one at a time where they take ray queries on macOS), each worker with a user profile dir of its own made from `<work>/user`; the results print in the checks' order. A check's measures are its own clients', the same side by side as alone. A client crash, timeout, load failure, assert, validation message or sanitizer report fails it too. Thresholds are a few times what was measured when the check was made: a check whose measures move should be looked at, not loosened. `-Validate` turns on the validation layer (Metal's api validation, D3D12's debug layer). A Vulkan client needs a driver; on macOS the mesa port's KosmicKrisp unless `VK_DRIVER_FILES` names another.
 
 | Check | Compares | Scene |
 |---|---|---|
@@ -44,7 +44,7 @@ Thresholds fail it with exit 1 (2 on an error): `--max`, `--mean`, `--over <leve
 | `research-cornell-box`, `research-material-testball` | one run against a path traced Cycles image | glTF research set |
 
 - **Own references.** The first four need no stored image. `traced-shadows` can't catch an atlas gone wrong, since both views trace only where the atlas is unsure; `shadow-atlas` can.
-- **The furnace.** `scripts/test-assets/furnace.ps1` writes a closed cube of emitting diffuse walls, where the radiance is Le / (1 - a) everywhere (+1 stop at a = 0.5). The check renders it from its centre, linearly, and holds the ratio to the emission alone at what the renderer gives, `--expect-ratio 0.93`: some light is still missing, and the check tightens as that improves.
+- **The furnace.** `scripts/test-assets/furnace.ps1` writes a closed cube of emitting diffuse walls, where the radiance is Le / (1 - a) everywhere (+1 stop at a = 0.5). The check renders it from its centre, linearly, and holds the ratio to the emission alone at what the renderer gives, `--expect-ratio 0.927`: some light is still missing, and the check tightens as that improves.
 - **Ray queries.** Both trace paths answer the same rays, so the images agree within noise. Skipped on KosmicKrisp, with `SPEEDO_RAY_QUERY=0`, on Metal unless `SPEEDO_RAY_QUERY=1` (Metal's ray tracing restarts the gpu now and then), and when the log shows no ray query structures.
 - **Research checks.** They run in the conditions of the scene's `conversion.yaml` against the set's reference, scaled with `--fit`, and measure the renderer's approximation, held where it is rather than at zero (docs/research-scenes-plan.md).
 
@@ -56,6 +56,7 @@ Thresholds fail it with exit 1 (2 on an error): `--max`, `--mean`, `--over <leve
 
 - `-Only <scenes>` renders those alone; `-Kind core` renders the files without the material extensions (default `extended`); `-Units <scene=unit>` gives a scene's unit where it is not meters.
 - `-Set <name=value>` adds variables to every run, for an experiment; `-Validate` loads the validation layer.
+- `-GlassSet <name=value>` adds variables to the runs of the scenes with glass (by default `SPEEDO_GLASS_SURFACE_COUNT=15`, both metal bounce counts 3 and `SPEEDO_GLASS_REFLECTIONS=1`: the references' look rather than the defaults' cost); `-GlassSet ''` leaves them at the defaults, and `-Set` wins over it.
 - `-Frames` (default 300) and `-TimeoutSeconds` (default 900) bound a run; `-Jobs` (default 4) clients run at once, each with its own user directory under `-Work`.
 - `-Timings` times each scene after the captures, one client at a time, at `-TimingSize` (default 2560x1440) for `-TimingFrames` frames: the frame time and the costliest passes' gpu times, in the table and the overview. Not with `-Validate`.
 - `-Chart <path>` also writes the overview as a JPEG, for people: each pair labelled (the reference's renderer, speedo's graphics api), how much brighter or darker speedo's image is and the frame time, under a line naming the operating system, graphics api, gpu (`-Device`, else the system's name of it) and how rays were traced. Beside it, `<path>` with `.md` holds the measures in full (both log differences, the light's ratio, the mean difference, frame times and costliest passes): `docs/research-scenes/overview.jpg` and `overview.md`, by which the plan tracks its progress.
@@ -69,7 +70,7 @@ The quick tier's client runs can each save their last frame (`scripts/assettest.
 
 ## CI
 
-Each platform's job runs `visualtest.ps1 -Validate -Jobs 1` on lavapipe, mesa's cpu Vulkan driver (one client at a time: a cpu driver's client takes every core). A Windows job on D3D12 under WARP runs `traced-shadows`, `shadow-atlas`, `emitters` and `ray-queries`. The macOS job also runs the checks on Metal on the runner's gpu, without the ray query check. Details: docs/notes/build.md, "CI".
+Each platform's job runs `visualtest.ps1 -Validate -Jobs 1` on lavapipe, mesa's cpu Vulkan driver (one client at a time: a cpu driver's client takes every core). A Windows job on D3D12 under WARP runs `traced-shadows`, `shadow-atlas`, `emitters` and `ray-queries`. The macOS job runs none on Metal: the runner's gpu has no Metal 4, so its Metal step compiles the shaders to MSL alone (rhitest's `compile`, `shaderprecompile`), not blocking. Two Linux jobs run `visualtest.ps1` on the `sanitize` and `tsan` presets on lavapipe, without `-Validate` and skipping `research-cornell-box` and `furnace` (over an hour each under a sanitizer), not blocking. Details: docs/notes/build.md, "CI".
 
 ## Open steps
 
@@ -79,4 +80,4 @@ Each platform's job runs `visualtest.ps1 -Validate -Jobs 1` on lavapipe, mesa's 
 - **Golden images** on lavapipe in CI, starting with the lighting free debug views: the quick tier's A/B check (above) has the references' storage (Git LFS) and the update mode, a set per platform.
 - **More known answers**: a white furnace, a grey card, the sun's direction against an almanac, a lens grid through the renderer.
 - **FLIP** as a perceptual measure, if it can come in as a port.
-- **CI additions**: synchronization validation, a sanitizer client run on Linux, more models. No CI time budget is set yet.
+- **CI additions**: synchronization validation, more models, the client on Metal once a runner's gpu has Metal 4. No CI time budget is set yet.

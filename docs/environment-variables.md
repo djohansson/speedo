@@ -234,7 +234,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_GLASS_SURFACE_COUNT` | 1 to 15. Device's: 8 with ray queries, 4 through BVHs. | Scene (written where set). Most transmissive surfaces a refraction, a glossy reflection or a caustic photon crosses (a glass's own sharp reflection 2). |
 | `SPEEDO_REFLECTION_METAL_BOUNCE_COUNT` | 0 to 3. 1. | Scene. Most metals a traced reflection goes on off along their lobes; past them a metal is shaded where the path met it. |
 | `SPEEDO_REFRACTION_METAL_BOUNCE_COUNT` | 0 to 3. 0. | Scene. The same for a traced refraction: what glass shows of the metals behind it. |
-| `SPEEDO_GLASS_REFLECTIONS` | `1` on. Off. | Scene. A traced path takes the reflection of every glass surface it goes into, a ray each, not only the first's: a glass's far side's highlights. Slow where glass fills the view. |
+| `SPEEDO_GLASS_REFLECTIONS` | Any value but `0` on. Off. | Scene. A traced path takes the reflection of every glass surface it goes into, a ray each, not only the first's: a glass's far side's highlights. Slow where glass fills the view. |
 | `SPEEDO_SOLID_TRANSMISSION` | Not `0` on. Off (on for research set models). | Scene. Transmissive materials without `KHR_materials_volume` refract as solids, not thin walls. |
 | `SPEEDO_CAUSTICS` | `0` off. On. | Scene. Caustics from lights through still transmissive surfaces, and from emitters through solid glass. |
 | `SPEEDO_EMISSIVE_LIGHTS` | `0` off. On. | Scene. Emissive surfaces as area lights; off, only indirect lighting sees them. |
@@ -408,7 +408,7 @@ The debug views, by name (and number): `base-color` (1), `normal` (2), `geometry
 | `SPEEDO_VCPKG_ROOT` | A folder. `~/.vcpkg-tool/<release>`. | Setup uses the vcpkg deployment there instead of downloading the release `scripts/vcpkg-tool.json` pins. |
 | `SPEEDO_PROFILER_APP` | `0` leaves it out. In. | Setup and the presets' configures leave out Tracy's profiler app (the manifest's `profiler-app` feature); CI and the release workflow set `0`. |
 
-`SPEEDO_TEST_ASSETS` and `SPEEDO_VALIDATE_SYNC` above are the scripts' too. Variables like `SPEEDO_TARGET_CPU` and `SPEEDO_SANITIZE` are CMake's, set by the presets, not the environment's.
+`SPEEDO_TEST_ASSETS` and `SPEEDO_VALIDATE_SYNC` above are the scripts' too. Variables like `SPEEDO_TARGET_CPU`, `SPEEDO_SANITIZE` and FASTBuild's cache's `SPEEDO_FASTBUILD_CACHE_URL`, `_REGION` and `_REFRESH_DAYS` (which the launcher reads from the build directory's cache) are CMake's, set by the presets, not the environment's.
 
 ## The Vulkan loader
 

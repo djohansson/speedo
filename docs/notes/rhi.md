@@ -74,7 +74,7 @@ A `rhi::CommandBuffer` (`rhi/command.h`) is move-only with a single owner. Code 
 
 ## Queues: aliased queue types share one lock
 
-When a device has no dedicated compute or transfer family (for example KosmicKrisp), `Device::InternalCreateQueues` aliases those queue types to the graphics queue by sharing one `QueueTimelineContext` (data and mutex).
+When a Vulkan device has no dedicated compute or transfer family (for example KosmicKrisp), `Device::InternalCreateQueues` aliases those queue types to the graphics queue by sharing one `QueueTimelineContext` (data and mutex).
 
 - Access queues through `Device::GetQueue(type)`. Locking the transfer queue may be locking the graphics queue, which `Draw()` holds for the whole frame; that serialization is the point.
 - Never hold locks on two queue types at once unless they are known to be distinct: `UpgradableSharedMutex` is not recursive and self-deadlocks on a single queue device. `Draw()` takes the compute lock inside the graphics one only where the compute queue is distinct: while the frame records where the device runs async compute (`DeviceLimits::asyncCompute`, see `gfx::FrameQueues`), and to present from a dedicated compute family (`Swapchain::GetPresentQueueType`), never both at once. When visiting all queue types, dedupe by context (see `WindowedApplication::Shutdown()`).
@@ -93,17 +93,18 @@ When a device has no dedicated compute or transfer family (for example KosmicKri
 
 ## Pipelines own their layouts, by name
 
-A layout belongs to the `rhi::Pipeline` that created it: `CreateLayout(name, shaderSet)` registers it under its name and `GetLayoutHandle(name)` finds it (`"Main"`, `"VertexZPrepass"`, `"Environment"`); binding another pipeline's layout trips `BindLayoutAuto`'s ENSURE. A pipeline's descriptor sets hold one value per binding, so two scenes cannot share one: each `gfx::Scene` is given its own pipeline (`Scene(rhi, pipeline, views)`; the window's uses `Device::GetPipeline()`).
+A layout belongs to the `rhi::Pipeline` that created it: `CreateLayout(name, shaderSet)` registers it under its name and `GetLayoutHandle(name)` finds it (`"Main"`, `"VertexZPrepass"`, `"Environment"`); binding another pipeline's layout trips `BindLayoutAuto`'s ENSURE. A pipeline's descriptor sets hold one value per binding, so two scenes cannot share one: each `gfx::Scene` is given its own pipeline (`Scene(rhi, pipeline, views, output)`; the window's uses `Device::GetPipeline()`).
 
 `Pipeline::ReplaceLayout` makes a named layout again from a set whose resources differ (used to switch the ray queries' shader variants): what was set is carried into the new layout's binding of the same shader variable where the type matches and the descriptor count is at least as large, old layouts and sets are destroyed, pipelines remade, a bound layout rebound. The gpu must be idle; it does nothing while a pipeline is being made.
 
 ## Pipeline caches: kept in check
 
-Each backend keeps the pipelines it made in files of the profile (`PipelineCreateDesc::cachePath`). A Vulkan pipeline cache is all or nothing and a D3D12 library never gives names up, so without limits they only grow; they are bounded by `kPipelineCacheByteCount`.
+Vulkan and D3D12 keep the pipelines they made in files of the profile (`PipelineCreateDesc::cachePath`); Metal keeps none there (below). A Vulkan pipeline cache is all or nothing and a D3D12 library never gives names up, so without limits they only grow; they are bounded by `kPipelineCacheByteCount`.
 
 - Vulkan with `VK_KHR_pipeline_binary`: no `VkPipelineCache`; each pipeline's binaries are a file in `pipeline.binaries/` (`rhi/vulkan/pipelinebinaries.h`, `BinaryStore`), named by the pipeline key (`vkGetPipelineKeyKHR`) and headed by the driver's vendor, device and cache uuid. A pipeline whose file exists is made from it (another driver's, or a refused one, is made again); otherwise it is compiled with `VK_PIPELINE_CREATE_2_CAPTURE_DATA_BIT_KHR` and written. A file's time is its last use; at exit the least recently used go while over budget, down to three quarters. `SPEEDO_PIPELINE_BINARIES=0` leaves the extension out.
 - Vulkan without it: a cache file per version of the shaders, `pipeline.<version>.cache` beside where the one file was (`rhi/vulkan/pipelinecache.h`). The version is a hash of the shaders of the pipeline's layouts (`Pipeline::InternalNoteLayoutShaders`, as `CreateLayout`, `ReplaceShaders` and `ReplaceLayout` are given them). When it changes, the cache is saved to the file of the version it was of and the new version's file loaded in its place, once the pipelines being created are done (`InternalSetCacheVersion`). So a shader edit starts a file and loses nothing, going back to a version finds its file, and at exit the versions least recently written go while the files are over budget (`EvictPipelineCaches`). A single file over budget is still ignored at load (`LoadPipelineCache`: "started over"). An edit to one layout's shaders makes a whole new file, the other layouts' pipelines in it again.
 - D3D12: the library notes every state used (`PipelineCacheObject::used`); at exit, if over budget, a new library of those alone replaces it (`pipelinecache::Close`).
+- Metal: every pipeline is made by the device's Metal 4 compiler, from the binary archive an install ships where it has the pipeline (`pipelines.mtl4archive` beside the precompiled shaders, or `SPEEDO_METAL_ARCHIVE`'s); a checkout has none and compiles each, relying on Metal's own shader cache. `SPEEDO_METAL_ARCHIVE_RECORD=<file>` records every pipeline compiled into an archive written at exit, as `scripts/package.ps1` does; what an archive missed (a pipeline the packaged scenes didn't make, another gpu) is reported at exit.
 - The driver's own cache is configured in layering.md, "Pipelines made without waiting".
 - `SPEEDO_PIPELINE_STATISTICS=1` (Vulkan, where the device has `VK_KHR_pipeline_executable_properties`) compiles each pipeline anew, in no cache and from no binary, with the driver's statistics captured, and prints them a line per stage (`pipeline statistics: ...`): NVIDIA's registers and local memory a thread among them, its `Local Memory Size` 2^36 (68719476736) more than the bytes.
 
@@ -139,6 +140,7 @@ The instance asks for Vulkan 1.4 (`kVulkanApiVersion`, `rhi/vulkan/utils.h`) and
 
 - Features come in `PhysicalDeviceInfo`'s version structs (`deviceFeatures11Ex` to `deviceFeatures14Ex`), then the extensions' (`deviceFeatureParams`). The device is made with the whole chain, so it enables every feature it has; `Device` checks by name the optional ones the renderer needs.
 - On macOS, KosmicKrisp must report 1.4, or no device is a candidate.
+- A driver or device short of 1.4 or of a needed feature or extension ends the client with a message saying so (see "A device that can't run a backend").
 
 ## Gotcha: explicit specialization ordering
 
