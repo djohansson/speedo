@@ -716,8 +716,10 @@ struct AerialPerspectiveData
 	alignas(16) FLOAT4(sceneDepths);
 	// the fog near the ground, a layer of the air denser near the planet's surface (droplets and haze: it scatters what it
 	// takes by its colour, by a phase of its own: fogScattering) on top of the sky's, whose density falls exponentially with the height: x
-	// its extinction at the surface (per km: 3.912 over its visibility, Koschmieder's), 0 for none; y its scale height (km).
-	// the air's light and the lights' (LightFog) go through it; the sky's tables don't (it is far thinner than their rows)
+	// its extinction at the surface (per km: 3.912 over its visibility, Koschmieder's), 0 for none; y its scale height (km);
+	// z and w its banks' mean as a second such layer (fogBanks' extinction times their coverage, and their scale height; 0
+	// and 1 for none). the air's light and the lights' (LightFog) go through both; the sky's tables don't (they are far
+	// thinner than their rows)
 	alignas(16) FLOAT4(fog);
 	// and what it scatters (xyz: of what it takes, per channel, its colour; w: its phase's asymmetry, Cornette-Shanks' g),
 	// apart from fog, which the indirect lighting compares to know when to light its voxels again: neither changes what the
@@ -755,6 +757,13 @@ struct AerialPerspectiveData
 	// last frame's (its cells' history is where they were then)
 	alignas(16) FLOAT4(fogReach);
 	alignas(16) FLOAT4(fogPreviousReach);
+	// the fog's banks (docs/volumetrics-plan.md, step 6), a second layer, low and dense, in banks and wisps: x its extinction
+	// within a bank at the ground (per km; 0 for none), y its scale height (km), z the share of the ground they cover, w
+	// their size across (m); the near volume takes them by a noise (FogBankExtinction), everything else at their mean (fog's
+	// z and w); and where they are: xyz where the wind has taken them (meters, the world's), w the altitude (km) of the floor
+	// they lie on (the scene's, ModelDesc::floor: their scale height is above it)
+	alignas(16) FLOAT4(fogBanks);
+	alignas(16) FLOAT4(fogBankPlace);
 };
 
 // the camera's lens (View > Cameras... > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each frame

@@ -31,45 +31,66 @@ float AerialPerspectiveAltitude(AerialPerspectiveData data, float y)
 	return SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE + max(y - data.groundHeight, 0.0) * data.metersPerUnit * 1e-3;
 }
 
-// the fog near the ground (see AerialPerspectiveData::fog): its extinction at an altitude (km), per km
-float FogExtinction(AerialPerspectiveData data, float altitude)
+// the fog near the ground (see AerialPerspectiveData::fog): two layers whose density falls exponentially with the
+// altitude, the haze (fog's x and y: its extinction at the surface, per km, and its scale height, km) and its banks' mean
+// (z and w; see AerialPerspectiveData::fogBanks), each by the same forms. a layer's extinction at an altitude (km), per km
+float FogLayerExtinction(float extinction, float height, float altitude)
 {
-	return data.fog.x * exp(-max(altitude, 0.0) / data.fog.y);
+	return extinction * exp(-max(altitude, 0.0) / height);
 }
 
 // its optical depth from an altitude (km) to the sky, along a direction rising at a sine of rise: the layer is level over
 // the ground it covers, and a ray along the ground leaves it where the planet's curve has taken it up the scale height,
 // sqrt(2 R H) away (the least rise, sqrt(2 H / (pi R)), gives that depth: Chapman's at the horizon)
-float FogDepthToSky(AerialPerspectiveData data, float altitude, float rise)
+float FogLayerDepthToSky(float extinction, float height, float altitude, float rise)
 {
-	float height = data.fog.y;
 	float least = sqrt(2.0 * height / (kSkyPi * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS));
-	return data.fog.x * height * exp(-max(altitude, 0.0) / height) / max(rise, least);
+	return extinction * height * exp(-max(altitude, 0.0) / height) / max(rise, least);
 }
 
 // its optical depth from an altitude (km) down to the surface, along a direction falling at a sine of fall: the layer
 // below the eye (its density's mean over it times the way through it), the way no longer than the surface's horizon from
 // the eye, sqrt(2 R h), where a ray along the ground meets it (the environment's ground is the surface: a ray toward it
 // used to take the whole layer above the eye, as toward the sky)
-float FogDepthToGround(AerialPerspectiveData data, float altitude, float fall)
+float FogLayerDepthToGround(float extinction, float height, float altitude, float fall)
 {
-	float height = data.fog.y;
 	float above = max(altitude, 1e-6);
 	float way = above / max(fall, above / sqrt(2.0 * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * above));
-	return data.fog.x * height * (1.0 - exp(-above / height)) / above * way;
+	return extinction * height * (1.0 - exp(-above / height)) / above * way;
 }
 
 // its optical depth along a straight segment of a length (km) from an altitude to another (km): the mean of its density
 // between them, which falls exponentially with the height, times the length
-float FogDepthAlong(AerialPerspectiveData data, float from, float to, float length)
+float FogLayerDepthAlong(float extinction, float height, float from, float to, float length)
 {
-	float height = data.fog.y;
 	float low = max(from, 0.0);
 	float high = max(to, 0.0);
 	float a = exp(-low / height);
 	float b = exp(-high / height);
 	float mean = abs(high - low) > 1e-3 * height ? (a - b) * height / (high - low) : 0.5 * (a + b);
-	return data.fog.x * mean * length;
+	return extinction * mean * length;
+}
+
+// the fog's, both layers' (the banks' over their floor: AerialPerspectiveData::fogBankPlace's w)
+float FogExtinction(AerialPerspectiveData data, float altitude)
+{
+	return FogLayerExtinction(data.fog.x, data.fog.y, altitude) + FogLayerExtinction(data.fog.z, data.fog.w, altitude - data.fogBankPlace.w);
+}
+
+float FogDepthToSky(AerialPerspectiveData data, float altitude, float rise)
+{
+	return FogLayerDepthToSky(data.fog.x, data.fog.y, altitude, rise) + FogLayerDepthToSky(data.fog.z, data.fog.w, altitude - data.fogBankPlace.w, rise);
+}
+
+float FogDepthToGround(AerialPerspectiveData data, float altitude, float fall)
+{
+	return FogLayerDepthToGround(data.fog.x, data.fog.y, altitude, fall) + FogLayerDepthToGround(data.fog.z, data.fog.w, altitude - data.fogBankPlace.w, fall);
+}
+
+float FogDepthAlong(AerialPerspectiveData data, float from, float to, float length)
+{
+	return FogLayerDepthAlong(data.fog.x, data.fog.y, from, to, length) +
+		   FogLayerDepthAlong(data.fog.z, data.fog.w, from - data.fogBankPlace.w, to - data.fogBankPlace.w, length);
 }
 
 // how much of the sun's light reaches a point in the air (in the world), by the light's shadow views (a directional

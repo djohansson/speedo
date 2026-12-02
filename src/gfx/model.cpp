@@ -207,6 +207,59 @@ void Model::Animate(size_t frameIndex, const ScenePose& pose, const ScenePose& f
 
 Model::~Model() = default;
 
+// the height of a mesh's floor (world space, its units): the lowest under which a tenth of its upward facing area lies (a
+// street's, a floor's, a valley's bottom), by its triangles that face up (by more than 45 degrees, their winding's
+// normal, mirrored instances' reversed) and don't move, their area by their middle's height in 1024 bins over its bounds.
+// what lies on the ground (the fog's banks, see ModelDesc::floor) lies there rather than at its lowest point: Bistro's is
+// 4.7 m under its street, a few stray vertices'
+static float FloorHeight(const mesh::Mesh& mesh)
+{
+	ZoneScopedN("gfx::FloorHeight");
+
+	constexpr size_t kBinCount = 1024;
+	constexpr double kFloorShare = 0.1;
+	float low = mesh.bounds.GetMin().y;
+	float high = mesh.bounds.GetMax().y;
+	if (!(high > low))
+		return low;
+	std::vector<double> areas(kBinCount, 0.0);
+	double total = 0.0;
+	for (const auto& submesh : mesh.submeshes)
+	{
+		if (submesh.topology != rhi::PrimitiveTopology::kTriangleList || submesh.moves)
+			continue;
+		for (uint32_t instanceIt = 0; instanceIt < submesh.instanceCount; instanceIt++)
+		{
+			const auto& transform = mesh.instances[submesh.firstInstance + instanceIt];
+			float winding = instanceIt >= submesh.instanceCount - submesh.mirroredInstanceCount ? -1.0F : 1.0F;
+			for (uint32_t indexIt = submesh.firstIndex; indexIt + 2 < submesh.firstIndex + submesh.indexCount; indexIt += 3)
+			{
+				std::array<glm::vec3, 3> corners{};
+				for (uint32_t cornerIt = 0; cornerIt < 3; cornerIt++)
+					corners[cornerIt] = glm::vec3(transform * glm::vec4(glm::make_vec3(mesh.vertices[mesh.indices[indexIt + cornerIt]].position), 1.0F));
+				glm::vec3 across = glm::cross(corners[1] - corners[0], corners[2] - corners[0]) * winding;
+				float twiceArea = glm::length(across);
+				if (!(twiceArea > 0.0F) || across.y < 0.7071F * twiceArea)
+					continue;
+				float height = (corners[0].y + corners[1].y + corners[2].y) / 3.0F;
+				auto bin = static_cast<size_t>(std::clamp((height - low) / (high - low) * static_cast<float>(kBinCount), 0.0F, static_cast<float>(kBinCount - 1)));
+				areas[bin] += 0.5 * twiceArea;
+				total += 0.5 * twiceArea;
+			}
+		}
+	}
+	if (!(total > 0.0))
+		return low;
+	double below = 0.0;
+	for (size_t binIt = 0; binIt < kBinCount; binIt++)
+	{
+		below += areas[binIt];
+		if (below >= kFloorShare * total)
+			return low + (static_cast<float>(binIt) + 0.5F) / static_cast<float>(kBinCount) * (high - low);
+	}
+	return low;
+}
+
 // grows bounds (a mesh's at rest) by where its animations take what moves: each animation sampled 30 times a second
 // (at most 600 times), the linked instances' vertices' bounds (in their node's space) and the skinned vertices' bounds
 // per joint (in bind space) where the sample puts them. so that the views frame all of it (see Views::FrameBounds).
@@ -611,6 +664,7 @@ struct BvhCacheHeader
 		progress = 128;
 
 		desc.bounds = mesh->bounds;
+		desc.floor = FloorHeight(*mesh);
 		AnimatedBounds(*mesh, desc.bounds);
 		desc.indexCount = static_cast<uint32_t>(mesh->indices.size());
 		desc.vertexCount = static_cast<uint32_t>(mesh->vertices.size());
@@ -752,7 +806,7 @@ struct BvhCacheHeader
 		params.append(std::format("|variant-{}", *importOptions.variant));
 	params.append(std::format("|chunks-{}", mesh::kChunkTriangles));
 	params.append(std::format("|{}", bvh::Version()));
-	params.append("|cache-v39"); // bump when the serialized layout (ModelDesc) changes, to invalidate stale caches
+	params.append("|cache-v40"); // bump when the serialized layout (ModelDesc) changes, to invalidate stale caches
 	static constexpr size_t kSha2Size = 32;
 	std::array<uint8_t, kSha2Size> sha2;
 	picosha2::hash256(params.cbegin(), params.cend(), sha2.begin(), sha2.end());
@@ -976,15 +1030,19 @@ static void MergeAnimation(
 
 		auto placedMin = place(desc.bounds.GetMin());
 		auto placedMax = place(desc.bounds.GetMax());
+		// (the set's floor the lowest of its files', placed)
+		float placedFloor = place(glm::vec3(desc.bounds.GetMin().x, desc.floor, desc.bounds.GetMin().z)).y;
 		if (modelIt == 0)
 		{
 			merged.desc.bounds.SetMin(placedMin);
 			merged.desc.bounds.SetMax(placedMax);
+			merged.desc.floor = placedFloor;
 		}
 		else
 		{
 			merged.desc.bounds.Merge(placedMin);
 			merged.desc.bounds.Merge(placedMax);
+			merged.desc.floor = std::min(merged.desc.floor, placedFloor);
 		}
 
 		merged.desc.indexCount += desc.indexCount;
@@ -1115,6 +1173,8 @@ static void MergeAnimation(
 	glm::ivec2 first(glm::floor((center - halfExtent) / tile));
 	glm::ivec2 last(glm::ceil((center + halfExtent) / tile));
 	float height = desc.bounds.GetMin().y - (kDepth * largest);
+	// (what it stands on is its floor)
+	desc.floor = height;
 	auto tileCount = static_cast<uint32_t>((last.x - first.x) * (last.y - first.y));
 
 	// the patch's edge, counter-clockwise seen from above, a vertex at each tile's corner (as the tiles place theirs),
@@ -1683,6 +1743,7 @@ std::shared_ptr<Model> Model::Load(
 	auto staged = model::LoadStaged(device, filePath, progress, options, bvh, cancelled);
 	if (!staged || cancelled()) // cancelled or failed
 		return {};
+	std::println("{}: its floor at {:.4g}, its lowest point at {:.4g} (its units)", filePath, staged->desc.floor, staged->desc.bounds.GetMin().y);
 	auto framed = staged->desc.bounds;
 	if (ground == ModelGround::kPlane && !model::AddGround(device, *staged, bvh))
 		return {};
@@ -1803,6 +1864,7 @@ std::shared_ptr<Model> Model::Load(
 	// its BVH built from the staged triangles once placed (by UploadStaged), unless none is wanted
 	if (bvh == ModelBvh::kNone)
 		merged->bvh = bvh::Data{};
+	std::println("{}: its floor at {:.4g}, its lowest point at {:.4g} (its units)", merged->desc.name, merged->desc.floor, merged->desc.bounds.GetMin().y);
 	auto framed = merged->desc.bounds;
 	if (ground == ModelGround::kPlane && !model::AddGround(device, *merged, bvh))
 		return {};

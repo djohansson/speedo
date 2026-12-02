@@ -98,6 +98,18 @@ constexpr float kFogDefaultAlbedo = 1.0F;
 constexpr float kFogDefaultAnisotropy = 0.6F;
 constexpr float kFogMostAnisotropy = 0.95F;
 
+// the fog's banks (see AerialPerspectiveData::fogBanks; docs/volumetrics-plan.md, step 6): a second layer, low and dense,
+// lying in banks and wisps over the ground rather than evenly, drifting with the wind, off by default. its visibility
+// within a bank at the ground (km), its scale height (m), the share of the ground its banks cover, their size across (m),
+// and the wind's speed (m/s) and the direction it blows toward (degrees from +x toward +z, the scene's), by default a
+// morning's ground fog in a light breeze
+constexpr float kFogBankDefaultVisibility = 0.1F;
+constexpr float kFogBankDefaultHeight = 10.0F;
+constexpr float kFogBankDefaultCoverage = 0.5F;
+constexpr float kFogBankDefaultSize = 40.0F;
+constexpr float kFogBankDefaultWind = 1.5F;
+constexpr float kFogBankDefaultWindDirection = 0.0F;
+
 // how much of the light around the fog that it scatters toward the eye comes from behind it within 60 degrees (see
 // FogAround): three quarters at the default asymmetry, and by the phase's share there at others (0.28 at 0, 0.87 at 0.8)
 [[nodiscard]] float FogForwardShare(float anisotropy);

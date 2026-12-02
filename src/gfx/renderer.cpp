@@ -44,12 +44,18 @@ static_assert(sizeof(PushConstants) <= 128);
 }
 
 // the fog near the ground as AerialPerspectiveData::fog has it: its extinction at the ground (per km, Koschmieder's 3.912
-// over its visibility) and its scale height (km); none where the air isn't drawn
+// over its visibility) and its scale height (km), and its banks' mean (their extinction within a bank times the share of
+// the ground they cover, and their scale height); none where the air isn't drawn
 [[nodiscard]] std::array<float, 4> FogData(const FrameInputs& frame)
 {
 	if (!frame.aerialPerspective || !(frame.fogVisibility > 0.0F) || !(frame.fogHeight > 0.0F))
-		return {0.0F, 1.0F, 0.0F, 0.0F};
-	return {3.912F / frame.fogVisibility, frame.fogHeight * 1e-3F, 0.0F, 0.0F};
+		return {0.0F, 1.0F, 0.0F, 1.0F};
+	bool banks = frame.fogBankVisibility > 0.0F && frame.fogBankHeight > 0.0F;
+	return {
+		3.912F / frame.fogVisibility,
+		frame.fogHeight * 1e-3F,
+		banks ? 3.912F / frame.fogBankVisibility * std::clamp(frame.fogBankCoverage, 0.0F, 1.0F) : 0.0F,
+		banks ? frame.fogBankHeight * 1e-3F : 1.0F};
 }
 
 // the gpu's culling: ComputeCull, the Main layout's sixth compute entry point. a job per draw list and view drawing it
@@ -4559,9 +4565,21 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			}
 			data.sceneDepths[viewIt] = camera.farPlane > 0.0F ? std::min(depth, camera.farPlane) : depth;
 		}
+		// the fog's banks (see AerialPerspectiveData::fogBanks): their extinction within a bank (per km), scale height (km),
+		// coverage and size (m), and where the wind has taken them
+		bool banks = data.fog[2] > 0.0F;
+		std::copy_n(
+			glm::value_ptr(
+				banks ? glm::vec4(3.912F / frame.fogBankVisibility, frame.fogBankHeight * 1e-3F, std::clamp(frame.fogBankCoverage, 0.0F, 1.0F), std::max(frame.fogBankSize, 1e-3F))
+					  : glm::vec4(0.0F, 1.0F, 0.0F, 1.0F)),
+			4,
+			data.fogBanks);
+		// (and their floor's altitude over the planet's surface, the scene's lowest point: km)
+		float floor = std::max(frame.sceneFloor - data.groundHeight, 0.0F) * data.metersPerUnit * 1e-3F;
+		std::copy_n(glm::value_ptr(glm::vec4(frame.fogBankDrift, floor)), 4, data.fogBankPlace);
 		// the fog's near volume (see ComputeFogScattering): where the fog is on and as thick as kFogVolumeVisibility or
-		// thicker, to each view's reach (meters), the last frame's cells kept where the passes ran then
-		bool fogVolume = frame.aerialPerspective && data.fog[0] >= 3.912F / renderer::kFogVolumeVisibility;
+		// thicker, or has banks, to each view's reach (meters), the last frame's cells kept where the passes ran then
+		bool fogVolume = frame.aerialPerspective && (data.fog[0] >= 3.912F / renderer::kFogVolumeVisibility || banks);
 		data.fogVolume = fogVolume ? 1U : 0U;
 		data.fogHistory = myFogHistoryValid && fogVolume ? 1U : 0U;
 		data.fogHistoryBlend = renderer::kFogHistoryBlend;

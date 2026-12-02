@@ -196,6 +196,13 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FOG_HEIGHT` | m, 1 to 5000. 200. | Scene. Height at which fog is about a third as dense as at the ground. |
 | `SPEEDO_FOG_COLOR` | `r,g,b`, each 0 to 1, or one value for a grey. 1. | Scene. What the fog scatters of the light it takes, per channel: darker for smoke, tinted for coloured haze. Its visibility stays the same. |
 | `SPEEDO_FOG_ANISOTROPY` | 0 to 0.95. 0.6. | Scene. How much more the fog scatters forward than sideways: 0 alike every way, 0.6 haze, 0.9 droplets. |
+| `SPEEDO_FOG_BANKS` | `1` on. Off. | Scene. A second layer of fog, low and dense, in banks and wisps drifting with the wind. With the fog on. |
+| `SPEEDO_FOG_BANK_VISIBILITY` | km, 0.01 to 1000. 0.1. | Scene. Visibility within a bank at the ground. |
+| `SPEEDO_FOG_BANK_HEIGHT` | m, 1 to 5000. 10. | Scene. Height at which the banks are about a third as dense as at the ground. |
+| `SPEEDO_FOG_BANK_COVERAGE` | 0 to 1. 0.5. | Scene. How much of the ground the banks cover. |
+| `SPEEDO_FOG_BANK_SIZE` | m, 1 to 5000. 40. | Scene. How large the banks are across. |
+| `SPEEDO_FOG_BANK_WIND` | m/s, 0 to 30. 1.5. | Scene. How fast the banks drift. |
+| `SPEEDO_FOG_BANK_WIND_DIRECTION` | degrees, -360 to 360. 0. | Scene. Which way the banks drift: from the scene's +x toward its +z. |
 
 ## Lighting, shadows and ray tracing
 

@@ -124,6 +124,9 @@ struct ModelDesc
 {
 	std::string name;
 	Bounds3f bounds;
+	// the height of its floor (world space, its units): the lowest under which a tenth of its upward facing area lies, what
+	// lies on the ground lies on (the fog's banks); its bounds' lowest where nothing faces up
+	float floor = 0.0F;
 	uint32_t indexCount = 0; // uint32_t indices: triangle, line or point lists (see ModelSubmesh::topology)
 	uint32_t vertexCount = 0; // VertexP3fN3fTa4fT014fC4f vertices (see gfx/shaders/capi.h)
 	std::vector<ModelSubmesh> submeshes;

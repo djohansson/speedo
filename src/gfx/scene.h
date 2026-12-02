@@ -290,6 +290,17 @@ public:
 		// phase's asymmetry (Fog Anisotropy, SPEEDO_FOG_ANISOTROPY; see environment::kFogDefaultAnisotropy)
 		std::array<std::atomic<float>, 3> fogAlbedo{environment::kFogDefaultAlbedo, environment::kFogDefaultAlbedo, environment::kFogDefaultAlbedo};
 		std::atomic<float> fogAnisotropy = environment::kFogDefaultAnisotropy;
+		// and its banks, a second layer low and dense lying in banks and wisps, drifting with the wind (see
+		// environment::kFogBankDefault*; Fog > Fog Banks, SPEEDO_FOG_BANKS=1 and SPEEDO_FOG_BANK_*), off by default, with the
+		// fog alone: their visibility within a bank (km), their scale height (m), the share of the ground they cover, their
+		// size (m), and the wind (m/s, and the direction it blows toward, degrees)
+		std::atomic<bool> fogBanks = false;
+		std::atomic<float> fogBankVisibility = environment::kFogBankDefaultVisibility;
+		std::atomic<float> fogBankHeight = environment::kFogBankDefaultHeight;
+		std::atomic<float> fogBankCoverage = environment::kFogBankDefaultCoverage;
+		std::atomic<float> fogBankSize = environment::kFogBankDefaultSize;
+		std::atomic<float> fogBankWind = environment::kFogBankDefaultWind;
+		std::atomic<float> fogBankWindDirection = environment::kFogBankDefaultWindDirection;
 	};
 
 	// which of the installed model's animations plays (see Model::Animate), and its clock. the ui thread reads and

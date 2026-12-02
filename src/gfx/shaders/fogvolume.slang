@@ -26,6 +26,119 @@ float FogVolumeDistance(float slice, float reach)
 	return SHADER_TYPES_FOG_VOLUME_KNEE * (exp(slice * FogVolumeRate(reach)) - 1.0);
 }
 
+// the fog's banks (AerialPerspectiveData::fogBanks; docs/volumetrics-plan.md, step 6): a value noise over the world's
+// lattice of whole numbers, smooth (quintic between the corners' hashes, pcg3d's), 0 to 1
+float FogNoise(float3 p)
+{
+	float3 cell = floor(p);
+	float3 f = p - cell;
+	float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	int3 i = int3(cell);
+	float corners[8];
+	for (uint cornerIt = 0; cornerIt < 8u; cornerIt++)
+	{
+		uint3 v = uint3(i + int3(cornerIt & 1u, (cornerIt >> 1u) & 1u, cornerIt >> 2u)) * 1664525u + 1013904223u;
+		v.x += v.y * v.z;
+		v.y += v.z * v.x;
+		v.z += v.x * v.y;
+		v ^= v >> 16u;
+		v.x += v.y * v.z;
+		corners[cornerIt] = float(v.x >> 8u) * (1.0 / 16777216.0);
+	}
+	float x0 = lerp(lerp(corners[0], corners[1], u.x), lerp(corners[2], corners[3], u.x), u.y);
+	float x1 = lerp(lerp(corners[4], corners[5], u.x), lerp(corners[6], corners[7], u.x), u.y);
+	return lerp(x0, x1, u.z);
+}
+
+// and its octaves summed, each twice as fine and half as strong (fractal Brownian motion), 0 to 1, about a half on average
+float FogFbm(float3 p, uint octaveCount)
+{
+	float sum = 0.0;
+	float weight = 0.5;
+	float total = 0.0;
+	for (uint octaveIt = 0; octaveIt < octaveCount; octaveIt++)
+	{
+		sum += weight * FogNoise(p);
+		total += weight;
+		p = p * 2.03 + 17.17;
+		weight *= 0.5;
+	}
+	return sum / total;
+}
+
+// the octaves the banks' density takes (FogBankExtinction): the cells' and their rays'; the sun's few steps through them
+// take fewer (FogBankDepthToSun)
+static const uint kFogBankOctaveCount = 4u;
+static const uint kFogBankSunOctaveCount = 2u;
+static const uint kFogBankSunStepCount = 4u;
+
+// where the banks are at a point (meters, the world's): 0 to 1, the noise cut at the share of the ground they cover
+// (fogBanks' z: the noise's fractal sums lie about a half, a few tenths either way, so that the cut at its coverage's
+// place there leaves about that share of the ground in them), its frame carried by the wind (fogBankPlace's xyz) and its places
+// pushed about by a coarser noise of their own (a domain warp: wisps and curls rather than round blobs), the banks flatter
+// than they are wide
+float FogBankMask(AerialPerspectiveData data, float3 meters, uint octaveCount)
+{
+	float3 p = (meters - data.fogBankPlace.xyz) / data.fogBanks.w * float3(1.0, 2.5, 1.0);
+	float3 warp = float3(FogNoise(p * 0.5 + 11.3), FogNoise(p * 0.5 + 47.9), FogNoise(p * 0.5 + 83.1)) - 0.5;
+	float noise = FogFbm(p + warp * 1.2, octaveCount);
+	float cut = lerp(0.72, 0.28, data.fogBanks.z);
+	return smoothstep(cut - 0.08, cut + 0.08, noise);
+}
+
+// and their extinction there (per km), at an altitude (km): their density within a bank on their floor (fogBankPlace's
+// w), falling by their scale height over it, where they are
+float FogBankExtinction(AerialPerspectiveData data, float3 meters, float altitude, uint octaveCount)
+{
+	if (!(data.fogBanks.x > 0.0))
+		return 0.0;
+	float layer = FogLayerExtinction(data.fogBanks.x, data.fogBanks.y, altitude - data.fogBankPlace.w);
+	return layer > 1e-4 * data.fogBanks.x ? layer * FogBankMask(data, meters, octaveCount) : 0.0;
+}
+
+// their optical depth from a point (meters, the world's, at an altitude, km) toward the sun (toSun, a unit vector): a few
+// steps up through them to three of their scale heights above the point's altitude, the steps' places offset by a share of
+// a step (turned every frame by the cell, see ComputeFogScattering), so that a bank's top is lit and its inside shaded by
+// what lies between, as they are; the steps no longer than the banks' height over a sine of a tenth toward a low sun
+float FogBankDepthToSun(AerialPerspectiveData data, float3 meters, float altitude, float3 toSun, float offset)
+{
+	if (!(data.fogBanks.x > 0.0))
+		return 0.0;
+	float above = 3.0 * data.fogBanks.y - max(altitude - data.fogBankPlace.w, 0.0); // km
+	if (!(above > 0.0))
+		return 0.0;
+	float way = above / max(toSun.y, 0.1) * 1e3; // meters
+	float step = way / float(kFogBankSunStepCount);
+	float depth = 0.0;
+	for (uint stepIt = 0; stepIt < kFogBankSunStepCount; stepIt++)
+	{
+		float along = (float(stepIt) + offset) * step;
+		depth += FogBankExtinction(data, meters + toSun * along, altitude + toSun.y * along * 1e-3, kFogBankSunOctaveCount);
+	}
+	return depth * step * 1e-3; // per km over meters
+}
+
+// the sun's light the fog scatters toward the eye at a point, per unit of the sun's light and of what it scatters: once,
+// by the phase at the angle's cosine (cosine, the asymmetry g) through the fog toward the sun (depth, its optical depth),
+// and in a thick fog more often, as Wrenninge's octaves (2013; Hillaire 2016's clouds): kFogScatteringOctaveCount - 1 more,
+// each half as strong, through half the depth and by half the asymmetry, weighed by how thick the fog is about the point
+// (thickness, 0 to 1: its optical depth across a bank's size, 1 - exp of it), so that a haze scatters once and a bank
+// glows milky inside rather than darkening what is behind it (the light it scattered once is a fraction of what reaches
+// its inside, by its depth toward the sun)
+static const uint kFogScatteringOctaveCount = 3u;
+
+float FogSunScattering(float cosine, float g, float depth, float thickness)
+{
+	float scattering = SkyCornetteShanksPhase(cosine, g) * exp(-depth);
+	float weight = 1.0;
+	for (uint octaveIt = 1; octaveIt < kFogScatteringOctaveCount; octaveIt++)
+	{
+		weight *= 0.5;
+		scattering += thickness * weight * SkyCornetteShanksPhase(cosine, g * weight) * exp(-depth * weight);
+	}
+	return scattering;
+}
+
 // what the fog's near volume holds at what a pixel sees a distance from the eye (meters): at local, its place in its view's
 // viewport (0 to 1), of the view index'th volume; past its reach, the whole of it. light: what the fog scatters toward the
 // eye up to it, transmittance: what it lets through of it. nothing where it isn't made
@@ -190,7 +303,8 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	float3 position = origin + ray * (at * 1e-3);
 	float r = length(position);
 	float altitude = r - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
-	float extinction = FogExtinction(data, altitude) * 1e-3; // per meter
+	// (the haze's, and its banks' here, by their noise)
+	float extinction = (FogLayerExtinction(data.fog.x, data.fog.y, altitude) + FogBankExtinction(data, point * metersPerUnit, altitude, kFogBankOctaveCount)) * 1e-3; // per meter
 
 	// whether the cell is past what its pixels and its neighbours' see (ComputeFogCull)
 	float seen = 0.0;
@@ -253,22 +367,28 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	float3 sunLight = data.skyLighting != 0u
 						  ? SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], linear, r, muSun) * SkySunVisible(position, sun)
 						  : data.airColor.rgb;
-	sunLight *= exp(-FogDepthToSky(data, altitude, muSun));
+	// (through the haze above, and the banks: their mean for a hidden cell, else their noise a few steps toward the sun)
+	float bankDepth = hidden ? FogLayerDepthToSky(data.fog.z, data.fog.w, altitude - data.fogBankPlace.w, muSun)
+							 : FogBankDepthToSun(data, point * metersPerUnit, altitude, sun, jitter.z);
+	float sunDepth = FogLayerDepthToSky(data.fog.x, data.fog.y, altitude, muSun) + bankDepth;
 	// (a: the frames the cell's light gathers, this one's; none for a hidden cell's, which the light around alone lights)
 	float4 cell = float4(0.0, 0.0, 0.0, hidden ? 0.0 : 1.0);
 	// and the emitters' light here (per meter as the cell's), and whether the cell has it
 	float3 emitted = 0.0;
 	float emittedCount = 0.0;
+	// (the sun's light scattered once, and more often in a thick fog: FogSunScattering)
+	float thickness = 1.0 - exp(-extinction * data.fogBanks.w);
+	float sunScattering = FogSunScattering(dot(ray, sun), data.fogScattering.w, sunDepth, thickness) * data.sun.w;
 	if (lit && extinction > 0.0 && hidden)
 	{
-		float3 light = sunLight * (SkyCornetteShanksPhase(dot(ray, sun), data.fogScattering.w) * data.sun.w) + FogAround(gEnvironment[0], ray, data.fogForwardShare);
+		float3 light = sunLight * sunScattering + FogAround(gEnvironment[0], ray, data.fogForwardShare);
 		cell.rgb = min(data.fogScattering.rgb * (extinction * light), 60000.0);
 	}
 	else if (lit && extinction > 0.0)
 	{
 		if (data.shaftLight != SHADER_TYPES_NO_SHADOW && any(sunLight > 0.0))
 			sunLight *= AerialPerspectiveShadow(data.shaftLight, point);
-		float3 light = sunLight * (SkyCornetteShanksPhase(dot(ray, sun), data.fogScattering.w) * data.sun.w);
+		float3 light = sunLight * sunScattering;
 		float4 ambient = AerialPerspectiveAmbient(point);
 		light += ambient.rgb + (1.0 - ambient.a) * FogAround(gEnvironment[0], ray, data.fogForwardShare);
 		// the lights', no nearer than half the cell's width
@@ -431,8 +551,10 @@ void ComputeFogIntegrate(uint3 id : SV_DispatchThreadID)
 		float distance = FogVolumeDistance(float(slice), reach);
 		float span = distance - previous;
 		float3 cellLight = cells.Load(int4(id.xy, first + slice, 0)).rgb;
-		float altitude = length(origin + ray * (0.5 * (previous + distance) * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
-		float extinction = FogExtinction(data, altitude) * 1e-3; // per meter
+		float middle = 0.5 * (previous + distance); // meters
+		float altitude = length(origin + ray * (middle * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
+		float3 meters = (view.eyePosition.xyz + ray * (middle / data.metersPerUnit)) * data.metersPerUnit;
+		float extinction = (FogLayerExtinction(data.fog.x, data.fog.y, altitude) + FogBankExtinction(data, meters, altitude, kFogBankOctaveCount)) * 1e-3; // per meter
 		float through = exp(-extinction * span);
 		// (where it lets nearly all through, the light over the span: 1 - through rounds to nothing)
 		light += transmittance * (extinction * span > 1e-4 ? cellLight * ((1.0 - through) / extinction) : cellLight * span);

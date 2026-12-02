@@ -789,6 +789,8 @@ struct Scene::Impl
 	// the motion blur's shutter is a share of, and the frames the lens has appeared for (the grain's seed). the draw thread's
 	double myFrameSeconds = 1.0 / 60.0;
 	uint32_t myLensFrame = 0;
+	// where the wind has taken the fog's banks (meters, the world's: see UpdateSky). the draw thread's
+	glm::dvec3 myFogBankDrift{0.0};
 
 
 	// the loaded model's textures and their views, by slot (from kModelTextureFirstSlot)
@@ -1308,6 +1310,14 @@ struct Scene::Impl
 		// the frames' length, for the motion blur's shutter (smoothed; the fixed one as it is)
 		if (elapsed > 0.0)
 			myFrameSeconds = kFrameSeconds >= 0.0 ? elapsed : std::clamp(myFrameSeconds + 0.1 * (elapsed - myFrameSeconds), 1e-3, 1.0);
+		// the fog's banks drift with the wind, by the same seconds (repeatable where they are fixed); toward its direction
+		// across the ground
+		if (mySettings.fogBanks.load(std::memory_order_relaxed))
+		{
+			double direction = glm::radians(static_cast<double>(mySettings.fogBankWindDirection.load(std::memory_order_relaxed)));
+			double wind = mySettings.fogBankWind.load(std::memory_order_relaxed);
+			myFogBankDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * elapsed);
+		}
 		float speed = mySettings.timeSpeed.load(std::memory_order_relaxed);
 		if (mySettings.advanceTime.load(std::memory_order_relaxed) && speed != 0.0F)
 		{
@@ -4262,10 +4272,16 @@ struct Scene::Impl
 					mySettings.fogAlbedo[0].load(std::memory_order_relaxed), mySettings.fogAlbedo[1].load(std::memory_order_relaxed),
 					mySettings.fogAlbedo[2].load(std::memory_order_relaxed)),
 				.fogAnisotropy = mySettings.fogAnisotropy.load(std::memory_order_relaxed),
+				.fogBankVisibility = fogOn && mySettings.fogBanks.load(std::memory_order_relaxed) ? mySettings.fogBankVisibility.load(std::memory_order_relaxed) : 0.0F,
+				.fogBankHeight = mySettings.fogBankHeight.load(std::memory_order_relaxed),
+				.fogBankCoverage = mySettings.fogBankCoverage.load(std::memory_order_relaxed),
+				.fogBankSize = mySettings.fogBankSize.load(std::memory_order_relaxed),
+				.fogBankDrift = glm::vec3(myFogBankDrift),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
 				.cameras = std::move(shadowCameras),
 				.sceneBounds = myModel ? myModel->GetDesc().bounds : Bounds3f{},
+				.sceneFloor = myModel ? myModel->GetDesc().floor : 0.0F,
 				.casterBounds = myModel ? myModel->GetFramedBounds() : Bounds3f{},
 				.lookDistances = lookDistances,
 				.exposureHistogram = &*myExposureHistogram,

@@ -165,6 +165,14 @@ struct FrameInputs
 	// and what it scatters of what it takes per channel, and its phase's asymmetry (AerialPerspectiveData::fogScattering)
 	glm::vec3 fogAlbedo{environment::kFogDefaultAlbedo};
 	float fogAnisotropy = environment::kFogDefaultAnisotropy;
+	// and its banks (AerialPerspectiveData::fogBanks): their visibility within a bank at the ground (km, 0 for none), their
+	// scale height (m), the share of the ground they cover, their size (m), and where the wind has taken them (meters, the
+	// world's)
+	float fogBankVisibility = 0.0F;
+	float fogBankHeight = environment::kFogBankDefaultHeight;
+	float fogBankCoverage = environment::kFogBankDefaultCoverage;
+	float fogBankSize = environment::kFogBankDefaultSize;
+	glm::vec3 fogBankDrift{0.0F};
 	// whether the sky is the environment (its views from the eyes are made then, see ComputeSkyEyeView), and the aerosols
 	// its tables were made for (see environment::SkyAerosols: a change makes the views again)
 	bool sky = false;
@@ -173,6 +181,8 @@ struct FrameInputs
 	// lighting's clips follow (the first view's)
 	std::vector<shadows::ShadowCamera> cameras;
 	Bounds3f sceneBounds;
+	// and the height of its floor (ModelDesc::floor), which the fog's banks lie on
+	float sceneFloor = 0.0F;
 	// and what casts shadows, which the indirect lighting covers: the model's bounds, without the ground plane under it
 	// (Model::GetFramedBounds; the same where it has none). the ground takes their shadows and their light where they are
 	// (the ground right under the model is in the clips' margin) and the sky's elsewhere: by its patch, every clip held a

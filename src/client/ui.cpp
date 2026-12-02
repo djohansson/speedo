@@ -217,6 +217,12 @@ constexpr float kMinFogVisibility = 0.05F;
 constexpr float kMaxFogVisibility = 1000.0F;
 constexpr float kMinFogHeight = 1.0F;
 constexpr float kMaxFogHeight = 5000.0F;
+// and its banks' (see Scene::Settings::fogBanks): their visibility within a bank (km, down to a few metres), their size
+// across (m) and the wind (m/s, a gale's at most)
+constexpr float kMinFogBankVisibility = 0.01F;
+constexpr float kMinFogBankSize = 1.0F;
+constexpr float kMaxFogBankSize = 5000.0F;
+constexpr float kMaxFogBankWind = 30.0F;
 
 // what a model's conditions set of the settings (see windowedapplication::ModelConditions), kept so that opening another
 // model puts it back (see windowedapplication::UndoModelConditions): per setting the conditions name and the lookup
@@ -584,6 +590,15 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 				return count == channels.size() ? std::optional(channels[channelIt]) : std::nullopt;
 			});
 	apply(settings.fogAnisotropy, kDefaults.fogAnisotropy, "SPEEDO_FOG_ANISOTROPY", number(0.0F, gfx::environment::kFogMostAnisotropy));
+	// and its banks (SPEEDO_FOG_BANKS=1 on), their visibility within a bank (km), scale height (m), the share of the ground
+	// they cover (0 to 1), their size (m), and the wind's speed (m/s) and direction (degrees from +x toward +z)
+	apply(settings.fogBanks, kDefaults.fogBanks, "SPEEDO_FOG_BANKS", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
+	apply(settings.fogBankVisibility, kDefaults.fogBankVisibility, "SPEEDO_FOG_BANK_VISIBILITY", number(kMinFogBankVisibility, kMaxFogVisibility));
+	apply(settings.fogBankHeight, kDefaults.fogBankHeight, "SPEEDO_FOG_BANK_HEIGHT", number(kMinFogHeight, kMaxFogHeight));
+	apply(settings.fogBankCoverage, kDefaults.fogBankCoverage, "SPEEDO_FOG_BANK_COVERAGE", number(0.0F, 1.0F));
+	apply(settings.fogBankSize, kDefaults.fogBankSize, "SPEEDO_FOG_BANK_SIZE", number(kMinFogBankSize, kMaxFogBankSize));
+	apply(settings.fogBankWind, kDefaults.fogBankWind, "SPEEDO_FOG_BANK_WIND", number(0.0F, kMaxFogBankWind));
+	apply(settings.fogBankWindDirection, kDefaults.fogBankWindDirection, "SPEEDO_FOG_BANK_WIND_DIRECTION", number(-360.0F, 360.0F));
 }
 
 // a shutter's seconds as a camera shows them: a fraction under a second
@@ -1115,6 +1130,22 @@ void WindowedApplication::InternalCopyScene()
 				" SPEEDO_FOG_COLOR={:.3g},{:.3g},{:.3g}", static_cast<double>(albedo[0]), static_cast<double>(albedo[1]), static_cast<double>(albedo[2]));
 		if (float anisotropy = settings.fogAnisotropy.load(std::memory_order_relaxed); anisotropy != gfx::environment::kFogDefaultAnisotropy)
 			text += std::format(" SPEEDO_FOG_ANISOTROPY={:.3g}", static_cast<double>(anisotropy));
+		// and its banks, where they are on
+		if (settings.fogBanks.load(std::memory_order_relaxed))
+		{
+			text += " SPEEDO_FOG_BANKS=1";
+			auto append = [&text](const char* name, float value, float defaultValue)
+			{
+				if (value != defaultValue)
+					text += std::format(" {}={:.4g}", name, static_cast<double>(value));
+			};
+			append("SPEEDO_FOG_BANK_VISIBILITY", settings.fogBankVisibility.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultVisibility);
+			append("SPEEDO_FOG_BANK_HEIGHT", settings.fogBankHeight.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultHeight);
+			append("SPEEDO_FOG_BANK_COVERAGE", settings.fogBankCoverage.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultCoverage);
+			append("SPEEDO_FOG_BANK_SIZE", settings.fogBankSize.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultSize);
+			append("SPEEDO_FOG_BANK_WIND", settings.fogBankWind.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultWind);
+			append("SPEEDO_FOG_BANK_WIND_DIRECTION", settings.fogBankWindDirection.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultWindDirection);
+		}
 	}
 	// the scene's unit (View > Units): by name where it is one of the units', else the custom meters per unit
 	if (float metersPerUnit = settings.metersPerUnit.load(std::memory_order_relaxed); metersPerUnit != 1.0F)
@@ -2300,6 +2331,76 @@ void WindowedApplication::PrepareDraw()
 			SetItemTooltip(
 				"How much more the fog scatters forward than sideways: 0 every way alike (thin mist lit around), 0.6 haze (the "
 				"default), 0.9 droplets alone (a bright halo around a light behind it). Drag, or double-click to type.");
+			// its banks (Scene::Settings::fogBanks; docs/volumetrics-plan.md, step 6)
+			bool banks = settings.fogBanks.load(std::memory_order_relaxed);
+			if (SmallCheckbox("Fog Banks", &banks))
+				settings.fogBanks.store(banks, std::memory_order_relaxed);
+			SetItemTooltip(
+				"A second layer of fog, low and dense, lying in banks and wisps over the ground rather than evenly, drifting with "
+				"the wind: ground fog of a morning, mist in a meadow, banks between towers.");
+			BeginDisabled(!banks);
+			auto dragBank = [](const char* label, std::atomic<float>& setting, float speed, float least, float most, const char* format, ImGuiSliderFlags flags, const char* tooltip)
+			{
+				float value = setting.load(std::memory_order_relaxed);
+				if (DragFloat(label, &value, speed, least, most, format, flags | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
+					setting.store(value, std::memory_order_relaxed);
+				SetItemTooltip("%s", tooltip);
+			};
+			dragBank(
+				"Bank Visibility",
+				settings.fogBankVisibility,
+				0.5F,
+				ui::kMinFogBankVisibility,
+				ui::kMaxFogVisibility,
+				"%.3g km",
+				ImGuiSliderFlags_Logarithmic,
+				"How far one sees within a bank at the ground: 0.1 km thick fog, 0.02 km a wall of it. Drag, or double-click to type.");
+			dragBank(
+				"Bank Height",
+				settings.fogBankHeight,
+				0.5F,
+				ui::kMinFogHeight,
+				ui::kMaxFogHeight,
+				"%.3g m",
+				ImGuiSliderFlags_Logarithmic,
+				"How high the banks reach: their density falls by e over it. Drag, or double-click to type.");
+			dragBank(
+				"Bank Coverage",
+				settings.fogBankCoverage,
+				0.005F,
+				0.0F,
+				1.0F,
+				"%.2f",
+				ImGuiSliderFlags_None,
+				"How much of the ground the banks cover: 0 none, 1 all of it. Drag, or double-click to type.");
+			dragBank(
+				"Bank Size",
+				settings.fogBankSize,
+				0.5F,
+				ui::kMinFogBankSize,
+				ui::kMaxFogBankSize,
+				"%.3g m",
+				ImGuiSliderFlags_Logarithmic,
+				"How large the banks are across. Drag, or double-click to type.");
+			dragBank(
+				"Wind",
+				settings.fogBankWind,
+				0.05F,
+				0.0F,
+				ui::kMaxFogBankWind,
+				"%.2g m/s",
+				ImGuiSliderFlags_None,
+				"How fast the banks drift. Drag, or double-click to type.");
+			dragBank(
+				"Wind Direction",
+				settings.fogBankWindDirection,
+				1.0F,
+				-360.0F,
+				360.0F,
+				"%.0f deg",
+				ImGuiSliderFlags_None,
+				"Which way the banks drift: degrees from the scene's +x toward its +z. Drag, or double-click to type.");
+			EndDisabled();
 			EndDisabled();
 			PopItemWidth();
 		}
