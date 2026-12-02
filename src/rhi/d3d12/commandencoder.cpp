@@ -322,7 +322,9 @@ void CommandEncoder<kD3D12>::FillBuffer(const Buffer<kD3D12>& buffer, uint64_t o
 	const auto desc = target->GetDesc();
 	const uint64_t byteCount = size != 0 ? size : desc.Width - offset;
 	ENSUREF(byteCount % 4 == 0 && offset % 4 == 0, "FillBuffer fills a multiple of 4 bytes, from a multiple of 4 ({} at {})", byteCount, offset);
-	// a clear of a raw view of it (the gpu's: the GI's buffers, megabytes, cleared from uploads took 6 ms, and the OIT's
+	// a clear of a view of it as 32 bit words (typed: a raw view starts at a multiple of 16 bytes alone, and the lens's
+	// sources' candidates' count, cleared each frame, is the third word of its buffer: the debug layer's errors 345 and
+	// 646, and the device removed, with any lens but the pinhole) (the gpu's: the GI's buffers, megabytes, cleared from uploads took 6 ms, and the OIT's
 	// and the upscaler's 0.25 ms a frame each), where it takes unordered access and the list clears (not a copy list's):
 	// its view in a range of the shader visible heap the command buffer takes, and in the cpu heap, which the clear reads
 	// as it's recorded. rhi's transfer stage is D3D12's copy and UAV clear both (ToD3D12Sync)
@@ -330,14 +332,14 @@ void CommandEncoder<kD3D12>::FillBuffer(const Buffer<kD3D12>& buffer, uint64_t o
 	{
 		auto& allocator = *myCmd->device;
 		const D3D12_UNORDERED_ACCESS_VIEW_DESC view{
-			.Format = DXGI_FORMAT_R32_TYPELESS,
+			.Format = DXGI_FORMAT_R32_UINT,
 			.ViewDimension = D3D12_UAV_DIMENSION_BUFFER,
 			.Buffer = {
 				.FirstElement = offset / 4,
 				.NumElements = static_cast<UINT>(byteCount / 4),
 				.StructureByteStride = 0,
 				.CounterOffsetInBytes = 0,
-				.Flags = D3D12_BUFFER_UAV_FLAG_RAW}};
+				.Flags = D3D12_BUFFER_UAV_FLAG_NONE}};
 		const uint32_t shaderVisible = allocator.pool.resources.Allocate(1);
 		myCmd->pushedResources.emplace_back(shaderVisible, 1);
 		const auto cpu = allocator.views.Allocate();
