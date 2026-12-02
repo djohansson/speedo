@@ -387,7 +387,7 @@ void WindowedApplication::InternalDrawBrowser()
 			state.directory = resourcePath / browse;
 			gShowBrowser = true;
 		}
-		// SPEEDO_BROWSE_ENVIRONMENT=1: for an environment (as View > Environment > Open Panorama...)
+		// SPEEDO_BROWSE_ENVIRONMENT=1: for an environment (as View > Environment... > Open Panorama...)
 		if (const char* environment = std::getenv("SPEEDO_BROWSE_ENVIRONMENT"); environment != nullptr && std::string_view(environment) == "1")
 			gBrowserPurpose = BrowserPurpose::kEnvironment;
 		// SPEEDO_BROWSE_GROUND=0: the models opened stand on no ground plane

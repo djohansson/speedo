@@ -80,7 +80,7 @@ public:
 	// set from the ui, read by the draw thread
 	struct Settings
 	{
-		// whether the dominant light merges with a model's light from the same direction (View > Environment,
+		// whether the dominant light merges with a model's light from the same direction (View > Environment...,
 		// SPEEDO_MERGE_LIGHTS=0 to start without)
 		std::atomic<bool> mergeLights = true;
 		// whether the lights cast shadows (View > Rendering Features > Shadows, SPEEDO_SHADOWS=0 to start without)
@@ -249,35 +249,37 @@ public:
 		std::atomic<float> environmentRotationDegrees = 0.0F;
 		std::atomic<bool> environmentBackdrop = true;
 		// whether the physical sky stays on under a model's directional light, which otherwise replaces it, sun, sky and
-		// air (View > Environment > Sky with the Model's Lights, SPEEDO_SKY_WITH_MODEL_LIGHTS=1; off by default, the
+		// air (View > Environment... > Sky with the Model's Lights, SPEEDO_SKY_WITH_MODEL_LIGHTS=1; off by default, the
 		// user's call, 2026-11-22)
 		std::atomic<bool> skyWithModelLights = false;
 		// the sky's time of day (hours of local solar time, 0 to 24), latitude (degrees, north positive) and day of the
-		// year, which put its sun (see environment::SunDirection; View > Environment, SPEEDO_TIME_OF_DAY, SPEEDO_LATITUDE,
-		// SPEEDO_DAY_OF_YEAR), and whether the time advances, and how fast, in multiples of real time (View > Environment >
-		// Advance Time and Time Speed, SPEEDO_TIME_SPEED); the draw thread advances it
+		// year, which put its sun (see environment::SunDirection; View > Environment..., SPEEDO_TIME_OF_DAY,
+		// SPEEDO_LATITUDE, SPEEDO_DAY_OF_YEAR), and whether the time advances, and how fast, in multiples of real time
+		// (View > Environment... > Advance Time and Time Speed, SPEEDO_TIME_SPEED); the draw thread advances it
 		std::atomic<float> timeOfDay = environment::kSkyDefaultTimeOfDay;
 		std::atomic<float> latitude = environment::kSkyDefaultLatitude;
 		std::atomic<float> dayOfYear = environment::kSkyDefaultDayOfYear;
 		// and the year, which the moon's place and phase go by (and the stars' a little): this one by default, the user's
-		// call (View > Environment > Environment... > Year, SPEEDO_YEAR, which Copy Scene always writes)
+		// call (View > Environment... > Year, SPEEDO_YEAR, which Copy Scene always writes)
 		std::atomic<int> year = environment::CurrentYear();
 		std::atomic<bool> advanceTime = false;
 		std::atomic<float> timeSpeed = 1.0F;
-		// how clear the sky's air is: how far one sees through it, km (see environment::SkyAerosols; View > Environment >
-		// Visibility, SPEEDO_VISIBILITY): the sky, its sun's light and the aerial perspective go by it
+		// how clear the sky's air is: how far one sees through it, km (see environment::SkyAerosols;
+		// View > Environment... > Visibility, SPEEDO_VISIBILITY): the sky, its sun's light and the aerial perspective go
+		// by it
 		std::atomic<float> visibility = environment::kSkyDefaultVisibility;
-		// the aerial perspective, where the environment is the sky (FrameInputs::aerialPerspective; View > Environment >
+		// the aerial perspective, where the environment is the sky (FrameInputs::aerialPerspective; View > Environment... >
 		// Aerial Perspective, SPEEDO_AERIAL_PERSPECTIVE=0 to start without), and its light shafts, the sun's shadows in the air
-		// (View > Environment > Environment... > Light Shafts, SPEEDO_LIGHT_SHAFTS=0); and the scene's unit in meters (see gfx::SceneUnit;
-		// View > Units, SPEEDO_UNITS or SPEEDO_METERS_PER_UNIT), which the air's thickness, the lights' falloff and the
-		// ground plane's checker go by
+		// (View > Environment... > Light Shafts, SPEEDO_LIGHT_SHAFTS=0); and the scene's unit in meters (see
+		// gfx::SceneUnit; View > Units, SPEEDO_UNITS or SPEEDO_METERS_PER_UNIT), which the air's thickness, the lights'
+		// falloff and the ground plane's checker go by
 		std::atomic<bool> aerialPerspective = true;
 		std::atomic<bool> lightShafts = true;
 		std::atomic<float> metersPerUnit = 1.0F;
-		// the fog near the ground, in the aerial perspective's air (see AerialPerspectiveData::fog; View > Environment > Environment... > Fog,
-		// SPEEDO_FOG=0 to start without), its visibility at the ground (km; Fog Visibility, SPEEDO_FOG_VISIBILITY) and the
-		// scale height its density falls by (m; Fog Height, SPEEDO_FOG_HEIGHT): a clear day's by default
+		// the fog near the ground, in the aerial perspective's air (see AerialPerspectiveData::fog;
+		// View > Environment... > Fog, SPEEDO_FOG=0 to start without), its visibility at the ground (km; Fog Visibility,
+		// SPEEDO_FOG_VISIBILITY) and the scale height its density falls by (m; Fog Height, SPEEDO_FOG_HEIGHT): a clear
+		// day's by default
 		std::atomic<bool> fog = true;
 		// and whether there is fog where the physical sky doesn't light the scene (a panorama, a uniform environment, the
 		// model's own outdoor lights: see IsSkyLighting), off by default (their light has its air already; SPEEDO_FOG=1 on),
@@ -302,7 +304,7 @@ public:
 		std::atomic<float> fogBankWind = environment::kFogBankDefaultWind;
 		std::atomic<float> fogBankWindDirection = environment::kFogBankDefaultWindDirection;
 		// the clouds, a layer of the air between two altitudes, lit by the physical sky's sun (see
-		// environment::kCloudDefault*; View > Environment > Environment... > Clouds, SPEEDO_CLOUDS=1 and SPEEDO_CLOUD_*), off by
+		// environment::kCloudDefault*; View > Environment... > Clouds, SPEEDO_CLOUDS=1 and SPEEDO_CLOUD_*), off by
 		// default: how much of the sky they cover, their base's altitude and thickness (km), their visibility within a cloud
 		// (m), the wind aloft (m/s, and the direction it blows toward, degrees), and their shape (Cloud Shape,
 		// SPEEDO_CLOUD_FORMATION and the rest: see environment::kCloudDefaultFormation)

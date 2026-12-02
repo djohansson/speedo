@@ -181,7 +181,7 @@ inline bool SmallCheckbox(const char* label, bool* value, bool available)
 
 // whether the file browser (File > Open..., see WindowedApplication::InternalDrawBrowser) is open. ui thread
 inline bool gShowBrowser = false;
-// what it is open for: files of any kind (File > Open...), or an environment (View > Environment > Open
+// what it is open for: files of any kind (File > Open...), or an environment (View > Environment... > Open
 // Environment..., panoramas only). each keeps its own listing options. ui thread
 enum class BrowserPurpose : uint8_t
 {

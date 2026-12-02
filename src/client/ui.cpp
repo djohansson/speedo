@@ -206,7 +206,7 @@ struct Pose
 	return pose;
 }
 
-// the least visibility through the sky's air View > Environment offers (km: mist, see environment::SkyAerosols)
+// the least visibility through the sky's air View > Environment... offers (km: mist, see environment::SkyAerosols)
 constexpr float kMinVisibility = 1.0F;
 // the years the moon's ephemeris is offered for (see environment::MoonAt)
 constexpr int kMinYear = 1900;
@@ -529,12 +529,12 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			auto view = static_cast<uint32_t>(std::strtoul(value, &end, 10));
 			return end != value && *end == '\0' && view < SHADER_TYPES_DEBUG_VIEW_COUNT ? std::optional<uint32_t>(view) : std::nullopt;
 		});
-	// the environment's rotation (degrees) and intensity (as View > Environment sets them)
+	// the environment's rotation (degrees) and intensity (as View > Environment... sets them)
 	apply(settings.environmentRotationDegrees, kDefaults.environmentRotationDegrees, "SPEEDO_ENVIRONMENT_ROTATION", number(-kAny, kAny));
 	apply(settings.environmentIntensity, kDefaults.environmentIntensity, "SPEEDO_ENVIRONMENT_INTENSITY", number(0.0F, kAny));
 	// the sky kept under a model's directional light, which replaces it otherwise (see gfx::Scene::Settings)
 	apply(settings.skyWithModelLights, kDefaults.skyWithModelLights, "SPEEDO_SKY_WITH_MODEL_LIGHTS", unless("0"));
-	// the sky's sun (as View > Environment sets it): the time of day (hours of local solar time, or hours:minutes), the
+	// the sky's sun (as View > Environment... sets it): the time of day (hours of local solar time, or hours:minutes), the
 	// latitude (degrees) and the day of the year, and the time advancing, as many times as fast as real time (0: still)
 	apply(
 		settings.timeOfDay,
@@ -2260,7 +2260,7 @@ void WindowedApplication::PrepareDraw()
 			"the model's. Off: both light the scene.");
 	};
 
-	// the environment's settings (View > Environment > Environment...): what lights the scene from outside it and what fills
+	// the environment's settings (View > Environment...): what lights the scene from outside it and what fills
 	// the air, in one window, in sections (the user's ask, 2026-12-01: the fog's settings with the environment's, which the
 	// Physical Sky window held with the sun's and the air's; docs/volumetrics-plan.md, step 1). the light: the physical sky
 	// or a panorama (a button to the other, and to open a panorama), its scale, rotation and backdrop, and its dominant
@@ -2341,7 +2341,7 @@ void WindowedApplication::PrepareDraw()
 					TextDisabled("%s", current.empty() ? "None" : current.c_str());
 				if (SmallButton("Open Panorama..."))
 					openPanorama();
-				SetItemTooltip("Lights the scene with a panorama (an .hdr file) instead, from the file browser.");
+				SetItemTooltip("Lights the scene with a panorama (an .hdr file) instead, from the file browser (" SHORTCUT_LABEL("E") ").");
 				environmentLight();
 				environmentLights();
 			}
@@ -4404,19 +4404,6 @@ void WindowedApplication::PrepareDraw()
 				}
 				ImGui::EndMenu();
 			}
-			if (ui::BeginMenu("Environment"))
-			{
-				// what lights the scene (see InstallEnvironment), whose settings are all in the Environment window (the
-				// user's asks, 2026-11-18: settings here and in a window confused; 2026-12-02: the physical sky's switch
-				// there too): the window and the browser of panoramas
-				if (MenuItem("Environment...", nullptr, gShowEnvironment))
-					gShowEnvironment = !gShowEnvironment;
-				SetItemTooltip("Its settings: the physical sky or a panorama, its light, the sun's time and place, the air's haze, the fog and the clouds.");
-				if (MenuItem("Open Panorama...", SHORTCUT_LABEL("E"), gShowBrowser && gBrowserPurpose == BrowserPurpose::kEnvironment))
-					openPanorama();
-				SetItemTooltip("Lights the scene with a panorama (an .hdr file) instead, from the file browser.");
-				ImGui::EndMenu();
-			}
 			// the scene's unit (see gfx::SceneUnit): one of the units, pinned for the scene's file (remembered, see
 			// RememberUnit), a custom meters per unit, or automatic, the file's forgotten and guessed again (GuessUnit)
 			if (ui::BeginMenu("Units"))
@@ -4481,6 +4468,11 @@ void WindowedApplication::PrepareDraw()
 			if (MenuItem("Cameras...", nullptr, gShowCameras))
 				gShowCameras = !gShowCameras;
 			SetItemTooltip("The model's cameras, and the physical camera: its sensor, lens, focus, focal length and exposure.");
+			// what lights the scene (see InstallEnvironment), all of whose settings are in the Environment window, a
+			// panorama's file too (Open Panorama..., or Ctrl+E): the window alone, among the other windows (the user's ask)
+			if (MenuItem("Environment...", nullptr, gShowEnvironment))
+				gShowEnvironment = !gShowEnvironment;
+			SetItemTooltip("What lights the scene: the physical sky or a panorama, its light, the sun's time and place, the air's haze, the fog and the clouds.");
 			if (MenuItem("Lights...", nullptr, gShowLights))
 				gShowLights = !gShowLights;
 			SetItemTooltip("Lists the lights, and shows them in the view: where they are, spot cones, point light ranges and shadow frusta.");

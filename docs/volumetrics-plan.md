@@ -22,7 +22,7 @@ The look the user is after: the reference pictures in `temp/inspiration/volumetr
 
 ## The steps
 
-1. **The Environment window**: one window (View > Environment > Environment...) for what lights the scene from outside and what fills the air, in sections:
+1. **The Environment window**: one window (View > Environment...) for what lights the scene from outside and what fills the air, in sections:
    - the environment's light: the physical sky, a panorama or a uniform colour, its intensity, rotation, backdrop, the merged lights;
    - the sun and the sky: time, place, the sky with the model's lights;
    - the air: visibility, aerial perspective, light shafts;
