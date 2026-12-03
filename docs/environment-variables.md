@@ -148,6 +148,8 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 
 All are part of a pose. Glare, focus, motion blur and grain need a lens: the pinhole has none.
 
+Each split screen view has a camera of its own. These variables, and the exposure's (`SPEEDO_EXPOSURE_MODE`, `SPEEDO_AUTO_EXPOSURE`, `SPEEDO_APERTURE`, `SPEEDO_SHUTTER`, `SPEEDO_ISO`, `SPEEDO_EXPOSURE`), set every view's; `SPEEDO_VIEW<n>_<NAME>` then sets view n's alone, n from 1 to 3 (the views after the first, as `SPEEDO_CAMERA_VIEWS` numbers them): `SPEEDO_LAYOUT=1x2 SPEEDO_LENS=wide-28 SPEEDO_VIEW1_LENS=tele-135`. Copy Scene writes the first view's as the plain variables and, for each other view, those that differ. A model's conditions set every view's.
+
 | Variable | Values (default) | What it does |
 |---|---|---|
 | `SPEEDO_LENS` | `pinhole`, `gauss-50`, `wide-28`, `portrait-85`, `vintage-50`, `anamorphic-50`, `anamorphic-40`, `anamorphic-75`, `anamorphic-50-133`, `wide-20`, `ultrawide-16`, `ultrawide-12`, `fast-35`, `tele-135`. `ultrawide-16` (`pinhole` for a model with its own camera or its reference's conditions). | Scene. The lens: sets focal length and apertures, draws vignetting, aberration and distortion. |

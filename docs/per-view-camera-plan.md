@@ -19,8 +19,10 @@ Every camera setting is global: `Scene::Settings` (exposure mode, aperture, shut
 
 Each a commit, its images compared before and after (repeatable captures, 1x1 and 1x2, the pinhole and a prime): the first two change nothing visible.
 
-1. Gpu per view: `LensData` and the ghosts per view, the shaders reading the pixel's view's, the passes gated by any view; the cpu fills every view's from the global settings.
-2. Settings per view: `ViewCamera`, `Views`' per view lens pin, sensor and layout, exposure and focus per view; the interface still sets every view.
-3. The scene camera per view (`UseSceneCamera(view, camera)`, the mirrored flag per view).
-4. The interface: the icons and popups, Frame Model as a button, View > Cameras... and `SPEEDO_SHOW_CAMERAS` removed.
-5. The variables per view, Copy and Paste Scene, the conditions for every view; docs/environment-variables.md, docs/notes/rendering.md.
+1. Done: gpu per view: `LensData` and the ghosts per view, the shaders reading the pixel's view's, the passes gated by any view; the cpu fills every view's from the global settings.
+2. Done: settings per view: `ViewCamera`, `Views`' per view lens pin, sensor and layout, exposure and focus per view; the interface still sets every view.
+3. Done: the scene camera per view (`UseSceneCamera(view, camera)`, the mirrored flag per view).
+4. Done: the interface: the icons and popups, Frame Model as a button, View > Cameras... and `SPEEDO_SHOW_CAMERAS` removed.
+5. Done: the variables per view, Copy and Paste Scene, the conditions for every view; docs/environment-variables.md, docs/notes/rendering.md.
+
+How it works now is in docs/notes/rendering.md (the views, the physical camera, the lens).

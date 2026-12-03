@@ -258,6 +258,16 @@ struct ConditionsRecord
 	std::vector<core::std_extra::move_only_function<void()>> restores;
 };
 
+// a camera variable's for one split screen view (SPEEDO_LENS: SPEEDO_VIEW<view>_LENS), the views after the first (1 to
+// SHADER_TYPES_SPLIT_VIEW_COUNT - 1, as SPEEDO_CAMERA_VIEWS numbers them): the camera variables set every view, then
+// these each one's own (see ApplyPoseSettings, ApplyCameraVariables, and Copy Scene's, which writes them where a view's
+// differs from the first's)
+[[nodiscard]] std::string ViewVariable(std::string_view name, size_t view)
+{
+	constexpr std::string_view kPrefix = "SPEEDO_";
+	return std::format("SPEEDO_VIEW{}_{}", view, name.starts_with(kPrefix) ? name.substr(kPrefix.size()) : name);
+}
+
 // the settings a pose names (see InternalCopyScene), as View sets them, from the variables that reproduce them, at startup
 // from the environment and from a pose pasted (Paste Scene): lookup(name) is a variable's value, or null where it isn't
 // set, which leaves its setting as it is, or where resetMissing (a pose names only what isn't the default) sets the default.
@@ -267,8 +277,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 {
 	static const gfx::Scene::Settings kDefaults;
 	// a variable's value parsed once and stored to each of targets, pairs of a setting and its fallback (the default, or
-	// the setting itself where it is kept)
-	auto applyEach = [&lookup, resetMissing, record](const auto& targets, const char* name, auto parse)
+	// the setting itself where it is kept), stored where the variable is missing and reset
+	auto applyEach = [&lookup, record](const auto& targets, const char* name, auto parse, bool reset)
 	{
 		if (const char* value = lookup(name); value != nullptr && *value != '\0')
 		{
@@ -295,20 +305,24 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			else
 				std::println(stderr, "{}={}: not understood", name, value);
 		}
-		else if (resetMissing)
+		else if (reset)
 			for (auto [setting, fallback] : targets)
 				setting->store(fallback->load(std::memory_order_relaxed), std::memory_order_relaxed);
 	};
-	auto apply = [&applyEach](auto& setting, const auto& fallback, const char* name, auto parse)
-	{ applyEach(std::array{std::pair{&setting, &fallback}}, name, parse); };
-	// a camera setting (a ViewCamera member), every view's (keep: the setting itself is its fallback)
-	auto applyCameras = [&applyEach, &settings](auto member, const char* name, auto parse, bool keep = false)
+	auto apply = [&applyEach, resetMissing](auto& setting, const auto& fallback, const char* name, auto parse)
+	{ applyEach(std::array{std::pair{&setting, &fallback}}, name, parse, resetMissing); };
+	// a camera setting (a ViewCamera member), every view's (keep: the setting itself is its fallback), then the views'
+	// after the first each its own where SPEEDO_VIEW<n>_<NAME> names it (see ViewVariable; missing, what the plain variable
+	// set stays)
+	auto applyCameras = [&applyEach, &settings, resetMissing](auto member, const char* name, auto parse, bool keep = false)
 	{
 		using Setting = std::remove_reference_t<decltype(settings.cameras[0].*member)>;
 		std::array<std::pair<Setting*, const Setting*>, SHADER_TYPES_SPLIT_VIEW_COUNT> targets{};
 		for (size_t viewIt = 0; viewIt < targets.size(); viewIt++)
 			targets[viewIt] = {&(settings.cameras[viewIt].*member), keep ? &(settings.cameras[viewIt].*member) : &(kDefaults.cameras[viewIt].*member)};
-		applyEach(targets, name, parse);
+		applyEach(targets, name, parse, resetMissing);
+		for (size_t viewIt = 1; viewIt < targets.size(); viewIt++)
+			applyEach(std::array{targets[viewIt]}, ViewVariable(name, viewIt).c_str(), parse, false);
 	};
 	auto unless = [](std::string_view off) { return [off](const char* value) { return std::optional<bool>(std::string_view(value) != off); }; };
 	auto number = [](float low, float high)
@@ -724,24 +738,30 @@ std::string LocalTimeText()
 // SPEEDO_FOCAL_LENGTH=<mm>), applied with the camera once the model is in (the install frames the views, which sets
 // the field of view back: see PrepareDraw's gAutoLens): the sensor first, which keeps the focal length, then the focal
 // length on it (none: the field of view as it is); left out where resetMissing, the defaults (full frame, the 15.6 mm of
-// the default field of view); none to apply otherwise
+// the default field of view); none to apply otherwise. every view's, then the views' after the first each its own where
+// SPEEDO_VIEW<n>_SENSOR or SPEEDO_VIEW<n>_FOCAL_LENGTH names it (see ViewVariable)
 struct AutoLens
 {
-	std::optional<float> sensorHeight;
-	std::optional<float> focalLength;
-	bool defaultFieldOfView = false;
-
-	// to every view's camera
-	void Apply(Views& views) const
+	struct View
 	{
-		for (size_t viewIt = 0; viewIt < SHADER_TYPES_SPLIT_VIEW_COUNT; viewIt++)
+		std::optional<float> sensorHeight;
+		std::optional<float> focalLength;
+		bool defaultFieldOfView = false;
+	};
+	std::array<View, SHADER_TYPES_SPLIT_VIEW_COUNT> views{};
+
+	// to each view's camera
+	void Apply(Views& target) const
+	{
+		for (size_t viewIt = 0; viewIt < views.size(); viewIt++)
 		{
-			if (sensorHeight)
-				views.SetSensorHeight(viewIt, *sensorHeight);
-			if (focalLength)
-				views.SetFocalLength(viewIt, *focalLength);
-			else if (defaultFieldOfView)
-				views.SetFieldOfView(viewIt, CameraCreateDesc{}.fovY);
+			const auto& view = views[viewIt];
+			if (view.sensorHeight)
+				target.SetSensorHeight(viewIt, *view.sensorHeight);
+			if (view.focalLength)
+				target.SetFocalLength(viewIt, *view.focalLength);
+			else if (view.defaultFieldOfView)
+				target.SetFieldOfView(viewIt, CameraCreateDesc{}.fovY);
 		}
 	}
 };
@@ -751,28 +771,53 @@ template <typename Lookup>
 {
 	AutoLens lens;
 	bool any = false;
-	if (const char* value = lookup("SPEEDO_SENSOR"); value != nullptr && *value != '\0')
+	// a sensor variable's height (none where it isn't one), and a focal length variable's
+	auto sensorHeight = [](const char* name, const char* value) -> std::optional<float>
 	{
 		if (auto sensor = gfx::camera::ParseSensor(value))
-			lens.sensorHeight = gfx::camera::SensorSizeOf(*sensor).height;
-		else
-			std::println(stderr, "SPEEDO_SENSOR={}: not understood (full-frame, aps-c, super35, 1-inch or phone)", value);
+			return gfx::camera::SensorSizeOf(*sensor).height;
+		std::println(stderr, "{}={}: not understood (full-frame, aps-c, super35, 1-inch or phone)", name, value);
+		return std::nullopt;
+	};
+	auto focalLength = [](const char* value) { return std::clamp(std::strtof(value, nullptr), 1.0F, 5000.0F); };
+	AutoLens::View every;
+	if (const char* value = lookup("SPEEDO_SENSOR"); value != nullptr && *value != '\0')
+	{
+		every.sensorHeight = sensorHeight("SPEEDO_SENSOR", value);
 		any = true;
 	}
 	else if (resetMissing)
 	{
-		lens.sensorHeight = gfx::camera::SensorSizeOf(gfx::camera::Sensor::kFullFrame).height;
+		every.sensorHeight = gfx::camera::SensorSizeOf(gfx::camera::Sensor::kFullFrame).height;
 		any = true;
 	}
 	if (const char* value = lookup("SPEEDO_FOCAL_LENGTH"); value != nullptr && *value != '\0')
 	{
-		lens.focalLength = std::clamp(std::strtof(value, nullptr), 1.0F, 5000.0F);
+		every.focalLength = focalLength(value);
 		any = true;
 	}
 	else if (resetMissing)
 	{
-		lens.defaultFieldOfView = true;
+		every.defaultFieldOfView = true;
 		any = true;
+	}
+	lens.views.fill(every);
+	for (size_t viewIt = 1; viewIt < lens.views.size(); viewIt++)
+	{
+		auto& view = lens.views[viewIt];
+		auto sensorName = ViewVariable("SPEEDO_SENSOR", viewIt);
+		if (const char* value = lookup(sensorName.c_str()); value != nullptr && *value != '\0')
+		{
+			if (auto height = sensorHeight(sensorName.c_str(), value))
+				view.sensorHeight = height;
+			any = true;
+		}
+		if (const char* value = lookup(ViewVariable("SPEEDO_FOCAL_LENGTH", viewIt).c_str()); value != nullptr && *value != '\0')
+		{
+			view.focalLength = focalLength(value);
+			view.defaultFieldOfView = false;
+			any = true;
+		}
 	}
 	return any ? std::optional(lens) : std::nullopt;
 }
@@ -1301,59 +1346,93 @@ void WindowedApplication::InternalCopyScene()
 	float rotation = settings.environmentRotationDegrees.load(std::memory_order_relaxed);
 	if (rotation != 0.0F)
 		text += std::format(" SPEEDO_ENVIRONMENT_ROTATION={:.2f}", static_cast<double>(rotation));
-	// the camera's exposure: its mode (manual as SPEEDO_AUTO_EXPOSURE=0, as before the camera), what is set in it (all
-	// three in manual, the pinned one in a priority mode), and the compensation; the first view's (the interface sets
-	// every view's alike)
-	const auto& viewCamera = settings.cameras[0];
+	// a view's camera as the variables that reproduce it (see ui::ApplyPoseSettings, ui::ApplyCameraVariables), each in the
+	// same order: its name (SPEEDO_<name> sets every view, SPEEDO_VIEW<n>_<name> one), its value, whether that is the
+	// default, and whether it matters for the view: the exposure's mode, what is set in it (all three in manual, the
+	// pinned one in a priority mode) and the compensation; the sensor, the lens and, with a prime, its glare, focus, motion
+	// blur and grain, or with the pinhole its focal length (see Views::GetFocalLength; the default 75 degree field of view's
+	// 15.6 mm on full frame: a prime's focal length is its own)
+	struct CameraVariable
 	{
-		auto mode = static_cast<gfx::camera::ExposureMode>(viewCamera.exposureMode.load(std::memory_order_relaxed));
-		if (mode == gfx::camera::ExposureMode::kManual)
-			text += " SPEEDO_AUTO_EXPOSURE=0";
-		else if (mode != gfx::camera::ExposureMode::kProgram)
-			text += std::format(" SPEEDO_EXPOSURE_MODE={}", gfx::camera::ExposureModeName(mode));
+		std::string_view name;
+		std::string value;
+		bool isDefault = true;
+		bool matters = true;
+	};
+	auto cameraVariables = [this, &settings](size_t view)
+	{
+		const auto& camera = settings.cameras[view];
 		const gfx::camera::Exposure kDefault{};
-		float aperture = viewCamera.aperture.load(std::memory_order_relaxed);
-		float shutter = viewCamera.shutter.load(std::memory_order_relaxed);
-		float iso = viewCamera.iso.load(std::memory_order_relaxed);
-		if ((mode == gfx::camera::ExposureMode::kManual || mode == gfx::camera::ExposureMode::kAperturePriority) && aperture != kDefault.aperture)
-			text += std::format(" SPEEDO_APERTURE={:.3g}", static_cast<double>(aperture));
-		if ((mode == gfx::camera::ExposureMode::kManual || mode == gfx::camera::ExposureMode::kShutterPriority) && shutter != kDefault.shutter)
-			text += shutter < 1.0F ? std::format(" SPEEDO_SHUTTER=1/{:.0f}", 1.0 / static_cast<double>(shutter))
-								   : std::format(" SPEEDO_SHUTTER={:.4g}", static_cast<double>(shutter));
-		if (mode == gfx::camera::ExposureMode::kManual && iso != kDefault.iso)
-			text += std::format(" SPEEDO_ISO={:.0f}", static_cast<double>(iso));
-	}
-	float stops = viewCamera.exposureStops.load(std::memory_order_relaxed);
-	if (stops != 0.0F)
-		text += std::format(" SPEEDO_EXPOSURE={:.2f}", static_cast<double>(stops));
-	// the camera's sensor, lens and focal length (see Views::GetFocalLength), where they aren't the defaults (full frame,
-	// lens::kDefaultLens, and with the pinhole the 15.6 mm of the default 75 degree field of view; a prime's focal length
-	// is its own)
-	if (auto sensor = ui::SensorOfHeight(myViews->GetSensorHeight(0)); sensor && *sensor != gfx::camera::Sensor::kFullFrame)
-		text += std::format(" SPEEDO_SENSOR={}", gfx::camera::SensorKey(*sensor));
-	const auto& lenses = gfx::lens::Lenses();
-	auto lensIndex = viewCamera.lens.load(std::memory_order_relaxed);
-	if (lensIndex < lenses.size() && lensIndex != gfx::lens::DefaultLens())
-		text += std::format(" SPEEDO_LENS={}", lenses[lensIndex].key);
-	bool prime = lensIndex < lenses.size() && !gfx::lens::IsPinhole(lenses[lensIndex]);
-	if (prime)
+		auto mode = static_cast<gfx::camera::ExposureMode>(camera.exposureMode.load(std::memory_order_relaxed));
+		bool manual = mode == gfx::camera::ExposureMode::kManual;
+		float aperture = camera.aperture.load(std::memory_order_relaxed);
+		float shutter = camera.shutter.load(std::memory_order_relaxed);
+		float iso = camera.iso.load(std::memory_order_relaxed);
+		float stops = camera.exposureStops.load(std::memory_order_relaxed);
+		auto sensor = ui::SensorOfHeight(myViews->GetSensorHeight(view));
+		const auto& lenses = gfx::lens::Lenses();
+		auto lensIndex = camera.lens.load(std::memory_order_relaxed);
+		bool known = lensIndex < lenses.size();
+		bool prime = known && !gfx::lens::IsPinhole(lenses[lensIndex]);
+		auto focusMode = static_cast<gfx::FocusMode>(camera.focusMode.load(std::memory_order_relaxed));
+		auto onOff = [](bool on) { return std::string(on ? "1" : "0"); };
+		return std::vector<CameraVariable>{
+			{.name = "EXPOSURE_MODE", .value = std::string(gfx::camera::ExposureModeName(mode)), .isDefault = mode == gfx::camera::ExposureMode::kProgram},
+			{.name = "APERTURE",
+			 .value = std::format("{:.3g}", static_cast<double>(aperture)),
+			 .isDefault = aperture == kDefault.aperture,
+			 .matters = manual || mode == gfx::camera::ExposureMode::kAperturePriority},
+			{.name = "SHUTTER",
+			 .value = shutter < 1.0F ? std::format("1/{:.0f}", 1.0 / static_cast<double>(shutter)) : std::format("{:.4g}", static_cast<double>(shutter)),
+			 .isDefault = shutter == kDefault.shutter,
+			 .matters = manual || mode == gfx::camera::ExposureMode::kShutterPriority},
+			{.name = "ISO", .value = std::format("{:.0f}", static_cast<double>(iso)), .isDefault = iso == kDefault.iso, .matters = manual},
+			{.name = "EXPOSURE", .value = std::format("{:.2f}", static_cast<double>(stops)), .isDefault = stops == 0.0F},
+			{.name = "SENSOR",
+			 .value = sensor ? std::string(gfx::camera::SensorKey(*sensor)) : std::string(),
+			 .isDefault = sensor == gfx::camera::Sensor::kFullFrame,
+			 .matters = sensor.has_value()},
+			{.name = "LENS", .value = known ? lenses[lensIndex].key : std::string(), .isDefault = lensIndex == gfx::lens::DefaultLens(), .matters = known},
+			{.name = "LENS_GLARE", .value = onOff(camera.lensGlare.load(std::memory_order_relaxed)), .isDefault = camera.lensGlare.load(std::memory_order_relaxed), .matters = prime},
+			{.name = "FOCUS",
+			 .value = focusMode == gfx::FocusMode::kManual ? std::format("{:.4g}", static_cast<double>(camera.focusDistance.load(std::memory_order_relaxed)))
+														   : std::string(gfx::FocusModeName(focusMode)),
+			 .isDefault = focusMode == gfx::FocusMode::kSpot,
+			 .matters = prime},
+			{.name = "FOCUS_CONTINUOUS",
+			 .value = onOff(camera.focusContinuous.load(std::memory_order_relaxed)),
+			 .isDefault = camera.focusContinuous.load(std::memory_order_relaxed),
+			 .matters = prime},
+			{.name = "MOTION_BLUR", .value = onOff(camera.motionBlur.load(std::memory_order_relaxed)), .isDefault = camera.motionBlur.load(std::memory_order_relaxed), .matters = prime},
+			{.name = "GRAIN", .value = onOff(camera.grain.load(std::memory_order_relaxed)), .isDefault = camera.grain.load(std::memory_order_relaxed), .matters = prime},
+			{.name = "FOCAL_LENGTH",
+			 .value = std::format("{:.4g}", static_cast<double>(myViews->GetFocalLength(view))),
+			 .isDefault = std::abs(myViews->GetFieldOfView(view) - CameraCreateDesc{}.fovY) <= 1e-4F,
+			 .matters = !prime},
+		};
+	};
+	// the first view's, for every view, where it isn't the default (manual exposure as SPEEDO_AUTO_EXPOSURE=0, as before
+	// the camera)
+	auto firstCamera = cameraVariables(0);
+	for (const auto& variable : firstCamera)
+		if (variable.matters && !variable.isDefault)
+			text += variable.name == "EXPOSURE_MODE" && variable.value == gfx::camera::ExposureModeName(gfx::camera::ExposureMode::kManual)
+						? std::string(" SPEEDO_AUTO_EXPOSURE=0")
+						: std::format(" SPEEDO_{}={}", variable.name, variable.value);
+	// and each other view's where it differs from what those set it to (the first view's, or the default where they leave
+	// it out), as SPEEDO_VIEW<n>_<name>
+	for (size_t viewIt = 1; viewIt < myViews->GetViewports().size(); viewIt++)
 	{
-		if (!viewCamera.lensGlare.load(std::memory_order_relaxed))
-			text += " SPEEDO_LENS_GLARE=0";
-		auto focusMode = static_cast<gfx::FocusMode>(viewCamera.focusMode.load(std::memory_order_relaxed));
-		if (focusMode == gfx::FocusMode::kManual)
-			text += std::format(" SPEEDO_FOCUS={:.4g}", static_cast<double>(viewCamera.focusDistance.load(std::memory_order_relaxed)));
-		else if (focusMode != gfx::FocusMode::kSpot)
-			text += std::format(" SPEEDO_FOCUS={}", gfx::FocusModeName(focusMode));
-		if (!viewCamera.focusContinuous.load(std::memory_order_relaxed))
-			text += " SPEEDO_FOCUS_CONTINUOUS=0";
-		if (!viewCamera.motionBlur.load(std::memory_order_relaxed))
-			text += " SPEEDO_MOTION_BLUR=0";
-		if (!viewCamera.grain.load(std::memory_order_relaxed))
-			text += " SPEEDO_GRAIN=0";
+		auto viewCamera = cameraVariables(viewIt);
+		for (size_t variableIt = 0; variableIt < viewCamera.size(); variableIt++)
+		{
+			const auto& variable = viewCamera[variableIt];
+			const auto& first = firstCamera[variableIt];
+			bool set = first.matters && !first.isDefault;
+			if (variable.matters && (set ? variable.value != first.value : !variable.isDefault))
+				text += std::format(" {}={}", ui::ViewVariable(std::format("SPEEDO_{}", variable.name), viewIt), variable.value);
+		}
 	}
-	else if (std::abs(myViews->GetFieldOfView(0) - CameraCreateDesc{}.fovY) > 1e-4F)
-		text += std::format(" SPEEDO_FOCAL_LENGTH={:.4g}", static_cast<double>(myViews->GetFocalLength(0)));
 	if (uint32_t tonemapper = settings.tonemapper.load(std::memory_order_relaxed); tonemapper != SHADER_TYPES_TONEMAPPER_PBR_NEUTRAL)
 		for (auto [name, value] : ui::kTonemappers)
 			if (value == tonemapper)
