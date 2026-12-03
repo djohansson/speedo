@@ -152,7 +152,7 @@ Each split screen view has a camera of its own. These variables, and the exposur
 
 | Variable | Values (default) | What it does |
 |---|---|---|
-| `SPEEDO_LENS` | `pinhole`, `gauss-50`, `wide-28`, `portrait-85`, `vintage-50`, `anamorphic-50`, `anamorphic-40`, `anamorphic-75`, `anamorphic-50-133`, `wide-20`, `ultrawide-16`, `ultrawide-12`, `fast-35`, `tele-135`. `ultrawide-16` (`pinhole` for a model with its own camera or its reference's conditions). | Scene. The lens: sets focal length and apertures, draws vignetting, aberration and distortion. |
+| `SPEEDO_LENS` | `pinhole`, `gauss-50`, `wide-28`, `portrait-85`, `vintage-50`, `anamorphic-50`, `anamorphic-40`, `anamorphic-75`, `anamorphic-50-133`, `wide-20`, `ultrawide-16`, `ultrawide-12`, `fast-35`, `tele-135`. `pinhole` (a model with its own camera or its reference's conditions opens with it whatever the lens). | Scene. The lens: sets focal length and apertures, draws vignetting, aberration and distortion. |
 | `SPEEDO_SENSOR` | `full-frame`, `aps-c`, `super35`, `1-inch`, `phone`. `full-frame`. | Scene. Sensor size; the focal length is kept. |
 | `SPEEDO_FOCAL_LENGTH` | mm, 1 to 5000. 75 degrees vertical field. | Scene. Field of view as a focal length, with `SPEEDO_LENS=pinhole`; a lens sets its own. |
 | `SPEEDO_LENS_GLARE` | `0` off. On. | Scene. Bloom, ghosts, starbursts, anamorphic streaks. |

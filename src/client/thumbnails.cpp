@@ -115,7 +115,7 @@ struct CaptureId
 // how things look
 [[nodiscard]] std::string RenderVersion()
 {
-	constexpr std::string_view kRendererTag = "renderer-v4"; // v4: the defaults' clouds, lens (ultrawide-16) and upscaling (performance); v3: previews upscaled by default (FSR 3.1, balanced); v2: without the rays the BVHs serve
+	constexpr std::string_view kRendererTag = "renderer-v5"; // v5: the pinhole lens by default; v4: the defaults' clouds, lens (ultrawide-16) and upscaling (performance); v3: previews upscaled by default (FSR 3.1, balanced); v2: without the rays the BVHs serve
 	auto shaderPath = std::get<std::filesystem::path>(core::Application::Get()->GetEnv().variables["ShaderPath"]);
 	std::vector<std::filesystem::path> files;
 	std::error_code error;

@@ -148,8 +148,7 @@ const char* ModelConditions::Get(std::string_view name) const
 	set("SPEEDO_SOLID_TRANSMISSION", "1");
 	// the reference's camera (reference_render's camera, the file's own): a pinhole at its field of view, which a prime
 	// pins its own in place of, with none of a lens's depth of field, vignetting, distortion, glare, motion blur or grain.
-	// the default lens is for a model without its own conditions (the user's call: the research scenes opened at the
-	// ultra wide's field once it was the default)
+	// the lens chosen otherwise (a prime from the camera popup) is for a model without its own conditions (the user's call)
 	set("SPEEDO_LENS", "pinhole");
 	return conditions;
 }
@@ -159,7 +158,7 @@ std::optional<ModelConditions> ReadModelConditions(const std::filesystem::path& 
 	if (auto conditions = ReadReferenceConditions(model))
 		return conditions;
 	// a model that brings its own camera opens looking through it (see gfx::Views::SetScene), at its field of view: the
-	// pinhole lens, which a prime would pin its own in place of (the user's call: the default lens is for the models
+	// pinhole lens, which a prime would pin its own in place of (the user's call: a lens chosen otherwise is for the models
 	// without a camera of their own)
 	if (mesh::HasCameras(model))
 		return ModelConditions{.variables = {{"SPEEDO_LENS", "pinhole"}}};

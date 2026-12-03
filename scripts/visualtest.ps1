@@ -196,7 +196,7 @@ $pinned = [ordered]@{
 	SPEEDO_DAY_OF_YEAR = '172'
 	SPEEDO_TIME_OF_DAY = '10:30'
 	SPEEDO_LATITUDE = '57.7'
-	# (the pinhole: the default lens is a prime, whose focal length, vignetting, distortion and depth of field the
+	# (the pinhole, the default, pinned: a prime has a focal length, vignetting, distortion and depth of field the
 	# references' expectations don't have; and balanced upscaling, at which the thresholds were measured, where the
 	# default is performance: a check that needs another sets its own)
 	SPEEDO_LENS = 'pinhole'

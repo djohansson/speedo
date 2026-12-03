@@ -11,7 +11,7 @@ as it opens the file (windowedapplication::ReadModelConditions: the panorama at 
 a manual exposure of the multiplier; PBR Neutral; no ground plane; docs/research-scenes-plan.md, A1), and the
 panorama's convention is the set's (A2), so this renders each scene as the client opens it: the file's first camera
 (the client's default), at the reference image's size, headless and repeatable, the camera's own effects off (the
-pinhole lens, without depth of field, vignetting or distortion, where the default is a prime; glare, motion blur, grain),
+pinhole lens, without depth of field, vignetting or distortion, pinned; glare, motion blur, grain),
 antialiased by the temporal upscaler at native size. Then build/<preset>/imagecompare measures it against the
 reference, and a sheet of the two and their differences (amplified 16 times) goes to -Review/<scene>.png, with an
 overview of every scene's pair
