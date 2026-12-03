@@ -304,11 +304,11 @@ public:
 		std::atomic<float> fogBankWind = environment::kFogBankDefaultWind;
 		std::atomic<float> fogBankWindDirection = environment::kFogBankDefaultWindDirection;
 		// the clouds, a layer of the air between two altitudes, lit by the physical sky's sun (see
-		// environment::kCloudDefault*; View > Environment... > Clouds, SPEEDO_CLOUDS=1 and SPEEDO_CLOUD_*), off by
+		// environment::kCloudDefault*; View > Environment... > Clouds, SPEEDO_CLOUDS=0 and SPEEDO_CLOUD_*), on by
 		// default: how much of the sky they cover, their base's altitude and thickness (km), their visibility within a cloud
 		// (m), the wind aloft (m/s, and the direction it blows toward, degrees), and their shape (Cloud Shape,
 		// SPEEDO_CLOUD_FORMATION and the rest: see environment::kCloudDefaultFormation)
-		std::atomic<bool> clouds = false;
+		std::atomic<bool> clouds = true;
 		std::atomic<float> cloudCoverage = environment::kCloudDefaultCoverage;
 		std::atomic<float> cloudBase = environment::kCloudDefaultBase;
 		std::atomic<float> cloudThickness = environment::kCloudDefaultThickness;

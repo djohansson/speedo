@@ -620,9 +620,9 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.fogBankSize, kDefaults.fogBankSize, "SPEEDO_FOG_BANK_SIZE", number(kMinFogBankSize, kMaxFogBankSize));
 	apply(settings.fogBankWind, kDefaults.fogBankWind, "SPEEDO_FOG_BANK_WIND", number(0.0F, kMaxFogBankWind));
 	apply(settings.fogBankWindDirection, kDefaults.fogBankWindDirection, "SPEEDO_FOG_BANK_WIND_DIRECTION", number(-360.0F, 360.0F));
-	// the clouds (SPEEDO_CLOUDS=1 on), how much of the sky they cover (0 to 1), their base and thickness (km), their
+	// the clouds (SPEEDO_CLOUDS=0 off), how much of the sky they cover (0 to 1), their base and thickness (km), their
 	// visibility within a cloud (m), and the wind aloft (m/s and degrees)
-	apply(settings.clouds, kDefaults.clouds, "SPEEDO_CLOUDS", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
+	apply(settings.clouds, kDefaults.clouds, "SPEEDO_CLOUDS", unless("0"));
 	apply(settings.cloudCoverage, kDefaults.cloudCoverage, "SPEEDO_CLOUD_COVERAGE", number(0.0F, 1.0F));
 	apply(settings.cloudBase, kDefaults.cloudBase, "SPEEDO_CLOUD_BASE", number(kMinCloudBase, kMaxCloudBase));
 	apply(settings.cloudThickness, kDefaults.cloudThickness, "SPEEDO_CLOUD_THICKNESS", number(kMinCloudThickness, kMaxCloudThickness));
@@ -1202,10 +1202,11 @@ void WindowedApplication::InternalCopyScene()
 			append("SPEEDO_FOG_BANK_WIND_DIRECTION", settings.fogBankWindDirection.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultWindDirection);
 		}
 	}
-	// the clouds, where they are on
-	if (settings.clouds.load(std::memory_order_relaxed))
+	// the clouds: off, or their settings where they are on (the default)
+	if (!settings.clouds.load(std::memory_order_relaxed))
+		text += " SPEEDO_CLOUDS=0";
+	else
 	{
-		text += " SPEEDO_CLOUDS=1";
 		auto append = [&text](const char* name, float value, float defaultValue)
 		{
 			if (value != defaultValue)

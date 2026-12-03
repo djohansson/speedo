@@ -111,10 +111,10 @@ constexpr float kFogBankDefaultWind = 1.5F;
 constexpr float kFogBankDefaultWindDirection = 0.0F;
 
 // the clouds (see AerialPerspectiveData::clouds; docs/volumetrics-plan.md, step 7): a layer of the air between two
-// altitudes, off by default. how much of the sky they cover (0 to 1), their base's altitude and the layer's thickness
-// (km), their visibility within a cloud (m: a cumulus's tens of metres), and the wind aloft (m/s, the direction it blows
-// toward in degrees from +x toward +z, the scene's), by default fair weather's cumulus in a light breeze, the tallest
-// heaping 3.5 km over their base
+// altitudes, on by default (Scene::Settings::clouds). how much of the sky they cover (0 to 1), their base's altitude and
+// the layer's thickness (km), their visibility within a cloud (m: a cumulus's tens of metres), and the wind aloft (m/s,
+// the direction it blows toward in degrees from +x toward +z, the scene's), by default fair weather's cumulus in a light
+// breeze, the tallest heaping 3.5 km over their base
 constexpr float kCloudDefaultCoverage = 0.4F;
 constexpr float kCloudDefaultBase = 1.5F;
 constexpr float kCloudDefaultThickness = 3.5F;

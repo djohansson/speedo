@@ -203,7 +203,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FOG_BANK_SIZE` | m, 1 to 5000. 40. | Scene. How large the banks are across. |
 | `SPEEDO_FOG_BANK_WIND` | m/s, 0 to 30. 1.5. | Scene. How fast the banks drift, in the scene's time (`SPEEDO_TIME_SPEED`). |
 | `SPEEDO_FOG_BANK_WIND_DIRECTION` | degrees, -360 to 360. 0. | Scene. Which way the banks drift: from the scene's +x toward its +z. |
-| `SPEEDO_CLOUDS` | `1` on. Off. | Scene. A layer of clouds in the sky, where the physical sky lights the scene and its aerial perspective or the fog is on. |
+| `SPEEDO_CLOUDS` | `0` off. On. | Scene. A layer of clouds in the sky, where the physical sky lights the scene and its aerial perspective or the fog is on. |
 | `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.4. | Scene. How much of the sky they cover. |
 | `SPEEDO_CLOUD_BASE` | km, 0.1 to 12. 1.5. | Scene. The layer's base over the ground. |
 | `SPEEDO_CLOUD_THICKNESS` | km, 0.1 to 10. 3.5. | Scene. The layer's depth, to the tallest clouds' tops. |
