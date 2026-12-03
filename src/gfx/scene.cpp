@@ -763,6 +763,9 @@ struct Scene::Impl
 	// how far each view looks (see FrameInputs::lookDistances), by the draw thread, and whether it has been measured yet
 	std::array<std::atomic<float>, SHADER_TYPES_SPLIT_VIEW_COUNT> myLookDistances{};
 	std::array<bool, SHADER_TYPES_SPLIT_VIEW_COUNT> myLookDistanceMeasured{};
+	// and whether its last measure had anything drawn, not the sky alone (none yet: no measure), where the autofocus
+	// focuses at infinity (see FocusDistanceMeters)
+	std::array<bool, SHADER_TYPES_SPLIT_VIEW_COUNT> myLookDrawn{};
 	// and how far what is under each view's center spot and center zone is (see SHADER_TYPES_FOCUS_BINS), and the
 	// nearest tenth of its pixels, the autofocus modes', likewise, and the focus held where it isn't continuous (meters)
 	std::array<std::atomic<float>, SHADER_TYPES_SPLIT_VIEW_COUNT> myFocusDistances{};
@@ -1014,16 +1017,25 @@ struct Scene::Impl
 	}
 
 	// what the camera focuses at, meters: the setting in manual, else the autofocus's measure, followed continuously or
-	// held as last acquired (Settings::focusContinuous, focusAcquire). draw thread
+	// held as last acquired (Settings::focusContinuous, focusAcquire). where the first view has nothing drawn (the sky
+	// alone: no model, or none in view) or nothing measured yet, infinity (kFocusInfinityMeters), as a camera focuses on
+	// clouds: the unmeasured distance, 0, focused at a millimeter, and the view without a model was all blurred (the user's
+	// report). held, the focus waits for a measure of something drawn, unless acquired. draw thread
 	[[nodiscard]] float FocusDistanceMeters()
 	{
+		// as good as infinity for every lens (lens::Lenses()): the tele-135 wide open, f/2, blurs what is infinitely far by
+		// under a micrometer on the sensor (its pupil times its focal length over this), a tenth of a pixel at 2160 rows of
+		// a full frame sensor; and the Focus Distance slider's end
+		constexpr float kFocusInfinityMeters = 1e4F;
 		auto mode = static_cast<FocusMode>(mySettings.focusMode.load(std::memory_order_relaxed));
 		if (mode == FocusMode::kManual)
 			return std::max(mySettings.focusDistance.load(std::memory_order_relaxed), 1e-3F);
-		auto measured = MeasuredFocusUnits() * mySettings.metersPerUnit.load(std::memory_order_relaxed);
-		if (mySettings.focusContinuous.load(std::memory_order_relaxed) || mySettings.focusAcquire.exchange(false, std::memory_order_relaxed) || myFocusHeld <= 0.0F)
+		bool drawn = myLookDrawn[0];
+		auto measured = drawn ? MeasuredFocusUnits() * mySettings.metersPerUnit.load(std::memory_order_relaxed) : kFocusInfinityMeters;
+		bool acquire = mySettings.focusAcquire.exchange(false, std::memory_order_relaxed);
+		if (mySettings.focusContinuous.load(std::memory_order_relaxed) || acquire || (myFocusHeld <= 0.0F && drawn))
 			myFocusHeld = measured;
-		return std::max(myFocusHeld, 1e-3F);
+		return myFocusHeld > 0.0F ? std::max(myFocusHeld, 1e-3F) : kFocusInfinityMeters;
 	}
 
 	// a view's exposure, as a factor: the camera's exposure in stops (see ChosenExposure) and the compensation (see
@@ -1585,6 +1597,7 @@ struct Scene::Impl
 		{
 			std::span<const uint32_t> distances(bins.data() + SHADER_TYPES_EXPOSURE_BINS, SHADER_TYPES_DISTANCE_BINS);
 			uint64_t drawn = std::accumulate(distances.begin(), distances.end(), uint64_t{0});
+			myLookDrawn[view] = drawn > 0;
 			if (drawn > 0)
 			{
 				uint64_t counted = 0;
