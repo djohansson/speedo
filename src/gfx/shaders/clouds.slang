@@ -1090,8 +1090,13 @@ void ComputeCloudEnvironment(uint3 id : SV_DispatchThreadID)
 }
 
 // the clouds along a direction (the world's) as the environment's lookups take them, for a roughness: the map's level
-// for it (as the environment's own levels go by the roughness), the light they add (rgb) and what they let through (a);
-// none below the horizon, fading in over as much of it as the roughness (a lobe across the horizon takes its upper part's)
+// whose texels are as wide as the roughness's lobe (a GGX lobe's reflection is 2.6 alpha wide at half its peak, alpha
+// the roughness squared; the levels are the map's averages, a texel kCloudEnvironmentTexelAngle wide at the first: the
+// last, the whole sky's, at a roughness of 1), the light they add (rgb) and what they let through (a). by the roughness
+// alone, as the environment's own levels go (which are prefiltered for it, a level a roughness), a roughness of 0.3 took
+// texels 2 degrees wide for a lobe of 13, and MetalRoughSpheres' rough spheres showed the clouds with sharp edges where
+// what they reflected of each other was a blur. none below the horizon, fading in over as much of it as the roughness (a
+// lobe across the horizon takes its upper part's)
 float4 CloudEnvironmentAt(float3 direction, float roughness)
 {
 	Texture2D map = gTextures[SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE];
@@ -1099,7 +1104,8 @@ float4 CloudEnvironmentAt(float3 direction, float roughness)
 	uint height;
 	uint levelCount;
 	map.GetDimensions(0u, width, height, levelCount);
-	float4 clouds = map.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], CloudEnvironmentUv(direction), roughness * float(levelCount - 1u));
+	float level = clamp(log2(max(2.6 * roughness * roughness / kCloudEnvironmentTexelAngle, 1.0)), 0.0, float(levelCount - 1u));
+	float4 clouds = map.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], CloudEnvironmentUv(direction), level);
 	return lerp(float4(0.0, 0.0, 0.0, 1.0), clouds, saturate(1.0 + direction.y / max(roughness, 0.05)));
 }
 
