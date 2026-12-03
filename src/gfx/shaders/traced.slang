@@ -372,6 +372,29 @@ float4 TracedSample(uint viewId, float4 texCoords[3], float3 weights, float worl
 	return SampleViewLevel(view, ViewTexCoord(view, texCoord01), TracedConeLevel(view, texCoords, worldArea, width));
 }
 
+// the lights that light a point a ray met: those of its cell of the finest clip whose box around the eye holds it (as
+// the voxels are lit; cells: the range is of gGiLightIndices), else every one (the range is of gLights)
+uint2 TracedLightRange(float3 position, out bool cells)
+{
+	uint frameIndex = gPushConstants.frameIndex;
+	GiData gi = GiClip(0);
+	cells = gi.enabled != 0u;
+	if (!cells)
+		return uint2(0u, gPushConstants.lightCount);
+	uint clipIt = 0;
+	for (; clipIt + 1u < gi.clipCount; clipIt++)
+	{
+		GiClipView clipView = GiClipViewAt(clipIt);
+		if (all(abs(position - clipView.fadeCenter.xyz) < clipView.fadeExtent.xyz))
+			break;
+	}
+	gi = GiClip(clipIt);
+	float3 size = float3(GiLevelSize(gi, 0));
+	float3 at = clamp((position - gi.volumeOrigin.xyz) / gi.volumeOrigin.w, 0.0, size - 1e-3);
+	uint3 cell = min(uint3(at / size * float(SHADER_TYPES_GI_LIGHT_GRID)), uint3(SHADER_TYPES_GI_LIGHT_GRID - 1));
+	return gGiLightCells[frameIndex][gi.lightCellFirst + (cell.z * SHADER_TYPES_GI_LIGHT_GRID + cell.y) * SHADER_TYPES_GI_LIGHT_GRID + cell.x];
+}
+
 // the radiance off what a ray (along direction) met, toward where it came from: the hit's material at its texcoords (its
 // base color, metallic and roughness, the specular-glossiness model's too; not the extensions' layers, nor its normal
 // map), lit as the voxels are (the lights of its cell of the finest clip holding it, see GiDirectRadiance, each with a
@@ -475,26 +498,8 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 	gTracedHitPoint = position;
 	gTracedHitEmitter = !hit.moves && any(emission > 0.0) && EmittersLight();
 
-	// the lights: of the hit's cell of the finest clip whose box around the eye holds it (as the voxels are lit), else
-	// every one
-	GiData gi = GiClip(0);
-	bool cells = gi.enabled != 0u;
-	uint2 range = uint2(0u, gPushConstants.lightCount);
-	if (cells)
-	{
-		uint clipIt = 0;
-		for (; clipIt + 1u < gi.clipCount; clipIt++)
-		{
-			GiClipView clipView = GiClipViewAt(clipIt);
-			if (all(abs(position - clipView.fadeCenter.xyz) < clipView.fadeExtent.xyz))
-				break;
-		}
-		gi = GiClip(clipIt);
-		float3 size = float3(GiLevelSize(gi, 0));
-		float3 at = clamp((position - gi.volumeOrigin.xyz) / gi.volumeOrigin.w, 0.0, size - 1e-3);
-		uint3 cell = min(uint3(at / size * float(SHADER_TYPES_GI_LIGHT_GRID)), uint3(SHADER_TYPES_GI_LIGHT_GRID - 1));
-		range = gGiLightCells[frameIndex][gi.lightCellFirst + (cell.z * SHADER_TYPES_GI_LIGHT_GRID + cell.y) * SHADER_TYPES_GI_LIGHT_GRID + cell.x];
-	}
+	bool cells;
+	uint2 range = TracedLightRange(position, cells);
 	// the shadow rays start off the surface toward the light, by the cone's width there and a ten thousandth of the
 	// distance (the hit's rounding). they meet no glass (its structure is the caustics' and the refractions' own), so
 	// what the transmissive surfaces let through to the hit, and the caustics' light, are the shadow transmittance's where
@@ -949,43 +954,79 @@ float3 TracedRadiance(
 		highlights, own);
 }
 
-// whether a path goes on off what it met (see TracedPath): an opaque metal up to a glossy roughness (its
-// material's factors, metallic at least a half and roughness up to kTracedMirrorRoughnessMost) met from its front; along a
-// direction of its lobe about the triangle's normal (TracedLobeReflection, as a glossy reflection's ray is drawn: the
-// mirror's for a smooth one), its throughput by the metal's specular (its color by the vertex colors, Fresnel's to white
-// toward grazing), the lobe's average of what it meets as the split sum takes it. lobe: where it went on, for the path's
+// whether a path goes on off what it met (see TracedPath): an opaque metal up to a glossy roughness (at the hit, its
+// material's factors by its texture, as TracedHitRadiance takes them, metallic at least a half and roughness up to
+// kTracedMirrorRoughnessMost) met from its front; along a direction of its lobe about its vertices' normal there
+// (TracedLobeReflection, as a glossy reflection's ray is drawn: the mirror's for a smooth one; above the triangle,
+// TracedAboveGeometry), its throughput by the metal's specular (its base color, the vertex colors' by its texture,
+// Fresnel's to white toward grazing), the lobe's average of what it meets as the split sum takes it. by the factors alone,
+// MetalRoughSpheres' (whose metallic and roughness are a texture's, the factors 1) were no mirror, and a sphere's
+// reflection of another showed it shaded by the probes' light, grey and blurred where the sky beside it was sharp.
+// coneWidth: the ray's cone's width at the hit (the
+// textures' level). lobe: where it went on, for the path's
 // light sample there, the metal's highlights (but its push, which the path's cone gives). reflected as a mirror, a rough
 // metal's highlights were left out: the glTF research set's glass-of-water, whose floor mirrors its backdrop, both metals
 // of a roughness of 0.32 an emissive quad lights by their highlights alone, showed the floor near black where the
 // reference's is a light grey. bounce: how many the path went on off before, for numbers of its own
-bool TracedMirror(inout GlassPath path, BvhHit hit, uint bounce, out TracedLobe lobe)
+bool TracedMirror(inout GlassPath path, BvhHit hit, uint bounce, float coneWidth, out TracedLobe lobe)
 {
 	lobe = TracedLobeNone();
 	if (!BvhHitSomething(hit) || hit.capped || (!hit.frontFace && (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u))
 		return false;
 	MaterialData material = gMaterialData[hit.flags >> SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT];
-	if (material.metallic < 0.5 || material.roughness > kTracedMirrorRoughnessMost || (material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
+	// (a texture only lowers the factors: a metallic factor under a half is no metal wherever the texture is)
+	if (material.metallic < 0.5 || (material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
 		return false;
-	float2 weights = hit.barycentrics;
-	float3 color = (gVertexBuffer[gIndexBuffer[hit.firstIndex]].color.rgb * (1.0 - weights.x - weights.y) +
-					gVertexBuffer[gIndexBuffer[hit.firstIndex + 1u]].color.rgb * weights.x +
-					gVertexBuffer[gIndexBuffer[hit.firstIndex + 2u]].color.rgb * weights.y) *
-				   material.color.rgb;
-	float3 position = path.origin + path.direction * hit.t;
+	VertexP3fN3fTa4fT014fC4f corners[3] = {
+		gVertexBuffer[gIndexBuffer[hit.firstIndex]],
+		gVertexBuffer[gIndexBuffer[hit.firstIndex + 1u]],
+		gVertexBuffer[gIndexBuffer[hit.firstIndex + 2u]],
+	};
+	float3 weights = float3(1.0 - hit.barycentrics.x - hit.barycentrics.y, hit.barycentrics.x, hit.barycentrics.y);
+	float4 texCoords[3] = { corners[0].texCoord01, corners[1].texCoord01, corners[2].texCoord01 };
+	float3 positions[3] = { corners[0].position, corners[1].position, corners[2].position };
 	float3 view = -path.direction;
-	float3 normal = dot(hit.normal, view) >= 0.0 ? hit.normal : -hit.normal;
+	float3 geometryNormal = dot(hit.normal, view) >= 0.0 ? hit.normal : -hit.normal;
+	float3 normal = geometryNormal;
+	if (hit.modelInstance != ~0u)
+	{
+		ModelInstance instance = gModelInstances[gPushConstants.frameIndex][hit.modelInstance];
+		for (uint cornerIt = 0; cornerIt < 3u; cornerIt++)
+			positions[cornerIt] = mul(instance.modelTransform, float4(positions[cornerIt], 1.0)).xyz;
+		float3 interpolated = corners[0].normal * weights.x + corners[1].normal * weights.y + corners[2].normal * weights.z;
+		if (dot(interpolated, interpolated) > 1e-8)
+		{
+			float3 placed = normalize(mul(instance.inverseTransposeModelTransform, float4(interpolated, 0.0)).xyz);
+			normal = dot(placed, geometryNormal) < 0.0 ? -placed : placed;
+		}
+	}
+	float worldArea = length(cross(positions[1] - positions[0], positions[2] - positions[0])) * 0.5;
+	float metallic = material.metallic;
+	float roughness = material.roughness;
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
+	{
+		float2 sample = TracedSample(material.metallicRoughnessView, texCoords, weights, worldArea, coneWidth).rg;
+		roughness *= sample.r;
+		metallic *= sample.g;
+	}
+	if (metallic < 0.5 || roughness > kTracedMirrorRoughnessMost)
+		return false;
+	float3 color = (corners[0].color.rgb * weights.x + corners[1].color.rgb * weights.y + corners[2].color.rgb * weights.z) * material.color.rgb;
+	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u)
+		color *= TracedSample(material.baseColorView, texCoords, weights, worldArea, coneWidth).rgb;
+	float3 position = path.origin + path.direction * hit.t;
 	float nDotV = max(dot(normal, view), 1e-4);
-	float3 specular = EnvironmentBrdf(lerp(float3(0.04), color, material.metallic), 1.0, material.roughness, nDotV);
-	float alpha = max(material.roughness * material.roughness, 1e-3);
+	float3 specular = EnvironmentBrdf(lerp(float3(0.04), color, metallic), 1.0, roughness, nDotV);
+	float alpha = max(roughness * roughness, 1e-3);
 	// (numbers of their own, each bounce's: the pixel's glossy ray's are TracedRandom's of the frame, which would tie the
 	// directions)
 	EmitterRandom random = EmitterRandomAt(gFragmentPixel ^ uint2(0x3c6eu + bounce * 0x9e37u, 0xa54fu), TracedFrame());
 	float2 u = float2(random.Next(), random.Next());
 	path.throughput *= specular;
-	path.direction = TracedLobeReflection(normal, view, alpha, u);
-	path.origin = position + normal * max(1e-4 * hit.t, 1e-4);
+	path.direction = TracedAboveGeometry(TracedLobeReflection(normal, view, alpha, u), geometryNormal);
+	path.origin = position + geometryNormal * max(1e-4 * hit.t, 1e-4);
 	lobe.position = position;
-	lobe.geometryNormal = normal;
+	lobe.geometryNormal = geometryNormal;
 	lobe.normal = normal;
 	lobe.view = view;
 	lobe.alpha = alpha;
@@ -993,6 +1034,39 @@ bool TracedMirror(inout GlassPath path, BvhHit hit, uint bounce, out TracedLobe 
 	lobe.direction = path.direction;
 	lobe.drawn = true;
 	return true;
+}
+
+// the lights' highlights at a metal a path went on off (its lobe, TracedMirror's): each light of its place
+// (TracedLightRange) by the lobe's density toward it (TracedGlossyDensity: the lobe's average of the light, as the
+// emitters' highlights are taken, TracedGlossyEmitters) and what the path takes of the lobe (its through), with a shadow
+// ray where that is a thousandth of white at the view's exposure or more (a smooth metal's highlight is a spot: few of
+// its points trace one). what the path goes on to meets no light of these (a ray meets no point or direction), and
+// without, the metals a reflection showed had no highlights: MetalRoughSpheres' in each other, where shaded at the hit
+// (TracedHitRadiance) they had the sun's. not what transmissive surfaces let through to it (ShadowTransmittance)
+float3 TracedLobeLights(TracedLobe at)
+{
+	uint frameIndex = gPushConstants.frameIndex;
+	bool cells;
+	uint2 range = TracedLightRange(at.position, cells);
+	float least = 1e-3 / max(gViewData[frameIndex][gShadingViewId].exposure, 1e-6);
+	float3 total = 0.0;
+	for (uint lightIt = 0; lightIt < range.y; lightIt++)
+	{
+		uint lightIndex = cells ? gGiLightIndices[frameIndex][range.x + lightIt] : lightIt;
+		LightData light = gLights[lightIndex];
+		float3 toLight;
+		float falloff = LightFalloff(light, at.position, toLight);
+		if (falloff <= 0.0 || dot(at.geometryNormal, toLight) <= 0.0)
+			continue;
+		float3 gives = at.through * TracedGlossyDensity(at.normal, at.view, at.alpha, toLight) * light.intensity.rgb * falloff;
+		if (!(dot(gives, float3(0.2126, 0.7152, 0.0722)) >= least))
+			continue;
+		float reach = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? kTracedFar : distance(light.positionRange.xyz, at.position) - at.push;
+		if (ShadowOccluder(at.position + at.geometryNormal * at.push, toLight, reach, true) >= 0.0)
+			continue;
+		total += gives;
+	}
+	return total;
 }
 
 // the light along a path (see GlassPath) from where it is, through the transmissive surfaces (GlassPathStep), to what it
@@ -1100,7 +1174,7 @@ float3 TracedPath(
 			// (a path goes on off a metal it met, a reflection's and a refraction's each as many times as theirs say:
 			// MetalBounceCount, TracedMirror)
 			TracedLobe bounce;
-			if (!glass && bouncesLeft > 0u && query + 1u < queryCount && TracedMirror(path, hit, lobeCount - 1u, bounce))
+			if (!glass && bouncesLeft > 0u && query + 1u < queryCount && TracedMirror(path, hit, lobeCount - 1u, cone.width + cone.spread * (traveled + hit.t), bounce))
 			{
 				bouncesLeft--;
 				moving = moving || hit.moves;
@@ -1256,6 +1330,15 @@ float3 TracedPath(
 		// and at once where the reflections are off, the pipeline's constants saying so where they can)
 		if (!GlassReflectionsOn() || !reached || !mirror)
 			break;
+	}
+	// the lights' highlights at the metals it went on off (the lobes after the first, which directions were drawn from:
+	// the first is the pixel's own, whose shading has them, the last hit's lobe TracedHitRadiance's)
+	[loop]
+	for (uint bounceIt = 1u; bounceIt < lobeCount; bounceIt++)
+	{
+		TracedLobe at = lobes[bounceIt];
+		if (at.drawn && any(at.through > 0.0))
+			light += TracedLobeLights(at);
 	}
 	highlights = 0.0;
 	own = 0.0;
