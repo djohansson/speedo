@@ -149,7 +149,7 @@ All are part of a pose. Glare, focus, motion blur and grain need a lens: the pin
 
 | Variable | Values (default) | What it does |
 |---|---|---|
-| `SPEEDO_LENS` | `pinhole`, `gauss-50`, `wide-28`, `portrait-85`, `vintage-50`, `anamorphic-50`, `anamorphic-40`, `anamorphic-75`, `anamorphic-50-133`, `wide-20`, `ultrawide-16`, `ultrawide-12`, `fast-35`, `tele-135`. `ultrawide-16`. | Scene. The lens: sets focal length and apertures, draws vignetting, aberration and distortion. |
+| `SPEEDO_LENS` | `pinhole`, `gauss-50`, `wide-28`, `portrait-85`, `vintage-50`, `anamorphic-50`, `anamorphic-40`, `anamorphic-75`, `anamorphic-50-133`, `wide-20`, `ultrawide-16`, `ultrawide-12`, `fast-35`, `tele-135`. `ultrawide-16` (`pinhole` for a model with its reference's conditions). | Scene. The lens: sets focal length and apertures, draws vignetting, aberration and distortion. |
 | `SPEEDO_SENSOR` | `full-frame`, `aps-c`, `super35`, `1-inch`, `phone`. `full-frame`. | Scene. Sensor size; the focal length is kept. |
 | `SPEEDO_FOCAL_LENGTH` | mm, 1 to 5000. 75 degrees vertical field. | Scene. Field of view as a focal length, with `SPEEDO_LENS=pinhole`; a lens sets its own. |
 | `SPEEDO_LENS_GLARE` | `0` off. On. | Scene. Bloom, ghosts, starbursts, anamorphic streaks. |
@@ -176,7 +176,7 @@ All are part of a pose. Glare, focus, motion blur and grain need a lens: the pin
 
 All are part of a pose. Apart from intensity and rotation they are the physical sky's, which lights the scene unless a panorama is loaded or the model's directional light replaces it.
 
-A model that comes with its reference's conditions (the glTF research set's `conversion.yaml` beside it) is opened in them, under any of these variables that are set: `SPEEDO_AUTOLOAD_ENVIRONMENT`, `SPEEDO_ENVIRONMENT_INTENSITY`, `SPEEDO_AUTO_EXPOSURE=0` with `SPEEDO_APERTURE=16`, `SPEEDO_SHUTTER=1/160`, `SPEEDO_ISO=100` and `SPEEDO_EXPOSURE`, `SPEEDO_TONEMAPPER=pbr-neutral`, `SPEEDO_GROUND_PLANE=0` and `SPEEDO_SOLID_TRANSMISSION=1`; the client prints them as it reads them.
+A model that comes with its reference's conditions (the glTF research set's `conversion.yaml` beside it) is opened in them, under any of these variables that are set: `SPEEDO_AUTOLOAD_ENVIRONMENT`, `SPEEDO_ENVIRONMENT_INTENSITY`, `SPEEDO_AUTO_EXPOSURE=0` with `SPEEDO_APERTURE=16`, `SPEEDO_SHUTTER=1/160`, `SPEEDO_ISO=100` and `SPEEDO_EXPOSURE`, `SPEEDO_TONEMAPPER=pbr-neutral`, `SPEEDO_GROUND_PLANE=0`, `SPEEDO_SOLID_TRANSMISSION=1` and `SPEEDO_LENS=pinhole`; the client prints them as it reads them.
 
 | Variable | Values (default) | What it does |
 |---|---|---|

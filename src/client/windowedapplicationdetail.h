@@ -200,7 +200,8 @@ inline constexpr const char* kImageExtensions = "jpg,jpeg,png,bmp,tga,gif,psd,pi
 // conversion.yaml beside it (its reference_render: the panorama, beside the file or in the set's common folder, at its
 // strength, or a uniform color, or none; the exposure multiplier as a manual exposure; PBR Neutral; no ground plane: the
 // user's call, 2026-11-22, docs/research-scenes-plan.md, A1), as the SPEEDO_* variables a pose names them by
-// (SPEEDO_AUTOLOAD_ENVIRONMENT a panorama's absolute path, or gfx::environment::UniformName's, none at 0)
+// (SPEEDO_AUTOLOAD_ENVIRONMENT a panorama's absolute path, or gfx::environment::UniformName's, none at 0); and the pinhole
+// lens, at the reference's field of view
 struct ModelConditions
 {
 	std::vector<std::pair<std::string, std::string>> variables;

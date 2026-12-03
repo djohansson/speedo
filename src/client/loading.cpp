@@ -145,6 +145,11 @@ std::optional<ModelConditions> ReadModelConditions(const std::filesystem::path& 
 	set("SPEEDO_GROUND_PLANE", "0");
 	// the set's dielectrics are pbrt's solids, which its references refract as solids (the user's call, 2026-11-22)
 	set("SPEEDO_SOLID_TRANSMISSION", "1");
+	// the reference's camera (reference_render's camera, the file's own): a pinhole at its field of view, which a prime
+	// pins its own in place of, with none of a lens's depth of field, vignetting, distortion, glare, motion blur or grain.
+	// the default lens is for a model without its own conditions (the user's call: the research scenes opened at the
+	// ultra wide's field once it was the default)
+	set("SPEEDO_LENS", "pinhole");
 	return conditions;
 }
 
