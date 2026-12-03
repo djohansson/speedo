@@ -342,8 +342,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		});
 	apply(settings.iso, kDefaults.iso, "SPEEDO_ISO", number(gfx::camera::ExposureLimits{}.lowestIso, gfx::camera::ExposureLimits{}.highestIso));
 	apply(settings.exposureStops, kDefaults.exposureStops, "SPEEDO_EXPOSURE", number(-kAny, kAny));
-	// the camera's lens (SPEEDO_LENS=<key>, one of lens::Lenses()' keys; the pinhole without, which shows the frame as it
-	// is: a prime pins the focal length and draws its vignetting, aberration and distortion)
+	// the camera's lens (SPEEDO_LENS=<key>, one of lens::Lenses()' keys; lens::kDefaultLens without, SPEEDO_LENS=pinhole
+	// shows the frame as it is: a prime pins the focal length and draws its vignetting, aberration and distortion)
 	apply(
 		settings.lens,
 		kDefaults.lens,
@@ -1272,15 +1272,17 @@ void WindowedApplication::InternalCopyScene()
 	if (stops != 0.0F)
 		text += std::format(" SPEEDO_EXPOSURE={:.2f}", static_cast<double>(stops));
 	// the camera's sensor, lens and focal length (see Views::GetFocalLength), where they aren't the defaults (full frame,
-	// the pinhole, and the 15.6 mm of the default 75 degree field of view; a prime's focal length is its own)
+	// lens::kDefaultLens, and with the pinhole the 15.6 mm of the default 75 degree field of view; a prime's focal length
+	// is its own)
 	if (auto sensor = ui::SensorOfHeight(myViews->GetSensorHeight()); sensor && *sensor != gfx::camera::Sensor::kFullFrame)
 		text += std::format(" SPEEDO_SENSOR={}", gfx::camera::SensorKey(*sensor));
 	const auto& lenses = gfx::lens::Lenses();
 	auto lensIndex = settings.lens.load(std::memory_order_relaxed);
+	if (lensIndex < lenses.size() && lensIndex != gfx::lens::DefaultLens())
+		text += std::format(" SPEEDO_LENS={}", lenses[lensIndex].key);
 	bool prime = lensIndex < lenses.size() && !gfx::lens::IsPinhole(lenses[lensIndex]);
 	if (prime)
 	{
-		text += std::format(" SPEEDO_LENS={}", lenses[lensIndex].key);
 		if (!settings.lensGlare.load(std::memory_order_relaxed))
 			text += " SPEEDO_LENS_GLARE=0";
 		auto focusMode = static_cast<gfx::FocusMode>(settings.focusMode.load(std::memory_order_relaxed));
@@ -4540,8 +4542,8 @@ void WindowedApplication::PrepareDraw()
 							 std::tuple{"Off", gfx::Upscaling::kOff, "Rendered at full size, without antialiasing."},
 							 std::tuple{"Native", gfx::Upscaling::kNative, "Rendered at full size, antialiased by FSR 3.1."},
 							 std::tuple{"Quality (77%)", gfx::Upscaling::kQuality, "Rendered at 77% size and upscaled by FSR 3.1."},
-							 std::tuple{"Balanced (67%)", gfx::Upscaling::kBalanced, "Rendered at 67% size and upscaled by FSR 3.1 (the default)."},
-							 std::tuple{"Performance (50%)", gfx::Upscaling::kPerformance, "Rendered at half size and upscaled by FSR 3.1: the fastest."}})
+							 std::tuple{"Balanced (67%)", gfx::Upscaling::kBalanced, "Rendered at 67% size and upscaled by FSR 3.1."},
+							 std::tuple{"Performance (50%)", gfx::Upscaling::kPerformance, "Rendered at half size and upscaled by FSR 3.1: the fastest (the default)."}})
 					{
 						if (MenuItem(label, nullptr, current == upscaling))
 							App().GetScene().GetSettings().upscaling.store(upscaling, std::memory_order_relaxed);

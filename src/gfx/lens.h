@@ -66,6 +66,10 @@ struct Prescription
 [[nodiscard]] const Prescription& Pinhole();
 [[nodiscard]] std::optional<size_t> LensOf(std::string_view key);
 [[nodiscard]] inline bool IsPinhole(const Prescription& lens) noexcept { return lens.surfaces.empty(); }
+// the lens a camera has by default (Scene::Settings::lens; the user's call, 2026-12-03): its key, and its index among
+// Lenses()
+inline constexpr std::string_view kDefaultLens = "ultrawide-16";
+[[nodiscard]] size_t DefaultLens();
 
 // the index of a glass at a wavelength (nm) from its index at the d line and its Abbe number (a dispersion linear in the
 // inverse square of the wavelength through the F and C lines)

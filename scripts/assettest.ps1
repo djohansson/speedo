@@ -64,7 +64,7 @@ isn't woken then. Not with -Presentation, which tests what headless clients don'
 -Captures <dir> saves each client run's last frame as <dir>/<label>.bmp (SPEEDO_CAPTURE; not the presentation tests'),
 for scripts/quickcompare.ps1 to compare with the references (the visual A/B check, docs/visual-testing-plan.md): the
 runs pinned so that a frame repeats (SPEEDO_REPEATABLE=1, the date, time and place, a fixed time step for the sky, the animations paused, a manual exposure,
-no grain, motion blur or glare), without the ui, at -CaptureSize (default 480x270), unsettled (the exit's 30 frames).
+the pinhole lens, no grain, motion blur or glare), without the ui, at -CaptureSize (default 480x270), unsettled (the exit's 30 frames).
 
 -Presentation also runs the client through View > Presentation's options and fullscreen switches (SPEEDO_PRESENTATION_TEST:
 exclusive and borderless fullscreen in and out under each present mode and several image counts, resizes; on the
@@ -426,6 +426,8 @@ if ($Client)
 			SPEEDO_ANIMATION_TIME = '0.5'
 			SPEEDO_YEAR = '2026'; SPEEDO_DAY_OF_YEAR = '172'; SPEEDO_TIME_OF_DAY = '10:30'; SPEEDO_LATITUDE = '57.7'
 			SPEEDO_GRAIN = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_LENS_GLARE = '0'
+			# (the pinhole, as visualtest.ps1's: the default lens is a prime, with depth of field, vignetting and distortion)
+			SPEEDO_LENS = 'pinhole'
 		}
 		foreach ($name in $pinned.Keys)
 		{

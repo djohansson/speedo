@@ -4,6 +4,7 @@
 #include <gfx/framequeues.h>
 #include <gfx/gpu.h>
 #include <gfx/indirectlight.h>
+#include <gfx/lens.h>
 #include <gfx/meshimport.h>
 #include <gfx/model.h>
 #include <gfx/physicalcamera.h>
@@ -173,11 +174,11 @@ public:
 		std::atomic<float> shutter = camera::Exposure{}.shutter;
 		std::atomic<float> iso = camera::Exposure{}.iso;
 		[[nodiscard]] bool AutoExposure() const noexcept { return exposureMode.load(std::memory_order_relaxed) != static_cast<uint8_t>(camera::ExposureMode::kManual); }
-		// the camera's lens (see gfx/lens.h: an index into lens::Lenses(), 0 the pinhole, which shows the frame as it is;
-		// View > Cameras... > Lens, SPEEDO_LENS=<key>): a prime pins the focal length (the views', see Views::SetLens) and the
-		// aperture's range (see GetExposureLimits), and the Lens pass draws what it does to the frame (its vignetting, its
-		// lateral chromatic aberration and its distortion, see LensData; the glare follows)
-		std::atomic<uint32_t> lens = 0;
+		// the camera's lens (see gfx/lens.h: an index into lens::Lenses(), lens::kDefaultLens by default, 0 the pinhole,
+		// which shows the frame as it is; View > Cameras... > Lens, SPEEDO_LENS=<key>): a prime pins the focal length (the
+		// views', see Views::SetLens) and the aperture's range (see GetExposureLimits), and the Lens pass draws what it does
+		// to the frame (its vignetting, its lateral chromatic aberration and its distortion, see LensData; the glare follows)
+		std::atomic<uint32_t> lens = static_cast<uint32_t>(lens::DefaultLens());
 		// and whether its glare is drawn (the bloom it veils the frame with, and the ghosts and starbursts of the bright
 		// blobs the frame holds, see lens.slang and flare.slang; View > Cameras... > Lens Glare, SPEEDO_LENS_GLARE=0 without)
 		std::atomic<bool> lensGlare = true;
@@ -240,7 +241,7 @@ public:
 		// through the BVHs, Scene::GetGatherStride; Final Gather Rays, SPEEDO_GI_GATHER_STRIDE)
 		std::atomic<bool> giGather = true;
 		std::atomic<uint32_t> giGatherStride = 0;
-		// temporal upscaling (FrameInputs::upscaling; View > Upscaling, SPEEDO_UPSCALING; balanced by default, kDefaultUpscaling): a
+		// temporal upscaling (FrameInputs::upscaling; View > Upscaling, SPEEDO_UPSCALING; performance by default, kDefaultUpscaling): a
 		// change resizes what is sized after the output, before the next frame (see NeedsResize)
 		std::atomic<Upscaling> upscaling = kDefaultUpscaling;
 		// the environment's intensity (radiance scale) and rotation about +y (degrees), and whether it is drawn as the

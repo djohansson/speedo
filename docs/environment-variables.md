@@ -149,9 +149,9 @@ All are part of a pose. Glare, focus, motion blur and grain need a lens: the pin
 
 | Variable | Values (default) | What it does |
 |---|---|---|
-| `SPEEDO_LENS` | `pinhole`, `gauss-50`, `wide-28`, `portrait-85`, `vintage-50`, `anamorphic-50`, `anamorphic-40`, `anamorphic-75`, `anamorphic-50-133`, `wide-20`, `ultrawide-16`, `ultrawide-12`, `fast-35`, `tele-135`. `pinhole`. | Scene. The lens: sets focal length and apertures, draws vignetting, aberration and distortion. |
+| `SPEEDO_LENS` | `pinhole`, `gauss-50`, `wide-28`, `portrait-85`, `vintage-50`, `anamorphic-50`, `anamorphic-40`, `anamorphic-75`, `anamorphic-50-133`, `wide-20`, `ultrawide-16`, `ultrawide-12`, `fast-35`, `tele-135`. `ultrawide-16`. | Scene. The lens: sets focal length and apertures, draws vignetting, aberration and distortion. |
 | `SPEEDO_SENSOR` | `full-frame`, `aps-c`, `super35`, `1-inch`, `phone`. `full-frame`. | Scene. Sensor size; the focal length is kept. |
-| `SPEEDO_FOCAL_LENGTH` | mm, 1 to 5000. 75 degrees vertical field. | Scene. Field of view as a focal length; a lens sets its own. |
+| `SPEEDO_FOCAL_LENGTH` | mm, 1 to 5000. 75 degrees vertical field. | Scene. Field of view as a focal length, with `SPEEDO_LENS=pinhole`; a lens sets its own. |
 | `SPEEDO_LENS_GLARE` | `0` off. On. | Scene. Bloom, ghosts, starbursts, anamorphic streaks. |
 | `SPEEDO_FOCUS` | `spot` (`auto`), `zone`, `wide`, `manual` (2 m), or meters. `spot`. | Scene. What the depth of field focuses on. |
 | `SPEEDO_FOCUS_CONTINUOUS` | `0` off. On. | Scene. Autofocus measures every frame; off keeps the first focus until Focus Now. |
@@ -169,7 +169,7 @@ All are part of a pose. Glare, focus, motion blur and grain need a lens: the pin
 | `SPEEDO_ISO` | 50 to 409600. 100. | Scene. ISO in manual; with a lens, grain. |
 | `SPEEDO_EXPOSURE` | EV stops. 0. | Scene. Exposure compensation. |
 | `SPEEDO_TONEMAPPER` | `pbr-neutral`, `aces`, `agx`, `reinhard`, `linear`. `pbr-neutral`. | Scene. The tonemapping curve. |
-| `SPEEDO_UPSCALING` | `off`, `native`, `quality`, `balanced`, `performance`. `balanced`. | Scene. Temporal upscaling: native is antialiasing alone; the others render at 77%, 67%, 50% each way. |
+| `SPEEDO_UPSCALING` | `off`, `native`, `quality`, `balanced`, `performance`. `performance`. | Scene. Temporal upscaling: native is antialiasing alone; the others render at 77%, 67%, 50% each way. |
 | `SPEEDO_EXPOSURE_LOG` | Exactly `1` on. Off. | Diagnostic. Prints auto exposure metering (every frame for the first 120, then every 30th). |
 
 ## The environment, sky and time
@@ -204,20 +204,20 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FOG_BANK_WIND` | m/s, 0 to 30. 1.5. | Scene. How fast the banks drift, in the scene's time (`SPEEDO_TIME_SPEED`). |
 | `SPEEDO_FOG_BANK_WIND_DIRECTION` | degrees, -360 to 360. 0. | Scene. Which way the banks drift: from the scene's +x toward its +z. |
 | `SPEEDO_CLOUDS` | `0` off. On. | Scene. A layer of clouds in the sky, where the physical sky lights the scene and its aerial perspective or the fog is on. |
-| `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.4. | Scene. How much of the sky they cover. |
+| `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.28. | Scene. How much of the sky they cover. |
 | `SPEEDO_CLOUD_BASE` | km, 0.1 to 12. 1.5. | Scene. The layer's base over the ground. |
-| `SPEEDO_CLOUD_THICKNESS` | km, 0.1 to 10. 3.5. | Scene. The layer's depth, to the tallest clouds' tops. |
+| `SPEEDO_CLOUD_THICKNESS` | km, 0.1 to 10. 1.5. | Scene. The layer's depth, to the tallest clouds' tops. |
 | `SPEEDO_CLOUD_VISIBILITY` | m, 5 to 5000. 60. | Scene. Visibility within a cloud where it is densest. |
 | `SPEEDO_CLOUD_WIND` | m/s, 0 to 60. 10. | Scene. How fast the clouds drift, in the scene's time (`SPEEDO_TIME_SPEED`). |
 | `SPEEDO_CLOUD_WIND_DIRECTION` | degrees, -360 to 360. 30. | Scene. Which way they drift: from the scene's +x toward its +z. |
-| `SPEEDO_CLOUD_FORMATION` | 0 to 1. 0.6. | Scene. From masses kilometres across (0) to separate cumulus heaps (1). |
+| `SPEEDO_CLOUD_FORMATION` | 0 to 1. 0.4. | Scene. From masses kilometres across (0) to separate cumulus heaps (1). |
 | `SPEEDO_CLOUD_HEAP_SIZE` | km, 0.3 to 10. 1.5. | Scene. How far apart the heaps stand, and so how large they are across. |
-| `SPEEDO_CLOUD_HEAP_HEIGHT` | km, 0.2 to 10. 2.5. | Scene. How tall a full heap rises over its base, within the layer's thickness. |
+| `SPEEDO_CLOUD_HEAP_HEIGHT` | km, 0.2 to 10. 3. | Scene. How tall a full heap rises over its base, within the layer's thickness. |
 | `SPEEDO_CLOUD_IRREGULARITY` | 0 to 1. 0.7. | Scene. How irregular the heaps' outlines are: 0 round, 1 lumpy and run together. |
-| `SPEEDO_CLOUD_BILLOWS` | 0 to 1. 0.5. | Scene. How deep the billows cut into a heap: 0 a smooth dome, 1 separate puffs. |
-| `SPEEDO_CLOUD_BILLOW_SIZE` | km, 0.3 to 6. 1.25. | Scene. The size at which the billows' pattern repeats, the largest about a third of it. |
-| `SPEEDO_CLOUD_DETAIL` | 0 to 1. 0.75. | Scene. How much the fine noise erodes the clouds' surfaces. |
-| `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.08. | Scene. How gradually a cloud's edge fades in. |
+| `SPEEDO_CLOUD_BILLOWS` | 0 to 1. 0.35. | Scene. How deep the billows cut into a heap: 0 a smooth dome, 1 separate puffs. |
+| `SPEEDO_CLOUD_BILLOW_SIZE` | km, 0.3 to 6. 1.5. | Scene. The size at which the billows' pattern repeats, the largest about a third of it. |
+| `SPEEDO_CLOUD_DETAIL` | 0 to 1. 0.6. | Scene. How much the fine noise erodes the clouds' surfaces. |
+| `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.4. | Scene. How gradually a cloud's edge fades in. |
 | `SPEEDO_CLOUD_SHADOWS` | `0` off. On. | Scene. The clouds shade the sun's (or the moon's) light on the scene and in the fog and the air under them. |
 | `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. `medium`. | Scene. How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
 

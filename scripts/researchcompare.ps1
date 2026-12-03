@@ -10,10 +10,11 @@ the exposure multiplier, Khronos PBR Neutral, the file's camera. The client take
 as it opens the file (windowedapplication::ReadModelConditions: the panorama at its strength, a uniform color, or none;
 a manual exposure of the multiplier; PBR Neutral; no ground plane; docs/research-scenes-plan.md, A1), and the
 panorama's convention is the set's (A2), so this renders each scene as the client opens it: the file's first camera
-(the client's default), at the reference image's size, headless and repeatable, the camera's own effects off (glare,
-motion blur, grain; the default lens is a pinhole, without depth of field), antialiased by the temporal upscaler at
-native size. Then build/<preset>/imagecompare measures it against the reference, and a sheet of the two and their
-differences (amplified 16 times) goes to -Review/<scene>.png, with an overview of every scene's pair
+(the client's default), at the reference image's size, headless and repeatable, the camera's own effects off (the
+pinhole lens, without depth of field, vignetting or distortion, where the default is a prime; glare, motion blur, grain),
+antialiased by the temporal upscaler at native size. Then build/<preset>/imagecompare measures it against the
+reference, and a sheet of the two and their differences (amplified 16 times) goes to -Review/<scene>.png, with an
+overview of every scene's pair
 (-Review/overview.png) and a table of the measures, the scenes most unlike their references first.
 
 Nothing passes or fails here but the clients: a path tracer's reference shows what the renderer approximates, which is
@@ -30,10 +31,10 @@ gives a scene's unit (SPEEDO_UNITS) where it isn't meters. -Jobs clients run at 
 own under -Work (their pipelines kept between runs). -Validate loads the validation layer, as visualtest.ps1 does.
 
 -Timings times each scene after the captures, one client at a time, at the research plan's target (-TimingSize,
-2560x1440, with the default upscaling, balanced; the same conditions and pose otherwise, the camera's effects off as in
-the captures), -TimingFrames frames: the frame time (the client's median of the half seconds after the lighting warmed
-up, SPEEDO_GPU_TIMINGS=1, its pipelines warm from the captures) and the costliest passes' gpu times, in the table and
-the overview. Not with -Validate (the layer's own time).
+2560x1440, with balanced upscaling, the plan's rather than the default; the same conditions and pose otherwise, the
+camera's effects off as in the captures), -TimingFrames frames: the frame time (the client's median of the half seconds
+after the lighting warmed up, SPEEDO_GPU_TIMINGS=1, its pipelines warm from the captures) and the costliest passes' gpu
+times, in the table and the overview. Not with -Validate (the layer's own time).
 
 -Chart <path> writes the overview as a JPEG there too, for people: each pair labelled (the reference's renderer, speedo's
 graphics api), how much brighter or darker speedo's image is, the frame time, under a line saying what made them (the
@@ -260,7 +261,7 @@ function Start-Scene($Scene, [int] $Slot, [switch] $Timing)
 		SPEEDO_WINDOW_SIZE = "$($reference.Width)x$($reference.Height)"
 		SPEEDO_AUTOLOAD_MODEL = $Scene.Model; SPEEDO_AUTOLOAD_EXIT = "$Frames"; SPEEDO_CAPTURE = $capture
 		SPEEDO_TIME_FRAME_SECONDS = '0.0166667'
-		SPEEDO_LENS_GLARE = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_GRAIN = '0'; SPEEDO_UPSCALING = 'native'
+		SPEEDO_LENS = 'pinhole'; SPEEDO_LENS_GLARE = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_GRAIN = '0'; SPEEDO_UPSCALING = 'native'
 	}
 	if ($Timing)
 	{
@@ -268,7 +269,7 @@ function Start-Scene($Scene, [int] $Slot, [switch] $Timing)
 		$set.SPEEDO_AUTOLOAD_EXIT = "$TimingFrames"
 		$set.SPEEDO_GPU_TIMINGS = '1'
 		$set.Remove('SPEEDO_CAPTURE')
-		$set.Remove('SPEEDO_UPSCALING')
+		$set.SPEEDO_UPSCALING = 'balanced'
 	}
 	if ($unitOf.ContainsKey($Scene.Name)) { $set.SPEEDO_UNITS = $unitOf[$Scene.Name] }
 	if ($Scene.Glass) { foreach ($pair in $glassExtra.Keys) { $set[$pair] = $glassExtra[$pair] } }

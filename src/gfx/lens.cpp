@@ -429,6 +429,17 @@ std::optional<size_t> LensOf(std::string_view key)
 	return std::nullopt;
 }
 
+size_t DefaultLens()
+{
+	static const size_t kIndex = []
+	{
+		auto index = LensOf(kDefaultLens);
+		ENSUREF(index.has_value(), "the default lens {} isn't among the lenses", kDefaultLens);
+		return *index;
+	}();
+	return kIndex;
+}
+
 float IndexAt(float index, float abbe, float wavelength) noexcept
 {
 	if (abbe <= 0.0F || index <= 1.0F)
