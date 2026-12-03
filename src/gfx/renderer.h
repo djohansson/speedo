@@ -301,6 +301,13 @@ public:
 	// after Resize, before the next frame)
 	void Prepare(CommandBufferHandle cmd);
 
+	// frames drawn into output instead of the renderer's own (a view's capture, see Scene::BeginViewCapture), without the
+	// own's final passes that use its image (the ui drawn over it, its present: see RenderOutput::AddFinalPasses), or into
+	// the own again (nullptr). the output must outlive its frames. between frames, the scene's resize after (Resize
+	// takes the extents)
+	void SetCaptureOutput(RenderOutput* output);
+	[[nodiscard]] RenderOutput& GetOutput() noexcept { return myCaptureOutput != nullptr ? *myCaptureOutput : myRenderOutput; }
+
 	// records a frame onto queues (its graph's compute passes on the compute queue where the frame has one, see
 	// FrameGraph::Execute)
 	void Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs& inputs);
@@ -559,6 +566,8 @@ private:
 	// the Flare pass's draws (the Flare layout's quads, see flare.slang)
 	void InternalDrawFlares(FrameGraph::PassContext& context);
 	RenderOutput& myRenderOutput;
+	std::vector<FrameGraph::PassId> myRenderOutputPasses; // its final passes that use its image (see SetCaptureOutput)
+	RenderOutput* myCaptureOutput = nullptr; // see SetCaptureOutput
 	FrameGraph::ImageId myOutput;
 	FrameGraph::ImageId myShadowAtlas;
 	FrameGraph::ImageId myShadowTransmittance; // see SHADER_TYPES_SHADOW_TRANSMITTANCE_TEXTURE

@@ -87,8 +87,10 @@ bool WindowedApplication::Draw()
 	auto& instance = rhi.GetInstance();
 	auto& device = rhi.GetPrimaryDevice();
 	auto& window = GetWindow(GetCurrentWindow());
-	// none headless: the frames are drawn into myImageOutput, and nothing is acquired or presented
-	auto* swapchain = myImageOutput == nullptr ? &rhi.GetSwapchain(window) : nullptr;
+	// a view's capture's frames draw into its image (see InternalPrepareViewCapture)
+	bool capturing = InternalPrepareViewCapture();
+	// none headless: the frames are drawn into myImageOutput, and nothing is acquired or presented; nor while capturing
+	auto* swapchain = myImageOutput == nullptr && !capturing ? &rhi.GetSwapchain(window) : nullptr;
 	auto& pipeline = rhi.GetPrimaryDevice().GetPipeline();
 	auto& executor = GetExecutor();
 
@@ -333,8 +335,9 @@ bool WindowedApplication::InternalPrepare(gfx::Swapchain* swapchain)
 	ZoneScopedN("WindowedApplication::InternalPrepare");
 
 	// the window's changes, its presentation and its size, applied before the frame (see InternalPrepareWindow): none
-	// drawn while it can't be
-	if (!InternalPrepareWindow(swapchain))
+	// drawn while it can't be. after a view's capture (which draws into an image of its own, the scene's output not the
+	// window's meanwhile)
+	if (!myViewCapture && !InternalPrepareWindow(swapchain))
 		return false;
 
 	// what the scene makes once its shaders have compiled in the background (see Scene::Prepare: the first launch's take
@@ -364,6 +367,67 @@ bool WindowedApplication::InternalPrepare(gfx::Swapchain* swapchain)
 	}
 
 	return true;
+}
+
+bool WindowedApplication::InternalPrepareViewCapture()
+{
+	using namespace windowedapplication;
+
+	ZoneScopedN("WindowedApplication::InternalPrepareViewCapture");
+
+	// with the graphics queues done with the outputs and the render targets, waited for under their lock (as for a change
+	// of the render size, see InternalPrepareWindow)
+	auto waitIdle = [this]
+	{
+		auto graphics = GetRHI().GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
+		for (auto& [queue, submits] : graphics->queues)
+			queue.WaitIdle();
+	};
+	// read back: the scene draws into the window's output again, and the capture's image goes
+	if (myViewCapture && myViewCapture->frameCount == 0)
+	{
+		waitIdle();
+		myScene->EndViewCapture();
+		myViewCapture.reset();
+		core::RunTiming("a view's capture ended");
+	}
+	// one asked for, once the scene draws
+	if (!myViewCapture && myScene->IsReady())
+	{
+		std::optional<ViewCaptureRequest> request;
+		{
+			std::scoped_lock lock(gViewCaptureMutex);
+			request = std::exchange(gViewCaptureRequest, std::nullopt);
+		}
+		if (request)
+		{
+			auto done = [done = std::move(request->done)](bool saved) mutable
+			{
+				gViewCapturing.store(false, std::memory_order_release);
+				if (done)
+					done(saved);
+			};
+			auto viewports = myViews->GetViewports();
+			// (a view the grid dropped since)
+			if (request->view >= viewports.size())
+				done(false);
+			else
+			{
+				const auto& viewport = viewports[request->view];
+				auto extent = ViewCaptureExtent(viewport.width, viewport.height, request->quality);
+				waitIdle();
+				auto output = std::make_unique<gfx::ImageOutput>(GetRHI().GetPrimaryDevice(), extent);
+				myScene->BeginViewCapture(request->view, *output);
+				core::RunTiming("a view's capture begun");
+				myViewCapture = ViewCapture{
+					.output = std::move(output),
+					.frameCount = kViewCaptureFrameCount,
+					.path = std::move(request->path),
+					.done = std::move(done)};
+			}
+		}
+	}
+	return myViewCapture.has_value();
 }
 
 void WindowedApplication::InternalUpdate(FrameContext& frame)
@@ -403,7 +467,8 @@ void WindowedApplication::InternalRecord(gfx::FrameQueues& queues, FrameContext&
 	// calls the ui's callables during its Record, see Scene::FrameTarget)
 	auto uiFrame = myImGui->TakeFrame();
 	myUiBlurRects.clear();
-	if (gDrawUi)
+	// (none in a view's capture, which the ui isn't drawn over)
+	if (gDrawUi && !myViewCapture)
 		for (const auto& panel : uiFrame.panels)
 		{
 			UiBlurRect rect{};
@@ -453,6 +518,25 @@ void WindowedApplication::InternalRecord(gfx::FrameQueues& queues, FrameContext&
 			if (static uint64_t gLastRestart = UINT64_MAX - 1; core::RunTimings() && std::exchange(gLastRestart, drawn) + 1 != drawn)
 				core::RunTiming("the capture's count started over (a frame drew without a pipeline, or before an install)");
 		}
+
+	// a view's capture's frames (see InternalPrepareViewCapture): its image read back after the last, saved by the frame's
+	// timeline callback. the window's captures wait for the frames after it
+	if (myViewCapture)
+	{
+		if (myViewCapture->frameCount > 0)
+			myViewCapture->frameCount--;
+		else
+			return;
+		if (myViewCapture->frameCount == 0)
+			RecordViewCapture(
+				queues.Graphics(),
+				GetRHI().GetPrimaryDevice(),
+				*myViewCapture->output,
+				std::move(myViewCapture->path),
+				std::move(myViewCapture->done),
+				frame.callbacks);
+		return;
+	}
 
 	// the captures this frame asks for (SPEEDO_CAPTURE, SPEEDO_CAPTURE_PATH), after the scene and the ui (see FrameCapture)
 	RecordFrameCaptures(
@@ -678,6 +762,7 @@ void WindowedApplication::Shutdown()
 	// what holds gpu objects, before the rhi they belong to
 	myPreview.reset();
 	myScene.reset();
+	myViewCapture.reset(); // (its image, which a capture the exit came in the middle of drew into)
 	core::RunTiming("shutdown: the scene released");
 	myOutput.reset();
 	myViews.reset();

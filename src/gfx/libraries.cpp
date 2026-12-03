@@ -20,6 +20,10 @@
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include <stb_image_resize2.h>
 
+// (the client's: a view's capture's png, see client/framecapture.cpp)
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include <stb_image_write.h>
+
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
 

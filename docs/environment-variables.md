@@ -102,6 +102,8 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 | `SPEEDO_CAPTURE` | A `.bmp` path, folder must exist. None. | Needs `SPEEDO_AUTOLOAD_EXIT`. Saves the exit frame (with the interface unless `SPEEDO_UI=0`). |
 | `SPEEDO_CAPTURE_COUNT` | At least 1. 1. | Needs `SPEEDO_REPEATABLE`. Also saves the last n frames as `<capture>-<frame>.bmp`. |
 | `SPEEDO_CAPTURE_STRIDE` | At least 1. 1. | With the count, saves every n-th frame back from the last. |
+| `SPEEDO_CAPTURE_VIEW` | A view, 0 the first. None. | With `SPEEDO_CAPTURE` (a `.bmp` or `.png`), saves that view's capture there in place of the exit frame, as its camera popup's Capture does: the view alone, without the interface, at the quality's size ([rendering](notes/rendering.md), views). |
+| `SPEEDO_CAPTURE_QUALITY` | `low`, `medium`, `high`. `high`. | The view's capture's size: the view's aspect ratio at the pixels of 1920x1080, 2560x1440 or 3840x2160. |
 | `SPEEDO_REPEATABLE` | Not `0` on. Off. | Only with `SPEEDO_AUTOLOAD_EXIT`. Restarts noise, jitter, histories and animation at the count's start, so captures repeat as far as the driver allows ([visual testing](visual-testing-plan.md)). |
 | `SPEEDO_CAPTURE_PATH` | An existing folder. None. | Saves `pose-NNNN.bmp` for each `SPEEDO_CAMERA_PATH` pose. |
 | `SPEEDO_CAPTURE_PATH_FIRST` | Pose index. 0. | Captures from that pose on. |

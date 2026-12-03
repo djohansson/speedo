@@ -2738,8 +2738,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				"gRWTextures",
 				ImageBinding{
 					.sampler = {},
-					.imageView = myRenderOutput.GetTarget(inputs.outputIndex).GetAttachments()[0],
-					.layout = myRenderOutput.GetTarget(inputs.outputIndex).GetLayout(0)},
+					.imageView = GetOutput().GetTarget(inputs.outputIndex).GetAttachments()[0],
+					.layout = GetOutput().GetTarget(inputs.outputIndex).GetLayout(0)},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				inputs.outputIndex);
 
@@ -2790,7 +2790,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myUiBlurSource, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[this, outputKernel](FrameGraph::PassContext& context)
-		{ outputKernel(context.cmd, ComputePipelineVariant{}, myRenderOutput.GetTarget(myFrame.inputs->outputIndex).GetExtent(), true); });
+		{ outputKernel(context.cmd, ComputePipelineVariant{}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent(), true); });
 	myCompositePass = myGraph.AddPass(
 		"Composite",
 		[this, &useComposited](FrameGraph::PassBuilder& builder)
@@ -2902,7 +2902,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			useKept(builder, std::span(&myUpscaleNewLocks, 1));
 		},
 		[this, upscaleKernel](FrameGraph::PassContext& context)
-		{ upscaleKernel(context, kUpscaleAccumulateEntryPoint, myRenderOutput.GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
+		{ upscaleKernel(context, kUpscaleAccumulateEntryPoint, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
 	// the depth of field (see dof.slang): the frame's circles of confusion from the main depth, the largest per tile
 	// (and over its neighbors), the frame at half the output's size with its circles, gathered over each tile's reach,
 	// and the frame recomposed through it, which the Lens pass takes in place of the frame; where a real lens is on
@@ -3016,7 +3016,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, outputKernel](FrameGraph::PassContext& context)
 		{
 			outputKernel(
-				context.cmd, ComputePipelineVariant{.entryPoint = kLensEntryPoint}, myRenderOutput.GetTarget(myFrame.inputs->outputIndex).GetExtent(), false);
+				context.cmd, ComputePipelineVariant{.entryPoint = kLensEntryPoint}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent(), false);
 		});
 	// the lens's glare (see lens.slang, flare.slang): the lens's image blurred over itself (the Bloom pass: the chain's
 	// levels down from it, then each summed back up into the one above, a dispatch each with a barrier between, as the
@@ -3178,7 +3178,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			outputKernel(
 				context.cmd,
 				ComputePipelineVariant{.entryPoint = kSharpenEntryPoint},
-				myRenderOutput.GetTarget(myFrame.inputs->outputIndex).GetExtent(),
+				GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent(),
 				true);
 		});
 
@@ -3224,7 +3224,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		});
 
 	// what ends the frame: the window's ui and present, or an image's hand-off to sampling
-	output.AddFinalPasses(myGraph, myOutput, myFrame);
+	myRenderOutputPasses = output.AddFinalPasses(myGraph, myOutput, myFrame);
 
 	// the passes' gpu timings (see GetPassTimings)
 	// each run of draws with the same pipeline and state as one indirect draw (see RecordDrawList), unless
@@ -4512,6 +4512,13 @@ void Renderer::Prepare(CommandBufferHandle cmd)
 	myGraph.GetImage(myScatterLight).Transition(cmd, ImageLayout::kShaderReadOnly, ImageAspect::kColor);
 }
 
+void Renderer::SetCaptureOutput(RenderOutput* output)
+{
+	myCaptureOutput = output;
+	for (auto pass : myRenderOutputPasses)
+		myGraph.SetEnabled(pass, output == nullptr);
+}
+
 void Renderer::RestartSequences()
 {
 	// the frames' counts, as Records start them
@@ -5510,7 +5517,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myGraph.SetEnabled(myTransmissivePhase, myTwoPhases);
 	myGraph.SetEnabled(myGlassHistoryPass, myTwoPhases);
 
-	myGraph.Bind(myOutput, myRenderOutput.GetTarget(frame.outputIndex), 0);
+	myGraph.Bind(myOutput, GetOutput().GetTarget(frame.outputIndex), 0);
 	myGraph.Bind(myExposureHistogram, *frame.exposureHistogram);
 
 	// temporal upscaling (see upscale.slang): the frame composited at the render size and reconstructed at the output's with

@@ -24,6 +24,7 @@
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <ctime>
 #include <cstdio>
 #include <cstdlib>
 #include <format>
@@ -701,6 +702,22 @@ void DrawCameraIcon(ImDrawList& drawList, ImVec2 min, ImVec2 max, float alpha)
 	float radius = 0.34F * (max.y - bodyMin.y);
 	drawList.AddCircleFilled(center, radius, shade);
 	drawList.AddCircle(center, 0.55F * radius, fill, 0, 1.5F);
+}
+
+// the local date and time, yyyymmdd-hhmmss (a view's capture's file name), empty where it can't be had
+std::string LocalTimeText()
+{
+	auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+	// (into a struct of its own, as core::file's file times: std::localtime's is shared by every thread)
+	std::tm local{};
+#if defined(_WIN32)
+	bool converted = localtime_s(&local, &now) == 0;
+#else
+	bool converted = localtime_r(&now, &local) != nullptr;
+#endif
+	std::array<char, 32> buffer{};
+	auto size = converted ? std::strftime(buffer.data(), buffer.size(), "%Y%m%d-%H%M%S", &local) : 0;
+	return {buffer.data(), size};
 }
 
 // the camera's sensor and focal length a pose names (SPEEDO_SENSOR=<full-frame|aps-c|super35|1-inch|phone>,
@@ -1527,6 +1544,35 @@ void WindowedApplication::PrepareDraw()
 		}
 	}
 
+	// what a view's capture saved (see gViewCaptureNote), a few seconds, at the window's bottom
+	{
+		using namespace std::chrono_literals;
+		std::string note;
+		{
+			std::scoped_lock lock(gViewCaptureNoteMutex);
+			if (!gViewCaptureNote.empty() && std::chrono::steady_clock::now() - gViewCaptureNoteTime < 4s)
+				note = gViewCaptureNote;
+		}
+		if (!note.empty())
+		{
+			constexpr float kOverlayPadding = 10.0F;
+			constexpr float kOverlayBgAlpha = 0.35F;
+			const auto* viewport = GetMainViewport();
+			SetNextWindowPos(
+				ImVec2(viewport->WorkPos.x + (0.5F * viewport->WorkSize.x), viewport->WorkPos.y + viewport->WorkSize.y - kOverlayPadding),
+				ImGuiCond_Always,
+				ImVec2(0.5F, 1.0F));
+			SetNextWindowBgAlpha(kOverlayBgAlpha);
+			if (Begin(
+					"View capture",
+					nullptr,
+					ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+						ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs))
+				TextUnformatted(note.c_str());
+			End();
+		}
+	}
+
 	// one row per load in progress, after the shaders' compile until the scene is made from them (Scene::Prepare: a first
 	// launch's compile takes tens of seconds, the loads queued meanwhile wait for it)
 	bool compilingShaders = myScene && !myScene->IsReady();
@@ -2136,6 +2182,61 @@ void WindowedApplication::PrepareDraw()
 				if (Button("Frame Model"))
 					rhi.drawCalls.enqueue([this, view](QueueTimelineContextData& /*graphics*/) { myViews->UseSceneCamera(view, std::nullopt); });
 				SetItemTooltip("Moves the view's camera to frame the model (the view is free after).");
+				// Capture: the view drawn alone at its quality's size and saved as a png in the user profile's captures folder
+				// (see gViewCaptureRequest), one at a time; the quality's shared by the views, high (4K's pixels) by default
+				static ViewCaptureQuality gViewCaptureQuality = ViewCaptureQuality::kHigh;
+				static constexpr std::array kViewCaptureQualities{
+					std::pair{"Low", ViewCaptureQuality::kLow},
+					std::pair{"Medium", ViewCaptureQuality::kMedium},
+					std::pair{"High", ViewCaptureQuality::kHigh}};
+				auto captureExtent = [&viewport](ViewCaptureQuality quality) { return ViewCaptureExtent(viewport.width, viewport.height, quality); };
+				SameLine();
+				BeginDisabled(gViewCapturing.load(std::memory_order_acquire) || !App().GetScene().IsReady());
+				if (Button("Capture"))
+				{
+					// <model>-view<n>-<local date and time>.png (the sky's, without a model)
+					std::string model = "sky";
+					if (auto scenes = App().GetScene().GetScenes().Read(); !scenes.Get().filePath.empty())
+						model = std::filesystem::path(scenes.Get().filePath).stem().string();
+					else if (!scenes.Get().filePaths.empty())
+						model = std::filesystem::path(scenes.Get().filePaths.front()).stem().string();
+					auto path = std::get<std::filesystem::path>(GetEnv().variables["UserProfilePath"]) / "captures" /
+								std::format("{}-view{}-{}.png", model, view + 1, ui::LocalTimeText());
+					gViewCapturing.store(true, std::memory_order_relaxed);
+					std::scoped_lock lock(gViewCaptureMutex);
+					gViewCaptureRequest = ViewCaptureRequest{
+						.view = view,
+						.quality = gViewCaptureQuality,
+						.path = path,
+						.done = [path](bool saved)
+						{
+							std::scoped_lock noteLock(gViewCaptureNoteMutex);
+							gViewCaptureNote = saved ? std::format("Saved {}", path.string()) : std::format("Couldn't save {}", path.string());
+							gViewCaptureNoteTime = std::chrono::steady_clock::now();
+						}};
+				}
+				EndDisabled();
+				{
+					auto extent = captureExtent(gViewCaptureQuality);
+					SetItemTooltip("Saves what the view shows (without the interface) as a %u x %u png in the user profile's captures folder.", extent.width, extent.height);
+				}
+				SameLine();
+				SetNextItemWidth(GetFontSize() * 5.0F);
+				const char* qualityShown = "?";
+				for (auto [name, quality] : kViewCaptureQualities)
+					if (quality == gViewCaptureQuality)
+						qualityShown = name;
+				if (BeginCombo("##CaptureQuality", qualityShown))
+				{
+					for (auto [name, quality] : kViewCaptureQualities)
+					{
+						auto extent = captureExtent(quality);
+						if (Selectable(std::format("{} ({} x {})", name, extent.width, extent.height).c_str(), quality == gViewCaptureQuality))
+							gViewCaptureQuality = quality;
+					}
+					EndCombo();
+				}
+				SetItemTooltip("The capture's size: the view's shape at the pixels of 1080p (Low), 1440p (Medium) or 4K (High).");
 			}
 			// the view's camera's settings
 			auto& settings = App().GetScene().GetSettings();

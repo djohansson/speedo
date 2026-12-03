@@ -52,7 +52,7 @@ void SwapchainOutput::Prepare(CommandBufferHandle /*cmd*/)
 	}
 }
 
-void SwapchainOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame)
+std::vector<FrameGraph::PassId> SwapchainOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame)
 {
 	// the ui: its texture uploads, then its draws over the frame, which is then presented
 	graph.AddPass(
@@ -62,7 +62,7 @@ void SwapchainOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId outp
 		{
 			frame.inputs->prepareUi(context.cmd);
 		});
-	graph.AddPass(
+	auto ui = graph.AddPass(
 		"UI",
 		[output, &frame](FrameGraph::PassBuilder& builder)
 		{
@@ -73,7 +73,7 @@ void SwapchainOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId outp
 			// into the swapchain frame the pass began
 			frame.inputs->drawUi(context.cmd, InternalSwapchain().GetFrames()[frame.inputs->outputIndex]);
 		});
-	graph.AddPass(
+	auto present = graph.AddPass(
 		"Present",
 		[output](FrameGraph::PassBuilder& builder)
 		{
@@ -81,6 +81,7 @@ void SwapchainOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId outp
 			builder.SideEffects();
 		},
 		[](FrameGraph::PassContext& /*context*/) {});
+	return {ui, present};
 }
 
 ImageOutput::ImageOutput(Device& device, Extent2d extent, bool drawsUi)
@@ -132,8 +133,9 @@ void ImageOutput::Prepare(CommandBufferHandle cmd)
 	myTarget->Transition(cmd, ImageLayout::kShaderReadOnly, ImageAspect::kColor, 0);
 }
 
-void ImageOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame)
+std::vector<FrameGraph::PassId> ImageOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame)
 {
+	std::vector<FrameGraph::PassId> usingOutput;
 	// the ui over it, as over a swapchain's image (see SwapchainOutput::AddFinalPasses)
 	if (myDrawsUi)
 	{
@@ -144,7 +146,7 @@ void ImageOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, 
 			{
 				frame.inputs->prepareUi(context.cmd);
 			});
-		graph.AddPass(
+		usingOutput.push_back(graph.AddPass(
 			"UI",
 			[output](FrameGraph::PassBuilder& builder)
 			{
@@ -153,17 +155,18 @@ void ImageOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, 
 			[this, &frame](FrameGraph::PassContext& context)
 			{
 				frame.inputs->drawUi(context.cmd, *myTarget);
-			});
+			}));
 	}
 	// the image, for sampling (by the ui) once the frame is done
-	graph.AddPass(
+	usingOutput.push_back(graph.AddPass(
 		"Output",
 		[output](FrameGraph::PassBuilder& builder)
 		{
 			builder.Use(output, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 			builder.SideEffects();
 		},
-		[](FrameGraph::PassContext& /*context*/) {});
+		[](FrameGraph::PassContext& /*context*/) {}));
+	return usingOutput;
 }
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE

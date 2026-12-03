@@ -533,6 +533,16 @@ struct Scene::Impl
 	std::unique_ptr<Renderer> myRenderer;
 	// where the scene's frames go: the window's swapchain, or an image (see RenderOutput)
 	RenderOutput& myOutput;
+	// a view drawn alone into an output of its own (see BeginViewCapture), and which frames (by their slot) drew it: their
+	// histograms measure the capture, not the view as the window shows it, and are passed over (see UpdateAutoExposure)
+	std::optional<Views::Solo> myViewCapture;
+	RenderOutput* myCaptureOutput = nullptr;
+	std::array<bool, SHADER_TYPES_FRAME_COUNT> myViewCaptureFrames{};
+	// the output frames are drawn into: the capture's, else the scene's
+	[[nodiscard]] RenderOutput& Output() const noexcept { return myCaptureOutput != nullptr ? *myCaptureOutput : myOutput; }
+	// the view whose camera's settings and state (its exposure, lens and focus, see ViewCamera) the frame's view draws
+	// with: itself, or the view a capture draws alone (as the frame's only view)
+	[[nodiscard]] size_t ViewSlot(size_t view) const noexcept { return myViewCapture ? myViewCapture->view : view; }
 	// prefilters the environments on the gpu (see InstallEnvironment)
 	std::unique_ptr<EnvironmentFilter> myEnvironmentFilter;
 
@@ -1069,10 +1079,11 @@ struct Scene::Impl
 		return PushConstants{
 			.frameIndex = frameIndex,
 			.lightCount = myLightCount,
-			.exposure = ViewExposure(0),
+			.exposure = ViewExposure(ViewSlot(0)),
 			.environmentIntensity = EnvironmentIntensity(),
 			.environmentRotation = glm::radians(mySettings.environmentRotationDegrees.load(std::memory_order_relaxed)),
-			.viewCount = myViews.GetGrid().x * myViews.GetGrid().y, // at most SHADER_TYPES_VIEW_COUNT (see Views::Upload)
+			// at most SHADER_TYPES_VIEW_COUNT (see Views::Upload); a capture's view alone
+			.viewCount = myViewCapture ? 1U : myViews.GetGrid().x * myViews.GetGrid().y,
 			.environmentBackdrop = mySettings.environmentBackdrop.load(std::memory_order_relaxed) ? 1U : 0U,
 			.tonemapper = mySettings.tonemapper.load(std::memory_order_relaxed),
 			.shadowView = SHADER_TYPES_NO_SHADOW,
@@ -1578,6 +1589,10 @@ struct Scene::Impl
 			measured = true;
 			value.store(current, std::memory_order_relaxed);
 		};
+
+		// a capture's frame measured its view alone, at the capture's size: the views' exposures and focus hold
+		if (std::exchange(myViewCaptureFrames[frameIndex], false))
+			return;
 
 		auto& histogram = *myExposureHistogram;
 		auto memory = histogram.Map();
@@ -2776,7 +2791,7 @@ struct Scene::Impl
 	// the size frames are rendered at (see Settings::upscaling): RenderScale of the output's each way, rounded
 	[[nodiscard]] rhi::Extent2d RenderExtent() const
 	{
-		auto extent = myOutput.GetExtent();
+		auto extent = Output().GetExtent();
 		float scale = RenderScale(myUpscaling);
 		return {
 			.width = std::max(static_cast<uint32_t>(std::lround(static_cast<float>(extent.width) * scale)), 1U),
@@ -2785,11 +2800,20 @@ struct Scene::Impl
 	// and over the output's, each way (the views' viewports' scale)
 	[[nodiscard]] glm::vec2 RenderViewportScale() const
 	{
-		auto extent = myOutput.GetExtent();
+		auto extent = Output().GetExtent();
 		auto render = RenderExtent();
 		return {
 			static_cast<float>(render.width) / static_cast<float>(std::max(extent.width, 1U)),
 			static_cast<float>(render.height) / static_cast<float>(std::max(extent.height, 1U))};
+	}
+	// where the frame's views draw in the output (the views', or a capture's view over all of it): the uploaded cameras'
+	[[nodiscard]] static std::vector<ViewportCreateDesc> FrameViewports(std::span<const Camera> cameras)
+	{
+		std::vector<ViewportCreateDesc> viewports;
+		viewports.reserve(cameras.size());
+		for (const auto& camera : cameras)
+			viewports.push_back(camera.GetDesc().viewport);
+		return viewports;
 	}
 	[[nodiscard]] static std::vector<ViewportCreateDesc> ScaledViewports(std::vector<ViewportCreateDesc> viewports, glm::vec2 scale)
 	{
@@ -2806,9 +2830,9 @@ struct Scene::Impl
 		
 		auto& device = rhi.GetPrimaryDevice();
 		auto& pipeline = myPipeline;
-		auto imageCount = myOutput.GetImageCount();
+		auto imageCount = Output().GetImageCount();
 		ENSUREF(imageCount <= SHADER_TYPES_OUTPUT_IMAGE_COUNT, "{} output images, past SHADER_TYPES_OUTPUT_IMAGE_COUNT ({})", imageCount, SHADER_TYPES_OUTPUT_IMAGE_COUNT);
-		auto extent = myOutput.GetExtent();
+		auto extent = Output().GetExtent();
 
 		// the render target, the transparency's lists and the transmission texture: the renderer's frame graph's, at the
 		// render size (a share of the output's with temporal upscaling)
@@ -2823,7 +2847,7 @@ struct Scene::Impl
 			
 			auto cmd = graphicsQueue.GetPool().Begin();
 
-			myOutput.Prepare(cmd);
+			Output().Prepare(cmd);
 
 			myRenderer->Prepare(cmd);
 
@@ -2857,7 +2881,7 @@ struct Scene::Impl
 				"gRWTextures",
 				ImageBinding{
 					.sampler={},
-					.imageView=myOutput.GetImageView(imageIt < imageCount ? imageIt : 0),
+					.imageView=Output().GetImageView(imageIt < imageCount ? imageIt : 0),
 					.layout=ImageLayout::kGeneral},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				imageIt);
@@ -3895,7 +3919,7 @@ struct Scene::Impl
 				[output = myLoadingOutput](FrameGraph::PassBuilder& builder)
 				{ builder.ColorAttachment(output, LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 1.0F}}); },
 				[](FrameGraph::PassContext& /*context*/) {});
-			myOutput.AddFinalPasses(*myLoadingGraph, myLoadingOutput, myLoadingFrame);
+			(void)myOutput.AddFinalPasses(*myLoadingGraph, myLoadingOutput, myLoadingFrame);
 		}
 		FrameInputs inputs{
 			.frameIndex = target.frameIndex,
@@ -4213,39 +4237,41 @@ struct Scene::Impl
 		{ return material < specialization.size() ? specialization[material] : uint16_t{0}; };
 
 		// the views as this frame draws them (the cameras may move while it records): what it culls by and fits its
-		// shadows (to each view) and clusters to
+		// shadows (to each view) and clusters to. a capture's frame draws its view alone, as its view 0, with the view's
+		// camera's settings and state (see ViewSlot)
 		auto& views = myViews;
 		auto viewportScale = RenderViewportScale();
+		myViewCaptureFrames[target.frameIndex] = myViewCapture.has_value();
 		std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> exposures{};
 		std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> scotopics{};
 		std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> lookDistances{};
 		for (size_t viewIt = 0; viewIt < exposures.size(); viewIt++)
 		{
-			exposures[viewIt] = ViewExposure(viewIt);
-			scotopics[viewIt] = ViewScotopic(viewIt);
-			lookDistances[viewIt] = myLookDistances[viewIt].load(std::memory_order_relaxed);
+			exposures[viewIt] = ViewExposure(ViewSlot(viewIt));
+			scotopics[viewIt] = ViewScotopic(ViewSlot(viewIt));
+			lookDistances[viewIt] = myLookDistances[ViewSlot(viewIt)].load(std::memory_order_relaxed);
 		}
 		// each view's camera's lens, which sets the field the view renders (see FrameLens), before they upload, and the
 		// frame's grain frame in every view's. a view not in the grid has none, and appears its lens and acquires its focus
-		// again when it is (it starts with the first view's field, see Views::InternalLayout)
+		// again when it is (it starts with the first view's field, see Views::InternalLayout); a capture's keeps the others'
 		std::array<LensData, SHADER_TYPES_SPLIT_VIEW_COUNT> lenses{};
 		std::array<std::span<const LensGhost>, SHADER_TYPES_SPLIT_VIEW_COUNT> lensGhosts{};
-		auto viewCount = views.GetViewports().size();
+		auto viewCount = myViewCapture ? 1 : views.GetViewports().size();
 		auto grainFrame = myLensFrame++;
 		for (size_t viewIt = 0; viewIt < lenses.size(); viewIt++)
 		{
 			if (viewIt < viewCount)
-				lenses[viewIt] = FrameLens(views, viewIt);
-			else
+				lenses[viewIt] = FrameLens(views, ViewSlot(viewIt));
+			else if (!myViewCapture)
 			{
 				myLensStates[viewIt] = LensState{};
 				myFocusHeld[viewIt] = 0.0F;
 			}
 			lenses[viewIt].grainFrame = grainFrame;
 			if (lenses[viewIt].enabled != 0U)
-				lensGhosts[viewIt] = myLensStates[viewIt].ghosts;
+				lensGhosts[viewIt] = myLensStates[ViewSlot(viewIt)].ghosts;
 		}
-		auto cameras = views.Upload(target.frameIndex, viewportScale, myUpscaling != Upscaling::kOff, exposures, scotopics);
+		auto cameras = views.Upload(target.frameIndex, viewportScale, myUpscaling != Upscaling::kOff, exposures, scotopics, myViewCapture);
 		std::vector<glm::mat4> viewProjections;
 		for (const auto& camera : cameras)
 			viewProjections.push_back(camera.GetProjectionMatrix() * camera.GetViewMatrix());
@@ -4290,8 +4316,8 @@ struct Scene::Impl
 				.transmissive = [&transmissive](size_t material) { return material < transmissive.size() && transmissive[material]; },
 				.scatters = [&scatters](size_t material) { return material < scatters.size() && scatters[material]; },
 				.specialization = kTiers ? std::optional<core::std_extra::function_ref<uint16_t(size_t)>>(specializationOf) : std::nullopt,
-				.grid = views.GetGrid(),
-				.viewports = ScaledViewports(views.GetViewports(), viewportScale),
+				.grid = myViewCapture ? glm::uvec2(1) : views.GetGrid(),
+				.viewports = ScaledViewports(FrameViewports(cameras), viewportScale),
 				.viewProjections = std::move(viewProjections),
 				.culling = mySettings.culling.load(std::memory_order_relaxed),
 				.clusteredLights = mySettings.clusteredLights.load(std::memory_order_relaxed),
@@ -4509,6 +4535,26 @@ void Scene::Resize()
 	// before it is ready, Prepare makes what is sized after the output at its size then
 	if (IsReady())
 		myImpl->CreateOutputDependentObjects(myImpl->myRHI);
+}
+
+void Scene::BeginViewCapture(size_t view, RenderOutput& output)
+{
+	ENSUREF(IsReady(), "a view's capture before the scene is ready");
+	auto extent = output.GetExtent();
+	myImpl->myViewCapture = Views::Solo{.view = view, .extent = glm::uvec2(extent.width, extent.height)};
+	myImpl->myCaptureOutput = &output;
+	myImpl->myRenderer->SetCaptureOutput(&output);
+	myImpl->CreateOutputDependentObjects(myImpl->myRHI);
+}
+
+void Scene::EndViewCapture()
+{
+	if (!myImpl->myViewCapture)
+		return;
+	myImpl->myViewCapture.reset();
+	myImpl->myCaptureOutput = nullptr;
+	myImpl->myRenderer->SetCaptureOutput(nullptr);
+	myImpl->CreateOutputDependentObjects(myImpl->myRHI);
 }
 
 bool Scene::NeedsResize() const noexcept

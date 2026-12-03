@@ -155,9 +155,16 @@ public:
 		myUploaded.clear();
 	}
 
+	// a view drawn alone, into an image of its own (a view's capture, see Scene::BeginViewCapture): its camera over the
+	// whole of extent (of the view's aspect ratio), as the frame's only view; exposures and scotopics are then its
+	struct Solo
+	{
+		size_t view = 0;
+		glm::uvec2 extent{};
+	};
 	[[nodiscard]] std::vector<Camera> Upload(
 		uint32_t frameIndex, glm::vec2 viewportScale = glm::vec2(1.0F), bool jitter = false, std::span<const float> exposures = {},
-		std::span<const float> scotopics = {});
+		std::span<const float> scotopics = {}, std::optional<Solo> solo = std::nullopt);
 
 	// a path of poses (eye and rotation, as Place takes them): Upload places the views at the next before each frame it
 	// writes, so one pose a frame, and keeps them at the last (SPEEDO_CAMERA_PATH: an exact, repeatable move, whatever the

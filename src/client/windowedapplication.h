@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -101,6 +102,12 @@ private:
 	// then what the scene makes once its shaders are compiled (Scene::Prepare), and the browser's preview, made once
 	// asked for and the scene ready, and prepared the same. draw thread, under gDrawMutex
 	[[nodiscard]] bool InternalPrepare(gfx::Swapchain* swapchain);
+	// a view's capture (see gViewCaptureRequest), before the frame: one the ui asked for begun, its image made and the
+	// scene drawing the view alone into it (Scene::BeginViewCapture), or one read back ended, the scene drawing into the
+	// window's output again; with the graphics queues idle. returns whether the frame is one of a capture's, which
+	// acquires and presents nothing (the window keeps its last frame) and leaves the window's changes for after.
+	// draw thread, under gDrawMutex
+	[[nodiscard]] bool InternalPrepareViewCapture();
 
 	// the frame being drawn, as its phases take it (see Draw): begun once its slot's last frame is done, then updated
 	// (InternalUpdate), recorded (InternalRecord), submitted and presented. draw thread, under gDrawMutex
@@ -140,6 +147,16 @@ private:
 	// which Draw sizes the image after
 	std::atomic_uint64_t myFramebufferSize = 0;
 	std::unique_ptr<gfx::Scene> myScene; // drawn through the views
+	// the view's capture drawing (see InternalPrepareViewCapture): its image, the frames left before it is read back (0:
+	// read back, ended before the next frame), and where it is saved. draw thread
+	struct ViewCapture
+	{
+		std::unique_ptr<gfx::ImageOutput> output;
+		uint32_t frameCount = 0;
+		std::filesystem::path path;
+		core::std_extra::move_only_function<void(bool saved)> done;
+	};
+	std::optional<ViewCapture> myViewCapture;
 	std::unique_ptr<platform::ImGuiLayer> myImGui; // the user interface: imgui's context and frames
 	std::unique_ptr<gfx::ImGuiRenderer> myImGuiRenderer; // which draws them
 	uint64_t myImGuiShaderGeneration = 0; // the scene's last shader reload its shaders took (see InternalPrepare)

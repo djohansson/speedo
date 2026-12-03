@@ -570,7 +570,7 @@ bool Views::OnPath() const
 }
 
 std::vector<Camera> Views::Upload(
-	uint32_t frameIndex, glm::vec2 viewportScale, bool jitter, std::span<const float> exposures, std::span<const float> scotopics)
+	uint32_t frameIndex, glm::vec2 viewportScale, bool jitter, std::span<const float> exposures, std::span<const float> scotopics, std::optional<Solo> solo)
 {
 	ZoneScopedN("Views::Upload");
 
@@ -591,6 +591,24 @@ std::vector<Camera> Views::Upload(
 
 	auto cameras = myCameras.Read().Get();
 	ENSUREF(cameras.size() <= SHADER_TYPES_VIEW_COUNT, "{} views, more than SHADER_TYPES_VIEW_COUNT ({})", cameras.size(), SHADER_TYPES_VIEW_COUNT);
+	// a view alone (see Solo): its camera over the extent, the frame's view 0
+	if (solo)
+	{
+		ENSUREF(solo->view < cameras.size(), "view {} drawn alone, of {} views", solo->view, cameras.size());
+		ENSUREF(
+			solo->extent.x > 0 && solo->extent.y > 0 && solo->extent.x <= UINT16_MAX && solo->extent.y <= UINT16_MAX,
+			"a view drawn alone at {}x{}, past a viewport's {} each way",
+			solo->extent.x,
+			solo->extent.y,
+			UINT16_MAX);
+		auto camera = cameras[solo->view];
+		camera.GetDesc().viewport.x = 0;
+		camera.GetDesc().viewport.y = 0;
+		camera.GetDesc().viewport.width = static_cast<uint16_t>(solo->extent.x);
+		camera.GetDesc().viewport.height = static_cast<uint16_t>(solo->extent.y);
+		camera.UpdateAll();
+		cameras.assign(1, camera);
+	}
 	auto viewCount = cameras.size();
 	// a view shows a mirrored image while the scene's camera it looks through is a reflection (SceneCamera::mirrored)
 	std::array<bool, SHADER_TYPES_SPLIT_VIEW_COUNT> mirrored{};
@@ -602,6 +620,8 @@ std::vector<Camera> Views::Upload(
 			const auto& current = state.current[viewIt];
 			mirrored[viewIt] = current && *current < state.cameras.size() && state.cameras[*current].mirrored;
 		}
+		if (solo)
+			mirrored[0] = mirrored[solo->view];
 	}
 
 	// the jitter's point this frame: Halton's in bases 2 and 3 (from its second point: the first, 0, is a corner of the pixel), over

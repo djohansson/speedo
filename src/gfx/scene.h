@@ -548,6 +548,16 @@ public:
 	// the output's, before the next frame. draw thread.
 	[[nodiscard]] bool NeedsResize() const noexcept;
 
+	// a view's capture: its frames draw the view alone into output (an image of its own, of the view's aspect ratio, which
+	// must outlive the capture), as their only view, with the view's camera's settings and state (its exposure, lens and
+	// focus, as the window shows it: the views' auto exposures and focus hold while it draws, see Views::Solo), without
+	// the window's ui or present (see Renderer::SetCaptureOutput), until EndViewCapture draws into the scene's output
+	// again. each sizes what is sized after the output for it, as Resize does (the frames' histories start over). the
+	// caller reads output's image back after the frames it takes to settle. once ready; with the gpu idle, holding the
+	// draw lock, between frames
+	void BeginViewCapture(size_t view, RenderOutput& output);
+	void EndViewCapture();
+
 	// updates the frame's buffers for the frame about to be recorded, after its fence: the exposure histogram it read,
 	// the animation and what it moves, and the lights (nothing until ready). draw thread.
 	void Update(QueueTimelineContextData& graphics, uint32_t frameIndex);

@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
@@ -47,8 +48,10 @@ public:
 	// puts a (re)created output in the state its first frame expects. with the gpu idle, outside a render pass
 	virtual void Prepare(CommandBufferHandle cmd) = 0;
 
-	// adds the passes that end a frame to graph, after ComputeMain wrote output (the target, bound each frame)
-	virtual void AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame) = 0;
+	// adds the passes that end a frame to graph, after ComputeMain wrote output (the target, bound each frame). returns
+	// those of them that use the output's image (the ui drawn over it, its present), which a frame drawn into another
+	// output skips (see Renderer::SetCaptureOutput)
+	[[nodiscard]] virtual std::vector<FrameGraph::PassId> AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame) = 0;
 };
 
 // a window's swapchain: the ui is drawn over each frame (FrameInputs::prepareUi and drawUi), which is then presented
@@ -63,7 +66,7 @@ public:
 	[[nodiscard]] ImageViewHandle GetImageView(uint32_t imageIndex) const final;
 	[[nodiscard]] IRenderTarget& GetTarget(uint32_t imageIndex) final;
 	void Prepare(CommandBufferHandle cmd) final;
-	void AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame) final;
+	[[nodiscard]] std::vector<FrameGraph::PassId> AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame) final;
 
 private:
 	[[nodiscard]] Swapchain& InternalSwapchain() const;
@@ -96,7 +99,7 @@ public:
 	[[nodiscard]] ImageViewHandle GetImageView(uint32_t imageIndex) const final;
 	[[nodiscard]] IRenderTarget& GetTarget(uint32_t imageIndex) final;
 	void Prepare(CommandBufferHandle cmd) final;
-	void AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame) final;
+	[[nodiscard]] std::vector<FrameGraph::PassId> AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame) final;
 
 private:
 	Device& myDevice;

@@ -37,6 +37,7 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <format>
@@ -108,6 +109,49 @@ inline std::optional<uint64_t> gRepeatableCaptureFrame;
 // and SPEEDO_CAPTURE_COUNT=<n>: the n frames the count ends on, each saved as <capture>-<frame>.bmp (its frame of the
 // count, from 1), to compare runs frame by frame (a flicker of a frame in a few). the count's frames (SPEEDO_AUTOLOAD_EXIT)
 inline uint32_t gRepeatableCaptureCountFrames = 0;
+// a view's capture (the Capture button of the view's camera popup, or SPEEDO_CAPTURE with SPEEDO_CAPTURE_VIEW): the view
+// drawn alone into an image of its own at its quality's size (ViewCaptureExtent) for kViewCaptureFrameCount frames, then
+// read back and saved at path (see WindowedApplication::InternalPrepareViewCapture, Scene::BeginViewCapture), done told
+// whether it was, on the executor. asked for by the ui (or the draw thread, SPEEDO_CAPTURE's), taken by the draw thread
+// between frames; one at a time, gViewCapturing from its request until it is saved
+enum class ViewCaptureQuality : uint8_t
+{
+	kLow,
+	kMedium,
+	kHigh,
+};
+struct ViewCaptureRequest
+{
+	size_t view = 0;
+	ViewCaptureQuality quality = ViewCaptureQuality::kHigh;
+	std::filesystem::path path;
+	core::std_extra::move_only_function<void(bool saved)> done;
+};
+inline std::mutex gViewCaptureMutex;
+inline std::optional<ViewCaptureRequest> gViewCaptureRequest; // guarded by gViewCaptureMutex
+inline std::atomic_bool gViewCapturing = false;
+// the frames a capture draws before it is read back: its histories (the upscaling's, the reflections' and the indirect
+// lighting's temporal passes) start over at its size, and settle over them. at 32 the indirect light still showed blotches
+// in shade. the window holds its last frame meanwhile
+inline constexpr uint32_t kViewCaptureFrameCount = 64;
+// a quality's size for a view: the view's aspect ratio (its viewport's, letterboxed for an anamorphic lens) at the pixels
+// of 1080p, 1440p or 4K (16:9 at 1920x1080, 2560x1440 or 3840x2160; a split screen's wider view wider and less tall)
+[[nodiscard]] inline rhi::Extent2d ViewCaptureExtent(uint32_t viewportWidth, uint32_t viewportHeight, ViewCaptureQuality quality)
+{
+	static constexpr std::array<rhi::Extent2d, 3> kSixteenByNine{{{.width = 1920, .height = 1080}, {.width = 2560, .height = 1440}, {.width = 3840, .height = 2160}}};
+	const auto& pixels = kSixteenByNine[static_cast<size_t>(quality)];
+	if (viewportWidth == 0 || viewportHeight == 0)
+		return pixels;
+	auto scale = std::sqrt(
+		(static_cast<double>(pixels.width) * pixels.height) / (static_cast<double>(viewportWidth) * viewportHeight));
+	return {
+		.width = std::max(static_cast<uint32_t>(std::lround(viewportWidth * scale)), 1U),
+		.height = std::max(static_cast<uint32_t>(std::lround(viewportHeight * scale)), 1U)};
+}
+// what the last capture saved, for the note the ui shows a while (see ui.cpp)
+inline std::mutex gViewCaptureNoteMutex;
+inline std::string gViewCaptureNote; // guarded by gViewCaptureNoteMutex
+inline std::chrono::steady_clock::time_point gViewCaptureNoteTime; // guarded by gViewCaptureNoteMutex
 inline std::atomic<float> gFramesPerSecond;
 // the frames Draw has submitted (SPEEDO_AUTOLOAD_EXIT counts them: the ui thread's frames aren't paced by them)
 inline std::atomic_uint64_t gDrawnFrameCount{0};

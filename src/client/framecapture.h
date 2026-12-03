@@ -6,6 +6,7 @@
 #include <core/task.h>
 
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <vector>
@@ -30,7 +31,20 @@ struct FrameCaptureTarget
 // pose of SPEEDO_CAMERA_PATH for the first time). draw thread, in the frame's command buffer after the scene's
 void RecordFrameCaptures(gfx::CommandBufferHandle cmd, const FrameCaptureTarget& target, std::vector<core::TaskHandle>& callbacks);
 
+// a view's capture's image (see Scene::BeginViewCapture), read back once the gpu wrote it and saved at path, as a png
+// (its alpha dropped), or a bitmap where path ends in .bmp, its folder made where missing; then done told whether it was
+// saved, on the executor. draw thread, in the capture's last frame's command buffer after the scene's
+void RecordViewCapture(
+	gfx::CommandBufferHandle cmd,
+	gfx::Device& device,
+	gfx::ImageOutput& output,
+	std::filesystem::path path,
+	core::std_extra::move_only_function<void(bool saved)> done,
+	std::vector<core::TaskHandle>& callbacks);
+
 // a 32 bit bitmap file of pixels (rgba, or bgra), top down (a negative height), as bgra
 [[nodiscard]] std::vector<std::byte> EncodeBmp(std::span<const std::byte> pixels, rhi::Extent2d extent, bool bgra);
+// a png file of pixels (rgba, or bgra), top down, as rgb
+[[nodiscard]] std::vector<std::byte> EncodePng(std::span<const std::byte> pixels, rhi::Extent2d extent, bool bgra);
 
 } // namespace client::inline SPEEDO_GRAPHICS_API_NAMESPACE
