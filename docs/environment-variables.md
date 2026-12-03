@@ -184,7 +184,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_SKY_WITH_MODEL_LIGHTS` | Not `0` on. Off. | Scene. Keeps the physical sky where the model has its own directional light (which otherwise replaces it). |
 | `SPEEDO_ENVIRONMENT_ROTATION` | Degrees. 0. | Scene. Turns the environment and its sun about the vertical axis. |
 | `SPEEDO_TIME_OF_DAY` | Hours (`18.5`) or `h:m` (`18:30`), 0 to 24. 10.5. | Scene. Local solar time: sun, moon, stars. |
-| `SPEEDO_TIME_SPEED` | Times real time, negative backwards. Stands still. | Scene. Advances the time of day (60 is an hour a minute), and the winds (`SPEEDO_CLOUD_WIND`, `SPEEDO_FOG_BANK_WIND`) carry the clouds and the fog's banks as many times as fast. |
+| `SPEEDO_TIME_SPEED` | Times real time, negative backwards. Stands still. | Scene. Advances the time of day (60 is an hour a minute), and the winds (`SPEEDO_CLOUD_WIND`, `SPEEDO_FOG_BANK_WIND`) carry the clouds and the fog's banks as many times as fast; without it they stand still with the time. |
 | `SPEEDO_LATITUDE` | Degrees, -90 to 90. 48.86. | Scene. Where on Earth the sky is seen from. |
 | `SPEEDO_DAY_OF_YEAR` | 1 to 365. 172. | Scene. The date: sun height and moon place. |
 | `SPEEDO_YEAR` | 1900 to 2200. Current year. | Scene. The year for the moon's place and phase. |

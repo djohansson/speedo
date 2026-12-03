@@ -1319,12 +1319,12 @@ struct Scene::Impl
 		// the frames' length, for the motion blur's shutter (smoothed; the fixed one as it is)
 		if (elapsed > 0.0)
 			myFrameSeconds = kFrameSeconds >= 0.0 ? elapsed : std::clamp(myFrameSeconds + 0.1 * (elapsed - myFrameSeconds), 1e-3, 1.0);
-		// the scene's time: the real seconds, or while the time of day advances (Settings::advanceTime) as many times
-		// them as it does (Settings::timeSpeed), so that what the winds move moves with the sun in a time lapse (the
-		// user's ask): the clouds race as the hours do, and back when the time runs back
+		// the scene's time: while the time of day advances (Settings::advanceTime), as many times the real seconds as it
+		// does (Settings::timeSpeed), so that what the winds move moves with the sun in a time lapse: the clouds race as
+		// the hours do, and back when the time runs back; still while it stands still (the user's asks)
 		float speed = mySettings.timeSpeed.load(std::memory_order_relaxed);
 		bool advance = mySettings.advanceTime.load(std::memory_order_relaxed) && speed != 0.0F;
-		double sceneElapsed = advance ? elapsed * static_cast<double>(speed) : elapsed;
+		double sceneElapsed = advance ? elapsed * static_cast<double>(speed) : 0.0;
 		// the fog's banks drift with the wind, by the same seconds (repeatable where they are fixed); toward its direction
 		// across the ground
 		if (mySettings.fogBanks.load(std::memory_order_relaxed))

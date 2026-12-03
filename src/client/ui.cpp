@@ -2506,7 +2506,7 @@ void WindowedApplication::PrepareDraw()
 					ui::kMaxFogBankWind,
 					"%.2g m/s",
 					ImGuiSliderFlags_None,
-					"How fast the banks drift (Time Speed times as fast while the time advances). Drag, or double-click to type.");
+					"How fast the banks drift while the time advances (Advance Time), Time Speed times as fast; they stand still with the time. Drag, or double-click to type.");
 				dragBank(
 					"Wind Direction",
 					settings.fogBankWindDirection,
@@ -2588,7 +2588,7 @@ void WindowedApplication::PrepareDraw()
 					ui::kMaxCloudWind,
 					"%.3g m/s",
 					ImGuiSliderFlags_None,
-					"How fast the clouds drift (Time Speed times as fast while the time advances). Drag, or double-click to type.");
+					"How fast the clouds drift while the time advances (Advance Time), Time Speed times as fast; they stand still with the time. Drag, or double-click to type.");
 				dragBank(
 					"Cloud Wind Direction",
 					settings.cloudWindDirection,
