@@ -66,10 +66,17 @@ struct Prescription
 [[nodiscard]] const Prescription& Pinhole();
 [[nodiscard]] std::optional<size_t> LensOf(std::string_view key);
 [[nodiscard]] inline bool IsPinhole(const Prescription& lens) noexcept { return lens.surfaces.empty(); }
-// the lens a camera has by default (ViewCamera::lens; the user's call: the pinhole, which takes none of the camera passes):
-// its key, and its index among Lenses()
+// the lens a camera has by default (ViewCamera::lens; the user's call: the pinhole, which takes none of the camera passes
+// but the glare's bloom): its key, and its index among Lenses()
 inline constexpr std::string_view kDefaultLens = "pinhole";
 [[nodiscard]] size_t DefaultLens();
+// the share of the light a lens veils over its image (Appearance::glare, LensData::glare: the bloom's): a coated lens's
+// and an uncoated one's, and the pinhole's, with none of a lens's ghosts or starbursts (the user's call: the sun's disk
+// looked too small and unnatural without a glow; not physical, a look). the pinhole's is ten times a coated lens's: at a
+// coated lens's the sun at 7:30 showed barely a halo, at this a glow around it
+inline constexpr float kCoatedGlare = 0.005F;
+inline constexpr float kUncoatedGlare = 0.02F;
+inline constexpr float kPinholeGlare = 0.05F;
 
 // the index of a glass at a wavelength (nm) from its index at the d line and its Abbe number (a dispersion linear in the
 // inverse square of the wavelength through the F and C lines)

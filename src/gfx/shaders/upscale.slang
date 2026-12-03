@@ -1315,7 +1315,7 @@ float3 SharpenGrainNoise(int2 at, uint frame)
 	return (noise - 1.5) * 2.0;
 }
 
-// the lens's and the sensor's marks on a pixel's color (none without a lens): the glare (see ComputeBloomDown: the
+// the lens's and the sensor's marks on a pixel's color (the pinhole's its bloom alone, where its glare is on): the glare (see ComputeBloomDown: the
 // bloom's first level, half the output's size, holds every level's blur, the lens's share of it, LensData::glare, and
 // the flares, see the Flare pass), and the grain (shot noise: a normal deviate times LensData::grainNoise times the
 // square root of the color's share of white at the exposure, in white's units, per channel; what a sensor at the ISO
@@ -1379,9 +1379,9 @@ void ComputeSharpen(uint3 dispatchThreadId : SV_DispatchThreadID)
 			gRWTextures[SHADER_TYPES_UI_BLUR_SOURCE_RW_TEXTURE].Store(uint2(xy), float4(0.0, 0.0, 0.0, 1.0));
 		return;
 	}
-	// the lens's glare over its image (see SharpenLens), within the views (not over a letterbox) whose camera has a lens
-	// (a pinhole's the Lens pass copied)
-	lensed = lensed && inView && lens.enabled != 0u;
+	// the lens's glare over its image (see SharpenLens), within the views (not over a letterbox) whose camera has a lens or
+	// the pinhole's glare (its bloom alone: a pinhole's pixels the Lens pass copied)
+	lensed = lensed && inView && (lens.enabled != 0u || lens.glare > 0.0);
 	// where the image is read: the pixel's own, or across its view where the view is mirrored (SHADER_TYPES_VIEW_FLAG_MIRRORED: a scene
 	// camera that is a reflection, which Blender and pbrt render mirrored)
 	int2 at = xy;

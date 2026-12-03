@@ -856,9 +856,9 @@ struct Scene::Impl
 
 	// a view's camera's lens this frame (see LensData, lens::Appear): the appearance made again where what it depends on
 	// changed (see LensState), and the view given the lens's focal length and margin then (see Views::SetLens: before the
-	// views upload, so that the frame renders the field the lens shows); the pinhole's nothing, the view passing through
-	// the camera passes. the frame's grain frame is the caller's. call on the draw thread, recording a frame, before
-	// views.Upload
+	// views upload, so that the frame renders the field the lens shows); the pinhole's its glare's bloom alone (where the
+	// camera's Lens Glare is on, lens::kPinholeGlare), the view passing through the other camera passes. the frame's grain
+	// frame is the caller's. call on the draw thread, recording a frame, before views.Upload
 	[[nodiscard]] LensData FrameLens(Views& views, size_t view)
 	{
 		const auto& camera = mySettings.cameras[view];
@@ -872,7 +872,10 @@ struct Scene::Impl
 				state = LensState{.lens = index};
 				views.SetLens(view, std::nullopt, 1.0F);
 			}
-			return LensData{};
+			LensData data{};
+			if (camera.lensGlare.load(std::memory_order_relaxed))
+				data.glare = lens::kPinholeGlare;
+			return data;
 		}
 		const auto& prescription = lenses[index];
 		// the aperture to a sixth of a stop (the vignetting changes smoothly with it, and the aperture every frame under

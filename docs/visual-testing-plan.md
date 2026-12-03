@@ -15,7 +15,7 @@ Test and experiment runs are headless: `SPEEDO_HEADLESS=1 SPEEDO_AUTOLOAD_EXIT=<
 - `SPEEDO_YEAR`, `SPEEDO_DAY_OF_YEAR`, `SPEEDO_TIME_OF_DAY`, `SPEEDO_LATITUDE`: the sun and moon, which otherwise follow today's date.
 - `SPEEDO_TIME_FRAME_SECONDS`: a fixed time step per frame instead of real time.
 - `SPEEDO_HEADLESS=1`, `SPEEDO_UI=0`, `SPEEDO_WINDOW_SIZE`: no window, no ui, a fixed size.
-- `SPEEDO_LENS=pinhole` and `SPEEDO_UPSCALING=balanced`: the default lens, pinned against a prime's focal length, vignetting, distortion and depth of field, and the thresholds were measured at balanced, where the default is performance.
+- `SPEEDO_LENS=pinhole`, `SPEEDO_LENS_GLARE=0` and `SPEEDO_UPSCALING=balanced`: the default lens, pinned against a prime's focal length, vignetting, distortion and depth of field, without its bloom, and the thresholds were measured at balanced, where the default is performance.
 
 The count starts only once every queued install is bound and the scene's pipelines are made, so cold and warm runs match, and a frame of it that drew without a pipeline (a just installed model's draws ask for theirs as they first record) starts it over. `SPEEDO_CAPTURE_COUNT` and `SPEEDO_CAPTURE_STRIDE` save several frames of the count, the same every run. Repeatable is not bitwise identical: float atomics and driver scheduling leave small differences, so every comparison has a tolerance and references are per driver.
 

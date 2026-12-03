@@ -148,8 +148,10 @@ const char* ModelConditions::Get(std::string_view name) const
 	set("SPEEDO_SOLID_TRANSMISSION", "1");
 	// the reference's camera (reference_render's camera, the file's own): a pinhole at its field of view, which a prime
 	// pins its own in place of, with none of a lens's depth of field, vignetting, distortion, glare, motion blur or grain.
-	// the lens chosen otherwise (a prime from the camera popup) is for a model without its own conditions (the user's call)
+	// the lens chosen otherwise (a prime from the camera popup) is for a model without its own conditions (the user's call),
+	// and so is the pinhole's glare (see lens::kPinholeGlare: the references have none)
 	set("SPEEDO_LENS", "pinhole");
+	set("SPEEDO_LENS_GLARE", "0");
 	return conditions;
 }
 

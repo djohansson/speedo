@@ -542,8 +542,6 @@ Appearance Appear(const Prescription& lens, float fNumber, float sensorHalfDiago
 	appearance.focalLength = green.focalLength;
 	appearance.entrancePupilRadius = green.entrancePupilRadius;
 	appearance.stopRadius = stopRadius;
-	constexpr float kCoatedGlare = 0.005F;
-	constexpr float kUncoatedGlare = 0.02F;
 	appearance.glare = lens.coated ? kCoatedGlare : kUncoatedGlare;
 	appearance.fieldAngle = core::Atan(sensorHalfDiagonal / std::max(green.focalLength, 1e-3F));
 

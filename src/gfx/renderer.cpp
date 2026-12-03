@@ -5524,13 +5524,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// what it keeps, the frame's by its parity; else composited into the output
 	// and the views' lenses (see LensData): the frame composited at the output's size for the Lens pass where there is
 	// no reconstruction, then the final pass takes the lens's image rather than ComputeMain tonemapping the composite.
-	// each pass runs where any view's lens wants it (the views whose lens doesn't pass through it)
+	// each pass runs where any view's lens wants it (the views whose lens doesn't pass through it); a pinhole with its
+	// glare (see Scene's FrameLens) wants the Lens pass, which copies its pixels, and the bloom, none of the others
 	myUpscaling = frame.upscaling;
 	bool upscale = myUpscaling != Upscaling::kOff;
 	auto lensViews = std::span(frame.lenses).first(std::min<size_t>(frame.viewports.size(), SHADER_TYPES_SPLIT_VIEW_COUNT));
 	auto anyLens = [lensViews](auto predicate)
 	{
-		return std::ranges::any_of(lensViews, [&predicate](const LensData& data) { return data.enabled != 0U && predicate(data); });
+		return std::ranges::any_of(lensViews, [&predicate](const LensData& data) { return (data.enabled != 0U || data.glare > 0.0F) && predicate(data); });
 	};
 	bool lens = anyLens([](const LensData&) { return true; });
 	bool composite = upscale || lens;

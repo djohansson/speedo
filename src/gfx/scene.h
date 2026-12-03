@@ -94,8 +94,9 @@ struct ViewCamera
 	// Views::SetLens) and the aperture's range (see Scene::GetExposureLimits), and the Lens pass draws what it does to the
 	// view (its vignetting, its lateral chromatic aberration and its distortion, see LensData; the glare follows)
 	std::atomic<uint32_t> lens = static_cast<uint32_t>(lens::DefaultLens());
-	// and whether its glare is drawn (the bloom it veils the view with, and the ghosts and starbursts of the bright blobs
-	// the view holds, see lens.slang and flare.slang; the camera popup > Lens Glare, SPEEDO_LENS_GLARE=0 without)
+	// and whether its glare is drawn (the bloom it veils the view with, the pinhole's too, and a prime's ghosts and
+	// starbursts of the bright blobs the view holds, see lens.slang and flare.slang; the camera popup > Lens Glare,
+	// SPEEDO_LENS_GLARE=0 without)
 	std::atomic<bool> lensGlare = true;
 	// and what it focuses at (the depth of field, see dof.slang; a real lens's, the pinhole's everything), as a system
 	// camera's autofocus modes have it (FocusMode; the camera popup > Focus, SPEEDO_FOCUS=spot|zone|wide|<meters>, which

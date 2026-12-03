@@ -387,7 +387,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			std::println(stderr, "SPEEDO_LENS={}: not a lens ({})", value, keys);
 			return std::nullopt;
 		});
-	// and whether its glare is drawn (SPEEDO_LENS_GLARE=0 without: the bloom, the ghosts and the starbursts)
+	// and whether its glare is drawn (SPEEDO_LENS_GLARE=0 without: the bloom, and a prime's ghosts and starbursts)
 	applyCameras(&gfx::ViewCamera::lensGlare, "SPEEDO_LENS_GLARE", unless("0"));
 	// its motion blur and its sensor's grain (SPEEDO_MOTION_BLUR=0 and SPEEDO_GRAIN=0 without)
 	applyCameras(&gfx::ViewCamera::motionBlur, "SPEEDO_MOTION_BLUR", unless("0"));
@@ -1393,7 +1393,7 @@ void WindowedApplication::InternalCopyScene()
 			 .isDefault = sensor == gfx::camera::Sensor::kFullFrame,
 			 .matters = sensor.has_value()},
 			{.name = "LENS", .value = known ? lenses[lensIndex].key : std::string(), .isDefault = lensIndex == gfx::lens::DefaultLens(), .matters = known},
-			{.name = "LENS_GLARE", .value = onOff(camera.lensGlare.load(std::memory_order_relaxed)), .isDefault = camera.lensGlare.load(std::memory_order_relaxed), .matters = prime},
+			{.name = "LENS_GLARE", .value = onOff(camera.lensGlare.load(std::memory_order_relaxed)), .isDefault = camera.lensGlare.load(std::memory_order_relaxed), .matters = known},
 			{.name = "FOCUS",
 			 .value = focusMode == gfx::FocusMode::kManual ? std::format("{:.4g}", static_cast<double>(camera.focusDistance.load(std::memory_order_relaxed)))
 														   : std::string(gfx::FocusModeName(focusMode)),
@@ -2345,9 +2345,9 @@ void WindowedApplication::PrepareDraw()
 				}
 				SetItemTooltip("The pinhole is a perfect lens at any focal length. A real lens has its own focal length and aperture range, and its vignetting, color fringes and distortion.");
 				bool glare = camera.lensGlare.load(std::memory_order_relaxed);
-				if (SmallCheckbox("Lens Glare", &glare, prime))
+				if (SmallCheckbox("Lens Glare", &glare, true))
 					camera.lensGlare.store(glare, std::memory_order_relaxed);
-				SetItemTooltip("The lens flares, ghosts and starbursts of bright lights in view, such as the sun or lamps.");
+				SetItemTooltip("The glow around bright lights in view, such as the sun or lamps; a real lens adds its flares, ghosts and starbursts.");
 				// the focus (the depth of field): a system camera's modes
 				auto focusMode = static_cast<gfx::FocusMode>(camera.focusMode.load(std::memory_order_relaxed));
 				static constexpr std::array kFocusModes{
