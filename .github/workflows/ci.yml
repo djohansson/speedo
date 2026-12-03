@@ -656,6 +656,7 @@ jobs:
       checks: write
     outputs:
       ids: ${{ steps.start.outputs.ids }}
+      attempt: ${{ steps.start.outputs.attempt }}
     defaults:
       run:
         shell: pwsh
@@ -674,11 +675,16 @@ jobs:
             $ids[$name] = $id
           }
           "ids=$($ids | ConvertTo-Json -Compress)" >> $env:GITHUB_OUTPUT
+          "attempt=$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
 
   # each passes where its platform's checks passed: one that failed, or didn't run (skipped: a step before them failed),
   # fails; one cancelled (by a newer push) is cancelled. It only reports: Vulkan's failing fails its platform's job
   # already, and Metal's doesn't block, though its badge and the commit's checks show it. Should
-  # the start have failed, the check runs are made here, finished
+  # the start have failed, the check runs are made here, finished; so too in a rerun the start didn't run in (a rerun of
+  # failed jobs, which takes the start's outputs from the attempt it ran in): a rerun restarts the run's check suite, and
+  # the commit's check runs by the default filter (latest), which the badges take, are then the new attempt's alone, the
+  # older attempts' only by filter=all (every backend badge said "no check runs" through run 47070039110's rerun of its
+  # Windows job)
   backend-checks:
     name: Finish backend checks
     needs: [backend-checks-start, macos, windows, linux]
@@ -698,8 +704,8 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           $needs = $env:NEEDS | ConvertFrom-Json
-          $started = $needs.'backend-checks-start'.outputs.ids
-          $ids = if ($started) { $started | ConvertFrom-Json -AsHashtable } else { @{} }
+          $start = $needs.'backend-checks-start'.outputs
+          $ids = if ($start.ids -and $start.attempt -eq $env:GITHUB_RUN_ATTEMPT) { $start.ids | ConvertFrom-Json -AsHashtable } else { @{} }
           # a check run each: its name, the job and the output (its visual checks step's outcome) it reports
           $lavapipe = 'The visual checks on lavapipe'
           $checks = @(
