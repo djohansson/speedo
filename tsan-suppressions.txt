@@ -7,9 +7,13 @@
 # synchronized), inside the driver (mesa's code, not ours, and not instrumented: tsan sees its allocations and string
 # writes through libc's interceptors, not how the driver orders them). And the LLVM in it (llvmpipe's compiler, linked
 # into libvulkan_lvp.so): two of the driver's own threads (u_thread_create) on its context's table of constants
-# (ConstantDataSequential::getImpl's write, StringMapImpl::LookupBucketFor's read), no frame of ours
+# (ConstantDataSequential::getImpl's write, StringMapImpl::LookupBucketFor's read), no frame of ours. And the driver's
+# work queues (u_queue.c): a queue's barrier, waited at by one of its threads and destroyed by another (its shader disk
+# cache's threads, client:disk$0 and $1), pthread_barrier_wait's read against pthread_barrier_destroy's write, the
+# driver's own threads too, no frame of ours (CI's run 47126914611, research-material-testball's capture)
 race:lp_rast.c
 race:lp_texture_handle.c
 race:glsl_types.c
 race:ralloc.c
 race:llvm::
+race:u_queue.c
