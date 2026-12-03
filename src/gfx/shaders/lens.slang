@@ -269,22 +269,28 @@ void ComputeBloomUp(uint3 dispatchThreadId : SV_DispatchThreadID)
 	uint2 pixel = dispatchThreadId.xy;
 	if (any(pixel >= size))
 		return;
-	// the level below through its storage view (see ComputeBloomDown), a 3x3 tent around the texel this one is in
+	// the level below through its storage view (see ComputeBloomDown): the 3x3 tent where this texel's center is in it, a
+	// quarter of its texel off the center of the texel this one is in, toward this one's side (the tent at the nearer
+	// texel and at the farther, bilinearly: [1, 5, 7, 3] / 16 along each axis over the four texels, mirrored for an odd
+	// texel). the tent around the texel this one is in gave each 2x2 the same, and the levels' blocks showed as a grid
+	// around the sun under a stronger glare
 	RWTexture2D<float4> source = gBloomLevels[level + 1u];
 	uint2 sourceSize;
 	source.GetDimensions(sourceSize.x, sourceSize.y);
-	int2 base = int2(pixel / 2u);
+	int2 odd = int2(pixel & 1u);
+	int2 first = int2(pixel / 2u) - 2 + odd;
 	float3 sum = 0.0;
-	const float kWeights[3] = {1.0, 2.0, 1.0};
+	const float kWeights[4] = {1.0, 5.0, 7.0, 3.0};
 	[unroll]
-	for (int y = -1; y <= 1; y++)
+	for (int y = 0; y < 4; y++)
 		[unroll]
-		for (int x = -1; x <= 1; x++)
+		for (int x = 0; x < 4; x++)
 		{
-			int2 at = clamp(base + int2(x, y), int2(0, 0), int2(sourceSize) - 1);
-			sum += kWeights[x + 1] * kWeights[y + 1] * max(source[uint2(at)].rgb, 0.0);
+			int2 at = clamp(first + int2(x, y), int2(0, 0), int2(sourceSize) - 1);
+			float weight = kWeights[odd.x != 0 ? 3 - x : x] * kWeights[odd.y != 0 ? 3 - y : y];
+			sum += weight * max(source[uint2(at)].rgb, 0.0);
 		}
-	destination[pixel] = float4(destination[pixel].rgb + sum / 16.0, 1.0);
+	destination[pixel] = float4(destination[pixel].rgb + sum / 256.0, 1.0);
 }
 
 // the glare's sources (see LensSource, the Flare pass): a thread per texel of the bloom's third level (an eighth of the
