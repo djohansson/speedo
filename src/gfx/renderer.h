@@ -220,11 +220,12 @@ struct FrameInputs
 	// temporal upscaling (see upscale.slang): the frame is rendered at the extent Resize was given and reconstructed at the
 	// output's, which Resize's extent must be RenderScale of, unless off
 	Upscaling upscaling = Upscaling::kOff;
-	// the camera's lens (see LensData, gfx/lens.h): what the Lens pass makes of the frame at the output's size where
-	// enabled (a frame without temporal upscaling is composited at the output's size for it, see Renderer::Record)
-	LensData lens{};
-	// and its ghosts (LensData::ghostCount of them, see LensGhost, the Flare pass)
-	std::span<const LensGhost> lensGhosts;
+	// each view's camera's lens (see LensData, gfx/lens.h, a view of viewports each): what the Lens pass makes of the
+	// view's part of the frame at the output's size where enabled (a frame without temporal upscaling is composited at
+	// the output's size for it, see Renderer::Record)
+	std::array<LensData, SHADER_TYPES_SPLIT_VIEW_COUNT> lenses{};
+	// and their ghosts (LensData::ghostCount of them, see LensGhost, the Flare pass)
+	std::array<std::span<const LensGhost>, SHADER_TYPES_SPLIT_VIEW_COUNT> lensGhosts{};
 	// runs tasks in the background (creating pipelines, see RecordDrawList), if given
 	core::TaskExecutor* executor = nullptr;
 };
@@ -1077,8 +1078,9 @@ private:
 	// visible), and its volume (gAerialPerspective: the light the air scatters toward the eye, and what it lets through),
 	// room for every split view's, written every frame it is on, always in the general layout
 	std::vector<Buffer> myAerialPerspectiveDataBuffers;
-	// per frame index: the camera's lens (gLensData, see LensData) and its ghosts (gLensGhosts, see LensGhost), host
-	// visible, written every frame
+	// per frame index: the views' lenses (gLensData, see LensData, SHADER_TYPES_SPLIT_VIEW_COUNT) and their ghosts
+	// (gLensGhosts, see LensGhost, SHADER_TYPES_LENS_GHOST_COUNT a view), host visible, written every frame (the ghosts
+	// where there are flares)
 	std::vector<Buffer> myLensDataBuffers;
 	std::vector<Buffer> myLensGhostBuffers;
 	struct AerialPerspectiveVolume

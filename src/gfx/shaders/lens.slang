@@ -146,17 +146,11 @@ bool LensWorldToFrame(ViewData view, float4 viewport, float4 world, out float2 f
 	return true;
 }
 
-// the view whose output viewport a source's is
-bool LensViewOfViewport(float4 viewport, uint2 outputSize, out ViewData view)
+// the view a source was found in, if it is still there (its output viewport the source's)
+bool LensViewOfSource(LensSource source, uint2 outputSize, out ViewData view)
 {
-	for (uint viewIt = 0; viewIt < gPushConstants.viewCount; viewIt++)
-	{
-		view = gViewData[gPushConstants.frameIndex][viewIt];
-		if (all(LensOutputViewport(view, outputSize) == viewport))
-			return true;
-	}
-	view = gViewData[gPushConstants.frameIndex][0];
-	return false;
+	view = gViewData[gPushConstants.frameIndex][min(source.view, SHADER_TYPES_SPLIT_VIEW_COUNT - 1u)];
+	return source.view < gPushConstants.viewCount && all(LensOutputViewport(view, outputSize) == source.viewport);
 }
 
 // the frame the lens takes, at the output's size: reconstructed (the parity's), or composited at it without temporal
@@ -167,23 +161,31 @@ uint LensFrameTexture()
 	return upscaled ? SHADER_TYPES_UPSCALE_COLOR_TEXTURE + UpscaleParity() : SHADER_TYPES_COMPOSITE_TEXTURE;
 }
 
+// the frame through the depth of field and the motion blur where their passes ran (see ComputeDofComposite,
+// ComputeMotionBlur: a view whose lens draws neither passes through them)
+uint LensSourceTexture()
+{
+	uint ran = gPushConstants.lens;
+	return (ran & SHADER_TYPES_LENS_MOTION_BLUR) != 0u ? SHADER_TYPES_MOTION_BLUR_TEXTURE : (ran & SHADER_TYPES_LENS_DOF) != 0u ? SHADER_TYPES_DOF_TEXTURE : LensFrameTexture();
+}
+
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void ComputeLens(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-	uint frameIndex = gPushConstants.frameIndex;
-	LensData lens = gLensData[frameIndex][0];
 	RWTexture2D lensed = gRWTextures[SHADER_TYPES_LENSED_RW_TEXTURE];
 	uint2 size;
 	lensed.GetDimensions(size.x, size.y);
 	uint2 pixel = dispatchThreadId.xy;
 	if (any(pixel >= size))
 		return;
-	// the frame, through the depth of field and the motion blur where they are drawn (see ComputeDofComposite,
-	// ComputeMotionBlur)
-	Texture2D source = gTextures[lens.motionBlur != 0u ? SHADER_TYPES_MOTION_BLUR_TEXTURE : lens.dof != 0u ? SHADER_TYPES_DOF_TEXTURE : LensFrameTexture()];
+	Texture2D source = gTextures[LensSourceTexture()];
+	// the pixel's view's lens; outside the views, or where the view's camera is a pinhole, the frame as it is
 	ViewData view;
-	if (!UpscaleViewAtUv((float2(pixel) + 0.5) / float2(size), view))
+	uint viewIndex;
+	bool inView = UpscaleViewAtUv((float2(pixel) + 0.5) / float2(size), view, viewIndex);
+	LensData lens = LensOfView(viewIndex);
+	if (!inView || lens.enabled == 0u)
 	{
 		lensed[pixel] = source.Load(int3(pixel, 0));
 		return;
@@ -286,11 +288,12 @@ void ComputeBloomUp(uint3 dispatchThreadId : SV_DispatchThreadID)
 }
 
 // the glare's sources (see LensSource, the Flare pass): a thread per texel of the bloom's third level (an eighth of the
-// output each way) finds the blobs brighter than kFlareSourceLeastLuminance at the view's exposure whose texel is the
-// brightest of their 5x5 (ties by place), and lists each (gLensSources, counted in gLensSourceCount, the first
-// SHADER_TYPES_LENS_CANDIDATE_COUNT kept): where it is on the sensor (the luminance weighted centroid of the 5x5's bright
-// texels, mm from the view's center) and its light at the lens (the texels' radiance times their solid angle, over the
-// vignetting the lens's image was darkened by there), if its brightest ghost or its starburst would show
+// output each way) in a view whose lens draws flares finds the blobs brighter than kFlareSourceLeastLuminance at the
+// view's exposure whose texel is the brightest of their 5x5 (ties by place), and lists each (gLensSources, counted in
+// gLensSourceCount, the first SHADER_TYPES_LENS_CANDIDATE_COUNT kept, with its view): where it is on the sensor (the
+// luminance weighted centroid of the 5x5's bright texels, mm from the view's center) and its light at the lens (the
+// texels' radiance times their solid angle, over the vignetting the lens's image was darkened by there), if its
+// brightest ghost or its starburst would show
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void ComputeFlareSources(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -304,9 +307,12 @@ void ComputeFlareSources(uint3 dispatchThreadId : SV_DispatchThreadID)
 	uint2 texel = dispatchThreadId.xy;
 	if (any(texel >= size))
 		return;
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
 	ViewData view;
-	if (!UpscaleViewAtUv((float2(texel) + 0.5) / float2(size), view))
+	uint viewIndex;
+	if (!UpscaleViewAtUv((float2(texel) + 0.5) / float2(size), view, viewIndex))
+		return;
+	LensData lens = LensOfView(viewIndex);
+	if (lens.enabled == 0u || lens.flares == 0u)
 		return;
 	float4 viewport = LensOutputViewport(view, outputSize);
 	float exposure = view.exposure;
@@ -367,6 +373,10 @@ void ComputeFlareSources(uint3 dispatchThreadId : SV_DispatchThreadID)
 	source.position = float4(sensor, exposure, 0.0);
 	source.flux = float4(flux, 0.0);
 	source.viewport = viewport;
+	source.view = viewIndex;
+	source.padding0 = 0u;
+	source.padding1 = 0u;
+	source.padding2 = 0u;
 	// the point of the world under it (the frame's depth there, at the render's size), for the tracking
 	float2 frame = LensSensorToFrame(lens, viewport, sensor);
 	int2 renderSize = UpscaleRenderSize();
@@ -378,16 +388,17 @@ void ComputeFlareSources(uint3 dispatchThreadId : SV_DispatchThreadID)
 // the frame's sources from the last frame's and the candidates (one thread: at most SHADER_TYPES_LENS_SOURCE_COUNT of
 // the last frame's, SHADER_TYPES_LENS_CANDIDATE_COUNT candidates): each of the last frame's matched to the nearest
 // candidate of its view within kFlareTrackReach, its place and light blended toward it and its strength up by
-// kFlareTrackRamp, or, unmatched, its strength down by as much and dropped at 0; then the candidates left, the brightest
-// first, as new sources of that strength, while there is room. so a flare fades in over a few frames and out over a
-// few, and never jumps between the blobs a bright frame holds. a full list keeps its least light at the exposure, which
-// the next frame's candidates must reach half of (gLensSourceCount's fourth word)
+// kFlareTrackRamp, or, unmatched, its strength down by as much and dropped at 0 (at once where its view is gone or its
+// lens draws no flares now); then the candidates left, the brightest first, as new sources of that strength, while there
+// is room. so a flare fades in over a few frames and out over a few, and never jumps between the blobs a bright frame
+// holds. a full list keeps its least light at the exposure, which the next frame's candidates must reach half of
+// (gLensSourceCount's fourth word)
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void ComputeFlareTrack(uint3 dispatchThreadId : SV_DispatchThreadID)
 {
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
-	uint parity = lens.grainFrame & 1u;
+	// (every view's lens has the frame's grain frame, the lists' parity)
+	uint parity = LensOfView(0u).grainFrame & 1u;
 	uint previousParity = parity ^ 1u;
 	uint previousFirst = previousParity * SHADER_TYPES_LENS_SOURCE_COUNT;
 	uint candidateFirst = SHADER_TYPES_LENS_SOURCE_CANDIDATES * SHADER_TYPES_LENS_SOURCE_COUNT;
@@ -403,12 +414,14 @@ void ComputeFlareTrack(uint3 dispatchThreadId : SV_DispatchThreadID)
 	for (uint previousIt = 0; previousIt < previousCount; previousIt++)
 	{
 		LensSource source = gLensSources[previousFirst + previousIt];
+		LensData lens = LensOfView(source.view);
 		float2 mmPerPixel = LensSensorMmPerPixel(lens, source.viewport);
 		// where it is now: its point of the world through this frame's projection (the camera turned or moved since; the
-		// sun a direction, a lamp at the depth it was found at), dropped where its view is gone or it is behind
+		// sun a direction, a lamp at the depth it was found at), dropped where its view is gone, its lens draws no flares
+		// or it is behind
 		ViewData view;
 		float2 frame;
-		if (!LensViewOfViewport(source.viewport, outputSize, view) || !LensWorldToFrame(view, source.viewport, source.world, frame))
+		if (!LensViewOfSource(source, outputSize, view) || lens.enabled == 0u || lens.flares == 0u || !LensWorldToFrame(view, source.viewport, source.world, frame))
 			continue;
 		source.position.xy = LensFrameToSensor(lens, source.viewport, frame);
 		float reach = kFlareTrackReach * max(mmPerPixel.x, mmPerPixel.y);
@@ -419,7 +432,7 @@ void ComputeFlareTrack(uint3 dispatchThreadId : SV_DispatchThreadID)
 			if (taken[candidateIt])
 				continue;
 			LensSource candidate = gLensSources[candidateFirst + candidateIt];
-			if (any(candidate.viewport != source.viewport))
+			if (candidate.view != source.view || any(candidate.viewport != source.viewport))
 				continue;
 			float distance = length(candidate.position.xy - source.position.xy);
 			if (distance < nearestDistance)
@@ -504,13 +517,13 @@ groupshared float gFlareSizeShared[256];
 [numthreads(16, 16, 1)]
 void ComputeFlareSize(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV_GroupID)
 {
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
-	uint parity = lens.grainFrame & 1u;
+	uint parity = LensOfView(0u).grainFrame & 1u;
 	uint sourceIndex = groupId.x;
 	if (sourceIndex >= min(gLensSourceCount[parity], SHADER_TYPES_LENS_SOURCE_COUNT))
 		return;
 	uint index = parity * SHADER_TYPES_LENS_SOURCE_COUNT + sourceIndex;
 	LensSource source = gLensSources[index];
+	LensData lens = LensOfView(source.view);
 	Texture2D lensed = gTextures[SHADER_TYPES_LENSED_TEXTURE];
 	uint2 outputSize;
 	lensed.GetDimensions(outputSize.x, outputSize.y);
@@ -764,13 +777,16 @@ void ComputeStarburst(uint3 dispatchThreadId : SV_DispatchThreadID)
 	Texture2D lensed = gTextures[SHADER_TYPES_LENSED_TEXTURE];
 	uint2 outputSize;
 	lensed.GetDimensions(outputSize.x, outputSize.y);
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
-	// the half texel's center, the corner of its 2x2 of output pixels (a linear tap there is their mean)
+	// the half texel's center, the corner of its 2x2 of output pixels (a linear tap there is their mean), and its view's
+	// lens: none outside the views, or where the view's lens draws no flares
 	float2 pixel = 2.0 * float2(texel) + 1.0;
 	ViewData view;
+	uint viewIndex;
+	bool inView = UpscaleViewAtUv(pixel / float2(outputSize), view, viewIndex);
+	LensData lens = LensOfView(viewIndex);
 	float edge = StarEdgeLength(lens);
 	bool cylinder = lens.squeeze > 1.0;
-	if (!UpscaleViewAtUv(pixel / float2(outputSize), view) || (edge <= 0.0 && !cylinder))
+	if (!inView || lens.enabled == 0u || lens.flares == 0u || (edge <= 0.0 && !cylinder))
 	{
 		star[texel] = float4(0.0, 0.0, 0.0, 0.0);
 		return;

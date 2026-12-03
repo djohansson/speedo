@@ -17,7 +17,8 @@ ConstantBuffer<FlareConstants> gFlare : register(b0); // (D3D's b0: see bindings
 // set 1's resources, a parameter block's fields in their bindings' order, named as gfx binds them (see bindings.slang)
 struct FlareSet
 {
-	// the lens (LensData) and its ghosts, per frame index (the renderer's gLensData and gLensGhosts)
+	// the views' lenses (LensData, a view's each) and their ghosts (from the view times SHADER_TYPES_LENS_GHOST_COUNT), per
+	// frame index (the renderer's gLensData and gLensGhosts)
 	StructuredBuffer<LensData> gFlareLens[SHADER_TYPES_FRAME_COUNT];
 	StructuredBuffer<LensGhost> gFlareGhosts[SHADER_TYPES_FRAME_COUNT];
 	// the frame's sources: how many, then the sources (gLensSourceCount, gLensSources)
@@ -180,9 +181,21 @@ struct FlareVertexOutput
 // the quad's corners (two triangles, 6 vertices)
 static const float2 kFlareCorners[6] = {float2(-1.0, -1.0), float2(1.0, -1.0), float2(1.0, 1.0), float2(1.0, 1.0), float2(-1.0, 1.0), float2(-1.0, -1.0)};
 
+// the source's view's lens, and the frame's list's parity (every view's lens has the frame's grain frame)
+LensData FlareLensOfView(uint view)
+{
+	return gFlareLens[gFlare.frame][min(view, SHADER_TYPES_SPLIT_VIEW_COUNT - 1u)];
+}
+
+uint FlareParity()
+{
+	return gFlareLens[gFlare.frame][0].grainFrame & 1u;
+}
+
 // an instance's quad: its source's ghost or starburst over its reach on the sensor (a ghost's disk, the first surface's
 // clear radius magnified; the starburst as far as its streaks show), in the output's clip space (y down, as the pixels
-// are), cut to the view's viewport; none for a source past the frame's count or a ghost too dim to show
+// are), cut to the view's viewport; none for a source past the frame's count, a ghost past its view's lens's or one too
+// dim to show
 FlareVertexOutput FlareVertex(uint vertexId, uint instanceId)
 {
 	FlareVertexOutput output;
@@ -190,13 +203,15 @@ FlareVertexOutput FlareVertex(uint vertexId, uint instanceId)
 	output.source = instanceId / itemCount;
 	output.item = instanceId % itemCount;
 	output.position = float4(0.0, 0.0, 0.0, 1.0);
-	LensData lens = gFlareLens[gFlare.frame][0];
 	// the frame's list of the sources tracked (see ComputeFlareTrack), its light by its strength
-	uint parity = lens.grainFrame & 1u;
+	uint parity = FlareParity();
 	if (output.source >= min(gFlareSourceCount[parity], SHADER_TYPES_LENS_SOURCE_COUNT))
 		return output;
 	LensSource source = gFlareSources[parity * SHADER_TYPES_LENS_SOURCE_COUNT + output.source];
 	source.flux.rgb *= source.position.w;
+	LensData lens = FlareLensOfView(source.view);
+	if (output.item < gFlare.ghostCount && output.item >= lens.ghostCount)
+		return output;
 	float2 mmPerPixel = FlareSensorMmPerPixel(lens, source.viewport);
 	float pixelMm = max(mmPerPixel.x, mmPerPixel.y);
 	float exposure = source.position.z;
@@ -205,7 +220,7 @@ FlareVertexOutput FlareVertex(uint vertexId, uint instanceId)
 	float2 extent;
 	if (output.item < gFlare.ghostCount)
 	{
-		LensGhost ghost = gFlareGhosts[gFlare.frame][output.item];
+		LensGhost ghost = gFlareGhosts[gFlare.frame][min(source.view, SHADER_TYPES_SPLIT_VIEW_COUNT - 1u) * SHADER_TYPES_LENS_GHOST_COUNT + output.item];
 		float4 red = ghost.sensor[0];
 		float4 green = ghost.sensor[1];
 		float4 blue = ghost.sensor[2];
@@ -280,17 +295,18 @@ FlareVertexOutput VertexFlare(uint vertexId : SV_VertexID, uint instanceId : SV_
 [shader("fragment")]
 float4 FragmentFlare(FlareVertexOutput input) : SV_Target
 {
-	LensData lens = gFlareLens[gFlare.frame][0];
-	uint parity = lens.grainFrame & 1u;
+	uint parity = FlareParity();
 	LensSource source = gFlareSources[parity * SHADER_TYPES_LENS_SOURCE_COUNT + input.source];
 	source.flux.rgb *= source.position.w;
+	LensData lens = FlareLensOfView(source.view);
 	float2 pixel = input.position.xy;
 	if (any(pixel < source.viewport.xy) || any(pixel > source.viewport.xy + source.viewport.zw))
 		return float4(0.0, 0.0, 0.0, 0.0);
 	float2 mmPerPixel = FlareSensorMmPerPixel(lens, source.viewport);
 	float pixelMm = max(mmPerPixel.x, mmPerPixel.y);
 	float2 sensor = (pixel - (source.viewport.xy + 0.5 * source.viewport.zw)) * mmPerPixel;
-	float3 color = input.item < gFlare.ghostCount ? FlareGhost(lens, gFlareGhosts[gFlare.frame][input.item], source, sensor, pixelMm)
+	uint ghost = min(source.view, SHADER_TYPES_SPLIT_VIEW_COUNT - 1u) * SHADER_TYPES_LENS_GHOST_COUNT + input.item;
+	float3 color = input.item < gFlare.ghostCount ? FlareGhost(lens, gFlareGhosts[gFlare.frame][ghost], source, sensor, pixelMm)
 												 : FlareStarburst(lens, source, sensor - source.position.xy, mmPerPixel);
 	return float4(max(color, 0.0), 0.0);
 }

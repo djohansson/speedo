@@ -11,15 +11,21 @@
 
 static const uint kMotionBlurSampleCount = 12u;
 
-// the frame the blur takes: through the depth of field where it is drawn, else as it is
-uint MotionBlurSourceTexture(LensData lens)
+// the frame the blur takes: through the depth of field where its passes ran, else as it is
+uint MotionBlurSourceTexture()
 {
-	return lens.dof != 0u ? SHADER_TYPES_DOF_TEXTURE : LensFrameTexture();
+	return (gPushConstants.lens & SHADER_TYPES_LENS_DOF) != 0u ? SHADER_TYPES_DOF_TEXTURE : LensFrameTexture();
+}
+
+// whether a view's lens blurs what moves
+bool MotionBlurOfLens(LensData lens)
+{
+	return lens.enabled != 0u && lens.motionBlur != 0u;
 }
 
 // each output pixel's velocity over the shutter, in the output's pixels (the render pixel under it, its motion to the
 // last frame in the frame's uv, over the output's size and the shutter's share of the frame's time; at most
-// SHADER_TYPES_MOTION_BLUR_MAX), and the depth with it
+// SHADER_TYPES_MOTION_BLUR_MAX; none in a view whose lens draws no motion blur), and the depth with it
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void ComputeMotionVelocity(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -30,11 +36,15 @@ void ComputeMotionVelocity(uint3 dispatchThreadId : SV_DispatchThreadID)
 	uint2 pixel = dispatchThreadId.xy;
 	if (any(pixel >= size))
 		return;
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
+	// the pixel's view's lens (outside the views, the first view's)
+	ViewData view;
+	uint viewIndex;
+	UpscaleViewAtUv((float2(pixel) + 0.5) / float2(size), view, viewIndex);
+	LensData lens = LensOfView(viewIndex);
 	int2 renderSize = UpscaleRenderSize();
 	int2 at = clamp(int2((float2(pixel) + 0.5) * float2(renderSize) / float2(size)), int2(0, 0), renderSize - 1);
 	float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(at, 0)).r;
-	float2 motion = UpscaleMotion(at, depth) * float2(size) * lens.shutterShare;
+	float2 motion = MotionBlurOfLens(lens) ? UpscaleMotion(at, depth) * float2(size) * lens.shutterShare : float2(0.0, 0.0);
 	float length2 = dot(motion, motion);
 	if (length2 > SHADER_TYPES_MOTION_BLUR_MAX * SHADER_TYPES_MOTION_BLUR_MAX)
 		motion *= SHADER_TYPES_MOTION_BLUR_MAX / sqrt(length2);
@@ -124,7 +134,8 @@ float MotionInFront(float depthA, float depthB)
 }
 
 // the gather: along the tile's longest velocity through the pixel, kMotionBlurSampleCount samples jittered per pixel,
-// each weighed as above; the pixel itself by its own speed's cone over a pixel
+// each weighed as above; the pixel itself by its own speed's cone over a pixel. a view whose lens draws no motion blur
+// passes through
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void ComputeMotionBlur(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -135,14 +146,17 @@ void ComputeMotionBlur(uint3 dispatchThreadId : SV_DispatchThreadID)
 	uint2 pixel = dispatchThreadId.xy;
 	if (any(pixel >= size))
 		return;
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
-	Texture2D source = gTextures[MotionBlurSourceTexture(lens)];
+	ViewData view;
+	uint viewIndex;
+	UpscaleViewAtUv((float2(pixel) + 0.5) / float2(size), view, viewIndex);
+	LensData lens = LensOfView(viewIndex);
+	Texture2D source = gTextures[MotionBlurSourceTexture()];
 	Texture2D velocity = gTextures[SHADER_TYPES_MOTION_VELOCITY_TEXTURE];
 	Texture2D tiles = gTextures[SHADER_TYPES_MOTION_TILES_DILATED_TEXTURE];
 	float4 center = source.Load(int3(pixel, 0));
 	float2 longest = tiles.Load(int3(pixel / SHADER_TYPES_MOTION_BLUR_TILE_SIZE, 0)).xy;
 	float longestSpeed = length(longest);
-	if (longestSpeed < 0.5)
+	if (longestSpeed < 0.5 || !MotionBlurOfLens(lens))
 	{
 		output[pixel] = center;
 		return;

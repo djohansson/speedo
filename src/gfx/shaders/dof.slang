@@ -46,13 +46,17 @@ float3 DofCircles(LensData lens, float distanceMm, float mmPerPixel)
 	return clamp(circles / max(mmPerPixel, 1e-6), -SHADER_TYPES_DOF_MAX_COC, SHADER_TYPES_DOF_MAX_COC);
 }
 
-// the view, its viewport in the output's pixels and the sensor's mm per pixel at an output pixel; false outside the
-// views
-bool DofViewAt(float2 outputPixel, uint2 outputSize, LensData lens, out ViewData view, out float4 viewport, out float mmPerPixel)
+// the view, its lens, its viewport in the output's pixels and the sensor's mm per pixel at an output pixel; false
+// outside the views, and where the view's lens draws no depth of field (its pixels pass through, see
+// ComputeDofComposite)
+bool DofViewAt(float2 outputPixel, uint2 outputSize, out LensData lens, out ViewData view, out float4 viewport, out float mmPerPixel)
 {
 	viewport = 0.0;
 	mmPerPixel = 1.0;
-	if (!UpscaleViewAtUv((outputPixel + 0.5) / float2(outputSize), view))
+	uint viewIndex;
+	bool inView = UpscaleViewAtUv((outputPixel + 0.5) / float2(outputSize), view, viewIndex);
+	lens = LensOfView(viewIndex);
+	if (!inView || lens.enabled == 0u || lens.dof == 0u)
 		return false;
 	viewport = LensOutputViewport(view, outputSize);
 	float2 mm = LensSensorMmPerPixel(lens, viewport);
@@ -81,9 +85,9 @@ void ComputeDofTiles(uint3 dispatchThreadId : SV_DispatchThreadID)
 		return;
 	uint2 outputSize;
 	gTextures[SHADER_TYPES_LENSED_TEXTURE].GetDimensions(outputSize.x, outputSize.y);
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
 	// the view at the tile's center (a tile across two views takes one's circles for both: the reach is a bound)
 	float2 center = float2(tile * SHADER_TYPES_DOF_TILE_SIZE) + 0.5 * float(SHADER_TYPES_DOF_TILE_SIZE);
+	LensData lens;
 	ViewData view;
 	float4 viewport;
 	float mmPerPixel;
@@ -145,9 +149,9 @@ void ComputeDofPrepare(uint3 dispatchThreadId : SV_DispatchThreadID)
 		return;
 	uint2 outputSize;
 	gTextures[SHADER_TYPES_LENSED_TEXTURE].GetDimensions(outputSize.x, outputSize.y);
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
 	Texture2D frame = gTextures[LensFrameTexture()];
 	// the view at the texel's first pixel (the 2x2 share it but at a view's edge)
+	LensData lens;
 	ViewData view;
 	float4 viewport;
 	float mmPerPixel;
@@ -230,7 +234,6 @@ void ComputeDofGather(uint3 dispatchThreadId : SV_DispatchThreadID)
 		return;
 	Texture2D half = gTextures[SHADER_TYPES_DOF_HALF_TEXTURE];
 	Texture2D tiles = gTextures[SHADER_TYPES_DOF_TILES_DILATED_TEXTURE];
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
 	float4 center = half.Load(int3(texel, 0));
 	// the reach, in half texels (the circles are in output pixels)
 	uint2 tile = (2u * texel) / SHADER_TYPES_DOF_TILE_SIZE;
@@ -240,10 +243,12 @@ void ComputeDofGather(uint3 dispatchThreadId : SV_DispatchThreadID)
 		blur[texel] = float4(center.rgb, 0.0);
 		return;
 	}
-	// the texel on the sensor, for the cat's eye, pointing to the view's center
+	// the texel on the sensor, for the cat's eye, pointing to the view's center (and its view's lens: outside the views,
+	// or in one without the depth of field, whose composite passes the frame through, the first view's or that view's)
 	uint2 outputSize;
 	gTextures[SHADER_TYPES_LENSED_TEXTURE].GetDimensions(outputSize.x, outputSize.y);
 	float2 outputPixel = 2.0 * float2(texel) + 1.0;
+	LensData lens;
 	ViewData view;
 	float4 viewport;
 	float mmPerPixel;
@@ -299,7 +304,8 @@ void ComputeDofGather(uint3 dispatchThreadId : SV_DispatchThreadID)
 }
 
 // the frame at the output's size through the depth of field: the gather's result where the pixel's own circle is past
-// a pixel, or the foreground's spread reaches it, else the frame as it is; the letterbox as it is
+// a pixel, or the foreground's spread reaches it, else the frame as it is; the letterbox, and a view whose lens draws no
+// depth of field, as it is
 [shader("compute")]
 [numthreads(16, 16, 1)]
 void ComputeDofComposite(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -310,9 +316,9 @@ void ComputeDofComposite(uint3 dispatchThreadId : SV_DispatchThreadID)
 	uint2 pixel = dispatchThreadId.xy;
 	if (any(pixel >= size))
 		return;
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
 	Texture2D frame = gTextures[LensFrameTexture()];
 	float4 sharp = frame.Load(int3(pixel, 0));
+	LensData lens;
 	ViewData view;
 	float4 viewport;
 	float mmPerPixel;

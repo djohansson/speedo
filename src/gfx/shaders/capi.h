@@ -856,9 +856,11 @@ struct AerialPerspectiveData
 	alignas(16) FLOAT4(cloudEnvironment);
 };
 
-// the camera's lens (View > Cameras... > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each frame
-// for the aperture the camera exposes with): what the Lens pass (ComputeLens, lens.slang) makes of the frame at the
-// output's size, between the frame's reconstruction and the final pass. gLensData[frame][0]
+// a view's camera's lens (View > Cameras... > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each
+// frame for the aperture the camera exposes with): what the Lens pass (ComputeLens, lens.slang) makes of the view's part
+// of the frame at the output's size, between the frame's reconstruction and the final pass. gLensData[frame][view], a
+// view of the split screen each (SHADER_TYPES_SPLIT_VIEW_COUNT); the passes run where any view's lens wants them, and
+// pass through the views whose lens doesn't (see PushConstants::lens)
 #define SHADER_TYPES_LENS_VIGNETTING_COUNT 32u
 // an anamorphic lens's streaks at most: its cylinders' surfaces' pairs (four surfaces, six pairs)
 #define SHADER_TYPES_LENS_STREAK_COUNT 6u
@@ -894,9 +896,10 @@ struct LensData
 	alignas(4) FLOAT1(squeeze); // anamorphic: the horizontal squeeze, 1 spherical
 	alignas(4) UINT1(enabled); // 0: the pinhole, the Lens pass doesn't run
 	alignas(4) UINT1(bladeCount); // the aperture's blades (its polygon: the ghosts' shape, the starburst's streaks)
-	// the glare (see the Bloom, Flare Sources and Flare passes): the ghosts of gLensGhosts[frame] (LensGhost) this frame,
-	// the share of the light the lens veils over the frame (the bloom's), the entrance pupil's radius at the aperture
-	// (mm), the stop's radius (mm, the blades' polygon's apothem), the first surface's clear radius (mm) and the gains the
+	// the glare (see the Bloom, Flare Sources and Flare passes): the view's ghosts this frame (LensGhost: gLensGhosts[frame]
+	// from the view times SHADER_TYPES_LENS_GHOST_COUNT), the share of the light the lens veils over the view (the
+	// bloom's), the entrance pupil's radius at the aperture (mm), the stop's radius (mm, the blades' polygon's apothem),
+	// the first surface's clear radius (mm) and the gains the
 	// sources are worth drawing by (see ComputeFlareSources: the brightest ghost's irradiance over a source's, the
 	// starburst's at a millimeter)
 	alignas(4) UINT1(ghostCount);
@@ -960,9 +963,10 @@ struct LensGhost
 // ComputeStarburst): where it is on the sensor (mm from its view's center, across over an anamorphic lens's squeeze),
 // its light at the lens (rgb: radiance times solid angle, the renderer's units), the view's exposure and viewport (the
 // output's pixels), and its strength (w: fading in over the frames it is found again, out over those it isn't, see
-// ComputeFlareTrack). gLensSources holds the frames' lists by parity, SHADER_TYPES_LENS_SOURCE_COUNT each (the sources
-// tracked from frame to frame, the brightest), then the frame's candidates, SHADER_TYPES_LENS_CANDIDATE_COUNT, counted
-// in gLensSourceCount's first three words
+// ComputeFlareTrack), and the view it is in (whose lens draws it). gLensSources holds the frames' lists by parity,
+// SHADER_TYPES_LENS_SOURCE_COUNT each (the sources tracked from frame to frame, the brightest of every view whose lens
+// has glare), then the frame's candidates, SHADER_TYPES_LENS_CANDIDATE_COUNT, counted in gLensSourceCount's first three
+// words
 struct LensSource
 {
 	alignas(16) FLOAT4(position); // xy mm; z the exposure; w the strength, 0 to 1
@@ -971,6 +975,10 @@ struct LensSource
 	// the point of the world it is at (homogeneous: the depth under it, w 0 a direction where it is the sky), which
 	// ComputeFlareTrack projects each frame to find it again wherever the camera has turned or moved
 	alignas(16) FLOAT4(world);
+	alignas(16) UINT1(view);
+	alignas(4) UINT1(padding0);
+	alignas(4) UINT1(padding1);
+	alignas(4) UINT1(padding2);
 };
 #define SHADER_TYPES_LENS_SOURCE_COUNT 16u
 #define SHADER_TYPES_LENS_CANDIDATE_COUNT 64u
@@ -982,8 +990,9 @@ struct LensSource
 #define SHADER_TYPES_STAR_REACH 32u
 #define SHADER_TYPES_STAR_TILE_SIZE 16u
 
-// the Flare layout's push constants (flare.slang): the frame index, the lens's ghosts (an instance per source and
-// ghost, then one per source for its starburst) and the output's size in pixels
+// the Flare layout's push constants (flare.slang): the frame index, the most ghosts of the views' lenses (an instance per
+// source and ghost, then one per source for its starburst; a source's view's lens may have fewer) and the output's size
+// in pixels
 struct FlareConstants
 {
 	alignas(4) UINT1(frame);
@@ -2105,10 +2114,13 @@ struct PushConstants
 	// per frame: the scene's unit in meters (View > Units, see gfx::SceneUnit): the lights' inverse square falloff and the
 	// ground plane's checker, squares of a meter, go by it, as the air does (AerialPerspectiveData::metersPerUnit)
 	alignas(4) FLOAT1(metersPerUnit);
-	// per frame: the camera's lens (SHADER_TYPES_LENS_*, see LensData): whether the Lens pass ran, so the final pass takes its image
+	// per frame: the views' lenses (SHADER_TYPES_LENS_*, see LensData): whether the Lens pass ran, so the final pass takes its
+	// image, and whether the depth of field's and the motion blur's did, so the passes after take theirs
 	alignas(4) UINT1(lens);
 };
 #define SHADER_TYPES_LENS_ACTIVE 1u
+#define SHADER_TYPES_LENS_DOF 2u
+#define SHADER_TYPES_LENS_MOTION_BLUR 4u
 // PushConstants::visibilityTiles: the dispatch's, every tile; gVisibilityTiles' list of the tiles without a material with an
 // extended layer (the specialized kernel's); its list of those with (the generic kernel's)
 #define SHADER_TYPES_VISIBILITY_TILES_ALL 0u

@@ -310,9 +310,11 @@ struct ModelInstancesSet
 	RWStructuredBuffer<uint> gEmitterCausticCells;
 	// the frame's aerial perspective (see AerialPerspectiveData), per frame index
 	StructuredBuffer<AerialPerspectiveData> gAerialPerspectiveData[SHADER_TYPES_FRAME_COUNT];
-	// the camera's lens (see LensData): what the Lens pass and the flares take, per frame index. gLensData[frame][0]
+	// the views' cameras' lenses (see LensData): what the Lens pass and the flares take, per frame index, a view's each
+	// (gLensData[frame][view], see LensOfView)
 	StructuredBuffer<LensData> gLensData[SHADER_TYPES_FRAME_COUNT];
-	// and its ghosts (see LensGhost), LensData::ghostCount of them, per frame index
+	// and their ghosts (see LensGhost), per frame index: a view's LensData::ghostCount from the view times
+	// SHADER_TYPES_LENS_GHOST_COUNT
 	StructuredBuffer<LensGhost> gLensGhosts[SHADER_TYPES_FRAME_COUNT];
 #if HARDWARE_RAY_QUERY
 	// where the device's ray queries trace instead (see gfx/accelerationstructures.h), its top level structure per frame index:

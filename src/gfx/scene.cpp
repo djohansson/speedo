@@ -4208,8 +4208,11 @@ struct Scene::Impl
 			scotopics[viewIt] = ViewScotopic(viewIt);
 			lookDistances[viewIt] = myLookDistances[viewIt].load(std::memory_order_relaxed);
 		}
-		// the camera's lens, which sets the field the views render (see FrameLens), before they upload
-		auto lensData = FrameLens(views);
+		// the camera's lens, which sets the field the views render (see FrameLens), before they upload; every view's
+		std::array<LensData, SHADER_TYPES_SPLIT_VIEW_COUNT> lenses{};
+		lenses.fill(FrameLens(views));
+		std::array<std::span<const LensGhost>, SHADER_TYPES_SPLIT_VIEW_COUNT> lensGhosts{};
+		lensGhosts.fill(myLensState.ghosts);
 		auto cameras = views.Upload(target.frameIndex, viewportScale, myUpscaling != Upscaling::kOff, exposures, scotopics);
 		std::vector<glm::mat4> viewProjections;
 		for (const auto& camera : cameras)
@@ -4344,8 +4347,8 @@ struct Scene::Impl
 				.drawUi = target.drawUi,
 				.uiBlurRects = target.uiBlurRects,
 				.upscaling = myUpscaling,
-				.lens = lensData,
-				.lensGhosts = myLensState.ghosts,
+				.lenses = lenses,
+				.lensGhosts = lensGhosts,
 				.executor = target.executor});
 	}
 };

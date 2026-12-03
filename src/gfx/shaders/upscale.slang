@@ -153,10 +153,22 @@ float2 UpscalePreviousJitter(ViewData view)
 	return view.jitter.zw * 0.5 * view.viewport.zw;
 }
 
-// the view a point of the render target's uv is in (its pixel's)
+// the view a point of the render target's uv is in (its pixel's), and its index
+bool UpscaleViewAtUv(float2 uv, out ViewData view, out uint index)
+{
+	return ViewAt(int2(clamp(uv * float2(UpscaleRenderSize()), 0.0, float2(UpscaleRenderSize()) - 1.0)), view, index);
+}
+
 bool UpscaleViewAtUv(float2 uv, out ViewData view)
 {
-	return ViewAt(int2(clamp(uv * float2(UpscaleRenderSize()), 0.0, float2(UpscaleRenderSize()) - 1.0)), view);
+	uint index;
+	return UpscaleViewAtUv(uv, view, index);
+}
+
+// a view's camera's lens (see LensData: a view of the split screen each)
+LensData LensOfView(uint index)
+{
+	return gLensData[gPushConstants.frameIndex][min(index, SHADER_TYPES_SPLIT_VIEW_COUNT - 1u)];
 }
 
 // FSR's IsUvInside, of the view's viewport
@@ -1307,12 +1319,11 @@ float3 SharpenGrainNoise(int2 at, uint frame)
 // bloom's first level, half the output's size, holds every level's blur, the lens's share of it, LensData::glare, and
 // the flares, see the Flare pass), and the grain (shot noise: a normal deviate times LensData::grainNoise times the
 // square root of the color's share of white at the exposure, in white's units, per channel; what a sensor at the ISO
-// counts in photons, see lens.slang)
-float3 SharpenLens(float3 color, bool lensed, int2 at, uint2 size, float exposure)
+// counts in photons, see lens.slang); the pixel's view's lens
+float3 SharpenLens(float3 color, LensData lens, bool lensed, int2 at, uint2 size, float exposure)
 {
 	if (!lensed)
 		return color;
-	LensData lens = gLensData[gPushConstants.frameIndex][0];
 	float3 glare = 0.0;
 	if (lens.glare > 0.0)
 	{
@@ -1355,8 +1366,10 @@ void ComputeSharpen(uint3 dispatchThreadId : SV_DispatchThreadID)
 	bool data = DebugViewIsData(gPushConstants.debugView);
 	int2 last = int2(size) - 1;
 	ViewData view;
-	bool inView = UpscaleViewAtUv((float2(xy) + 0.5) / float2(size), view);
+	uint viewIndex;
+	bool inView = UpscaleViewAtUv((float2(xy) + 0.5) / float2(size), view, viewIndex);
 	float exposure = view.exposure;
+	LensData lens = LensOfView(viewIndex);
 	// a letterbox is black (outside the views the lookup falls back to the first, whose exposure made the composite's
 	// gray backdrop white at night: an anamorphic lens's bars in Bistro, 2026-11-06)
 	if (!inView && !DebugViewIsData(gPushConstants.debugView))
@@ -1366,8 +1379,9 @@ void ComputeSharpen(uint3 dispatchThreadId : SV_DispatchThreadID)
 			gRWTextures[SHADER_TYPES_UI_BLUR_SOURCE_RW_TEXTURE].Store(uint2(xy), float4(0.0, 0.0, 0.0, 1.0));
 		return;
 	}
-	// the lens's glare over its image (see SharpenGlare), within the views (not over a letterbox)
-	lensed = lensed && inView;
+	// the lens's glare over its image (see SharpenLens), within the views (not over a letterbox) whose camera has a lens
+	// (a pinhole's the Lens pass copied)
+	lensed = lensed && inView && lens.enabled != 0u;
 	// where the image is read: the pixel's own, or across its view where the view is mirrored (SHADER_TYPES_VIEW_FLAG_MIRRORED: a scene
 	// camera that is a reflection, which Blender and pbrt render mirrored)
 	int2 at = xy;
@@ -1378,7 +1392,7 @@ void ComputeSharpen(uint3 dispatchThreadId : SV_DispatchThreadID)
 		float right = (view.viewport.x + view.viewport.z) / renderSize.x * float(size.x);
 		at.x = clamp(int(floor(left + right - (float(xy.x) + 0.5))), 0, last.x);
 	}
-	float3 e = SharpenMapped(SharpenLens(resolved.Load(int3(at, 0)).rgb, lensed, at, size, exposure), data, exposure, view.scotopic);
+	float3 e = SharpenMapped(SharpenLens(resolved.Load(int3(at, 0)).rgb, lens, lensed, at, size, exposure), data, exposure, view.scotopic);
 	// without a reconstruction there is nothing to sharpen (RCAS's lobe is the upscaler's)
 	if (!upscaled)
 	{
@@ -1391,10 +1405,10 @@ void ComputeSharpen(uint3 dispatchThreadId : SV_DispatchThreadID)
 	int2 dAt = clamp(at + int2(-1, 0), int2(0), last);
 	int2 fAt = clamp(at + int2(1, 0), int2(0), last);
 	int2 hAt = clamp(at + int2(0, 1), int2(0), last);
-	float3 b = SharpenMapped(SharpenLens(resolved.Load(int3(bAt, 0)).rgb, lensed, bAt, size, exposure), data, exposure, view.scotopic);
-	float3 d = SharpenMapped(SharpenLens(resolved.Load(int3(dAt, 0)).rgb, lensed, dAt, size, exposure), data, exposure, view.scotopic);
-	float3 f = SharpenMapped(SharpenLens(resolved.Load(int3(fAt, 0)).rgb, lensed, fAt, size, exposure), data, exposure, view.scotopic);
-	float3 h = SharpenMapped(SharpenLens(resolved.Load(int3(hAt, 0)).rgb, lensed, hAt, size, exposure), data, exposure, view.scotopic);
+	float3 b = SharpenMapped(SharpenLens(resolved.Load(int3(bAt, 0)).rgb, lens, lensed, bAt, size, exposure), data, exposure, view.scotopic);
+	float3 d = SharpenMapped(SharpenLens(resolved.Load(int3(dAt, 0)).rgb, lens, lensed, dAt, size, exposure), data, exposure, view.scotopic);
+	float3 f = SharpenMapped(SharpenLens(resolved.Load(int3(fAt, 0)).rgb, lens, lensed, fAt, size, exposure), data, exposure, view.scotopic);
+	float3 h = SharpenMapped(SharpenLens(resolved.Load(int3(hAt, 0)).rgb, lens, lensed, hAt, size, exposure), data, exposure, view.scotopic);
 	float3 lowest = min(min(b, d), min(f, h));
 	float3 highest = max(max(b, d), max(f, h));
 	float3 toZero = lowest / max(4.0 * highest, 1e-5);

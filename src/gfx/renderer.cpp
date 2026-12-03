@@ -792,10 +792,13 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			BufferUsage::kStorage,
 			MemoryProperty::kHostVisible});
 		myLensDataBuffers.emplace_back(BufferCreateDesc{
-			device.CreateDeviceObjectCreateDesc(std::format("Lens Data {}", frameIt)), sizeof(LensData), BufferUsage::kStorage, MemoryProperty::kHostVisible});
+			device.CreateDeviceObjectCreateDesc(std::format("Lens Data {}", frameIt)),
+			SHADER_TYPES_SPLIT_VIEW_COUNT * sizeof(LensData),
+			BufferUsage::kStorage,
+			MemoryProperty::kHostVisible});
 		myLensGhostBuffers.emplace_back(BufferCreateDesc{
 			device.CreateDeviceObjectCreateDesc(std::format("Lens Ghosts {}", frameIt)),
-			SHADER_TYPES_LENS_GHOST_COUNT * sizeof(LensGhost),
+			size_t{SHADER_TYPES_SPLIT_VIEW_COUNT} * SHADER_TYPES_LENS_GHOST_COUNT * sizeof(LensGhost),
 			BufferUsage::kStorage,
 			MemoryProperty::kHostVisible});
 		myClusterViewBuffers.emplace_back(BufferCreateDesc{
@@ -5512,11 +5515,17 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 
 	// temporal upscaling (see upscale.slang): the frame composited at the render size and reconstructed at the output's with
 	// what it keeps, the frame's by its parity; else composited into the output
-	// and the camera's lens (see LensData): the frame composited at the output's size for the Lens pass where there is
-	// no reconstruction, then the final pass takes the lens's image rather than ComputeMain tonemapping the composite
+	// and the views' lenses (see LensData): the frame composited at the output's size for the Lens pass where there is
+	// no reconstruction, then the final pass takes the lens's image rather than ComputeMain tonemapping the composite.
+	// each pass runs where any view's lens wants it (the views whose lens doesn't pass through it)
 	myUpscaling = frame.upscaling;
 	bool upscale = myUpscaling != Upscaling::kOff;
-	bool lens = frame.lens.enabled != 0U;
+	auto lensViews = std::span(frame.lenses).first(std::min<size_t>(frame.viewports.size(), SHADER_TYPES_SPLIT_VIEW_COUNT));
+	auto anyLens = [lensViews](auto predicate)
+	{
+		return std::ranges::any_of(lensViews, [&predicate](const LensData& data) { return data.enabled != 0U && predicate(data); });
+	};
+	bool lens = anyLens([](const LensData&) { return true; });
 	bool composite = upscale || lens;
 	myGraph.SetEnabled(myComputeMainPass, !composite);
 	myGraph.SetEnabled(myCompositePass, composite);
@@ -5524,11 +5533,11 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myGraph.SetEnabled(pass, upscale);
 	myGraph.SetEnabled(myLensPass, lens);
 	// and its glare: the flares want the bloom's chain (their sources are found in it)
-	bool flares = lens && frame.lens.flares != 0U;
-	bool bloom = lens && (frame.lens.glare > 0.0F || flares);
+	bool flares = anyLens([](const LensData& data) { return data.flares != 0U; });
+	bool bloom = anyLens([](const LensData& data) { return data.glare > 0.0F || data.flares != 0U; });
 	myGraph.SetEnabled(myBloomPass, bloom);
 	myGraph.SetEnabled(myStarTilesPass, flares);
-	myGraph.SetEnabled(myStreakScanPass, flares && frame.lens.streakCount != 0U);
+	myGraph.SetEnabled(myStreakScanPass, anyLens([](const LensData& data) { return data.flares != 0U && data.streakCount != 0U; }));
 	myGraph.SetEnabled(myStarburstPass, flares);
 	myGraph.SetEnabled(myFlareClearPass, flares);
 	myGraph.SetEnabled(myFlareSourcesPass, flares);
@@ -5537,15 +5546,16 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myGraph.Bind(myLensSourceCount, *myLensSourceCountBuffer);
 	myGraph.Bind(myLensSources, *myLensSourceBuffer);
 	// and the depth of field
-	bool dof = lens && frame.lens.dof != 0U;
+	bool dof = anyLens([](const LensData& data) { return data.dof != 0U; });
 	for (auto pass : {myDofTilesPass, myDofTilesDilatePass, myDofPreparePass, myDofGatherPass, myDofCompositePass})
 		myGraph.SetEnabled(pass, dof);
 	// and the motion blur
-	bool motionBlur = lens && frame.lens.motionBlur != 0U;
+	bool motionBlur = anyLens([](const LensData& data) { return data.motionBlur != 0U; });
 	for (auto pass : {myMotionVelocityPass, myMotionTilesPass, myMotionTilesDilatePass, myMotionBlurPass})
 		myGraph.SetEnabled(pass, motionBlur);
 	myGraph.SetEnabled(mySharpenPass, composite);
-	frame.pushConstants.lens = lens ? SHADER_TYPES_LENS_ACTIVE : 0U;
+	frame.pushConstants.lens =
+		(lens ? SHADER_TYPES_LENS_ACTIVE : 0U) | (dof ? SHADER_TYPES_LENS_DOF : 0U) | (motionBlur ? SHADER_TYPES_LENS_MOTION_BLUR : 0U);
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
 	{
 		myGraph.Bind(myUpscaleLuma[historyIt], *myUpscaleImages.luma[historyIt].image);
@@ -5562,20 +5572,32 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myUpscaleFrame++;
 	}
 	myUpscaleHistoryValid = upscale;
-	// the camera's lens, for the Lens pass and the flares, and its ghosts
+	// the views' lenses, for the Lens pass and the flares, and their ghosts (a view's from the view times
+	// SHADER_TYPES_LENS_GHOST_COUNT)
 	{
 		auto& buffer = myLensDataBuffers[frame.frameIndex];
 		auto memory = buffer.Map();
-		std::memcpy(memory.data(), &frame.lens, sizeof(frame.lens));
-		buffer.Flush(0, sizeof(frame.lens));
+		std::memcpy(memory.data(), frame.lenses.data(), sizeof(frame.lenses));
+		buffer.Flush(0, sizeof(frame.lenses));
 		buffer.Unmap();
 	}
-	if (auto ghostCount = std::min<size_t>(frame.lensGhosts.size(), SHADER_TYPES_LENS_GHOST_COUNT); ghostCount > 0)
+	if (flares)
 	{
 		auto& buffer = myLensGhostBuffers[frame.frameIndex];
 		auto memory = buffer.Map();
-		std::memcpy(memory.data(), frame.lensGhosts.data(), ghostCount * sizeof(LensGhost));
-		buffer.Flush(0, ghostCount * sizeof(LensGhost));
+		for (size_t viewIt = 0; viewIt < lensViews.size(); viewIt++)
+		{
+			const auto& ghosts = frame.lensGhosts[viewIt];
+			ENSUREF(
+				ghosts.size() <= SHADER_TYPES_LENS_GHOST_COUNT,
+				"view {} has {} lens ghosts, more than SHADER_TYPES_LENS_GHOST_COUNT ({})",
+				viewIt,
+				ghosts.size(),
+				SHADER_TYPES_LENS_GHOST_COUNT);
+			if (!ghosts.empty())
+				std::memcpy(memory.data() + (viewIt * SHADER_TYPES_LENS_GHOST_COUNT * sizeof(LensGhost)), ghosts.data(), ghosts.size_bytes());
+		}
+		buffer.Flush(0, lensViews.size() * SHADER_TYPES_LENS_GHOST_COUNT * sizeof(LensGhost));
 		buffer.Unmap();
 	}
 
@@ -7182,9 +7204,14 @@ void Renderer::InternalDrawFlares(FrameGraph::PassContext& context)
 	encoder.SetCullMode(CullMode::kNone);
 	encoder.SetFrontFace(FrontFace::kCounterClockwise);
 	encoder.SetStencilReference(0);
-	FlareConstants constants{.frame = inputs.frameIndex, .ghostCount = inputs.lens.ghostCount, .width = extent.width, .height = extent.height};
+	// the most ghosts of the lenses of the views (a source's view's lens may have fewer, which it skips)
+	uint32_t ghostCount = 0;
+	for (size_t viewIt = 0; viewIt < std::min<size_t>(inputs.viewports.size(), SHADER_TYPES_SPLIT_VIEW_COUNT); viewIt++)
+		if (const auto& lens = inputs.lenses[viewIt]; lens.enabled != 0U && lens.flares != 0U)
+			ghostCount = std::max(ghostCount, std::min(lens.ghostCount, SHADER_TYPES_LENS_GHOST_COUNT));
+	FlareConstants constants{.frame = inputs.frameIndex, .ghostCount = ghostCount, .width = extent.width, .height = extent.height};
 	pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
-	encoder.Draw(6, SHADER_TYPES_LENS_SOURCE_COUNT * (inputs.lens.ghostCount + 1));
+	encoder.Draw(6, SHADER_TYPES_LENS_SOURCE_COUNT * (ghostCount + 1));
 	pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kGraphics);
 }
 
