@@ -133,7 +133,7 @@ float3 ReflectionPredicted(
 	float3 predicted = EnvironmentRadiance(environment, direction, roughness);
 	float3 fogLight;
 	float3 fogTransmittance;
-	FogToSky(aerial, direction, position.y, fogLight, fogTransmittance);
+	FogToSky(aerial, direction, position.y, roughness, fogLight, fogTransmittance);
 	predicted = predicted * fogTransmittance + fogLight;
 	if (indirect.x >= 0.0)
 		predicted = lerp(predicted * seen, lerp(indirect, GiEvaluate(gi, direction), giTrust), smoothstep(0.2, 0.9, roughness));
@@ -183,7 +183,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	{
 		float3 fogLight;
 		float3 fogTransmittance;
-		FogToSky(aerial, reflected, position.y, fogLight, fogTransmittance);
+		FogToSky(aerial, reflected, position.y, roughness, fogLight, fogTransmittance);
 		environmentRadiance = environmentRadiance * fogTransmittance + fogLight;
 	}
 	// KHR_materials_diffuse_transmission: that much of the diffuse is lit from the back instead, tinted by the

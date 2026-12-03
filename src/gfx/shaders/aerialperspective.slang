@@ -628,6 +628,30 @@ void AerialPerspectiveAt(AerialPerspectiveData data, float2 local, uint viewInde
 	transmittance *= fogTransmittance;
 }
 
+// the exponential integral E1 (Abramowitz and Stegun 5.1.53 and 5.1.56: a polynomial under 1, a rational function by
+// exp(-x) / x from there), x above 0
+float FogExponentialIntegral(float x)
+{
+	if (x < 1.0)
+		return -log(max(x, 1e-30)) - 0.57721566 + x * (0.99999193 + x * (-0.24991055 + x * (0.05519968 + x * (-0.00976004 + x * 0.00107857))));
+	return exp(-x) / x * (x * (x + 2.334733) + 0.250621) / (x * (x + 3.330657) + 1.681534);
+}
+
+// the integral, over the sine of a direction's rise (or fall) from 0 to one of at most 1, of what the fog lets through
+// that way, exp(-depth / max(sine, least)): depth, its optical depth straight up (or down); least, the sine under which
+// the way through it is no longer (see FogLayerDepthToSky, FogLayerDepthToGround). the sine by what it lets through,
+// less the depth by E1 of the depth over the sine, from least on; what it lets through at least, up to it
+float FogThroughIntegral(float depth, float least, float sine)
+{
+	if (!(depth > 0.0))
+		return sine;
+	least = clamp(least, 1e-6, 1.0);
+	float total = min(sine, least) * exp(-depth / least);
+	if (sine > least)
+		total += sine * exp(-depth / sine) - least * exp(-depth / least) - depth * (FogExponentialIntegral(depth / sine) - FogExponentialIntegral(depth / least));
+	return total;
+}
+
 // what the fog near the ground does to the environment seen along a direction from a height y in the scene, in closed
 // form (no shadows): what it lets through, exp of the optical depth through the layer that way (FogDepthToSky, rising;
 // FogDepthToGround, falling: the environment's ground is the surface), and what it scatters toward the eye, its source
@@ -636,16 +660,42 @@ void AerialPerspectiveAt(AerialPerspectiveData data, float2 local, uint viewInde
 // reflects (the sky has the rest of the air already); nothing where the air isn't drawn. the backdrop took the volume's
 // slice of the fog alone along the whole ray until 2026-11-05: its cells, 16 pixels apart, straddle the horizon, and the
 // sky's last rows took half of the cells below it (through the planet then, see ComputeAerialPerspective), a dark band
-// over the ground plane's horizon; per pixel the fog's horizon is a line, as the sky's
-void FogToSky(AerialPerspectiveData data, float3 direction, float y, out float3 light, out float3 transmittance)
+// over the ground plane's horizon; per pixel the fog's horizon is a line, as the sky's.
+//
+// roughness: of the surface that reflects it (0: a ray's, the backdrop's), what it lets through the mean over the
+// roughness's lobe, as the environment it is over is prefiltered for it: over the sines of the directions' rise within
+// twice alpha of the direction's (a GGX lobe's reflection is 2.6 alpha wide at half its peak), in closed form
+// (FogThroughIntegral). the fog is a bright band a few degrees tall over the horizon above a ground it barely covers
+// from a few metres up: along the direction alone, MetalRoughSpheres' roughest spheres had the band's edge across them
+// as a hard line, as a mirror's
+void FogToSky(AerialPerspectiveData data, float3 direction, float y, float roughness, out float3 light, out float3 transmittance)
 {
 	light = 0.0;
 	transmittance = 1.0;
 	if (data.enabled == 0u || data.fog.x <= 0.0)
 		return;
 	float altitude = AerialPerspectiveAltitude(data, y);
-	float depth = direction.y >= 0.0 ? FogDepthToSky(data, altitude, direction.y) : FogDepthToGround(data, altitude, -direction.y);
-	float through = exp(-depth);
+	float through;
+	float width = min(2.0 * roughness * roughness, 1.0);
+	if (width < 1e-3)
+	{
+		float depth = direction.y >= 0.0 ? FogDepthToSky(data, altitude, direction.y) : FogDepthToGround(data, altitude, -direction.y);
+		through = exp(-depth);
+	}
+	else
+	{
+		// (each way's depth is its depth straight up or down over the sine, the sine no less than where the layer's ways
+		// end: the two layers' as one, by their depths along the ground)
+		float up = FogDepthToSky(data, altitude, 1.0);
+		float down = FogDepthToGround(data, altitude, 1.0);
+		float upLeast = up / max(FogDepthToSky(data, altitude, 0.0), 1e-12);
+		float downLeast = down / max(FogDepthToGround(data, altitude, 0.0), 1e-12);
+		float low = max(direction.y - width, -1.0);
+		float high = min(direction.y + width, 1.0);
+		float total = FogThroughIntegral(up, upLeast, max(high, 0.0)) - FogThroughIntegral(up, upLeast, max(low, 0.0)) +
+					  FogThroughIntegral(down, downLeast, max(-low, 0.0)) - FogThroughIntegral(down, downLeast, max(-high, 0.0));
+		through = saturate(total / max(high - low, 1e-6));
+	}
 	float3 sun = data.sun.xyz;
 	float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + altitude; // the planet's center straight below: the vertical is +y
 	// (the sky's sun's through the atmosphere, or the directional light's colour where the sky doesn't light the scene)

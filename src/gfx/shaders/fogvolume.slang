@@ -167,7 +167,7 @@ void FogToSkyFromEye(AerialPerspectiveData data, ViewData view, uint viewIndex, 
 	float nearTransmittance;
 	FogVolumeAt(data, local, viewIndex, SHADER_TYPES_FOG_VOLUME_FAR, nearLight, nearTransmittance);
 	float reach = data.fogVolume != 0u ? data.fogReach[min(viewIndex, 3u)] : 0.0;
-	FogToSky(data, ray, view.eyePosition.y + ray.y * (reach / data.metersPerUnit), light, transmittance);
+	FogToSky(data, ray, view.eyePosition.y + ray.y * (reach / data.metersPerUnit), 0.0, light, transmittance);
 	light = nearLight + nearTransmittance * light;
 	transmittance *= nearTransmittance;
 }
