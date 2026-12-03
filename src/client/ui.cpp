@@ -2057,7 +2057,7 @@ void WindowedApplication::PrepareDraw()
 				{
 					rhi.drawCalls.enqueue([this, camera](QueueTimelineContextData& /*graphics*/) { myViews->UseSceneCamera(camera); });
 				};
-				auto current = myViews->GetSceneCamera();
+				auto current = myViews->GetSceneCamera(0); // every view's alike, the first's shown
 				auto names = myViews->GetSceneCameraNames();
 				const char* shown = current && *current < names.size() ? names[*current].c_str() : "Frame model";
 				if (BeginCombo("Camera", shown))

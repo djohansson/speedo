@@ -48,7 +48,7 @@ Where frames go is a `gfx::RenderOutput` (`gfx/renderoutput.h`) that the scene a
 
 ## Views: uploaded per frame
 
-`Views` (`gfx/views.h`) keeps a camera per view, changed from any thread, and a view buffer per frame index (`gViewData[frame]`). `Upload(frameIndex)` writes only the recording frame's buffer from the cameras as they are then and returns those cameras; `Scene` culls, fits shadows and plans clusters by them, so the cpu and gpu see one camera. Nothing else uploads the views.
+`Views` (`gfx/views.h`) keeps a camera per view, changed from any thread, and a view buffer per frame index (`gViewData[frame]`). `Upload(frameIndex)` writes only the recording frame's buffer from the cameras as they are then and returns those cameras; `Scene` culls, fits shadows and plans clusters by them, so the cpu and gpu see one camera. Nothing else uploads the views. Each view looks through one of the model's cameras or is free (`UseSceneCamera(view, camera)`; without a view, every view the grid has; a view the grid adds is free), follows it where it is animated, and shows a mirrored image where it is a reflection (`SceneCamera::mirrored`, `SHADER_TYPES_VIEW_FLAG_MIRRORED` in the view's flags).
 
 ## Depth: reversed
 

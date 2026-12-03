@@ -58,8 +58,14 @@ public:
 	// or with no far plane where the scene reaches the horizon (a ground to the horizon), back far enough for its whole
 	// bounding sphere to fit the field of view where whole (a row of copies, which fills it: see Scene::LoadVariants; else
 	// 1.4 times its radius, a compact model's), and sets the movement speed after
-	// it (see GetMoveSpeed). call on the draw thread.
-	void FrameBounds(const Bounds3f& bounds, const Bounds3f& reach, float pitch = 0.0F, bool horizon = false, bool whole = false);
+	// it (see GetMoveSpeed); view: that view's camera alone. call on the draw thread.
+	void FrameBounds(
+		const Bounds3f& bounds,
+		const Bounds3f& reach,
+		float pitch = 0.0F,
+		bool horizon = false,
+		bool whole = false,
+		std::optional<size_t> view = std::nullopt);
 	// places every view's camera at eye (world space), turned by rotation (pitch, yaw and roll, in radians: see
 	// CameraCreateDesc::cameraRotation), keeping its projection (e.g. SPEEDO_CAMERA, for measurements and screenshots).
 	// any thread
@@ -86,15 +92,18 @@ public:
 		bool horizon = false,
 		bool frameWhole = false,
 		bool keepViews = false);
-	// sets every view to one of the scene's cameras (its projection too: field of view, orthographic, near and far
-	// planes; not its roll, which the views don't have), or frames the scene's bounds (nullopt). call on the draw thread.
+	// sets a view to one of the scene's cameras (its projection too: field of view, orthographic, near and far planes;
+	// not its roll, which the views don't have), or frames the scene's bounds in it (nullopt); without a view, every view
+	// the grid has. call on the draw thread.
+	void UseSceneCamera(size_t view, std::optional<size_t> camera);
 	void UseSceneCamera(std::optional<size_t> camera);
-	// the scene's cameras as an animation moves them (see Model::GetCameras): the views follow the one they look through,
+	// the scene's cameras as an animation moves them (see Model::GetCameras): each view follows the one it looks through,
 	// if it is animated (SceneCamera::animated). any thread.
 	void UpdateSceneCameras(std::span<const SceneCamera> cameras);
-	// the scene's camera names, and which one the views were last set to (nullopt: framed). any thread.
+	// the scene's camera names, and which one a view was last set to (nullopt: framed, or a view the grid has added
+	// since, or doesn't have). any thread.
 	[[nodiscard]] std::vector<std::string> GetSceneCameraNames() const;
-	[[nodiscard]] std::optional<size_t> GetSceneCamera() const;
+	[[nodiscard]] std::optional<size_t> GetSceneCamera(size_t view) const;
 
 	// how fast the cameras move (with w, a, s, d), in units per second: a quarter of the framed bounds' radius, so
 	// crossing them takes the same time whatever the scale of the model. any thread.
@@ -191,11 +200,13 @@ private:
 		bool horizon = false; // it reaches the horizon (see SetScene)
 		bool frameWhole = false; // framed whole (see FrameBounds)
 		std::vector<SceneCamera> cameras;
-		std::optional<size_t> current;
+		std::array<std::optional<size_t>, SHADER_TYPES_SPLIT_VIEW_COUNT> current{}; // the camera each view looks through
 	};
 	core::ConcurrentAccess<Scene> myScene;
-	// a scene camera's pose and projection, for all views (see UseSceneCamera)
-	void InternalApplySceneCamera(const SceneCamera& camera, const Bounds3f& bounds, bool horizon);
+	// see UseSceneCamera: a view, or every view the grid has (nullopt)
+	void InternalUseSceneCamera(std::optional<size_t> view, std::optional<size_t> camera);
+	// a scene camera's pose and projection, for a view or every view (see UseSceneCamera)
+	void InternalApplySceneCamera(const SceneCamera& camera, const Bounds3f& bounds, bool horizon, std::optional<size_t> view);
 	static constexpr float kDefaultMoveSpeed = 5.0F; // until a model is framed
 
 	std::atomic<float> myMoveSpeed{kDefaultMoveSpeed};

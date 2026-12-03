@@ -164,15 +164,23 @@ void Views::OnResizeGrid(glm::uvec2 grid)
 		myGrid = grid;
 	}
 	InternalLayout();
+	// a view the grid drops looks through no scene camera, and one it adds starts so
+	{
+		auto scene = myScene.Write();
+		for (size_t viewIt = static_cast<size_t>(grid.x) * grid.y; viewIt < scene.Get().current.size(); viewIt++)
+			scene.Get().current[viewIt].reset();
+	}
 }
 
-void Views::FrameBounds(const Bounds3f& bounds, const Bounds3f& reach, float pitch, bool horizon, bool whole)
+void Views::FrameBounds(const Bounds3f& bounds, const Bounds3f& reach, float pitch, bool horizon, bool whole, std::optional<size_t> view)
 {
 	auto radius = std::max(bounds.Radius(), 1e-3F);
 	{
 		auto cameras = myCameras.Write();
 		for (size_t cameraIt = 0; cameraIt < cameras.Get().size(); cameraIt++)
 		{
+			if (view && *view != cameraIt)
+				continue;
 			// far enough back for a sphere around the bounds to fit the view's field of view (the default's 75 degrees, or
 			// its lens's where one pins it, see SetLens), from pitch above: all of it where whole (its radius over the sine
 			// of half the field of view), else as 1.4 times its radius is in the default field, which a compact model
@@ -279,7 +287,11 @@ void Views::SetScene(
 	bool hasCameras = !cameras.empty();
 	{
 		auto scene = myScene.Write();
-		auto current = keepViews && scene.Get().current && *scene.Get().current < cameras.size() ? scene.Get().current : std::nullopt;
+		// kept, each view's that the scene still has
+		auto current = scene.Get().current;
+		for (auto& viewCurrent : current)
+			if (!keepViews || (viewCurrent && *viewCurrent >= cameras.size()))
+				viewCurrent.reset();
 		scene.Get() = Scene{
 			.bounds = bounds,
 			.framed = framed,
@@ -294,7 +306,17 @@ void Views::SetScene(
 		UseSceneCamera(hasCameras ? std::optional<size_t>(0) : std::nullopt);
 }
 
-void Views::UseSceneCamera(std::optional<size_t> cameraIndex)
+void Views::UseSceneCamera(size_t view, std::optional<size_t> camera)
+{
+	InternalUseSceneCamera(view, camera);
+}
+
+void Views::UseSceneCamera(std::optional<size_t> camera)
+{
+	InternalUseSceneCamera(std::nullopt, camera);
+}
+
+void Views::InternalUseSceneCamera(std::optional<size_t> view, std::optional<size_t> cameraIndex)
 {
 	ZoneScopedN("Views::UseSceneCamera");
 
@@ -305,10 +327,13 @@ void Views::UseSceneCamera(std::optional<size_t> cameraIndex)
 	bool frameWhole = false;
 	std::optional<SceneCamera> sceneCamera;
 	{
+		auto viewCount = static_cast<size_t>(GetGrid().x) * GetGrid().y;
 		auto scene = myScene.Write();
 		if (cameraIndex && *cameraIndex >= scene.Get().cameras.size())
 			cameraIndex.reset();
-		scene.Get().current = cameraIndex;
+		for (size_t viewIt = 0; viewIt < std::min(viewCount, scene.Get().current.size()); viewIt++)
+			if (!view || *view == viewIt)
+				scene.Get().current[viewIt] = cameraIndex;
 		bounds = scene.Get().bounds;
 		framed = scene.Get().framed;
 		framePitch = scene.Get().framePitch;
@@ -320,11 +345,11 @@ void Views::UseSceneCamera(std::optional<size_t> cameraIndex)
 
 	if (!sceneCamera)
 	{
-		FrameBounds(framed, bounds, framePitch, horizon, frameWhole);
+		FrameBounds(framed, bounds, framePitch, horizon, frameWhole, view);
 		return;
 	}
 
-	InternalApplySceneCamera(*sceneCamera, bounds, horizon);
+	InternalApplySceneCamera(*sceneCamera, bounds, horizon, view);
 	SetMoveSpeed(0.25F * std::max(framed.Radius(), 1e-3F));
 }
 
@@ -334,24 +359,23 @@ void Views::UpdateSceneCameras(std::span<const SceneCamera> cameras)
 
 	Bounds3f bounds;
 	bool horizon = false;
-	std::optional<SceneCamera> sceneCamera;
+	std::array<std::optional<size_t>, SHADER_TYPES_SPLIT_VIEW_COUNT> current{};
 	{
 		auto scene = myScene.Write();
 		if (scene.Get().cameras.size() != cameras.size())
 			return;
 		scene.Get().cameras.assign(cameras.begin(), cameras.end());
-		if (auto current = scene.Get().current; current && cameras[*current].animated)
-			sceneCamera = cameras[*current];
+		current = scene.Get().current;
 		bounds = scene.Get().bounds;
 		horizon = scene.Get().horizon;
 	}
-	if (!sceneCamera)
-		return;
-
-	InternalApplySceneCamera(*sceneCamera, bounds, horizon);
+	// each view that looks through an animated camera
+	for (size_t viewIt = 0; viewIt < current.size(); viewIt++)
+		if (current[viewIt] && cameras[*current[viewIt]].animated)
+			InternalApplySceneCamera(cameras[*current[viewIt]], bounds, horizon, viewIt);
 }
 
-void Views::InternalApplySceneCamera(const SceneCamera& camera, const Bounds3f& bounds, bool horizon)
+void Views::InternalApplySceneCamera(const SceneCamera& camera, const Bounds3f& bounds, bool horizon, std::optional<size_t> view)
 {
 	const auto* sceneCamera = &camera;
 
@@ -383,6 +407,8 @@ void Views::InternalApplySceneCamera(const SceneCamera& camera, const Bounds3f& 
 		auto cameras = myCameras.Write();
 		for (size_t cameraIt = 0; cameraIt < cameras.Get().size(); cameraIt++)
 		{
+			if (view && *view != cameraIt)
+				continue;
 			auto& camera = cameras.Get()[cameraIt];
 			auto& desc = camera.GetDesc();
 			desc.position = -eye;
@@ -412,9 +438,10 @@ std::vector<std::string> Views::GetSceneCameraNames() const
 	return names;
 }
 
-std::optional<size_t> Views::GetSceneCamera() const
+std::optional<size_t> Views::GetSceneCamera(size_t view) const
 {
-	return myScene.Read().Get().current;
+	auto scene = myScene.Read();
+	return view < scene.Get().current.size() ? scene.Get().current[view] : std::nullopt;
 }
 
 void Views::SetSensorHeight(size_t view, float height)
@@ -549,12 +576,16 @@ std::vector<Camera> Views::Upload(
 	auto cameras = myCameras.Read().Get();
 	ENSUREF(cameras.size() <= SHADER_TYPES_VIEW_COUNT, "{} views, more than SHADER_TYPES_VIEW_COUNT ({})", cameras.size(), SHADER_TYPES_VIEW_COUNT);
 	auto viewCount = cameras.size();
-	// the views show a mirrored image while the scene's camera in use is a reflection (SceneCamera::mirrored)
-	bool mirrored = false;
+	// a view shows a mirrored image while the scene's camera it looks through is a reflection (SceneCamera::mirrored)
+	std::array<bool, SHADER_TYPES_SPLIT_VIEW_COUNT> mirrored{};
 	{
 		auto scene = myScene.Read();
 		const auto& state = scene.Get();
-		mirrored = state.current && *state.current < state.cameras.size() && state.cameras[*state.current].mirrored;
+		for (size_t viewIt = 0; viewIt < mirrored.size(); viewIt++)
+		{
+			const auto& current = state.current[viewIt];
+			mirrored[viewIt] = current && *current < state.cameras.size() && state.cameras[*current].mirrored;
+		}
 	}
 
 	// the jitter's point this frame: Halton's in bases 2 and 3 (from its second point: the first, 0, is a corner of the pixel), over
@@ -603,7 +634,7 @@ std::vector<Camera> Views::Upload(
 		views[viewIt].textureLodBias = jitter ? core::Log2(std::min(viewportScale.x, viewportScale.y)) + views::kJitterTextureLodBias : 0.0F;
 		views[viewIt].exposure = viewIt < exposures.size() ? exposures[viewIt] : (exposures.empty() ? 1.0F : exposures.front());
 		views[viewIt].scotopic = viewIt < scotopics.size() ? scotopics[viewIt] : 0.0F;
-		views[viewIt].flags = mirrored ? SHADER_TYPES_VIEW_FLAG_MIRRORED : 0U;
+		views[viewIt].flags = viewIt < mirrored.size() && mirrored[viewIt] ? SHADER_TYPES_VIEW_FLAG_MIRRORED : 0U;
 		if (myUploaded.size() <= viewIt)
 			myUploaded.resize(viewIt + 1);
 		myUploaded[viewIt] = uploaded;
