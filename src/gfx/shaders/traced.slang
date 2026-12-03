@@ -1788,10 +1788,18 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 }
 
 // the blur a glossy reflection's lobe makes at a pixel, in pixels: its width where the rays meet something (the hit
-// distance by the lobe's angle, about alpha) over the pixel's width on the surface, at most 16 (the filter's reach)
-float ReflectionBlurPixels(float roughness, float hitDistance, float metersPerPixel)
+// distance by the lobe's angle, about alpha) as the surface shows it, over the pixel's width on the surface, at most 16
+// (the filter's reach). a step along the surface moves where its ray meets something by that step, by the eye's rays
+// spreading over the hit distance (the step over the eye's distance) and by the surface's normal turning (twice the step
+// by its curvature, ReflectionCurvature: convex, the image of what it reflects is smaller): 1 + t / d + 2 k t times the
+// step, which the width is over (its size where a concave surface turns the image over; a quarter at least, about its
+// focus). as a flat mirror's of something near (the width over the pixel's alone), a sphere's reflections of what was
+// around it were blurred several times the lobe's width, the sky in it (the prediction's, prefiltered for the roughness)
+// as sharp as the lobe: MetalRoughSpheres' in each other were blobs under a sharp sky
+float ReflectionBlurPixels(float roughness, float hitDistance, float metersPerPixel, float eyeDistance, float curvature)
 {
-	return min(hitDistance * roughness * roughness / max(metersPerPixel, 1e-6), 16.0);
+	float spread = 1.0 + hitDistance / max(eyeDistance, 1e-6) + 2.0 * curvature * hitDistance;
+	return min(hitDistance * roughness * roughness / (max(metersPerPixel, 1e-6) * max(abs(spread), 0.25)), 16.0);
 }
 
 // a pass of the glossy reflections' filter: the rays' shares and hit distance (or the rows' result) averaged along the
@@ -1835,7 +1843,11 @@ float4 ReflectionFilter(int2 pixel, int2 step, uint source)
 	ShadowSurface center;
 	if (!ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, center))
 		return kReflectionUnknown;
-	float radius = ReflectionBlurPixels(roughness, ReflectionDistance(own.a), center.metersPerPixel);
+	// (the curvature where a flat surface's blur would be something: a mirror's is its own whatever its shape)
+	float eyeDistance = distance(view.eyePosition.xyz, center.position);
+	float radius = ReflectionBlurPixels(roughness, ReflectionDistance(own.a), center.metersPerPixel, eyeDistance, 0.0);
+	if (radius >= 0.5)
+		radius = ReflectionBlurPixels(roughness, ReflectionDistance(own.a), center.metersPerPixel, eyeDistance, ReflectionCurvature(pixel, view, center));
 	if (sampled && radius < 0.5)
 		return own;
 	if (!sampled)
@@ -2053,7 +2065,7 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		float travel = EmitterViewStill(view) ? 0.0 : distance(view.eyePosition.xyz, view.previousEyePosition.xyz);
 		float hitDistance = fresh ? now.a : (weights > 1e-3 ? total.a / weights : kTracedMissDistance);
 		float slide = travel * hitDistance / ((length(toEye) + hitDistance) * max(surface.metersPerPixel, 1e-6)) /
-					  max(ReflectionBlurPixels(roughness, hitDistance, surface.metersPerPixel), 1.0);
+					  max(ReflectionBlurPixels(roughness, hitDistance, surface.metersPerPixel, 1e30, 0.0), 1.0);
 		bool settled = (gPushConstants.traced & SHADER_TYPES_TRACED_SETTLED) != 0u && !movingSeen;
 		float clamping = settled ? saturate(slide) : 1.0;
 		// where it slid, the history where it was seen last frame instead (ReflectionVirtualHistory), unclamped: clamped,
@@ -2139,7 +2151,7 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			// (ReflectionFilter): a sample as far as its lobe blurs over the stride anyway, and nothing new to a mirror,
 			// which keeps what its own rays found. but where what it reflects slid and no image of it was found, what it
 			// holds is of another point: the traced ones' around it are all there is, a sample as any
-			float sample = traced ? 1.0 : saturate(ReflectionBlurPixels(roughness, hitDistance, surface.metersPerPixel) / float(ReflectionStride()));
+			float sample = traced ? 1.0 : saturate(ReflectionBlurPixels(roughness, hitDistance, surface.metersPerPixel, 1e30, 0.0) / float(ReflectionStride()));
 			if (imaged && !found)
 				sample = lerp(sample, 1.0, clamping);
 			if (!fresh)
