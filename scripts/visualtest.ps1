@@ -282,13 +282,16 @@ $checks = @(
 		# 0.510, not 0.54 (the Fresnel's mean, which the bounce passed on, the shading's diffuse under the indirect light
 		# taking all of the light), and their furnace is about +1.03 stops: the rest of the gap is the emitters' and the
 		# indirect lighting's own
+		# 2026-12-03: +1.020, in a black environment (uniform:0,0,0). the reference, without the indirect lighting, took the
+		# sky's light as its stand-in for it, through the box's walls (the surfaces' ambient and the fog's): 0.093 stops of
+		# the emission without the clouds, 0.146 with them (the clouds on by default, CI's +0.874), the capture none of it
 		Name = 'furnace'
 		Model = 'test-models/gltf/FurnaceInterior.gltf'
 		Frames = 256
-		Variables = @{ SPEEDO_CAMERA = '0,0,0,0,0'; SPEEDO_TONEMAPPER = 'linear'; SPEEDO_EXPOSURE = '-3'; SPEEDO_UPSCALING = 'off' }
+		Variables = @{ SPEEDO_CAMERA = '0,0,0,0,0'; SPEEDO_TONEMAPPER = 'linear'; SPEEDO_EXPOSURE = '-3'; SPEEDO_UPSCALING = 'off'; SPEEDO_AUTOLOAD_ENVIRONMENT = 'uniform:0,0,0' }
 		Reference = @{ SPEEDO_GI = '0'; SPEEDO_EMISSIVE_LIGHTS = '0' }
 		Capture = @{}
-		Thresholds = @('--expect-ratio', '0.927', '--ratio', '0.03')
+		Thresholds = @('--expect-ratio', '1.020', '--ratio', '0.03')
 	}
 	[ordered]@{
 		# the hardware ray queries against the software BVH (every ray the BVHs answer: the traced shadows, the indirect
