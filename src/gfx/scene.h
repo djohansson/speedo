@@ -71,6 +71,50 @@ enum class FocusMode : uint8_t
 class Renderer;
 class Views;
 
+// a view's physical camera (Scene::Settings::cameras: a view of the split screen each; the sensor, the focal length and
+// the lens's pin are Views'), set from the ui, read by the draw thread
+struct ViewCamera
+{
+	// its exposure (see gfx/physicalcamera.h): its mode (camera::ExposureMode; View > Cameras... > Mode: program against
+	// manual and the priorities; SPEEDO_EXPOSURE_MODE, SPEEDO_AUTO_EXPOSURE=0 for manual; auto exposure on by default since
+	// 2026-10-26, the user's call with the sky's time of day, and a program mode since 2026-11-05: the camera chooses its
+	// aperture, shutter and ISO for the exposure auto exposure asks for, see camera::Choose) and what is set (the
+	// aperture, shutter and ISO: all of them in manual, one of them pinned in a priority mode, none in program;
+	// SPEEDO_APERTURE, SPEEDO_SHUTTER, SPEEDO_ISO; sunny sixteen by default, which exposes a unit of radiance as white, the
+	// renderer's 0 stops: captures compared at a fixed exposure take SPEEDO_AUTO_EXPOSURE=0 as before); and the view's image
+	// is scaled by 2^exposureStops more (View > Cameras... > Compensation: an exposure compensation)
+	std::atomic<float> exposureStops = 0.0F;
+	std::atomic<uint8_t> exposureMode = static_cast<uint8_t>(camera::ExposureMode::kProgram);
+	std::atomic<float> aperture = camera::Exposure{}.aperture;
+	std::atomic<float> shutter = camera::Exposure{}.shutter;
+	std::atomic<float> iso = camera::Exposure{}.iso;
+	[[nodiscard]] bool AutoExposure() const noexcept { return exposureMode.load(std::memory_order_relaxed) != static_cast<uint8_t>(camera::ExposureMode::kManual); }
+	// its lens (see gfx/lens.h: an index into lens::Lenses(), lens::kDefaultLens by default, 0 the pinhole, which shows
+	// the view as it is; View > Cameras... > Lens, SPEEDO_LENS=<key>): a prime pins the view's focal length (see
+	// Views::SetLens) and the aperture's range (see Scene::GetExposureLimits), and the Lens pass draws what it does to the
+	// view (its vignetting, its lateral chromatic aberration and its distortion, see LensData; the glare follows)
+	std::atomic<uint32_t> lens = static_cast<uint32_t>(lens::DefaultLens());
+	// and whether its glare is drawn (the bloom it veils the view with, and the ghosts and starbursts of the bright blobs
+	// the view holds, see lens.slang and flare.slang; View > Cameras... > Lens Glare, SPEEDO_LENS_GLARE=0 without)
+	std::atomic<bool> lensGlare = true;
+	// and what it focuses at (the depth of field, see dof.slang; a real lens's, the pinhole's everything), as a system
+	// camera's autofocus modes have it (FocusMode; View > Cameras... > Focus, SPEEDO_FOCUS=spot|zone|wide|<meters>, which
+	// Copy Scene writes): what is under the view's center spot (SHADER_TYPES_FOCUS_SPOT of the view each way, a single
+	// point's), its center zone (SHADER_TYPES_FOCUS_ZONE), the nearest thing anywhere in the view (wide: the nearest tenth
+	// of its pixels, as an auto area picks the nearest subject), or focusDistance, meters (manual); and whether the
+	// autofocus follows continuously (AF-C) or holds what it last acquired (AF-S: View > Cameras... > Focus > Focus Now
+	// acquires again, SPEEDO_FOCUS_CONTINUOUS=0 holds the first)
+	std::atomic<uint8_t> focusMode = static_cast<uint8_t>(FocusMode::kSpot);
+	std::atomic<float> focusDistance = 2.0F;
+	std::atomic<bool> focusContinuous = true;
+	std::atomic<bool> focusAcquire = false; // a request (Focus Now), taken by the draw thread
+	// and whether what moves while its shutter is open smears (the motion blur, see motionblur.slang; View > Cameras... >
+	// Motion Blur, SPEEDO_MOTION_BLUR=0 without) and whether its sensor's shot noise at the ISO shows (the grain, see
+	// SharpenLens; View > Cameras... > Grain, SPEEDO_GRAIN=0 without), each with a real lens, which Copy Scene writes
+	std::atomic<bool> motionBlur = true;
+	std::atomic<bool> grain = true;
+};
+
 // what is drawn, and how it is lit: the installed model (with its materials, textures, animation and lights), image
 // (on the default material) and environment (and its dominant lights), the default resources standing in for what
 // they don't have, and the renderer drawing them through the views. loads run in load tasks and install on the draw
@@ -159,45 +203,15 @@ public:
 		// whether the renderer keeps a copy of each frame's lights and shadow views (Renderer::GetLightCapture), for the
 		// ui's light gizmos (View > Lights)
 		std::atomic<bool> captureLights = false;
-		// the camera's exposure (see gfx/physicalcamera.h): its mode (camera::ExposureMode; View > Cameras... > Mode: program
-		// against manual and the priorities; SPEEDO_EXPOSURE_MODE, SPEEDO_AUTO_EXPOSURE=0 for manual;
-		// auto exposure on by default since 2026-10-26, the user's call with the sky's time of day, and a program mode since
-		// 2026-11-05: the camera chooses its aperture, shutter and ISO for the exposure auto exposure asks for, see
-		// camera::Choose) and what is set (the aperture, shutter and ISO: all of them in manual, one of them pinned in a
-		// priority mode, none in program; SPEEDO_APERTURE, SPEEDO_SHUTTER, SPEEDO_ISO; sunny sixteen by default, which
-		// exposes a unit of radiance as white, the renderer's 0 stops: captures compared at a fixed exposure take
-		// SPEEDO_AUTO_EXPOSURE=0 as before); and the final image is scaled by 2^exposureStops more (View > Cameras... > Compensation: an
-		// exposure compensation)
-		std::atomic<float> exposureStops = 0.0F;
-		std::atomic<uint8_t> exposureMode = static_cast<uint8_t>(camera::ExposureMode::kProgram);
-		std::atomic<float> aperture = camera::Exposure{}.aperture;
-		std::atomic<float> shutter = camera::Exposure{}.shutter;
-		std::atomic<float> iso = camera::Exposure{}.iso;
-		[[nodiscard]] bool AutoExposure() const noexcept { return exposureMode.load(std::memory_order_relaxed) != static_cast<uint8_t>(camera::ExposureMode::kManual); }
-		// the camera's lens (see gfx/lens.h: an index into lens::Lenses(), lens::kDefaultLens by default, 0 the pinhole,
-		// which shows the frame as it is; View > Cameras... > Lens, SPEEDO_LENS=<key>): a prime pins the focal length (the
-		// views', see Views::SetLens) and the aperture's range (see GetExposureLimits), and the Lens pass draws what it does
-		// to the frame (its vignetting, its lateral chromatic aberration and its distortion, see LensData; the glare follows)
-		std::atomic<uint32_t> lens = static_cast<uint32_t>(lens::DefaultLens());
-		// and whether its glare is drawn (the bloom it veils the frame with, and the ghosts and starbursts of the bright
-		// blobs the frame holds, see lens.slang and flare.slang; View > Cameras... > Lens Glare, SPEEDO_LENS_GLARE=0 without)
-		std::atomic<bool> lensGlare = true;
-		// and what it focuses at (the depth of field, see dof.slang; a real lens's, the pinhole's everything), as a system
-		// camera's autofocus modes have it (FocusMode; View > Cameras... > Focus, SPEEDO_FOCUS=spot|zone|wide|<meters>, which
-		// Copy Scene writes): what is under the view's center spot (SHADER_TYPES_FOCUS_SPOT of the view each way, a single
-		// point's), its center zone (SHADER_TYPES_FOCUS_ZONE), the nearest thing anywhere in the view (wide: the nearest
-		// tenth of its pixels, as an auto area picks the nearest subject), or focusDistance, meters (manual); and whether
-		// the autofocus follows continuously (AF-C) or holds what it last acquired (AF-S: View > Cameras... > Focus > Focus
-		// Now acquires again, SPEEDO_FOCUS_CONTINUOUS=0 holds the first)
-		std::atomic<uint8_t> focusMode = static_cast<uint8_t>(FocusMode::kSpot);
-		std::atomic<float> focusDistance = 2.0F;
-		std::atomic<bool> focusContinuous = true;
-		std::atomic<bool> focusAcquire = false; // a request (Focus Now), taken by the draw thread
-		// and whether what moves while its shutter is open smears (the motion blur, see motionblur.slang; View > Cameras... >
-		// Motion Blur, SPEEDO_MOTION_BLUR=0 without) and whether its sensor's shot noise at the ISO shows (the grain, see
-		// SharpenLens; View > Cameras... > Grain, SPEEDO_GRAIN=0 without), each with a real lens, which Copy Scene writes
-		std::atomic<bool> motionBlur = true;
-		std::atomic<bool> grain = true;
+		// each view's physical camera (see ViewCamera: a view of the split screen each)
+		std::array<ViewCamera, SHADER_TYPES_SPLIT_VIEW_COUNT> cameras{};
+		// sets a camera setting of every view's camera (the interface's, which sets them all alike)
+		template <typename Member, typename Value>
+		void SetCameras(Member member, Value value) noexcept
+		{
+			for (auto& camera : cameras)
+				(camera.*member).store(value, std::memory_order_relaxed);
+		}
 		// the tonemapper (SHADER_TYPES_TONEMAPPER_*)
 		std::atomic<uint32_t> tonemapper = SHADER_TYPES_TONEMAPPER_PBR_NEUTRAL;
 		// what the views show (SHADER_TYPES_DEBUG_VIEW_*: the light, or a debug view of the surfaces or the lighting; View > Debug
@@ -587,14 +601,15 @@ public:
 	// (environment::kSkySunRadius), 0 for a point or spot light (glTF's lights are punctual). cleared when a model is
 	// installed
 	[[nodiscard]] core::ConcurrentAccess<std::vector<float>>& GetLightSizes() noexcept;
-	// the exposure the camera exposes with (see Settings::exposureMode: what is set, or what it chose for auto exposure's
-	// stops, see camera::Choose): the first view's (each view has its own)
-	[[nodiscard]] camera::Exposure GetViewExposure() const noexcept;
-	// and the limits it exposes within (camera::ExposureLimits): the lens's aperture range (Settings::lens; the pinhole's
-	// any), the rest the defaults
-	[[nodiscard]] camera::ExposureLimits GetExposureLimits() const noexcept;
-	// and the distance it focuses at (meters: Settings::focusDistance, or the first view's measure under autofocus)
-	[[nodiscard]] float GetFocusDistance() const noexcept;
+	// the exposure a view's camera exposes with (see ViewCamera::exposureMode: what is set, or what it chose for auto
+	// exposure's stops, see camera::Choose)
+	[[nodiscard]] camera::Exposure GetViewExposure(size_t view) const noexcept;
+	// and the limits it exposes within (camera::ExposureLimits): its lens's aperture range (ViewCamera::lens; the
+	// pinhole's any), the rest the defaults
+	[[nodiscard]] camera::ExposureLimits GetExposureLimits(size_t view) const noexcept;
+	// and the distance it focused at the last frame (meters: ViewCamera::focusDistance, or the view's measure under
+	// autofocus)
+	[[nodiscard]] float GetFocusDistance(size_t view) const noexcept;
 	// the bytes of device memory the renderer's transients take, and would take without aliasing
 	[[nodiscard]] uint64_t GetTransientMemory() const noexcept;
 	[[nodiscard]] uint64_t GetUnaliasedTransientMemory() const noexcept;

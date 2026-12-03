@@ -591,9 +591,9 @@ void WindowedApplication::Shutdown()
 	myFrameStats.PrintFrameTimes();
 	// what auto exposure settled on, to capture the same view at it (SPEEDO_AUTO_EXPOSURE=0 SPEEDO_EXPOSURE=<stops>):
 	// measured as it adapts, a capture's change mixes the exposure's with the scene's
-	if (myScene && myScene->GetSettings().AutoExposure())
+	if (myScene && myScene->GetSettings().cameras[0].AutoExposure())
 	{
-		auto exposure = myScene->GetViewExposure();
+		auto exposure = myScene->GetViewExposure(0);
 		std::println(
 			"auto exposure: {:+.2f} EV (f/{:.3g}, {} s, ISO {:.0f}, EV100 {:.2f})", static_cast<double>(exposure.Stops()), static_cast<double>(exposure.aperture),
 			exposure.shutter < 1.0F ? std::format("1/{:.0f}", 1.0 / static_cast<double>(exposure.shutter)) : std::format("{:.3g}", static_cast<double>(exposure.shutter)),

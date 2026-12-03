@@ -79,11 +79,22 @@ void Views::InternalLayout()
 {
 	auto cameras = myCameras.Write();
 
-	// a view the grid adds takes the lens's field, as the others have it (see SetLens)
+	// a view the grid adds takes the first view's sensor and lens (see SetLens), and the default field through it
 	auto before = cameras.Get().size();
 	cameras.Get().resize(static_cast<size_t>(myGrid.x) * myGrid.y);
 	for (size_t cameraIt = before; cameraIt < cameras.Get().size(); cameraIt++)
-		cameras.Get()[cameraIt].GetDesc().fovY = InternalRenderedFov(InternalPinnedFov(CameraCreateDesc{}.fovY));
+	{
+		if (cameraIt > 0)
+		{
+			const auto& first = myLenses.front();
+			auto& lens = InternalLens(cameraIt);
+			lens.sensorHeight.store(first.sensorHeight.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			lens.focalLength.store(first.focalLength.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			lens.margin.store(first.margin.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			lens.squeeze.store(first.squeeze.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		}
+		cameras.Get()[cameraIt].GetDesc().fovY = InternalRenderedFov(cameraIt, InternalPinnedFov(cameraIt, CameraCreateDesc{}.fovY));
+	}
 
 	auto width = myFramebufferExtent.x / myGrid.x;
 	auto height = myFramebufferExtent.y / myGrid.y;
@@ -92,11 +103,12 @@ void Views::InternalLayout()
 	{
 		for (uint32_t i = 0; i < myGrid.x; i++)
 		{
-			// the cell, or the largest rectangle of the camera's aspect ratio centered in it; an anamorphic lens's image is
-			// the squeeze wider than the sensor's (the cell's, or the camera's), see SetLens
-			auto& camera = cameras.Get()[(j * myGrid.x) + i];
+			// the cell, or the largest rectangle of the camera's aspect ratio centered in it; the view's anamorphic lens's
+			// image is the squeeze wider than the sensor's (the cell's, or the camera's), see SetLens
+			auto view = (static_cast<size_t>(j) * myGrid.x) + i;
+			auto& camera = cameras.Get()[view];
 			auto& viewport = camera.GetDesc().viewport;
-			auto squeeze = myLensSqueeze.load(std::memory_order_relaxed);
+			auto squeeze = GetLensSqueeze(view);
 			auto aspectRatio = camera.GetDesc().aspectRatio;
 			if (squeeze != 1.0F && height > 0)
 				aspectRatio = (aspectRatio > 0.0F ? aspectRatio : static_cast<float>(width) / static_cast<float>(height)) * squeeze;
@@ -140,43 +152,50 @@ void Views::OnResizeFramebuffer(glm::uvec2 framebufferExtent)
 
 void Views::OnResizeGrid(glm::uvec2 grid)
 {
+	grid = glm::max(grid, glm::uvec2(1));
+	ENSUREF(
+		static_cast<size_t>(grid.x) * grid.y <= SHADER_TYPES_SPLIT_VIEW_COUNT,
+		"a {}x{} grid has more views than SHADER_TYPES_SPLIT_VIEW_COUNT ({})",
+		grid.x,
+		grid.y,
+		SHADER_TYPES_SPLIT_VIEW_COUNT);
 	{
 		auto cameras = myCameras.Write();
-		myGrid = glm::max(grid, glm::uvec2(1));
+		myGrid = grid;
 	}
 	InternalLayout();
 }
 
 void Views::FrameBounds(const Bounds3f& bounds, const Bounds3f& reach, float pitch, bool horizon, bool whole)
 {
-	// far enough back for a sphere around the bounds to fit the field of view (the default's 75 degrees, or the lens's
-	// where one pins it, see SetLens), from pitch above: all of it where whole (its radius over the sine of half the field
-	// of view), else as 1.4 times its radius is in the default field, which a compact model doesn't fill (a row of copies
-	// does, and the nearest was cut off)
-	auto nominal = InternalPinnedFov(CameraCreateDesc{}.fovY);
 	auto radius = std::max(bounds.Radius(), 1e-3F);
-	auto distance = (whole ? 1.0F : 1.4F * core::Sin(0.5F * CameraCreateDesc{}.fovY)) * radius / core::Sin(0.5F * nominal);
-	auto eye = bounds.Center() + (distance * glm::vec3(0.0F, core::Sin(pitch), core::Cos(pitch)));
-	// and seeing as far as the farthest corner of reach
-	auto farPlane = 4.0F * radius;
-	for (uint32_t corner = 0; corner < 8; corner++)
-	{
-		glm::vec3 point(
-			(corner & 1U) != 0U ? reach.GetMax().x : reach.GetMin().x,
-			(corner & 2U) != 0U ? reach.GetMax().y : reach.GetMin().y,
-			(corner & 4U) != 0U ? reach.GetMax().z : reach.GetMin().z);
-		farPlane = std::max(farPlane, 1.1F * glm::distance(eye, point));
-	}
-
 	{
 		auto cameras = myCameras.Write();
-		for (auto& camera : cameras.Get())
+		for (size_t cameraIt = 0; cameraIt < cameras.Get().size(); cameraIt++)
 		{
+			// far enough back for a sphere around the bounds to fit the view's field of view (the default's 75 degrees, or
+			// its lens's where one pins it, see SetLens), from pitch above: all of it where whole (its radius over the sine
+			// of half the field of view), else as 1.4 times its radius is in the default field, which a compact model
+			// doesn't fill (a row of copies does, and the nearest was cut off)
+			auto nominal = InternalPinnedFov(cameraIt, CameraCreateDesc{}.fovY);
+			auto distance = (whole ? 1.0F : 1.4F * core::Sin(0.5F * CameraCreateDesc{}.fovY)) * radius / core::Sin(0.5F * nominal);
+			auto eye = bounds.Center() + (distance * glm::vec3(0.0F, core::Sin(pitch), core::Cos(pitch)));
+			// and seeing as far as the farthest corner of reach
+			auto farPlane = 4.0F * radius;
+			for (uint32_t corner = 0; corner < 8; corner++)
+			{
+				glm::vec3 point(
+					(corner & 1U) != 0U ? reach.GetMax().x : reach.GetMin().x,
+					(corner & 2U) != 0U ? reach.GetMax().y : reach.GetMin().y,
+					(corner & 4U) != 0U ? reach.GetMax().z : reach.GetMin().z);
+				farPlane = std::max(farPlane, 1.1F * glm::distance(eye, point));
+			}
+			auto& camera = cameras.Get()[cameraIt];
 			auto& desc = camera.GetDesc();
 			desc.position = -eye;
 			desc.cameraRotation = glm::vec3(pitch, 0.0F, 0.0F);
 			desc.viewport.type = ViewType::Perspective;
-			desc.fovY = InternalRenderedFov(nominal);
+			desc.fovY = InternalRenderedFov(cameraIt, nominal);
 			desc.aspectRatio = 0.0F;
 			desc.farPlane = horizon ? 0.0F : farPlane; // none (see CameraCreateDesc::farPlane)
 			desc.nearPlane = farPlane * 1e-4F;
@@ -362,15 +381,16 @@ void Views::InternalApplySceneCamera(const SceneCamera& camera, const Bounds3f& 
 
 	{
 		auto cameras = myCameras.Write();
-		for (auto& camera : cameras.Get())
+		for (size_t cameraIt = 0; cameraIt < cameras.Get().size(); cameraIt++)
 		{
+			auto& camera = cameras.Get()[cameraIt];
 			auto& desc = camera.GetDesc();
 			desc.position = -eye;
 			desc.cameraRotation = glm::vec3(pitch, yaw, roll);
 			desc.aspectRatio = sceneCamera->aspectRatio;
 			desc.viewport.type = sceneCamera->orthographic ? ViewType::Orthographic : ViewType::Perspective;
-			// the file's field of view, unless a lens pins it (see SetLens)
-			desc.fovY = InternalRenderedFov(InternalPinnedFov(sceneCamera->yfov > 0.0F ? sceneCamera->yfov : CameraCreateDesc{}.fovY));
+			// the file's field of view, unless the view's lens pins it (see SetLens)
+			desc.fovY = InternalRenderedFov(cameraIt, InternalPinnedFov(cameraIt, sceneCamera->yfov > 0.0F ? sceneCamera->yfov : CameraCreateDesc{}.fovY));
 			desc.orthoHalfHeight = sceneCamera->ymag > 0.0F ? sceneCamera->ymag : 1.0F;
 			desc.nearPlane = nearPlane;
 			desc.farPlane = farPlane;
@@ -397,66 +417,66 @@ std::optional<size_t> Views::GetSceneCamera() const
 	return myScene.Read().Get().current;
 }
 
-void Views::SetSensorHeight(float height)
+void Views::SetSensorHeight(size_t view, float height)
 {
 	// the focal length kept: the field of view follows the sensor
-	auto focalLength = GetFocalLength();
-	mySensorHeight.store(std::clamp(height, 1.0F, 100.0F), std::memory_order_relaxed);
-	SetFocalLength(focalLength);
+	auto focalLength = GetFocalLength(view);
+	InternalLens(view).sensorHeight.store(std::clamp(height, 1.0F, 100.0F), std::memory_order_relaxed);
+	SetFocalLength(view, focalLength);
 }
 
-float Views::GetFieldOfView() const
+float Views::GetFieldOfView(size_t view) const
 {
 	auto cameras = myCameras.Read();
-	return cameras.Get().empty() ? CameraCreateDesc{}.fovY : InternalNominalFov(cameras.Get().front().GetDesc().fovY);
+	return view < cameras.Get().size() ? InternalNominalFov(view, cameras.Get()[view].GetDesc().fovY) : InternalPinnedFov(view, CameraCreateDesc{}.fovY);
 }
 
-void Views::SetFieldOfView(float fieldOfView)
+void Views::SetFieldOfView(size_t view, float fieldOfView)
 {
-	// the lens's where one pins it (see SetLens)
-	auto nominal = InternalPinnedFov(std::clamp(fieldOfView, glm::radians(1.0F), glm::radians(170.0F)));
+	// the view's lens's where one pins it (see SetLens)
+	auto nominal = InternalPinnedFov(view, std::clamp(fieldOfView, glm::radians(1.0F), glm::radians(170.0F)));
 	auto cameras = myCameras.Write();
-	for (auto& camera : cameras.Get())
-	{
-		camera.GetDesc().fovY = InternalRenderedFov(nominal);
-		camera.UpdateProjectionMatrix();
-	}
+	if (view >= cameras.Get().size())
+		return;
+	auto& camera = cameras.Get()[view];
+	camera.GetDesc().fovY = InternalRenderedFov(view, nominal);
+	camera.UpdateProjectionMatrix();
 }
 
-float Views::InternalRenderedFov(float nominal) const noexcept
+float Views::InternalRenderedFov(size_t view, float nominal) const noexcept
 {
 	// wider by the margin, as the tangent: clamped short of the projection's limit
-	auto rendered = 2.0F * core::Atan(myLensMargin.load(std::memory_order_relaxed) * core::Tan(0.5F * nominal));
+	auto rendered = 2.0F * core::Atan(GetLensMargin(view) * core::Tan(0.5F * nominal));
 	return std::clamp(rendered, glm::radians(1.0F), glm::radians(175.0F));
 }
 
-float Views::InternalNominalFov(float rendered) const noexcept
+float Views::InternalNominalFov(size_t view, float rendered) const noexcept
 {
-	return 2.0F * core::Atan(core::Tan(0.5F * rendered) / myLensMargin.load(std::memory_order_relaxed));
+	return 2.0F * core::Atan(core::Tan(0.5F * rendered) / GetLensMargin(view));
 }
 
-float Views::InternalPinnedFov(float fieldOfView) const noexcept
+float Views::InternalPinnedFov(size_t view, float fieldOfView) const noexcept
 {
-	auto focalLength = myLensFocalLength.load(std::memory_order_relaxed);
-	return focalLength > 0.0F ? camera::FieldOfView(GetSensorHeight(), focalLength) : fieldOfView;
+	auto focalLength = InternalLens(view).focalLength.load(std::memory_order_relaxed);
+	return focalLength > 0.0F ? camera::FieldOfView(GetSensorHeight(view), focalLength) : fieldOfView;
 }
 
-void Views::SetLens(std::optional<float> focalLength, float margin, float squeeze)
+void Views::SetLens(size_t view, std::optional<float> focalLength, float margin, float squeeze)
 {
 	{
 		auto cameras = myCameras.Write();
-		// the nominal fields as they are, by the margin before
-		std::vector<float> nominals;
-		nominals.reserve(cameras.Get().size());
-		for (const auto& camera : cameras.Get())
-			nominals.push_back(InternalNominalFov(camera.GetDesc().fovY));
-		myLensFocalLength.store(focalLength.value_or(0.0F), std::memory_order_relaxed);
-		myLensMargin.store(std::clamp(margin, 1.0F, 2.0F), std::memory_order_relaxed);
-		myLensSqueeze.store(std::clamp(squeeze, 1.0F, 4.0F), std::memory_order_relaxed);
-		for (size_t cameraIt = 0; cameraIt < cameras.Get().size(); cameraIt++)
+		// the nominal field as it is, by the margin before
+		std::optional<float> nominal;
+		if (view < cameras.Get().size())
+			nominal = InternalNominalFov(view, cameras.Get()[view].GetDesc().fovY);
+		auto& lens = InternalLens(view);
+		lens.focalLength.store(focalLength.value_or(0.0F), std::memory_order_relaxed);
+		lens.margin.store(std::clamp(margin, 1.0F, 2.0F), std::memory_order_relaxed);
+		lens.squeeze.store(std::clamp(squeeze, 1.0F, 4.0F), std::memory_order_relaxed);
+		if (nominal)
 		{
-			auto& camera = cameras.Get()[cameraIt];
-			camera.GetDesc().fovY = InternalRenderedFov(InternalPinnedFov(nominals[cameraIt]));
+			auto& camera = cameras.Get()[view];
+			camera.GetDesc().fovY = InternalRenderedFov(view, InternalPinnedFov(view, *nominal));
 			camera.UpdateProjectionMatrix();
 		}
 	}
@@ -464,14 +484,14 @@ void Views::SetLens(std::optional<float> focalLength, float margin, float squeez
 	InternalLayout();
 }
 
-float Views::GetFocalLength() const
+float Views::GetFocalLength(size_t view) const
 {
-	return camera::FocalLength(GetSensorHeight(), GetFieldOfView());
+	return camera::FocalLength(GetSensorHeight(view), GetFieldOfView(view));
 }
 
-void Views::SetFocalLength(float focalLength)
+void Views::SetFocalLength(size_t view, float focalLength)
 {
-	SetFieldOfView(camera::FieldOfView(GetSensorHeight(), focalLength));
+	SetFieldOfView(view, camera::FieldOfView(GetSensorHeight(view), focalLength));
 }
 
 void Views::SetMoveSpeed(float speed) noexcept

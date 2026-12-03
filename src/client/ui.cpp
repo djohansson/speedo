@@ -265,32 +265,49 @@ template <typename Lookup>
 void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool resetMissing, ConditionsRecord* record = nullptr)
 {
 	static const gfx::Scene::Settings kDefaults;
-	auto apply = [&lookup, resetMissing, record](auto& setting, const auto& fallback, const char* name, auto parse)
+	// a variable's value parsed once and stored to each of targets, pairs of a setting and its fallback (the default, or
+	// the setting itself where it is kept)
+	auto applyEach = [&lookup, resetMissing, record](const auto& targets, const char* name, auto parse)
 	{
 		if (const char* value = lookup(name); value != nullptr && *value != '\0')
 		{
 			if (auto parsed = parse(value))
 			{
-				if (record != nullptr && record->conditions != nullptr)
-					if (const char* conditioned = record->conditions->Get(name); conditioned != nullptr && std::string_view(conditioned) == value)
+				const char* conditioned = record != nullptr && record->conditions != nullptr ? record->conditions->Get(name) : nullptr;
+				for (auto [setting, fallback] : targets)
+				{
+					if (conditioned != nullptr && std::string_view(conditioned) == value)
 					{
-						using Value = decltype(setting.load());
-						Value before = record->toDefaults ? fallback.load(std::memory_order_relaxed) : setting.load(std::memory_order_relaxed);
+						using Value = decltype(setting->load());
+						Value before = record->toDefaults ? fallback->load(std::memory_order_relaxed) : setting->load(std::memory_order_relaxed);
 						auto set = static_cast<Value>(*parsed);
 						record->restores.emplace_back(
-							[&setting, before, set]
+							[setting, before, set]
 							{
-								if (setting.load(std::memory_order_relaxed) == set)
-									setting.store(before, std::memory_order_relaxed);
+								if (setting->load(std::memory_order_relaxed) == set)
+									setting->store(before, std::memory_order_relaxed);
 							});
 					}
-				setting.store(*parsed, std::memory_order_relaxed);
+					setting->store(*parsed, std::memory_order_relaxed);
+				}
 			}
 			else
 				std::println(stderr, "{}={}: not understood", name, value);
 		}
 		else if (resetMissing)
-			setting.store(fallback.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			for (auto [setting, fallback] : targets)
+				setting->store(fallback->load(std::memory_order_relaxed), std::memory_order_relaxed);
+	};
+	auto apply = [&applyEach](auto& setting, const auto& fallback, const char* name, auto parse)
+	{ applyEach(std::array{std::pair{&setting, &fallback}}, name, parse); };
+	// a camera setting (a ViewCamera member), every view's (keep: the setting itself is its fallback)
+	auto applyCameras = [&applyEach, &settings](auto member, const char* name, auto parse, bool keep = false)
+	{
+		using Setting = std::remove_reference_t<decltype(settings.cameras[0].*member)>;
+		std::array<std::pair<Setting*, const Setting*>, SHADER_TYPES_SPLIT_VIEW_COUNT> targets{};
+		for (size_t viewIt = 0; viewIt < targets.size(); viewIt++)
+			targets[viewIt] = {&(settings.cameras[viewIt].*member), keep ? &(settings.cameras[viewIt].*member) : &(kDefaults.cameras[viewIt].*member)};
+		applyEach(targets, name, parse);
 	};
 	auto unless = [](std::string_view off) { return [off](const char* value) { return std::optional<bool>(std::string_view(value) != off); }; };
 	auto number = [](float low, float high)
@@ -314,25 +331,23 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	// the camera's exposure mode (SPEEDO_EXPOSURE_MODE=program|aperture|shutter|manual; SPEEDO_AUTO_EXPOSURE=0 is manual,
 	// as before the camera), what it exposes with (SPEEDO_APERTURE=<f-number>, SPEEDO_SHUTTER=<seconds, or 1/<n>>,
 	// SPEEDO_ISO) and the compensation on top (SPEEDO_EXPOSURE=<stops>)
-	apply(
-		settings.exposureMode,
-		kDefaults.exposureMode,
+	applyCameras(
+		&gfx::ViewCamera::exposureMode,
 		"SPEEDO_AUTO_EXPOSURE",
 		[](const char* value) -> std::optional<uint8_t>
 		{ return static_cast<uint8_t>(std::string_view(value) == "0" ? gfx::camera::ExposureMode::kManual : gfx::camera::ExposureMode::kProgram); });
-	apply(
-		settings.exposureMode,
-		settings.exposureMode,
+	applyCameras(
+		&gfx::ViewCamera::exposureMode,
 		"SPEEDO_EXPOSURE_MODE",
 		[](const char* value) -> std::optional<uint8_t>
 		{
 			auto mode = gfx::camera::ParseExposureMode(value);
 			return mode ? std::optional(static_cast<uint8_t>(*mode)) : std::nullopt;
-		});
-	apply(settings.aperture, kDefaults.aperture, "SPEEDO_APERTURE", number(gfx::camera::ExposureLimits{}.widestAperture, gfx::camera::ExposureLimits{}.narrowestAperture));
-	apply(
-		settings.shutter,
-		kDefaults.shutter,
+		},
+		true);
+	applyCameras(&gfx::ViewCamera::aperture, "SPEEDO_APERTURE", number(gfx::camera::ExposureLimits{}.widestAperture, gfx::camera::ExposureLimits{}.narrowestAperture));
+	applyCameras(
+		&gfx::ViewCamera::shutter,
 		"SPEEDO_SHUTTER",
 		[](const char* value) -> std::optional<float>
 		{
@@ -340,13 +355,12 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			float seconds = text.starts_with("1/") ? 1.0F / std::max(std::strtof(value + 2, nullptr), 1e-3F) : std::strtof(value, nullptr);
 			return std::clamp(seconds, gfx::camera::ExposureLimits{}.fastestShutter, gfx::camera::ExposureLimits{}.slowestShutter);
 		});
-	apply(settings.iso, kDefaults.iso, "SPEEDO_ISO", number(gfx::camera::ExposureLimits{}.lowestIso, gfx::camera::ExposureLimits{}.highestIso));
-	apply(settings.exposureStops, kDefaults.exposureStops, "SPEEDO_EXPOSURE", number(-kAny, kAny));
+	applyCameras(&gfx::ViewCamera::iso, "SPEEDO_ISO", number(gfx::camera::ExposureLimits{}.lowestIso, gfx::camera::ExposureLimits{}.highestIso));
+	applyCameras(&gfx::ViewCamera::exposureStops, "SPEEDO_EXPOSURE", number(-kAny, kAny));
 	// the camera's lens (SPEEDO_LENS=<key>, one of lens::Lenses()' keys; lens::kDefaultLens without, SPEEDO_LENS=pinhole
 	// shows the frame as it is: a prime pins the focal length and draws its vignetting, aberration and distortion)
-	apply(
-		settings.lens,
-		kDefaults.lens,
+	applyCameras(
+		&gfx::ViewCamera::lens,
 		"SPEEDO_LENS",
 		[](const char* value) -> std::optional<uint32_t>
 		{
@@ -359,15 +373,14 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			return std::nullopt;
 		});
 	// and whether its glare is drawn (SPEEDO_LENS_GLARE=0 without: the bloom, the ghosts and the starbursts)
-	apply(settings.lensGlare, kDefaults.lensGlare, "SPEEDO_LENS_GLARE", unless("0"));
+	applyCameras(&gfx::ViewCamera::lensGlare, "SPEEDO_LENS_GLARE", unless("0"));
 	// its motion blur and its sensor's grain (SPEEDO_MOTION_BLUR=0 and SPEEDO_GRAIN=0 without)
-	apply(settings.motionBlur, kDefaults.motionBlur, "SPEEDO_MOTION_BLUR", unless("0"));
-	apply(settings.grain, kDefaults.grain, "SPEEDO_GRAIN", unless("0"));
+	applyCameras(&gfx::ViewCamera::motionBlur, "SPEEDO_MOTION_BLUR", unless("0"));
+	applyCameras(&gfx::ViewCamera::grain, "SPEEDO_GRAIN", unless("0"));
 	// and what it focuses at (SPEEDO_FOCUS=spot|zone|wide, an autofocus mode, or a distance in meters, manual; "auto" is
 	// spot), continuously or held as first acquired (SPEEDO_FOCUS_CONTINUOUS=0)
-	apply(
-		settings.focusMode,
-		kDefaults.focusMode,
+	applyCameras(
+		&gfx::ViewCamera::focusMode,
 		"SPEEDO_FOCUS",
 		[](const char* value) -> std::optional<uint8_t>
 		{
@@ -377,17 +390,16 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 				return static_cast<uint8_t>(gfx::FocusMode::kSpot);
 			return static_cast<uint8_t>(gfx::FocusMode::kManual);
 		});
-	apply(
-		settings.focusDistance,
-		kDefaults.focusDistance,
+	applyCameras(
+		&gfx::ViewCamera::focusDistance,
 		"SPEEDO_FOCUS",
 		[](const char* value) -> std::optional<float>
 		{
 			if (gfx::ParseFocusMode(value) || std::string_view(value) == "auto")
-				return kDefaults.focusDistance.load(std::memory_order_relaxed);
+				return kDefaults.cameras[0].focusDistance.load(std::memory_order_relaxed);
 			return std::clamp(std::strtof(value, nullptr), 1e-3F, 1e6F);
 		});
-	apply(settings.focusContinuous, kDefaults.focusContinuous, "SPEEDO_FOCUS_CONTINUOUS", unless("0"));
+	applyCameras(&gfx::ViewCamera::focusContinuous, "SPEEDO_FOCUS_CONTINUOUS", unless("0"));
 	// the shadows (SPEEDO_SHADOWS=0 without), and the ray traced ones (SPEEDO_TRACED_SHADOWS=0 for the atlas alone, all to
 	// trace every pixel)
 	apply(settings.shadows, kDefaults.shadows, "SPEEDO_SHADOWS", unless("0"));
@@ -682,14 +694,18 @@ struct AutoLens
 	std::optional<float> focalLength;
 	bool defaultFieldOfView = false;
 
+	// to every view's camera
 	void Apply(Views& views) const
 	{
-		if (sensorHeight)
-			views.SetSensorHeight(*sensorHeight);
-		if (focalLength)
-			views.SetFocalLength(*focalLength);
-		else if (defaultFieldOfView)
-			views.SetFieldOfView(CameraCreateDesc{}.fovY);
+		for (size_t viewIt = 0; viewIt < SHADER_TYPES_SPLIT_VIEW_COUNT; viewIt++)
+		{
+			if (sensorHeight)
+				views.SetSensorHeight(viewIt, *sensorHeight);
+			if (focalLength)
+				views.SetFocalLength(viewIt, *focalLength);
+			else if (defaultFieldOfView)
+				views.SetFieldOfView(viewIt, CameraCreateDesc{}.fovY);
+		}
 	}
 };
 
@@ -1249,17 +1265,19 @@ void WindowedApplication::InternalCopyScene()
 	if (rotation != 0.0F)
 		text += std::format(" SPEEDO_ENVIRONMENT_ROTATION={:.2f}", static_cast<double>(rotation));
 	// the camera's exposure: its mode (manual as SPEEDO_AUTO_EXPOSURE=0, as before the camera), what is set in it (all
-	// three in manual, the pinned one in a priority mode), and the compensation
+	// three in manual, the pinned one in a priority mode), and the compensation; the first view's (the interface sets
+	// every view's alike)
+	const auto& viewCamera = settings.cameras[0];
 	{
-		auto mode = static_cast<gfx::camera::ExposureMode>(settings.exposureMode.load(std::memory_order_relaxed));
+		auto mode = static_cast<gfx::camera::ExposureMode>(viewCamera.exposureMode.load(std::memory_order_relaxed));
 		if (mode == gfx::camera::ExposureMode::kManual)
 			text += " SPEEDO_AUTO_EXPOSURE=0";
 		else if (mode != gfx::camera::ExposureMode::kProgram)
 			text += std::format(" SPEEDO_EXPOSURE_MODE={}", gfx::camera::ExposureModeName(mode));
 		const gfx::camera::Exposure kDefault{};
-		float aperture = settings.aperture.load(std::memory_order_relaxed);
-		float shutter = settings.shutter.load(std::memory_order_relaxed);
-		float iso = settings.iso.load(std::memory_order_relaxed);
+		float aperture = viewCamera.aperture.load(std::memory_order_relaxed);
+		float shutter = viewCamera.shutter.load(std::memory_order_relaxed);
+		float iso = viewCamera.iso.load(std::memory_order_relaxed);
 		if ((mode == gfx::camera::ExposureMode::kManual || mode == gfx::camera::ExposureMode::kAperturePriority) && aperture != kDefault.aperture)
 			text += std::format(" SPEEDO_APERTURE={:.3g}", static_cast<double>(aperture));
 		if ((mode == gfx::camera::ExposureMode::kManual || mode == gfx::camera::ExposureMode::kShutterPriority) && shutter != kDefault.shutter)
@@ -1268,37 +1286,37 @@ void WindowedApplication::InternalCopyScene()
 		if (mode == gfx::camera::ExposureMode::kManual && iso != kDefault.iso)
 			text += std::format(" SPEEDO_ISO={:.0f}", static_cast<double>(iso));
 	}
-	float stops = settings.exposureStops.load(std::memory_order_relaxed);
+	float stops = viewCamera.exposureStops.load(std::memory_order_relaxed);
 	if (stops != 0.0F)
 		text += std::format(" SPEEDO_EXPOSURE={:.2f}", static_cast<double>(stops));
 	// the camera's sensor, lens and focal length (see Views::GetFocalLength), where they aren't the defaults (full frame,
 	// lens::kDefaultLens, and with the pinhole the 15.6 mm of the default 75 degree field of view; a prime's focal length
 	// is its own)
-	if (auto sensor = ui::SensorOfHeight(myViews->GetSensorHeight()); sensor && *sensor != gfx::camera::Sensor::kFullFrame)
+	if (auto sensor = ui::SensorOfHeight(myViews->GetSensorHeight(0)); sensor && *sensor != gfx::camera::Sensor::kFullFrame)
 		text += std::format(" SPEEDO_SENSOR={}", gfx::camera::SensorKey(*sensor));
 	const auto& lenses = gfx::lens::Lenses();
-	auto lensIndex = settings.lens.load(std::memory_order_relaxed);
+	auto lensIndex = viewCamera.lens.load(std::memory_order_relaxed);
 	if (lensIndex < lenses.size() && lensIndex != gfx::lens::DefaultLens())
 		text += std::format(" SPEEDO_LENS={}", lenses[lensIndex].key);
 	bool prime = lensIndex < lenses.size() && !gfx::lens::IsPinhole(lenses[lensIndex]);
 	if (prime)
 	{
-		if (!settings.lensGlare.load(std::memory_order_relaxed))
+		if (!viewCamera.lensGlare.load(std::memory_order_relaxed))
 			text += " SPEEDO_LENS_GLARE=0";
-		auto focusMode = static_cast<gfx::FocusMode>(settings.focusMode.load(std::memory_order_relaxed));
+		auto focusMode = static_cast<gfx::FocusMode>(viewCamera.focusMode.load(std::memory_order_relaxed));
 		if (focusMode == gfx::FocusMode::kManual)
-			text += std::format(" SPEEDO_FOCUS={:.4g}", static_cast<double>(settings.focusDistance.load(std::memory_order_relaxed)));
+			text += std::format(" SPEEDO_FOCUS={:.4g}", static_cast<double>(viewCamera.focusDistance.load(std::memory_order_relaxed)));
 		else if (focusMode != gfx::FocusMode::kSpot)
 			text += std::format(" SPEEDO_FOCUS={}", gfx::FocusModeName(focusMode));
-		if (!settings.focusContinuous.load(std::memory_order_relaxed))
+		if (!viewCamera.focusContinuous.load(std::memory_order_relaxed))
 			text += " SPEEDO_FOCUS_CONTINUOUS=0";
-		if (!settings.motionBlur.load(std::memory_order_relaxed))
+		if (!viewCamera.motionBlur.load(std::memory_order_relaxed))
 			text += " SPEEDO_MOTION_BLUR=0";
-		if (!settings.grain.load(std::memory_order_relaxed))
+		if (!viewCamera.grain.load(std::memory_order_relaxed))
 			text += " SPEEDO_GRAIN=0";
 	}
-	else if (std::abs(myViews->GetFieldOfView() - CameraCreateDesc{}.fovY) > 1e-4F)
-		text += std::format(" SPEEDO_FOCAL_LENGTH={:.4g}", static_cast<double>(myViews->GetFocalLength()));
+	else if (std::abs(myViews->GetFieldOfView(0) - CameraCreateDesc{}.fovY) > 1e-4F)
+		text += std::format(" SPEEDO_FOCAL_LENGTH={:.4g}", static_cast<double>(myViews->GetFocalLength(0)));
 	if (uint32_t tonemapper = settings.tonemapper.load(std::memory_order_relaxed); tonemapper != SHADER_TYPES_TONEMAPPER_PBR_NEUTRAL)
 		for (auto [name, value] : ui::kTonemappers)
 			if (value == tonemapper)
@@ -2057,37 +2075,44 @@ void WindowedApplication::PrepareDraw()
 				}
 				SetItemTooltip("What the view looks through: the model framed, or one of the model's cameras.");
 			}
+			// the cameras' settings: the first view's shown, every view's set alike
+			auto& settings = App().GetScene().GetSettings();
+			const auto& camera = settings.cameras[0];
+			auto eachView = [](auto&& set)
+			{
+				for (size_t viewIt = 0; viewIt < SHADER_TYPES_SPLIT_VIEW_COUNT; viewIt++)
+					set(viewIt);
+			};
 			SeparatorText("Lens");
 			{
-				auto& settings = App().GetScene().GetSettings();
-				auto sensor = ui::SensorOfHeight(myViews->GetSensorHeight());
+				auto sensor = ui::SensorOfHeight(myViews->GetSensorHeight(0));
 				if (BeginCombo("Sensor", sensor ? gfx::camera::SensorName(*sensor).data() : "Custom"))
 				{
 					for (auto preset : gfx::camera::kSensors)
 						if (Selectable(gfx::camera::SensorName(preset).data(), sensor == preset))
-							myViews->SetSensorHeight(gfx::camera::SensorSizeOf(preset).height);
+							eachView([this, preset](size_t view) { myViews->SetSensorHeight(view, gfx::camera::SensorSizeOf(preset).height); });
 					EndCombo();
 				}
 				SetItemTooltip("The sensor's size: with the focal length it sets the field of view (smaller is narrower).");
 				// the lens: the pinhole shows the frame as it is at any focal length; a prime pins its own, and the Lens pass
 				// draws its vignetting, aberration and distortion
 				const auto& lenses = gfx::lens::Lenses();
-				auto lensIndex = settings.lens.load(std::memory_order_relaxed);
+				auto lensIndex = camera.lens.load(std::memory_order_relaxed);
 				bool prime = lensIndex < lenses.size() && !gfx::lens::IsPinhole(lenses[lensIndex]);
 				if (BeginCombo("Lens", lensIndex < lenses.size() ? lenses[lensIndex].name.c_str() : "?"))
 				{
 					for (size_t lensIt = 0; lensIt < lenses.size(); lensIt++)
 						if (Selectable(lenses[lensIt].name.c_str(), lensIndex == lensIt))
-							settings.lens.store(static_cast<uint32_t>(lensIt), std::memory_order_relaxed);
+							settings.SetCameras(&gfx::ViewCamera::lens, static_cast<uint32_t>(lensIt));
 					EndCombo();
 				}
 				SetItemTooltip("The pinhole is a perfect lens at any focal length. A real lens has its own focal length and aperture range, and its vignetting, color fringes and distortion.");
-				bool glare = settings.lensGlare.load(std::memory_order_relaxed);
+				bool glare = camera.lensGlare.load(std::memory_order_relaxed);
 				if (SmallCheckbox("Lens Glare", &glare, prime))
-					settings.lensGlare.store(glare, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::lensGlare, glare);
 				SetItemTooltip("The lens flares, ghosts and starbursts of bright lights in view, such as the sun or lamps.");
 				// the focus (the depth of field): a system camera's modes
-				auto focusMode = static_cast<gfx::FocusMode>(settings.focusMode.load(std::memory_order_relaxed));
+				auto focusMode = static_cast<gfx::FocusMode>(camera.focusMode.load(std::memory_order_relaxed));
 				static constexpr std::array kFocusModes{
 					std::tuple{"Spot", gfx::FocusMode::kSpot, "A single point: what is under the view's center."},
 					std::tuple{"Zone", gfx::FocusMode::kZone, "A zone around the view's center (a fifth of the view)."},
@@ -2106,59 +2131,58 @@ void WindowedApplication::PrepareDraw()
 						{
 							// manual starts from the focus it had
 							if (wanted == gfx::FocusMode::kManual)
-								settings.focusDistance.store(App().GetScene().GetFocusDistance(), std::memory_order_relaxed);
-							settings.focusMode.store(static_cast<uint8_t>(wanted), std::memory_order_relaxed);
+								settings.SetCameras(&gfx::ViewCamera::focusDistance, App().GetScene().GetFocusDistance(0));
+							settings.SetCameras(&gfx::ViewCamera::focusMode, static_cast<uint8_t>(wanted));
 						}
 						SetItemTooltip("%s", tip);
 					}
 					EndCombo();
 				}
 				SetItemTooltip("What the lens focuses on. What is nearer or farther blurs, more with a wider aperture.");
-				bool continuous = settings.focusContinuous.load(std::memory_order_relaxed);
+				bool continuous = camera.focusContinuous.load(std::memory_order_relaxed);
 				BeginDisabled(focusMode == gfx::FocusMode::kManual);
 				if (SmallCheckbox("Continuous", &continuous, prime && focusMode != gfx::FocusMode::kManual))
-					settings.focusContinuous.store(continuous, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::focusContinuous, continuous);
 				SetItemTooltip("Follows what the mode measures every frame (AF-C); off, holds the focus last acquired (AF-S), until Focus Now.");
 				SameLine();
 				BeginDisabled(continuous);
 				if (Button("Focus Now"))
-					settings.focusAcquire.store(true, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::focusAcquire, true);
 				SetItemTooltip("Acquires the focus once, as a half press of the shutter does.");
 				EndDisabled();
 				EndDisabled();
 				EndDisabled();
 				BeginDisabled(!prime || focusMode != gfx::FocusMode::kManual);
-				float focusDistance = App().GetScene().GetFocusDistance();
+				float focusDistance = App().GetScene().GetFocusDistance(0);
 				if (DragFloat("Focus Distance", &focusDistance, 0.01F, 0.01F, 10000.0F, "%.3g m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.focusDistance.store(focusDistance, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::focusDistance, focusDistance);
 				EndDisabled();
 				SetItemTooltip("The distance the lens focuses at, meters: set by hand with the Manual focus, else what it focuses at now. Drag, or double-click to type.");
 				// the motion blur and the grain (see motionblur.slang, SharpenLens)
-				bool motionBlur = settings.motionBlur.load(std::memory_order_relaxed);
-				bool grain = settings.grain.load(std::memory_order_relaxed);
+				bool motionBlur = camera.motionBlur.load(std::memory_order_relaxed);
+				bool grain = camera.grain.load(std::memory_order_relaxed);
 				if (SmallCheckbox("Motion Blur", &motionBlur, prime))
-					settings.motionBlur.store(motionBlur, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::motionBlur, motionBlur);
 				SetItemTooltip("What moves while the shutter is open blurs: the slower the shutter, the longer the blur. With a real lens.");
 				if (SmallCheckbox("Grain", &grain, prime))
-					settings.grain.store(grain, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::grain, grain);
 				SetItemTooltip("The sensor's noise: grainier the higher the ISO. With a real lens.");
 				auto first = myViews->GetCamera(0);
 				bool orthographic = first && first->GetDesc().viewport.type == ViewType::Orthographic;
 				BeginDisabled(orthographic || prime);
-				float focalLength = myViews->GetFocalLength();
+				float focalLength = myViews->GetFocalLength(0);
 				if (DragFloat("Focal Length", &focalLength, 0.5F, 4.0F, 1200.0F, "%.3g mm", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					myViews->SetFocalLength(focalLength);
+					eachView([this, focalLength](size_t view) { myViews->SetFocalLength(view, focalLength); });
 				EndDisabled();
 				if (prime)
-					SetItemTooltip("A vertical field of view of %.1f degrees. A real lens's is fixed: choose the pinhole to change it.", static_cast<double>(glm::degrees(myViews->GetFieldOfView())));
+					SetItemTooltip("A vertical field of view of %.1f degrees. A real lens's is fixed: choose the pinhole to change it.", static_cast<double>(glm::degrees(myViews->GetFieldOfView(0))));
 				else
-					SetItemTooltip("A vertical field of view of %.1f degrees. Drag, or double-click to type.", static_cast<double>(glm::degrees(myViews->GetFieldOfView())));
+					SetItemTooltip("A vertical field of view of %.1f degrees. Drag, or double-click to type.", static_cast<double>(glm::degrees(myViews->GetFieldOfView(0))));
 			}
 			SeparatorText("Exposure");
 			{
-				auto& settings = App().GetScene().GetSettings();
-				auto mode = static_cast<gfx::camera::ExposureMode>(settings.exposureMode.load(std::memory_order_relaxed));
-				auto chosen = App().GetScene().GetViewExposure();
+				auto mode = static_cast<gfx::camera::ExposureMode>(camera.exposureMode.load(std::memory_order_relaxed));
+				auto chosen = App().GetScene().GetViewExposure(0);
 				// a mode change keeps what the camera chose as what is set, so a priority starts from the exposure it had
 				static constexpr std::array kExposureModes{
 					std::pair{"Program", gfx::camera::ExposureMode::kProgram},
@@ -2174,39 +2198,39 @@ void WindowedApplication::PrepareDraw()
 					for (auto [name, wanted] : kExposureModes)
 						if (Selectable(name, mode == wanted))
 						{
-							settings.aperture.store(chosen.aperture, std::memory_order_relaxed);
-							settings.shutter.store(chosen.shutter, std::memory_order_relaxed);
-							settings.iso.store(chosen.iso, std::memory_order_relaxed);
-							settings.exposureMode.store(static_cast<uint8_t>(wanted), std::memory_order_relaxed);
+							settings.SetCameras(&gfx::ViewCamera::aperture, chosen.aperture);
+							settings.SetCameras(&gfx::ViewCamera::shutter, chosen.shutter);
+							settings.SetCameras(&gfx::ViewCamera::iso, chosen.iso);
+							settings.SetCameras(&gfx::ViewCamera::exposureMode, static_cast<uint8_t>(wanted));
 						}
 					EndCombo();
 				}
 				SetItemTooltip("Program: the camera picks the aperture, shutter and ISO for the scene's brightness. A priority mode lets you set one of them, Manual all three.");
-				float stops = settings.exposureStops.load(std::memory_order_relaxed);
+				float stops = camera.exposureStops.load(std::memory_order_relaxed);
 				if (DragFloat("Compensation", &stops, 0.05F, -16.0F, 16.0F, "%+.2f EV", ImGuiSliderFlags_AlwaysClamp))
-					settings.exposureStops.store(stops, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::exposureStops, stops);
 				SetItemTooltip("Brightens or darkens the camera's exposure, in stops. Drag, or double-click to type.");
 				// within the lens's aperture range (see Scene::GetExposureLimits)
-				const auto limits = App().GetScene().GetExposureLimits();
+				const auto limits = App().GetScene().GetExposureLimits(0);
 				bool apertureSet = mode == gfx::camera::ExposureMode::kManual || mode == gfx::camera::ExposureMode::kAperturePriority;
 				bool shutterSet = mode == gfx::camera::ExposureMode::kManual || mode == gfx::camera::ExposureMode::kShutterPriority;
 				bool isoSet = mode == gfx::camera::ExposureMode::kManual;
 				BeginDisabled(!apertureSet);
-				float aperture = apertureSet ? settings.aperture.load(std::memory_order_relaxed) : chosen.aperture;
+				float aperture = apertureSet ? camera.aperture.load(std::memory_order_relaxed) : chosen.aperture;
 				if (DragFloat("Aperture", &aperture, 0.02F, limits.widestAperture, limits.narrowestAperture, "f/%.3g", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.aperture.store(aperture, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::aperture, aperture);
 				EndDisabled();
 				SetItemTooltip("The f-number: lower is wider open, more light and a shallower focus. Drag, or double-click to type.");
 				BeginDisabled(!shutterSet);
-				float shutter = shutterSet ? settings.shutter.load(std::memory_order_relaxed) : chosen.shutter;
+				float shutter = shutterSet ? camera.shutter.load(std::memory_order_relaxed) : chosen.shutter;
 				if (DragFloat("Shutter", &shutter, 0.01F, limits.fastestShutter, limits.slowestShutter, "%.5g s", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.shutter.store(shutter, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::shutter, shutter);
 				EndDisabled();
 				SetItemTooltip("The shutter's time, seconds: %s. Drag, or double-click to type.", ui::ShutterText(shutter).c_str());
 				BeginDisabled(!isoSet);
-				float iso = isoSet ? settings.iso.load(std::memory_order_relaxed) : chosen.iso;
+				float iso = isoSet ? camera.iso.load(std::memory_order_relaxed) : chosen.iso;
 				if (DragFloat("ISO", &iso, 1.0F, limits.lowestIso, limits.highestIso, "%.0f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.iso.store(iso, std::memory_order_relaxed);
+					settings.SetCameras(&gfx::ViewCamera::iso, iso);
 				EndDisabled();
 				SetItemTooltip("The sensor's sensitivity: higher is brighter and grainier. Drag, or double-click to type.");
 				TextDisabled("EV100 %.2f, %+.2f EV", static_cast<double>(chosen.Ev100()), static_cast<double>(chosen.Stops()));

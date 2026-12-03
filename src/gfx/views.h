@@ -4,10 +4,13 @@
 #include <gfx/camera.h>
 #include <gfx/gpu.h>
 #include <gfx/scenecamera.h>
+#include <gfx/shaders/capi.h>
 
 #include <core/concurrentaccess.h>
 #include <core/inputstate.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -44,7 +47,7 @@ public:
 
 	// lays the views out over the framebuffer again, e.g. after a resize. call on the draw thread.
 	void OnResizeFramebuffer(glm::uvec2 framebufferExtent);
-	// changes the grid. call on the draw thread.
+	// changes the grid (at most SHADER_TYPES_SPLIT_VIEW_COUNT views). call on the draw thread.
 	void OnResizeGrid(glm::uvec2 grid);
 	// moves the active view's camera (the one under the mouse, or being dragged) by the input, and scales the movement
 	// speed with the scroll wheel (the next frame uploads it, see Upload).
@@ -98,30 +101,32 @@ public:
 	[[nodiscard]] float GetMoveSpeed() const noexcept { return myMoveSpeed.load(std::memory_order_relaxed); }
 	void SetMoveSpeed(float speed) noexcept;
 
-	// the camera's sensor height (mm, see gfx::camera::Sensor) and focal length (mm), which give the cameras' vertical
-	// field of view (camera::FieldOfView: the first view's, every view has the same; a scene camera's yfov reads as a
-	// focal length on the sensor, the default 75 degrees as 15.6 mm on full frame). a change of the sensor keeps the
-	// focal length, so the field of view narrows on a smaller sensor, as a lens's does. any thread.
-	[[nodiscard]] float GetSensorHeight() const noexcept { return mySensorHeight.load(std::memory_order_relaxed); }
-	void SetSensorHeight(float height);
-	[[nodiscard]] float GetFocalLength() const;
-	void SetFocalLength(float focalLength);
-	[[nodiscard]] float GetFieldOfView() const;
-	void SetFieldOfView(float fieldOfView);
+	// a view's camera's sensor height (mm, see gfx::camera::Sensor) and focal length (mm), which give its vertical field
+	// of view (camera::FieldOfView; a scene camera's yfov reads as a focal length on the sensor, the default 75 degrees as
+	// 15.6 mm on full frame). a change of the sensor keeps the focal length, so the field of view narrows on a smaller
+	// sensor, as a lens's does. a view the grid doesn't have keeps its sensor and lens (a view of the split screen each,
+	// SHADER_TYPES_SPLIT_VIEW_COUNT), and takes the first view's when the grid adds it; its field of view is the default.
+	// any thread.
+	[[nodiscard]] float GetSensorHeight(size_t view) const noexcept { return InternalLens(view).sensorHeight.load(std::memory_order_relaxed); }
+	void SetSensorHeight(size_t view, float height);
+	[[nodiscard]] float GetFocalLength(size_t view) const;
+	void SetFocalLength(size_t view, float focalLength);
+	[[nodiscard]] float GetFieldOfView(size_t view) const;
+	void SetFieldOfView(size_t view, float fieldOfView);
 
-	// the camera's lens (see gfx/lens.h, Scene::Settings::lens; the scene applies it as it records a frame, before the
-	// views upload): a prime's focal length, which pins the field of view (the framing and the scene cameras take it, and
-	// the field of view's setters keep it; none for the pinhole, whose focal length is any), and the margin the frame is
-	// rendered wider by (the tangent of half the field of view times it: the lens's image reads the ideal image beyond the
-	// sensor's corner under barrel distortion, and the red or the blue beyond the green's under lateral chromatic
-	// aberration, see LensSample in lens.slang), so that the cameras' fovY, the projections', is the field rendered, and
+	// a view's camera's lens (see gfx/lens.h, ViewCamera::lens; the scene applies it as it records a frame, before the
+	// views upload): a prime's focal length, which pins the view's field of view (the framing and the scene cameras take
+	// it, and the field of view's setters keep it; none for the pinhole, whose focal length is any), and the margin the
+	// view is rendered wider by (the tangent of half the field of view times it: the lens's image reads the ideal image
+	// beyond the sensor's corner under barrel distortion, and the red or the blue beyond the green's under lateral chromatic
+	// aberration, see LensSample in lens.slang), so that the camera's fovY, the projection's, is the field rendered, and
 	// GetFieldOfView the nominal one, the lens's; and an anamorphic lens's squeeze (lens::Prescription::squeeze, 1 for a
 	// spherical lens): its image, squeezed that much across onto the sensor, is shown unsqueezed, that much wider than the
-	// sensor (the views letterboxed to it, as to a scene camera's aspect ratio, see GetViewports), so the field across is
+	// sensor (the view letterboxed to it, as to a scene camera's aspect ratio, see GetViewports), so the field across is
 	// the squeeze times a spherical lens's. any thread.
-	void SetLens(std::optional<float> focalLength, float margin, float squeeze = 1.0F);
-	[[nodiscard]] float GetLensMargin() const noexcept { return myLensMargin.load(std::memory_order_relaxed); }
-	[[nodiscard]] float GetLensSqueeze() const noexcept { return myLensSqueeze.load(std::memory_order_relaxed); }
+	void SetLens(size_t view, std::optional<float> focalLength, float margin, float squeeze = 1.0F);
+	[[nodiscard]] float GetLensMargin(size_t view) const noexcept { return InternalLens(view).margin.load(std::memory_order_relaxed); }
+	[[nodiscard]] float GetLensSqueeze(size_t view) const noexcept { return InternalLens(view).squeeze.load(std::memory_order_relaxed); }
 
 	// writes the views (ViewData: view projections, eyes, viewports) to frameIndex's buffer from the cameras as they are
 	// now, and returns those cameras: what the frame draws with, so what it culls by and fits its shadows and clusters
@@ -194,15 +199,22 @@ private:
 	static constexpr float kDefaultMoveSpeed = 5.0F; // until a model is framed
 
 	std::atomic<float> myMoveSpeed{kDefaultMoveSpeed};
-	std::atomic<float> mySensorHeight{24.0F}; // full frame's (see SetSensorHeight)
-	std::atomic<float> myLensFocalLength{0.0F}; // a prime's, which pins the field of view; 0 none (see SetLens)
-	std::atomic<float> myLensMargin{1.0F}; // see SetLens
-	std::atomic<float> myLensSqueeze{1.0F}; // see SetLens
-	// the cameras' fovY, the field rendered, from the nominal field of view and back (see SetLens), and the nominal field
-	// a framing, a scene camera or a setter takes: the lens's where one pins it, else the one given
-	[[nodiscard]] float InternalRenderedFov(float nominal) const noexcept;
-	[[nodiscard]] float InternalNominalFov(float rendered) const noexcept;
-	[[nodiscard]] float InternalPinnedFov(float fieldOfView) const noexcept;
+	// a view's sensor and lens (see SetSensorHeight, SetLens)
+	struct ViewLens
+	{
+		std::atomic<float> sensorHeight{24.0F}; // full frame's
+		std::atomic<float> focalLength{0.0F}; // a prime's, which pins the field of view; 0 none
+		std::atomic<float> margin{1.0F};
+		std::atomic<float> squeeze{1.0F};
+	};
+	std::array<ViewLens, SHADER_TYPES_SPLIT_VIEW_COUNT> myLenses{};
+	[[nodiscard]] const ViewLens& InternalLens(size_t view) const noexcept { return myLenses[std::min(view, myLenses.size() - 1)]; }
+	[[nodiscard]] ViewLens& InternalLens(size_t view) noexcept { return myLenses[std::min(view, myLenses.size() - 1)]; }
+	// a view's camera's fovY, the field rendered, from the nominal field of view and back (see SetLens), and the nominal
+	// field a framing, a scene camera or a setter takes: the view's lens's where one pins it, else the one given
+	[[nodiscard]] float InternalRenderedFov(size_t view, float nominal) const noexcept;
+	[[nodiscard]] float InternalNominalFov(size_t view, float rendered) const noexcept;
+	[[nodiscard]] float InternalPinnedFov(size_t view, float fieldOfView) const noexcept;
 	// see FollowPath: the poses, and the next to place
 	struct Path
 	{

@@ -774,13 +774,15 @@ struct Scene::Impl
 	std::array<bool, SHADER_TYPES_SPLIT_VIEW_COUNT> myZoneMeasured{};
 	std::array<std::atomic<float>, SHADER_TYPES_SPLIT_VIEW_COUNT> myNearDistances{};
 	std::array<bool, SHADER_TYPES_SPLIT_VIEW_COUNT> myNearMeasured{};
-	float myFocusHeld = 0.0F;
+	std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> myFocusHeld{};
+	// and what each view focused at the last frame (meters, see FocusDistanceMeters), for the ui
+	std::array<std::atomic<float>, SHADER_TYPES_SPLIT_VIEW_COUNT> myFocusUsed{};
 	std::shared_ptr<Buffer> myExposureHistogram; // gExposureHistogram: SHADER_TYPES_FRAME_HISTOGRAM_BINS per frame, host visible
 	size_t myModelSamplerCount = 0; // how many of kModelSamplerSlots the loaded model uses
-	// the camera's lens as last appeared (see lens::Appear, FrameLens) and what it appeared for (the lens, the aperture to a
-	// sixth of a stop, the sensor's height and the first view's aspect, which give the sensor's half diagonal: made again
-	// when any changes), and the margin the frame is rendered wider by for it (see Views::SetLens, LensData::margin). the
-	// draw thread's
+	// a view's camera's lens as last appeared (see lens::Appear, FrameLens) and what it appeared for (the lens, the
+	// aperture to a sixth of a stop, the sensor's height and the view's aspect, which give the sensor's half diagonal: made
+	// again when any changes), and the margin the view is rendered wider by for it (see Views::SetLens, LensData::margin),
+	// a view's each. the draw thread's
 	struct LensState
 	{
 		uint32_t lens = std::numeric_limits<uint32_t>::max();
@@ -795,9 +797,10 @@ struct Scene::Impl
 		float ghostGain = 0.0F;
 		float starGain = 0.0F;
 	};
-	LensState myLensState;
+	std::array<LensState, SHADER_TYPES_SPLIT_VIEW_COUNT> myLensStates;
 	// the frames' length (seconds, smoothed over about ten, see UpdateSky: SPEEDO_TIME_FRAME_SECONDS's where set), which
-	// the motion blur's shutter is a share of, and the frames the lens has appeared for (the grain's seed). the draw thread's
+	// the motion blur's shutter is a share of, and the frames recorded (the grain's seed, and the flare sources' lists'
+	// parity: every view's LensData::grainFrame). the draw thread's
 	double myFrameSeconds = 1.0 / 60.0;
 	uint32_t myLensFrame = 0;
 	// where the wind has taken the fog's banks (meters, the world's) and the clouds (km: see UpdateSky). the draw thread's
@@ -812,26 +815,27 @@ struct Scene::Impl
 	std::vector<SceneLight> myAnimatedLights; // the lights as last uploaded, if some follow nodes
 
 
-	// the exposure the camera exposes a view with (see Settings::exposureMode, camera::Choose): what is set, or what it
+	// the exposure a view's camera exposes with (see ViewCamera::exposureMode, camera::Choose): what is set, or what it
 	// chooses in its mode for the stops auto exposure asks for
 	[[nodiscard]] camera::Exposure ChosenExposure(size_t view) const
 	{
-		auto mode = static_cast<camera::ExposureMode>(mySettings.exposureMode.load(std::memory_order_relaxed));
+		const auto& camera = mySettings.cameras[std::min(view, mySettings.cameras.size() - 1)];
+		auto mode = static_cast<camera::ExposureMode>(camera.exposureMode.load(std::memory_order_relaxed));
 		camera::Exposure set{
-			.aperture = mySettings.aperture.load(std::memory_order_relaxed),
-			.shutter = mySettings.shutter.load(std::memory_order_relaxed),
-			.iso = mySettings.iso.load(std::memory_order_relaxed)};
+			.aperture = camera.aperture.load(std::memory_order_relaxed),
+			.shutter = camera.shutter.load(std::memory_order_relaxed),
+			.iso = camera.iso.load(std::memory_order_relaxed)};
 		float stops = view < myAutoExposureStops.size() ? myAutoExposureStops[view].load(std::memory_order_relaxed) : 0.0F;
-		return camera::Choose(mode, stops, set, LensLimits());
+		return camera::Choose(mode, stops, set, LensLimits(view));
 	}
 
-	// the limits the camera exposes within: the lens's aperture range (see lens::Prescription; the pinhole's any), the rest
-	// the defaults
-	[[nodiscard]] camera::ExposureLimits LensLimits() const noexcept
+	// the limits a view's camera exposes within: its lens's aperture range (see lens::Prescription; the pinhole's any), the
+	// rest the defaults
+	[[nodiscard]] camera::ExposureLimits LensLimits(size_t view) const noexcept
 	{
 		camera::ExposureLimits limits{};
 		const auto& lenses = lens::Lenses();
-		auto index = mySettings.lens.load(std::memory_order_relaxed);
+		auto index = mySettings.cameras[std::min(view, mySettings.cameras.size() - 1)].lens.load(std::memory_order_relaxed);
 		if (index < lenses.size() && !lens::IsPinhole(lenses[index]))
 		{
 			limits.widestAperture = lenses[index].widestAperture;
@@ -840,49 +844,53 @@ struct Scene::Impl
 		return limits;
 	}
 
-	// the camera's lens this frame (see LensData, lens::Appear): the appearance made again where what it depends on changed
-	// (see LensState), and the views given the lens's focal length and margin then (see Views::SetLens: before they upload,
-	// so that the frame renders the field the lens shows); the pinhole's nothing, the Lens pass disabled. call on the draw
-	// thread, recording a frame, before views.Upload
-	[[nodiscard]] LensData FrameLens(Views& views)
+	// a view's camera's lens this frame (see LensData, lens::Appear): the appearance made again where what it depends on
+	// changed (see LensState), and the view given the lens's focal length and margin then (see Views::SetLens: before the
+	// views upload, so that the frame renders the field the lens shows); the pinhole's nothing, the view passing through
+	// the camera passes. the frame's grain frame is the caller's. call on the draw thread, recording a frame, before
+	// views.Upload
+	[[nodiscard]] LensData FrameLens(Views& views, size_t view)
 	{
+		const auto& camera = mySettings.cameras[view];
+		auto& state = myLensStates[view];
 		const auto& lenses = lens::Lenses();
-		auto index = mySettings.lens.load(std::memory_order_relaxed);
+		auto index = camera.lens.load(std::memory_order_relaxed);
 		if (index >= lenses.size() || lens::IsPinhole(lenses[index]))
 		{
-			if (myLensState.lens != index)
+			if (state.lens != index)
 			{
-				myLensState = LensState{.lens = index};
-				views.SetLens(std::nullopt, 1.0F);
+				state = LensState{.lens = index};
+				views.SetLens(view, std::nullopt, 1.0F);
 			}
 			return LensData{};
 		}
 		const auto& prescription = lenses[index];
 		// the aperture to a sixth of a stop (the vignetting changes smoothly with it, and the aperture every frame under
-		// auto exposure), and the sensor's half diagonal: its height and the first view's aspect (split screen's views
-		// share one), which an anamorphic lens's image is the squeeze wider than (see Views::SetLens)
-		auto aperture = ChosenExposure(0).aperture;
+		// auto exposure), and the sensor's half diagonal: its height and the view's aspect, which an anamorphic lens's image
+		// is the squeeze wider than (see Views::SetLens)
+		auto aperture = ChosenExposure(view).aperture;
 		auto apertureSixths = static_cast<int>(std::lround(6.0 * core::Log2(static_cast<double>(aperture) * static_cast<double>(aperture))));
 		auto viewports = views.GetViewports();
-		float aspect = viewports.empty() || viewports.front().height == 0 ? 1.0F : static_cast<float>(viewports.front().width) / static_cast<float>(viewports.front().height);
-		if (views.GetLensSqueeze() == prescription.squeeze)
-			aspect /= prescription.squeeze; // the sensor's, which the views are letterboxed the squeeze wider than
-		auto sensorHeight = views.GetSensorHeight();
-		if (myLensState.lens != index || myLensState.apertureSixths != apertureSixths || myLensState.sensorHeight != sensorHeight || myLensState.aspect != aspect)
+		auto viewport = view < viewports.size() ? viewports[view] : ViewportCreateDesc{};
+		float aspect = viewport.height == 0 ? 1.0F : static_cast<float>(viewport.width) / static_cast<float>(viewport.height);
+		if (views.GetLensSqueeze(view) == prescription.squeeze)
+			aspect /= prescription.squeeze; // the sensor's, which the view is letterboxed the squeeze wider than
+		auto sensorHeight = views.GetSensorHeight(view);
+		if (state.lens != index || state.apertureSixths != apertureSixths || state.sensorHeight != sensorHeight || state.aspect != aspect)
 		{
-			myLensState.lens = index;
-			myLensState.apertureSixths = apertureSixths;
-			myLensState.sensorHeight = sensorHeight;
-			myLensState.aspect = aspect;
-			myLensState.halfDiagonal = 0.5F * sensorHeight * std::sqrt(1.0F + aspect * aspect);
+			state.lens = index;
+			state.apertureSixths = apertureSixths;
+			state.sensorHeight = sensorHeight;
+			state.aspect = aspect;
+			state.halfDiagonal = 0.5F * sensorHeight * std::sqrt(1.0F + aspect * aspect);
 			auto quantized = static_cast<float>(core::Exp2(static_cast<double>(apertureSixths) / 12.0));
-			myLensState.appearance = lens::Appear(prescription, quantized, myLensState.halfDiagonal);
-			// the frame rendered wider than the lens's image by what reads beyond it: the ideal image's radius at the lens's
+			state.appearance = lens::Appear(prescription, quantized, state.halfDiagonal);
+			// the view rendered wider than the lens's image by what reads beyond it: the ideal image's radius at the lens's
 			// corner under barrel distortion, 1 - k, and the red or the blue beyond the green's (see LensSample)
-			const auto& appearance = myLensState.appearance;
+			const auto& appearance = state.appearance;
 			auto leastScale = std::clamp(std::min({1.0F, appearance.redScale, appearance.blueScale}), 0.5F, 1.0F);
-			myLensState.margin = (1.0F - std::min(prescription.distortion, 0.0F)) / leastScale;
-			views.SetLens(prescription.focalLength, myLensState.margin, prescription.squeeze);
+			state.margin = (1.0F - std::min(prescription.distortion, 0.0F)) / leastScale;
+			views.SetLens(view, prescription.focalLength, state.margin, prescription.squeeze);
 			// the ghosts (see LensGhost: a, b to the sensor and as, bs to the stop per channel, and the reflectances) and
 			// the gains the glare's sources are worth drawing by (see ComputeFlareSources): a ghost's irradiance over the
 			// source's, the brightest's, as radiance (f^2 over pi times the pupil's radius squared), and the starburst's at
@@ -897,8 +905,8 @@ struct Scene::Impl
 				SHADER_TYPES_LENS_GHOST_COUNT);
 			auto pupilRadius = std::max(appearance.entrancePupilRadius, 1e-3F);
 			auto toRadiance = appearance.focalLength * appearance.focalLength / (glm::pi<float>() * pupilRadius * pupilRadius);
-			myLensState.ghosts.clear();
-			myLensState.ghostGain = 0.0F;
+			state.ghosts.clear();
+			state.ghostGain = 0.0F;
 			for (const auto& ghost : ghosts)
 			{
 				LensGhost data{};
@@ -912,35 +920,35 @@ struct Scene::Impl
 					data.sensor[channel][3] = toStop[1][0];
 					data.reflectance[channel] = ghost.reflectance[channel];
 					auto magnification = std::max(toSensor[0][0] * toSensor[0][0], 1e-6F);
-					myLensState.ghostGain = std::max(myLensState.ghostGain, ghost.reflectance[channel] / magnification * toRadiance);
+					state.ghostGain = std::max(state.ghostGain, ghost.reflectance[channel] / magnification * toRadiance);
 				}
-				myLensState.ghosts.push_back(data);
+				state.ghosts.push_back(data);
 			}
 			auto fNumber = appearance.focalLength / (2.0F * pupilRadius);
 			auto edge = lens::StraightEdgeLength(prescription, appearance.stopRadius);
-			auto pixelMm = sensorHeight / static_cast<float>(std::max<uint32_t>(viewports.empty() ? 1 : viewports.front().height, 1));
+			auto pixelMm = sensorHeight / static_cast<float>(std::max<uint32_t>(viewport.height, 1));
 			constexpr float kGreenWavelengthMm = 550e-6F;
 			auto width = kGreenWavelengthMm * appearance.focalLength / std::max(edge, 1e-6F);
 			auto sigma = std::max(width / 2.5F, 0.6F * pixelMm);
-			myLensState.starGain = edge > 0.0F ? edge * edge * fNumber * fNumber / core::Pow(glm::pi<float>(), 3.0F) * width / (sigma * std::sqrt(2.0F * glm::pi<float>())) : 0.0F;
+			state.starGain = edge > 0.0F ? edge * edge * fNumber * fNumber / core::Pow(glm::pi<float>(), 3.0F) * width / (sigma * std::sqrt(2.0F * glm::pi<float>())) : 0.0F;
 		}
-		const auto& appearance = myLensState.appearance;
-		bool glare = mySettings.lensGlare.load(std::memory_order_relaxed);
+		const auto& appearance = state.appearance;
+		bool glare = camera.lensGlare.load(std::memory_order_relaxed);
 		LensData data{};
 		for (size_t sampleIt = 0; sampleIt < lens::Appearance::kVignettingSamples; sampleIt++)
 			data.vignetting[sampleIt / 4][sampleIt % 4] = appearance.vignetting[sampleIt];
 		data.fieldAngle = appearance.fieldAngle;
 		data.focalLength = appearance.focalLength;
-		data.halfDiagonal = myLensState.halfDiagonal;
+		data.halfDiagonal = state.halfDiagonal;
 		data.redScale = appearance.redScale;
 		data.blueScale = appearance.blueScale;
 		data.distortion = prescription.distortion;
-		data.margin = myLensState.margin;
+		data.margin = state.margin;
 		data.transmittance = appearance.transmittance;
 		data.squeeze = prescription.squeeze;
 		data.enabled = 1U;
 		data.bladeCount = prescription.bladeCount;
-		data.ghostCount = glare ? static_cast<uint32_t>(myLensState.ghosts.size()) : 0U;
+		data.ghostCount = glare ? static_cast<uint32_t>(state.ghosts.size()) : 0U;
 		data.glare = glare ? appearance.glare : 0.0F;
 		data.pupilRadius = appearance.entrancePupilRadius;
 		data.stopRadius = appearance.stopRadius;
@@ -959,8 +967,8 @@ struct Scene::Impl
 			data.streakCount = static_cast<uint32_t>(streaks.size());
 		}
 		data.entranceRadius = prescription.surfaces.empty() ? 0.0F : prescription.surfaces.front().clearRadius;
-		data.ghostGain = myLensState.ghostGain;
-		data.starGain = myLensState.starGain;
+		data.ghostGain = state.ghostGain;
+		data.starGain = state.starGain;
 		data.flares = glare ? 1U : 0U;
 		for (size_t sampleIt = 0; sampleIt < lens::Appearance::kVignettingSamples; sampleIt++)
 			data.catEye[sampleIt / 4][sampleIt % 4] = appearance.catEye[sampleIt];
@@ -975,74 +983,83 @@ struct Scene::Impl
 		// meters), the aperture's diameter at the aperture the camera exposes with (not quantized: a stop's width of focus
 		// would step)
 		data.dof = 1U;
-		data.focusDistance = FocusDistanceMeters() * 1000.0F;
+		data.focusDistance = FocusDistanceMeters(view) * 1000.0F;
 		data.apertureDiameter = appearance.focalLength / std::max(aperture, 0.1F);
 		data.focusShiftRed = appearance.focalLengthRed - appearance.focalLength;
 		data.focusShiftBlue = appearance.focalLengthBlue - appearance.focalLength;
 		// the motion blur over the shutter's share of the frame (a share of the frame's motion: at most a few frames'),
 		// and the grain: the shot noise of a white pixel, the square root of the photons a full well holds at ISO 100 (a
 		// sensor's twenty thousand electrons, kGrainFullWell) over the gain
-		auto exposure = ChosenExposure(0);
-		data.motionBlur = mySettings.motionBlur.load(std::memory_order_relaxed) ? 1U : 0U;
+		auto exposure = ChosenExposure(view);
+		data.motionBlur = camera.motionBlur.load(std::memory_order_relaxed) ? 1U : 0U;
 		data.shutterShare = static_cast<float>(std::clamp(static_cast<double>(exposure.shutter) / std::max(myFrameSeconds, 1e-3), 0.0, 4.0));
 		constexpr float kGrainFullWell = 20000.0F;
-		data.grain = mySettings.grain.load(std::memory_order_relaxed) ? 1U : 0U;
+		data.grain = camera.grain.load(std::memory_order_relaxed) ? 1U : 0U;
 		data.grainNoise = std::sqrt(std::max(exposure.iso, 1.0F) / 100.0F / kGrainFullWell);
-		data.grainFrame = myLensFrame++;
 		return data;
 	}
 
-	// what the first view's autofocus measures in its mode (see Settings::focusMode), in the scene's units: under the
+	// what a view's autofocus measures in its camera's mode (see ViewCamera::focusMode), in the scene's units: under the
 	// center spot, the center zone, or the nearest thing in view (until measured, how far the view looks)
-	[[nodiscard]] float MeasuredFocusUnits() const
+	[[nodiscard]] float MeasuredFocusUnits(size_t view) const
 	{
-		auto mode = static_cast<FocusMode>(mySettings.focusMode.load(std::memory_order_relaxed));
+		auto mode = static_cast<FocusMode>(mySettings.cameras[view].focusMode.load(std::memory_order_relaxed));
 		switch (mode)
 		{
 		case FocusMode::kSpot:
-			if (myFocusMeasured[0])
-				return myFocusDistances[0].load(std::memory_order_relaxed);
+			if (myFocusMeasured[view])
+				return myFocusDistances[view].load(std::memory_order_relaxed);
 			break;
 		case FocusMode::kZone:
-			if (myZoneMeasured[0])
-				return myZoneDistances[0].load(std::memory_order_relaxed);
+			if (myZoneMeasured[view])
+				return myZoneDistances[view].load(std::memory_order_relaxed);
 			break;
 		case FocusMode::kWide:
-			if (myNearMeasured[0])
-				return myNearDistances[0].load(std::memory_order_relaxed);
+			if (myNearMeasured[view])
+				return myNearDistances[view].load(std::memory_order_relaxed);
 			break;
 		default: break;
 		}
-		return myLookDistances[0].load(std::memory_order_relaxed);
+		return myLookDistances[view].load(std::memory_order_relaxed);
 	}
 
-	// what the camera focuses at, meters: the setting in manual, else the autofocus's measure, followed continuously or
-	// held as last acquired (Settings::focusContinuous, focusAcquire). where the first view has nothing drawn (the sky
+	// what a view's camera focuses at, meters: the setting in manual, else the autofocus's measure, followed continuously
+	// or held as last acquired (ViewCamera::focusContinuous, focusAcquire). where the view has nothing drawn (the sky
 	// alone: no model, or none in view) or nothing measured yet, infinity (kFocusInfinityMeters), as a camera focuses on
 	// clouds: the unmeasured distance, 0, focused at a millimeter, and the view without a model was all blurred (the user's
-	// report). held, the focus waits for a measure of something drawn, unless acquired. draw thread
-	[[nodiscard]] float FocusDistanceMeters()
+	// report). held, the focus waits for a measure of something drawn, unless acquired. kept for the ui (myFocusUsed).
+	// draw thread
+	[[nodiscard]] float FocusDistanceMeters(size_t view)
 	{
 		// as good as infinity for every lens (lens::Lenses()): the tele-135 wide open, f/2, blurs what is infinitely far by
 		// under a micrometer on the sensor (its pupil times its focal length over this), a tenth of a pixel at 2160 rows of
 		// a full frame sensor; and the Focus Distance slider's end
 		constexpr float kFocusInfinityMeters = 1e4F;
-		auto mode = static_cast<FocusMode>(mySettings.focusMode.load(std::memory_order_relaxed));
+		auto& camera = mySettings.cameras[view];
+		auto& held = myFocusHeld[view];
+		float focus = 0.0F;
+		auto mode = static_cast<FocusMode>(camera.focusMode.load(std::memory_order_relaxed));
 		if (mode == FocusMode::kManual)
-			return std::max(mySettings.focusDistance.load(std::memory_order_relaxed), 1e-3F);
-		bool drawn = myLookDrawn[0];
-		auto measured = drawn ? MeasuredFocusUnits() * mySettings.metersPerUnit.load(std::memory_order_relaxed) : kFocusInfinityMeters;
-		bool acquire = mySettings.focusAcquire.exchange(false, std::memory_order_relaxed);
-		if (mySettings.focusContinuous.load(std::memory_order_relaxed) || acquire || (myFocusHeld <= 0.0F && drawn))
-			myFocusHeld = measured;
-		return myFocusHeld > 0.0F ? std::max(myFocusHeld, 1e-3F) : kFocusInfinityMeters;
+			focus = std::max(camera.focusDistance.load(std::memory_order_relaxed), 1e-3F);
+		else
+		{
+			bool drawn = myLookDrawn[view];
+			auto measured = drawn ? MeasuredFocusUnits(view) * mySettings.metersPerUnit.load(std::memory_order_relaxed) : kFocusInfinityMeters;
+			bool acquire = camera.focusAcquire.exchange(false, std::memory_order_relaxed);
+			if (camera.focusContinuous.load(std::memory_order_relaxed) || acquire || (held <= 0.0F && drawn))
+				held = measured;
+			focus = held > 0.0F ? std::max(held, 1e-3F) : kFocusInfinityMeters;
+		}
+		myFocusUsed[view].store(focus, std::memory_order_relaxed);
+		return focus;
 	}
 
-	// a view's exposure, as a factor: the camera's exposure in stops (see ChosenExposure) and the compensation (see
+	// a view's exposure, as a factor: its camera's exposure in stops (see ChosenExposure) and its compensation (see
 	// ViewData::exposure)
 	float ViewExposure(size_t view) const
 	{
-		return core::Exp2(mySettings.exposureStops.load(std::memory_order_relaxed) + ChosenExposure(view).Stops());
+		const auto& camera = mySettings.cameras[std::min(view, mySettings.cameras.size() - 1)];
+		return core::Exp2(camera.exposureStops.load(std::memory_order_relaxed) + ChosenExposure(view).Stops());
 	}
 	float ViewScotopic(size_t view) const { return view < myScotopic.size() ? myScotopic[view].load(std::memory_order_relaxed) : 0.0F; }
 
@@ -1748,7 +1765,7 @@ struct Scene::Impl
 				percentile(0.05), percentile(0.25), percentile(0.5), percentile(0.75), percentile(0.95), percentile(0.99), litShare, mean, *meanAll, darkness, night, scotopic,
 				target, myAutoExposureStops[view].load(std::memory_order_relaxed));
 		}
-		if (!mySettings.AutoExposure())
+		if (!mySettings.cameras[view].AutoExposure())
 			return;
 		adapt(myAutoExposureStops[view], myAutoExposureMeasured[view], static_cast<float>(target));
 	}
@@ -4208,11 +4225,26 @@ struct Scene::Impl
 			scotopics[viewIt] = ViewScotopic(viewIt);
 			lookDistances[viewIt] = myLookDistances[viewIt].load(std::memory_order_relaxed);
 		}
-		// the camera's lens, which sets the field the views render (see FrameLens), before they upload; every view's
+		// each view's camera's lens, which sets the field the view renders (see FrameLens), before they upload, and the
+		// frame's grain frame in every view's. a view not in the grid has none, and appears its lens and acquires its focus
+		// again when it is (it starts with the first view's field, see Views::InternalLayout)
 		std::array<LensData, SHADER_TYPES_SPLIT_VIEW_COUNT> lenses{};
-		lenses.fill(FrameLens(views));
 		std::array<std::span<const LensGhost>, SHADER_TYPES_SPLIT_VIEW_COUNT> lensGhosts{};
-		lensGhosts.fill(myLensState.ghosts);
+		auto viewCount = views.GetViewports().size();
+		auto grainFrame = myLensFrame++;
+		for (size_t viewIt = 0; viewIt < lenses.size(); viewIt++)
+		{
+			if (viewIt < viewCount)
+				lenses[viewIt] = FrameLens(views, viewIt);
+			else
+			{
+				myLensStates[viewIt] = LensState{};
+				myFocusHeld[viewIt] = 0.0F;
+			}
+			lenses[viewIt].grainFrame = grainFrame;
+			if (lenses[viewIt].enabled != 0U)
+				lensGhosts[viewIt] = myLensStates[viewIt].ghosts;
+		}
 		auto cameras = views.Upload(target.frameIndex, viewportScale, myUpscaling != Upscaling::kOff, exposures, scotopics);
 		std::vector<glm::mat4> viewProjections;
 		for (const auto& camera : cameras)
@@ -4537,11 +4569,14 @@ core::ConcurrentAccess<std::string>& Scene::GetEnvironmentName() noexcept { retu
 core::ConcurrentAccess<std::string>& Scene::GetEnvironmentPath() noexcept { return myImpl->myEnvironmentPath; }
 core::ConcurrentAccess<std::vector<Scene::DominantLightInfo>>& Scene::GetEnvironmentLightInfo() noexcept { return myImpl->myEnvironmentLightInfo; }
 core::ConcurrentAccess<std::vector<float>>& Scene::GetLightSizes() noexcept { return myImpl->myLightSizes; }
-camera::Exposure Scene::GetViewExposure() const noexcept { return myImpl->ChosenExposure(0); }
+camera::Exposure Scene::GetViewExposure(size_t view) const noexcept { return myImpl->ChosenExposure(view); }
 
-camera::ExposureLimits Scene::GetExposureLimits() const noexcept { return myImpl->LensLimits(); }
+camera::ExposureLimits Scene::GetExposureLimits(size_t view) const noexcept { return myImpl->LensLimits(view); }
 
-float Scene::GetFocusDistance() const noexcept { return myImpl->FocusDistanceMeters(); }
+float Scene::GetFocusDistance(size_t view) const noexcept
+{
+	return myImpl->myFocusUsed[std::min<size_t>(view, SHADER_TYPES_SPLIT_VIEW_COUNT - 1)].load(std::memory_order_relaxed);
+}
 uint64_t Scene::GetTransientMemory() const noexcept { return myImpl->myTransientMemory.load(std::memory_order_relaxed); }
 uint64_t Scene::GetUnaliasedTransientMemory() const noexcept { return myImpl->myUnaliasedTransientMemory.load(std::memory_order_relaxed); }
 const Renderer& Scene::GetRenderer() const noexcept { return *myImpl->myRenderer; }
