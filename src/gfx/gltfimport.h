@@ -33,6 +33,10 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::gltf
 // none if it can't be parsed
 [[nodiscard]] std::vector<std::string> VariantNames(const std::filesystem::path& path);
 
+// whether a gltf file's nodes carry a camera (any scene's, not only the one loaded), from its json alone; false if it
+// can't be parsed
+[[nodiscard]] bool HasCameras(const std::filesystem::path& path);
+
 // the bytes of an image a gltf file embeds (in a buffer, or as a data uri) by its index (see TextureRef::embeddedImage),
 // or why they can't be read
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string> EmbeddedImage(const std::filesystem::path& path, uint32_t index);

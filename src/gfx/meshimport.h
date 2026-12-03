@@ -263,6 +263,10 @@ struct ImportOptions
 // the client offers to lay out as it opens the file, and SPEEDO_AUTOLOAD_VARIANTS=all takes (see Scene::LoadVariants)
 [[nodiscard]] std::vector<std::string> VariantNames(const std::filesystem::path& path);
 
+// whether a model file brings its own camera (a gltf file's nodes carry one: Import's Mesh::cameras, which the views
+// look through as it opens), cheaply: the client opens it with the pinhole lens, at the camera's field of view
+[[nodiscard]] bool HasCameras(const std::filesystem::path& path);
+
 // the other files an import of path reads, which a change to must reimport it: an obj file's material files, a gltf
 // file's external buffers (images are loaded separately)
 [[nodiscard]] std::vector<std::filesystem::path> Dependencies(const std::filesystem::path& path);

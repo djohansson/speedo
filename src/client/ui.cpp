@@ -949,7 +949,7 @@ void ApplyModelConditions(const ModelConditions& conditions, std::atomic_uint8_t
 	std::string list;
 	for (const auto& [name, value] : conditions.variables)
 		list += std::format(" {}={}", name, value);
-	std::println("the model's conditions (its conversion.yaml):{}", list);
+	std::println("the model's conditions (its conversion.yaml, or its camera):{}", list);
 	// the variables set (not empty, see the autoload's lookup) keep theirs
 	auto lookup = [&conditions](const char* name) -> const char*
 	{
@@ -3411,14 +3411,15 @@ void WindowedApplication::PrepareDraw()
 		if (const char* variant = std::getenv("SPEEDO_AUTOLOAD_VARIANT"); variant != nullptr && *variant != '\0')
 			autoLoadOptions.variant = std::strtoull(variant, nullptr, 10);
 		// the autoloaded model's own conditions, where it comes with them (see windowedapplication::ReadModelConditions: the
-		// glTF research set's), under the variables set: the variables a lookup takes first, then the conditions'
+		// glTF research set's, or a camera's), under the variables set: the variables a lookup takes first, then the
+		// conditions'
 		auto autoConditions = ui::AutoLoadConditions(std::getenv("SPEEDO_AUTOLOAD_MODEL"), resourcePath);
 		if (autoConditions)
 		{
 			std::string list;
 			for (const auto& [name, value] : autoConditions->variables)
 				list += std::format(" {}={}", name, value);
-			std::println("the model's conditions (its conversion.yaml), under the variables set:{}", list);
+			std::println("the model's conditions (its conversion.yaml, or its camera), under the variables set:{}", list);
 		}
 		// a variable set empty is unset, as everywhere the client reads them (PowerShell's Start-Process hands a child the
 		// variables its script cleared as empty ones: visualtest.ps1's research checks lost their conditions' environment

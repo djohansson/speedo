@@ -24,7 +24,8 @@ const char* ModelConditions::Get(std::string_view name) const
 	return found != variables.end() ? found->second.c_str() : nullptr;
 }
 
-std::optional<ModelConditions> ReadModelConditions(const std::filesystem::path& model)
+// the conditions of a model's reference, where its folder has them (see ModelConditions)
+[[nodiscard]] static std::optional<ModelConditions> ReadReferenceConditions(const std::filesystem::path& model)
 {
 	auto yaml = model.parent_path() / "conversion.yaml";
 	std::error_code error;
@@ -153,6 +154,18 @@ std::optional<ModelConditions> ReadModelConditions(const std::filesystem::path& 
 	return conditions;
 }
 
+std::optional<ModelConditions> ReadModelConditions(const std::filesystem::path& model)
+{
+	if (auto conditions = ReadReferenceConditions(model))
+		return conditions;
+	// a model that brings its own camera opens looking through it (see gfx::Views::SetScene), at its field of view: the
+	// pinhole lens, which a prime would pin its own in place of (the user's call: the default lens is for the models
+	// without a camera of their own)
+	if (mesh::HasCameras(model))
+		return ModelConditions{.variables = {{"SPEEDO_LENS", "pinhole"}}};
+	return std::nullopt;
+}
+
 void LoadAndInstallModel(RHI& rhi, std::string_view filePath, std::atomic_uint8_t& progress, ModelGround ground, LoadChoice choice, bool conditions)
 {
 	if (conditions)
@@ -160,8 +173,10 @@ void LoadAndInstallModel(RHI& rhi, std::string_view filePath, std::atomic_uint8_
 		{
 			ApplyModelConditions(*found, progress);
 			progress = 0;
-			if (const char* plane = std::getenv("SPEEDO_GROUND_PLANE"); plane == nullptr)
-				ground = ModelGround::kNone;
+			// (a reference's: a model's camera alone keeps the ground plane)
+			if (const char* off = found->Get("SPEEDO_GROUND_PLANE"); off != nullptr && std::string_view(off) == "0")
+				if (const char* plane = std::getenv("SPEEDO_GROUND_PLANE"); plane == nullptr)
+					ground = ModelGround::kNone;
 		}
 
 	if (choice == LoadChoice::kAsk)

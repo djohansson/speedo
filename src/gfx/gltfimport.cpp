@@ -2467,6 +2467,12 @@ std::vector<std::string> VariantNames(const std::filesystem::path& path)
 	return names;
 }
 
+bool HasCameras(const std::filesystem::path& path)
+{
+	auto parsed = detail::Parse(path);
+	return parsed && std::ranges::any_of(std::span((**parsed).nodes, (**parsed).nodes_count), [](const cgltf_node& node) { return node.camera != nullptr; });
+}
+
 std::vector<std::filesystem::path> BufferFiles(const std::filesystem::path& path)
 {
 	std::vector<std::filesystem::path> files;

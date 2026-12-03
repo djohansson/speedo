@@ -201,7 +201,8 @@ inline constexpr const char* kImageExtensions = "jpg,jpeg,png,bmp,tga,gif,psd,pi
 // strength, or a uniform color, or none; the exposure multiplier as a manual exposure; PBR Neutral; no ground plane: the
 // user's call, 2026-11-22, docs/research-scenes-plan.md, A1), as the SPEEDO_* variables a pose names them by
 // (SPEEDO_AUTOLOAD_ENVIRONMENT a panorama's absolute path, or gfx::environment::UniformName's, none at 0); and the pinhole
-// lens, at the reference's field of view
+// lens, at the reference's field of view. else, a model file that brings its own camera: the pinhole lens alone
+// (gfx::mesh::HasCameras), at the camera's field of view
 struct ModelConditions
 {
 	std::vector<std::pair<std::string, std::string>> variables;
@@ -209,7 +210,8 @@ struct ModelConditions
 	// a variable's value, or null where they don't name it
 	[[nodiscard]] const char* Get(std::string_view name) const;
 };
-// a model file's conditions, where its folder has them (the file's reasons printed where it can't be read)
+// a model file's conditions, where its folder has them (the file's reasons printed where it can't be read) or it has a
+// camera
 [[nodiscard]] std::optional<ModelConditions> ReadModelConditions(const std::filesystem::path& model);
 // applies a model's conditions as it is opened (File > Open..., Open Recent, the file browser): the settings they name
 // (see ui::ApplyPoseSettings) and their environment, loaded now; none that the process's environment names, which
