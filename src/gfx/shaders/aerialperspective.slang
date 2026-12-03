@@ -333,6 +333,10 @@ float3 FogEmittersAt(AerialPerspectiveData data, float3 point, float3 ray, float
 	return emittersLight / float(max(sampleCount, 1u));
 }
 
+// how far over the planet's surface (km) the horizon's ray of a cell whose ray meets it passes (see ComputeAerialPerspective's
+// horizonRay): over it by more than the rounding of altitudes at the planet's radius, which under it would lose the sun
+static const float kAerialPerspectiveGraze = 0.001;
+
 // the volume (gAerialPerspectiveImages): a thread per cell of a view's viewport (z the view), marching its ray from the eye
 // through the atmosphere (the eye at its altitude over the planet's surface, see AerialPerspectiveData::groundHeight; the
 // planet's center straight below it, +y up) slice by slice, each in SHADER_TYPES_AERIAL_PERSPECTIVE_STEP_COUNT steps,
@@ -342,7 +346,8 @@ float3 FogEmittersAt(AerialPerspectiveData data, float3 point, float3 ray, float
 // else the sky's multiple scattering (as under an open sky: in a roofed corridor, the air glowed with skylight it has
 // none of). in the renderer's units. the steps are offset per cell by interleaved gradient noise, the same every frame,
 // so that a shaft's edge dithers across cells rather than banding along slices; the volume's slices store what reaches
-// the eye from up to each, as far as the planet's surface where the ray meets it (groundReach). the fog near the ground
+// the eye from up to each, past the planet's surface where the ray meets it along the horizon's ray as far as the rays
+// of the cells about it reach (groundReach, horizonRay, marchReach). the fog near the ground
 // (AerialPerspectiveData::fog) is part of the air, and the sun's light reaching a point comes through it (FogDepthToSky);
 // the backdrop takes the fog in closed form (FogToSky). where the physical sky doesn't light the scene the volume holds the
 // fog alone (AerialPerspectiveData::skyAir, skyLighting), lit by the strongest directional light in its colour (airColor)
@@ -401,14 +406,42 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	// where the fog starts (meters): past the near volume's reach where it is made, which holds the fog before it (see
 	// ComputeFogScattering), the air's alone here
 	float fogStart = data.fogVolume != 0u ? data.fogReach[min(id.z, 3u)] : 0.0;
-	// where the ray meets the planet's surface (meters; none where it doesn't): the march ends there, the slices past it
-	// holding what reached the eye from the surface. marched on through the planet, a cell's ray below the horizon crossed
-	// air of the surface's density for 200 km, denser still by the exponential layers' negative altitudes, with no sun
-	// (the planet is in the way of every point under its surface): a saturated, dark fog, which the sky's last rows took
-	// bilinearly from the cells below the horizon, a dark band over the ground plane's horizon, and the plane's own last
-	// rows, farther than the surface, took whole
+	// where the ray meets the planet's surface (meters; none where it doesn't, groundReach): past it the march goes on
+	// along the horizon's ray (horizonRay: the ray raised in its vertical plane until it grazes the planet,
+	// kAerialPerspectiveGraze over its surface), the air a far point just over the horizon is seen through, as far as the
+	// rays of the cells about it reach (marchReach, the farthest of the 3x3's: a lookup filters between neighbouring
+	// cells), and ends there, the slices past it holding what reached the eye from there. nothing drawn is past the surface
+	// but where its distance's rounding puts it (the scene's ground is the surface's tangent plane, which a ray meets
+	// first): the slices past it are what the pixels over the horizon next to the cell read of what they see far off. ended
+	// at the surface, they held the air up to it alone, and a far cloud or model over the horizon took up to half of that
+	// rather than of the far air: a bright line along the horizon. marched on through the planet, a cell's ray below the
+	// horizon crossed air of the surface's density for 200 km, denser still by the exponential layers' negative
+	// altitudes, with no sun (the planet is in the way of every point under its surface): a saturated, dark fog, a dark
+	// band over the ground plane's horizon
+	const float kNoGround = SHADER_TYPES_AERIAL_PERSPECTIVE_FAR * 2.0;
 	float groundDistance = SkySphere(origin, ray, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS);
-	float groundReach = groundDistance >= 0.0 ? groundDistance * 1e3 : SHADER_TYPES_AERIAL_PERSPECTIVE_FAR * 2.0;
+	float groundReach = groundDistance >= 0.0 ? groundDistance * 1e3 : kNoGround;
+	float marchReach = groundReach;
+	float3 horizonRay = ray;
+	if (groundDistance >= 0.0)
+	{
+		for (int y = -1; y <= 1; y++)
+			for (int x = -1; x <= 1; x++)
+			{
+				float2 aboutNdc = (float2(int2(id.xy) + int2(x, y)) + 0.5) / float2(SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT) * 2.0 - 1.0;
+				float aboutGround = SkySphere(origin, ViewRay(view, aboutNdc), SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS);
+				marchReach = max(marchReach, aboutGround >= 0.0 ? aboutGround * 1e3 : kNoGround);
+			}
+		// (grazing the sphere graze over the surface: the cosine of the ray's dip below the horizontal is that sphere's
+		// radius over the eye's, its sine by the altitudes, which keep their precision)
+		float altitude = AerialPerspectiveAltitude(data, eye.y);
+		float graze = min(0.5 * altitude, kAerialPerspectiveGraze);
+		float dip = sqrt(max((altitude - graze) * (2.0 * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + altitude + graze), 0.0)) /
+					(SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + altitude);
+		float across = length(ray.xz);
+		float2 level = across > 1e-6 ? ray.xz / across : float2(1.0, 0.0);
+		horizonRay = float3(level.x, 0.0, level.y) * sqrt(1.0 - dip * dip) - float3(0.0, dip, 0.0);
+	}
 	// the history (gAerialPerspectiveHistory): each of the first SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT
 	// slices' light per meter and the fog's share of it, from where its middle was in the last frame's view (the last view
 	// projection and eye, where the view was at this place then), blended in by historyBlend; per meter, since the slices
@@ -437,17 +470,18 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 		// the light around the air in the scene, the indirect lighting's at the slice's middle (it changes slowly: taken
 		// every other slice, for two, the 8 probes' 6 faces each being most of a slice's reads), where its probes hold it
 		float middle = 0.5 * (previous + distance);
+		float3 middleRay = middle < groundReach ? ray : horizonRay;
 		if ((slice & 1u) != 0u)
-			ambient = middle <= sceneReach ? AerialPerspectiveAmbient(eye + ray * (middle / metersPerUnit)) : 0.0;
+			ambient = middle <= sceneReach ? AerialPerspectiveAmbient(eye + middleRay * (middle / metersPerUnit)) : 0.0;
 		// the emitters' light at the slice's middle, for its steps' fog to scatter (kFogEmitterCandidateCount), no nearer than
 		// the slice is long: a slice at a time rather than a step, a ray each
 		// (the slices within the near volume's reach have no fog here: fogStart)
 		float3 emittersLight = 0.0;
 		if (fog && emitters && middle <= sceneReach && distance > fogStart)
 		{
-			float3 point = eye + ray * (middle / metersPerUnit);
+			float3 point = eye + middleRay * (middle / metersPerUnit);
 			float nearest = sliceLength / metersPerUnit;
-			float density = FogExtinction(data, length(origin + ray * (middle * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS) / kFogEmitterDenseExtinction;
+			float density = FogExtinction(data, length(origin + middleRay * (middle * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS) / kFogEmitterDenseExtinction;
 			uint sampleCount = 1u + uint(float(kFogEmitterSampleCount - 1u) * saturate(density));
 			// (in a thinner fog, a frame at random in proportion, its light weighed up by as much: Russian roulette, by a
 			// number the cell's 8x8 group shares, so that its threads skip the points together. a point every frame at every
@@ -456,21 +490,22 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			float chance = saturate(density);
 			uint draw = ShadowHash(uint2((id.x >> 3u) + (id.y >> 3u) * 64u + id.z * 4096u, slice ^ (data.frame * 0x9e3779b9u)));
 			if (chance >= 1.0 || float(draw >> 8u) * (1.0 / 16777216.0) < chance)
-				emittersLight = FogEmittersAt(data, point, ray, nearest * nearest, sampleCount, emittersMoving, lightRandom) / max(chance, 1e-6);
+				emittersLight = FogEmittersAt(data, point, middleRay, nearest * nearest, sampleCount, emittersMoving, lightRandom) / max(chance, 1e-6);
 		}
 		// the slice's own: what it scatters toward its start, and what it lets through
 		float3 sliceLight = 0.0;
 		float3 sliceTransmittance = 1.0;
 		for (uint stepIt = 0; stepIt < SHADER_TYPES_AERIAL_PERSPECTIVE_STEP_COUNT; stepIt++)
 		{
-			// the step, cut where the ray meets the surface (meters)
+			// the step (meters), past the surface along the horizon's ray, cut where the march ends
 			float stepStart = previous + float(stepIt) * step;
-			float stepEnd = min(stepStart + step, groundReach);
+			float stepEnd = min(stepStart + step, marchReach);
 			if (stepEnd <= stepStart)
 				break;
 			float stepLength = (stepEnd - stepStart) * 1e-3; // km
 			float at = lerp(stepStart, stepEnd, stepOffset);
-			float3 position = origin + ray * (at * 1e-3);
+			float3 toward = at < groundReach ? ray : horizonRay;
+			float3 position = origin + toward * (at * 1e-3);
 			float r = length(position);
 			float muSun = dot(position / r, sun);
 			float altitude = r - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
@@ -478,8 +513,8 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			// (SkyMediumAlong, FogDepthAlong): taken at a point, a far step kilometres long from above the fog, crossing
 			// the layer where it lands, had its density there, another each row of cells, stripes across the sky at the
 			// horizon from 500 m up
-			float altitudeStart = length(origin + ray * (stepStart * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
-			float altitudeEnd = length(origin + ray * (stepEnd * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
+			float altitudeStart = length(origin + (stepStart < groundReach ? ray : horizonRay) * (stepStart * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
+			float altitudeEnd = length(origin + (stepEnd < groundReach ? ray : horizonRay) * (stepEnd * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
 			// (none of the sky's where it doesn't light the scene, or its aerial perspective is off: the fog alone)
 			SkyMedium medium = skyAir ? SkyMediumAlong(altitudeStart, altitudeEnd, aerosols) : (SkyMedium)0;
 			// the fog: it scatters what it takes by its albedo (its colour, white for water and haze), by a phase of its own
@@ -494,9 +529,9 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			if (fog)
 				sunLight *= exp(-FogDepthToSky(data, altitude, muSun));
 			if (shafts && at <= sceneReach && any(sunLight > 0.0))
-				sunLight *= AerialPerspectiveShadow(data.shaftLight, eye + ray * (at / metersPerUnit));
+				sunLight *= AerialPerspectiveShadow(data.shaftLight, eye + toward * (at / metersPerUnit));
 			// (and the clouds' shadow: their shafts in the air and the fog under them)
-			sunLight *= CloudShadowAt(data, eye + ray * (at / metersPerUnit), sun);
+			sunLight *= CloudShadowAt(data, eye + toward * (at / metersPerUnit), sun);
 			// the light scattered more than once: the sky's, as under an open sky, where the probes don't hold the air (the
 			// fog's the sky's whole light, see skyAround)
 			float3 around = ambient.rgb + (1.0 - ambient.a) * SkyMultipleScattering(multipleTable, linear, r, muSun) * data.sun.w;
@@ -506,7 +541,7 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			// the punctual lights' in the fog, within the scene's reach (where their shadow views and clusters are): every one
 			// of the point's cluster, or kFogLightCandidateCount of them resampled
 			if (fogExtinction > 0.0 && at <= sceneReach)
-				source += fogAlbedo * (fogExtinction * FogLightsAt(data, eye + ray * (at / metersPerUnit), ray, 0.0, lightRandom));
+				source += fogAlbedo * (fogExtinction * FogLightsAt(data, eye + toward * (at / metersPerUnit), toward, 0.0, lightRandom));
 			source += fogAlbedo * (fogExtinction * emittersLight);
 			float3 through = exp(-extinction * stepLength);
 			sliceLight += sliceTransmittance * (source - source * through) / max(extinction, 1e-9);
