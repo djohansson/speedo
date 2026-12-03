@@ -1289,6 +1289,13 @@ struct TextureView
 // which the fragments' pipelines and the Reflection Trace pass's kernel are specialized without where they are off (the
 // default): a ray and what shades its hit, in the loop over the surfaces
 #define SHADER_TYPES_LAYERS_GLASS_REFLECTIONS 1024u
+// and the clouds' lookups (the environment's radiance, irradiance and mean through their map, the lights through their
+// shadow, what follows it: EnvironmentRadiance, EnvironmentIrradiance, EnvironmentMean, LightClouds, CloudShadowFrames),
+// which the main pass's shading, the Reflection Trace pass's kernel and the indirect lighting's trace and traced resolve
+// are specialized without where there are no clouds (the default): never run then, their code alone, inlined at every
+// lookup, took Bistro's Reflection Trace from 1.59 ms to 1.92 and its Main Transmissive from 0.64 to 0.74 at 2560x1440
+// balanced (everything else off)
+#define SHADER_TYPES_LAYERS_CLOUDS 2048u
 
 #define SHADER_TYPES_MATERIAL_FLAG_TEXTURE 1u // baseColorView: an srgb color (and alpha), multiplied in, and alpha tested against alphaCutoff
 #define SHADER_TYPES_MATERIAL_FLAG_ALPHA_TEXTURE 2u // alphaView: a mask in r, tested against alphaCutoff

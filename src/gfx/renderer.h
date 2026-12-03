@@ -439,6 +439,10 @@ private:
 	// surfaces as lights where none lights the scene)
 	bool mySpecializationConstants = false;
 	uint16_t myShadingSkipped = 0;
+	// the clouds' lookups where the frame has none (SHADER_TYPES_LAYERS_CLOUDS: the main pass's shading, in
+	// myShadingSkipped, the Reflection Trace pass's kernel, and the indirect lighting's trace and traced resolve, in
+	// myResolveSkipped), where the shaders have specialization constants
+	uint16_t myCloudsSkipped = 0;
 	uint16_t myResolveSkipped = 0;
 	// the tests of a hit's voxel choice (SHADER_TYPES_LAYERS_HIT_*, see GiHitVoxel) each pass's kernel is specialized
 	// without, none by default: the probes' and the surface cache's rays (SPEEDO_GI_HIT_SKIP), the near field's and the

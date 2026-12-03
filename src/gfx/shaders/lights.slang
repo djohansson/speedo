@@ -54,6 +54,9 @@ float LightFog(LightData light, float3 position, float3 toLight)
 // (CloudShadowAt); the other lights' all of it (they are under the clouds, or not the sky's)
 float LightClouds(LightData light, float3 position, float3 toLight)
 {
+	// (none where the pipeline is specialized without the clouds, SHADER_TYPES_LAYERS_CLOUDS)
+	if (Skipped(SHADER_TYPES_LAYERS_CLOUDS))
+		return 1.0;
 	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
 	if (!(data.cloudShadow.x > 0.0) || light.type != SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL || dot(toLight, data.sun.xyz) < 0.9995)
 		return 1.0;

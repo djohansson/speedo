@@ -371,29 +371,49 @@ std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t e
 		// compiled as DXIL, whose specializations are SlangConfiguration::specializations: D3D12's kernel checks the
 		// traced word alone)
 		variants.push_back(ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = SHADER_TYPES_LAYERS_GLASS_REFLECTIONS});
-		for (uint16_t layers : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_EXTENDED}})
-			variants.push_back(
-				ComputePipelineVariant{.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | kShadingSkipped)});
+		// (each with the clouds' lookups and without them, where there are none: myCloudsSkipped)
+		for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
+		{
+			for (uint16_t layers : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_EXTENDED}})
+			{
+				variants.push_back(ComputePipelineVariant{
+					.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | kShadingSkipped | clouds)});
+				if (clouds != 0)
+					variants.push_back(ComputePipelineVariant{.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | clouds)});
+			}
+			if (clouds != 0)
+				for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
+					variants.push_back(ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = static_cast<uint16_t>(glass | clouds)});
+		}
 		for (uint16_t skipped : {SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
 			variants.push_back(ComputePipelineVariant{.entryPoint = kGiResolveTracedEntryPoint, .specialization = skipped});
+		// (and the indirect lighting's trace and traced resolve without the clouds' lookups, where there are none)
+		variants.push_back(ComputePipelineVariant{.entryPoint = kGiTraceEntryPoint, .specialization = SHADER_TYPES_LAYERS_CLOUDS});
+		for (uint16_t skipped : {0U, SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
+			variants.push_back(
+				ComputePipelineVariant{.entryPoint = kGiResolveTracedEntryPoint, .specialization = static_cast<uint16_t>(skipped | SHADER_TYPES_LAYERS_CLOUDS)});
 		// and without the hit tests a pass is set to do without (myGiHitSkipped and its like): the same kernels again
 		auto hits = HitTestsSkippedOfPasses();
 		if (hits.gi != 0)
 		{
-			variants.push_back(ComputePipelineVariant{.entryPoint = kGiTraceEntryPoint, .specialization = hits.gi});
-			for (uint16_t skipped :
-				 {0U, SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
-				variants.push_back(
-					ComputePipelineVariant{.entryPoint = kGiResolveTracedEntryPoint, .specialization = static_cast<uint16_t>(skipped | hits.gi)});
+			for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
+			{
+				variants.push_back(ComputePipelineVariant{.entryPoint = kGiTraceEntryPoint, .specialization = static_cast<uint16_t>(hits.gi | clouds)});
+				for (uint16_t skipped :
+					 {0U, SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
+					variants.push_back(ComputePipelineVariant{
+						.entryPoint = kGiResolveTracedEntryPoint, .specialization = static_cast<uint16_t>(skipped | hits.gi | clouds)});
+			}
 		}
 		// (GI Near's without what the final gather's rays do without too, kGatherHitSkipped)
 		variants.push_back(ComputePipelineVariant{.entryPoint = kGiNearEntryPoint, .specialization = static_cast<uint16_t>(hits.giNear | kGatherHitSkipped)});
 		if (hits.giNear != 0)
 			variants.push_back(ComputePipelineVariant{.entryPoint = kGiNearEntryPoint, .specialization = hits.giNear});
 		if (hits.reflection != 0)
-			for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
-				variants.push_back(
-					ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = static_cast<uint16_t>(glass | hits.reflection)});
+			for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
+				for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
+					variants.push_back(ComputePipelineVariant{
+						.entryPoint = kReflectionTraceEntryPoint, .specialization = static_cast<uint16_t>(glass | hits.reflection | clouds)});
 	}
 	return variants;
 }
@@ -1799,7 +1819,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					  {
 						  giKernel(
 							  cmd, kGiTraceEntryPoint, static_cast<uint64_t>(layout.probeCount) * myGiRayCountThisFrame, clip, 0, 0,
-							  myGiTraceBvh ? myGiHitSkipped : uint16_t{0});
+							  static_cast<uint16_t>((myGiTraceBvh ? myGiHitSkipped : 0U) | myCloudsSkipped));
 					  });
 			computeBarrier(cmd);
 			constexpr uint64_t kTexelCount = SHADER_TYPES_GI_DEPTH_SIDE * SHADER_TYPES_GI_DEPTH_SIDE;
@@ -2577,7 +2597,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				kernel(
 					context.cmd,
 					ComputePipelineVariant{
-						.entryPoint = kReflectionTraceEntryPoint, .specialization = static_cast<uint16_t>(myVisibilityNoGlass | myReflectionHitSkipped)},
+						.entryPoint = kReflectionTraceEntryPoint,
+						.specialization = static_cast<uint16_t>(myVisibilityNoGlass | myReflectionHitSkipped | myCloudsSkipped)},
 					extent.width, extent.height);
 			});
 
@@ -4771,7 +4792,11 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// (the world cache on or off, as the frame says: its storage is made and given up as that changes, see InternalPlanGi)
 	myGiWorldOn = frame.giWorldGrid;
 	bool worldOff = !(myGiWorldOn && frame.giSurfaceCache);
-	myShadingSkipped = specializes && worldOff && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE ? kShadingSkipped : uint16_t{0};
+	// (and the clouds' lookups where there are none, SHADER_TYPES_LAYERS_CLOUDS: the main pass's shading, here, the
+	// Reflection Trace pass's kernel and the indirect lighting's trace and traced resolve)
+	myCloudsSkipped = mySpecializationConstants && !renderer::Clouds(frame) ? SHADER_TYPES_LAYERS_CLOUDS : 0;
+	myShadingSkipped = static_cast<uint16_t>(
+		(specializes && worldOff && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE ? kShadingSkipped : 0U) | (specializes ? myCloudsSkipped : 0U));
 	// and the fragments' pipelines alone without what their traced rays do at glass where the model has none, and without
 	// the emissive surfaces as lights where none lights the scene (as the resolve's kernel, myResolveSkipped). each is
 	// code a fragment's rays never reach then, and a copy or several of the BVHs' traversal with what shades its hit: the
@@ -5125,7 +5150,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		// (and the resolve's kernel without the world cache's lookups where it is off, and without the emissive surfaces
 		// as lights where none lights the scene: see myResolveSkipped)
 		myResolveSkipped = static_cast<uint16_t>(
-			specializes ? (worldOff ? SHADER_TYPES_LAYERS_WORLD : 0U) | (myEmittersOn ? 0U : SHADER_TYPES_LAYERS_EMITTERS) : 0U);
+			(specializes ? (worldOff ? SHADER_TYPES_LAYERS_WORLD : 0U) | (myEmittersOn ? 0U : SHADER_TYPES_LAYERS_EMITTERS) : 0U) | myCloudsSkipped);
 		for (auto pass : {myEmitterSamplePass, myEmitterShadePass, myEmitterXPass, myEmitterYPass, myEmitterTemporalPass})
 			myGraph.SetEnabled(pass, myEmittersOn);
 		myGraph.SetEnabled(myEmitterNewPass, myEmittersOn && myEmitterNewSampleCount > 1);

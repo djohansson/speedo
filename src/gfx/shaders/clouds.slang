@@ -551,6 +551,9 @@ float CloudShadowFrames(AerialPerspectiveData data, float3 position)
 {
 	// (its way this frame's, its pace the frames' usual one, AerialPerspectiveData::cloudShadow's w: by one frame's,
 	// a long frame cut every history under a shadow's edge)
+	// (none where the pipeline is specialized without the clouds, SHADER_TYPES_LAYERS_CLOUDS)
+	if (Skipped(SHADER_TYPES_LAYERS_CLOUDS))
+		return kCloudShadowStill;
 	float2 drift = data.cloudMotion.xz;
 	float speed = data.cloudShadow.w;
 	if (!(data.cloudShadow.x > 0.0) || !(speed > 0.0) || !any(drift != 0.0))

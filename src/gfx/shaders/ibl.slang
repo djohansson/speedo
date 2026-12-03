@@ -31,8 +31,8 @@ float3 EnvironmentIrradiance(EnvironmentData environment, float3 n)
 		1.092548 * n.x * n.z,
 		0.546274 * (n.x * n.x - n.y * n.y),
 	};
-	// (and what the clouds change of it: see ComputeCloudIrradiance)
-	bool clouds = gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0;
+	// (and what the clouds change of it: see ComputeCloudIrradiance; none where the pipeline is specialized without them)
+	bool clouds = !Skipped(SHADER_TYPES_LAYERS_CLOUDS) && gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0;
 	float3 result = 0.0;
 	for (uint i = 0; i < 9; i++)
 	{
@@ -48,7 +48,7 @@ float3 EnvironmentIrradiance(EnvironmentData environment, float3 n)
 float3 EnvironmentMean(EnvironmentData environment)
 {
 	float3 coefficient = environment.irradiance[0].rgb;
-	if (gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0)
+	if (!Skipped(SHADER_TYPES_LAYERS_CLOUDS) && gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0)
 		coefficient += gTextures[SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE].Load(int3(0, 0, 0)).rgb;
 	return max(coefficient * 0.282095, 0.0) * gPushConstants.environmentIntensity;
 }
@@ -238,6 +238,9 @@ float3 BackdropRadiance(EnvironmentData environment, float3 r, out float3 disks)
 float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughness)
 {
 	float3 clear = EnvironmentRadianceClear(environment, r, roughness);
+	// (none where the pipeline is specialized without them, SHADER_TYPES_LAYERS_CLOUDS)
+	if (Skipped(SHADER_TYPES_LAYERS_CLOUDS))
+		return clear;
 	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
 	if (!(data.cloudEnvironment.x > 0.0))
 		return clear;
