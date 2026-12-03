@@ -47,7 +47,8 @@ public:
 
 	// lays the views out over the framebuffer again, e.g. after a resize. call on the draw thread.
 	void OnResizeFramebuffer(glm::uvec2 framebufferExtent);
-	// changes the grid (at most SHADER_TYPES_SPLIT_VIEW_COUNT views). call on the draw thread.
+	// changes the grid (at most SHADER_TYPES_SPLIT_VIEW_COUNT views): a view it adds takes the first view's camera (its
+	// pose, projection, sensor and lens, and the scene camera it looks through). call on the draw thread.
 	void OnResizeGrid(glm::uvec2 grid);
 	// moves the active view's camera (the one under the mouse, or being dragged) by the input, and scales the movement
 	// speed with the scroll wheel (the next frame uploads it, see Upload).
@@ -97,11 +98,13 @@ public:
 	// the grid has. call on the draw thread.
 	void UseSceneCamera(size_t view, std::optional<size_t> camera);
 	void UseSceneCamera(std::optional<size_t> camera);
+	// a view stops looking through a scene camera, where it is (free). any thread.
+	void FreeSceneCamera(size_t view);
 	// the scene's cameras as an animation moves them (see Model::GetCameras): each view follows the one it looks through,
 	// if it is animated (SceneCamera::animated). any thread.
 	void UpdateSceneCameras(std::span<const SceneCamera> cameras);
-	// the scene's camera names, and which one a view was last set to (nullopt: framed, or a view the grid has added
-	// since, or doesn't have). any thread.
+	// the scene's camera names, and which one a view looks through (nullopt: free, framed, or a view the grid doesn't
+	// have). any thread.
 	[[nodiscard]] std::vector<std::string> GetSceneCameraNames() const;
 	[[nodiscard]] std::optional<size_t> GetSceneCamera(size_t view) const;
 
@@ -114,8 +117,8 @@ public:
 	// of view (camera::FieldOfView; a scene camera's yfov reads as a focal length on the sensor, the default 75 degrees as
 	// 15.6 mm on full frame). a change of the sensor keeps the focal length, so the field of view narrows on a smaller
 	// sensor, as a lens's does. a view the grid doesn't have keeps its sensor and lens (a view of the split screen each,
-	// SHADER_TYPES_SPLIT_VIEW_COUNT), and takes the first view's when the grid adds it; its field of view is the default.
-	// any thread.
+	// SHADER_TYPES_SPLIT_VIEW_COUNT), and takes the first view's when the grid adds it, with its field of view (see
+	// OnResizeGrid). any thread.
 	[[nodiscard]] float GetSensorHeight(size_t view) const noexcept { return InternalLens(view).sensorHeight.load(std::memory_order_relaxed); }
 	void SetSensorHeight(size_t view, float height);
 	[[nodiscard]] float GetFocalLength(size_t view) const;

@@ -11,8 +11,9 @@
 #include <optional>
 #include <string_view>
 
-// the physical camera (View > Cameras...): a sensor and a focal length, which give the field of view, and an aperture, a
-// shutter and an ISO, which give the exposure (see Scene::Settings). the renderer's units: a unit of radiance is
+// the physical camera (a view's camera popup, under the camera icon in its corner): a sensor and a focal length, which
+// give the field of view, and an aperture, a shutter and an ISO, which give the exposure (see Scene::Settings's
+// ViewCamera, one a view). the renderer's units: a unit of radiance is
 // kUnitLuminance cd/m^2 (the sky's sun gives SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE units for 128000 lux, and a white
 // Lambertian surface under a unit of illuminance radiates a unit over pi), and a sensor saturates at a luminance of
 // 1.2 * 2^EV100 cd/m^2 (Lagarde and de Rousiers' physically based camera: the standard output sensitivity, its lens's
@@ -53,7 +54,7 @@ inline const float kSaturationEv100 = core::Log2(kUnitLuminance / 1.2F); // 15.3
 	return std::sqrt(shutter * core::Exp2(kSaturationEv100 - stops) * iso / 100.0F);
 }
 
-// how the camera exposes (View > Cameras... > Exposure, SPEEDO_EXPOSURE_MODE): what the user sets, and what the camera
+// how the camera exposes (the camera popup > Exposure, SPEEDO_EXPOSURE_MODE): what the user sets, and what the camera
 // chooses to reach the exposure auto exposure asks for (see Choose). program: all three, along a line from sunny
 // sixteen; aperture or shutter priority: the one set, the other along the line, then the ISO; manual: all three set
 // (SPEEDO_AUTO_EXPOSURE=0, as before the camera)
@@ -145,7 +146,7 @@ struct ExposureLimits
 	return chosen;
 }
 
-// the sensor (View > Cameras... > Sensor, SPEEDO_SENSOR): its size, mm, which with the focal length gives the field of view
+// the sensor (the camera popup > Sensor, SPEEDO_SENSOR): its size, mm, which with the focal length gives the field of view
 enum class Sensor : uint8_t
 {
 	kFullFrame,

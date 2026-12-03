@@ -60,7 +60,7 @@ The server (`src/server`, an application of its own that links no graphics or pl
 
 `Draw` runs the frame in phases: `InternalPrepare` (outside the graphics queue's lock: window changes, `Scene::Prepare`, the preview), then a `FrameContext` through `InternalUpdate` (per frame buffers, before the command buffer is begun, since updates submit buffers of their own), `InternalRecord` (preview, scene with the ui over it, captures in `client/framecapture.cpp`) and `InternalSubmit`. The passes depend on one another within a frame, so they do not go through the `drawCalls` queue.
 
-Other files: `client/ui.cpp` (menus, windows, autoload variables), `client/loading.cpp` (files by type, zip archives extracted into the user profile, folders), `client/windowedapplicationdetail.h` (shared internals). Menus hold what is picked or switched; a setting with many options is a window a menu item opens (`SPEEDO_SHOW_CAMERAS`, `SPEEDO_SHOW_SKY`, `SPEEDO_SHOW_GLOBAL_ILLUMINATION`, `SPEEDO_SHOW_RAY_TRACING` open them at startup). A checkbox for something that cannot run now is greyed out and unchecked, its setting kept (`SmallCheckbox` with `available`).
+Other files: `client/ui.cpp` (menus, windows, autoload variables), `client/loading.cpp` (files by type, zip archives extracted into the user profile, folders), `client/windowedapplicationdetail.h` (shared internals). Menus hold what is picked or switched; a setting with many options is a window a menu item opens (`SPEEDO_SHOW_SKY`, `SPEEDO_SHOW_GLOBAL_ILLUMINATION`, `SPEEDO_SHOW_RAY_TRACING` open them at startup), or for a view's camera a popup its camera icon opens. A checkbox for something that cannot run now is greyed out and unchecked, its setting kept (`SmallCheckbox` with `available`).
 
 ## The subsystems
 

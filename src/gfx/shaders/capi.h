@@ -654,7 +654,7 @@ struct ViewData
 	// the bias of its textures' mip levels: with temporal upscaling, those of the output's size, a little sharper still,
 	// since the resolve averages what the jittered frames sampled (see Views::Upload)
 	alignas(4) FLOAT1(textureLodBias);
-	// what its image is scaled by before tonemapping: the exposure in stops (View > Cameras... > Compensation) and its auto exposure's (by its
+	// what its image is scaled by before tonemapping: the exposure in stops (the camera popup > Compensation) and its auto exposure's (by its
 	// own pixels, see SHADER_TYPES_EXPOSURE_BINS), as a factor
 	alignas(4) FLOAT1(exposure);
 	// how much its scene is seen by the eye's night vision (0 by a lit street's light, 1 by moonlight: see Scotopic), by
@@ -856,7 +856,7 @@ struct AerialPerspectiveData
 	alignas(16) FLOAT4(cloudEnvironment);
 };
 
-// a view's camera's lens (View > Cameras... > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each
+// a view's camera's lens (the camera popup > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each
 // frame for the aperture the camera exposes with): what the Lens pass (ComputeLens, lens.slang) makes of the view's part
 // of the frame at the output's size, between the frame's reconstruction and the final pass. gLensData[frame][view], a
 // view of the split screen each (SHADER_TYPES_SPLIT_VIEW_COUNT); the passes run where any view's lens wants them, and
@@ -909,7 +909,7 @@ struct LensData
 	alignas(4) FLOAT1(entranceRadius);
 	alignas(4) FLOAT1(ghostGain);
 	alignas(4) FLOAT1(starGain);
-	alignas(4) UINT1(flares); // whether the sources' ghosts and starbursts are drawn (View > Cameras... > Lens Glare)
+	alignas(4) UINT1(flares); // whether the sources' ghosts and starbursts are drawn (the camera popup > Lens Glare)
 	// the depth of field (see the DOF passes, dof.slang): whether it is drawn (a real lens's), the distance focused at
 	// (mm, along the view), the aperture's diameter (mm: the focal length over the f-number), and how far the red's and
 	// the blue's focal lengths are from the green's (mm: the longitudinal chromatic aberration, their circles of

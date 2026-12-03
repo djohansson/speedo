@@ -683,6 +683,26 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	return std::nullopt;
 }
 
+// a camera drawn in the box from min to max (points): a body with a viewfinder's bump and a lens, white at alpha, outlined
+// in black so that it shows over a bright view too (each view's camera icon)
+void DrawCameraIcon(ImDrawList& drawList, ImVec2 min, ImVec2 max, float alpha)
+{
+	float width = max.x - min.x;
+	float height = max.y - min.y;
+	ImU32 fill = ImGui::ColorConvertFloat4ToU32(ImVec4(1.0F, 1.0F, 1.0F, alpha));
+	ImU32 shade = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, 0.6F * alpha));
+	ImVec2 bodyMin(min.x, min.y + (0.22F * height));
+	float rounding = 0.15F * height;
+	drawList.AddRectFilled(
+		ImVec2(min.x + (0.32F * width), min.y), ImVec2(min.x + (0.68F * width), bodyMin.y + rounding), fill, 0.1F * height, ImDrawFlags_RoundCornersTop);
+	drawList.AddRectFilled(bodyMin, max, fill, rounding);
+	drawList.AddRect(bodyMin, max, shade, rounding, ImDrawFlags_None, 1.0F);
+	ImVec2 center(0.5F * (min.x + max.x), 0.5F * (bodyMin.y + max.y));
+	float radius = 0.34F * (max.y - bodyMin.y);
+	drawList.AddCircleFilled(center, radius, shade);
+	drawList.AddCircle(center, 0.55F * radius, fill, 0, 1.5F);
+}
+
 // the camera's sensor and focal length a pose names (SPEEDO_SENSOR=<full-frame|aps-c|super35|1-inch|phone>,
 // SPEEDO_FOCAL_LENGTH=<mm>), applied with the camera once the model is in (the install frames the views, which sets
 // the field of view back: see PrepareDraw's gAutoLens): the sensor first, which keeps the focal length, then the focal
@@ -2033,64 +2053,101 @@ void WindowedApplication::PrepareDraw()
 		}
 	}
 
-	// the camera (View > Cameras...): the model's cameras or the framing, the pose to copy or paste, and the physical
-	// camera (see gfx/physicalcamera.h): its sensor and lens (gfx/lens.h), the focus (dof.slang), the motion blur and the
-	// grain, the focal length and the exposure. a window rather than a menu's submenus, the user's ask (2026-11-18)
-	static bool gShowCameras = []
+	// each view's camera (the user's call, 2026-12-03, in place of View > Cameras...): a translucent camera icon in the
+	// view's top left corner (below the menu bar), brighter under the pointer, opens a popup under it, which a click
+	// elsewhere closes, with the view's camera: what it looks through (one of the model's cameras, or free), Frame Model,
+	// and the physical camera (see gfx/physicalcamera.h): its sensor and lens (gfx/lens.h), the focus (dof.slang), the
+	// motion blur and the grain, the focal length and the exposure
 	{
-		const char* show = std::getenv("SPEEDO_SHOW_CAMERAS");
-		return show != nullptr && std::string_view(show) == "1";
-	}();
-	if (gShowCameras)
-	{
+		ImVec2 scale = GetIO().DisplayFramebufferScale;
+		const auto* mainViewport = GetMainViewport();
+		auto viewports = myViews->GetViewports();
+		for (size_t view = 0; view < viewports.size(); view++)
 		{
-			const auto* viewport = GetMainViewport();
-			SetNextWindowPos(ImVec2(viewport->WorkPos.x + (GetFontSize() * 1.5F), viewport->WorkPos.y + (GetFontSize() * 1.5F)), ImGuiCond_FirstUseEver);
-		}
-		if (Begin("Cameras", &gShowCameras, ImGuiWindowFlags_AlwaysAutoResize))
-		{
-			CloseOnEscape(gShowCameras);
-			PushItemWidth(GetFontSize() * 12.0F);
-			// the installed model's cameras (see Views::SetScene), applied on the draw thread
+			const auto& viewport = viewports[view];
+			float margin = GetFontSize() * 0.5F;
+			SetNextWindowPos(ImVec2(
+				std::max(mainViewport->Pos.x + (static_cast<float>(viewport.x) / scale.x), mainViewport->WorkPos.x) + margin,
+				std::max(mainViewport->Pos.y + (static_cast<float>(viewport.y) / scale.y), mainViewport->WorkPos.y) + margin));
+			PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0F, 0.0F));
+			PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
+			PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0F, 1.0F));
+			bool shown = Begin(
+				std::format("##ViewCamera{}", view).c_str(),
+				nullptr,
+				ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+					ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBringToFrontOnFocus);
+			PopStyleVar(3);
+			if (!shown)
 			{
-				auto useCamera = [this, &rhi](std::optional<size_t> camera)
-				{
-					rhi.drawCalls.enqueue([this, camera](QueueTimelineContextData& /*graphics*/) { myViews->UseSceneCamera(camera); });
-				};
-				auto current = myViews->GetSceneCamera(0); // every view's alike, the first's shown
+				End();
+				continue;
+			}
+			InvisibleButton("##Icon", ImVec2(GetFontSize() * 1.5F, GetFontSize() * 1.125F));
+			bool bright = IsItemHovered() || IsPopupOpen("Camera");
+			ui::DrawCameraIcon(*GetWindowDrawList(), GetItemRectMin(), GetItemRectMax(), bright ? 0.9F : 0.4F);
+			if (viewports.size() > 1)
+				SetItemTooltip("View %zu's camera: what it looks through, its lens and its exposure.", view + 1);
+			else
+				SetItemTooltip("The view's camera: what it looks through, its lens and its exposure.");
+			if (IsItemClicked())
+				OpenPopup("Camera");
+			// the popup under the icon, or, where the view's corner is too low for it to fit there, beside it, shifted up to
+			// fit the work area (by its size last frame: its first is hidden while it sizes itself)
+			static std::array<ImVec2, SHADER_TYPES_SPLIT_VIEW_COUNT> gCameraPopupSizes{};
+			{
+				const auto& size = gCameraPopupSizes[view];
+				ImVec2 workMax(mainViewport->WorkPos.x + mainViewport->WorkSize.x, mainViewport->WorkPos.y + mainViewport->WorkSize.y);
+				ImVec2 at(GetItemRectMin().x, GetItemRectMax().y + GetStyle().ItemSpacing.y);
+				if (at.y + size.y > workMax.y)
+					at = ImVec2(GetItemRectMax().x + GetStyle().ItemSpacing.x, std::max(mainViewport->WorkPos.y, workMax.y - size.y));
+				at.x = std::max(mainViewport->WorkPos.x, std::min(at.x, workMax.x - size.x));
+				SetNextWindowPos(at);
+				SetNextWindowSizeConstraints(ImVec2(0.0F, 0.0F), mainViewport->WorkSize);
+			}
+			if (!BeginPopup("Camera"))
+			{
+				End();
+				continue;
+			}
+			gCameraPopupSizes[view] = GetWindowSize();
+			PushItemWidth(GetFontSize() * 12.0F);
+			// what the view looks through: one of the installed model's cameras (see Views::SetScene), or free; and Frame
+			// Model, which frames the model in the view (free after). applied on the draw thread
+			{
+				auto current = myViews->GetSceneCamera(view);
 				auto names = myViews->GetSceneCameraNames();
-				const char* shown = current && *current < names.size() ? names[*current].c_str() : "Frame model";
-				if (BeginCombo("Camera", shown))
+				BeginDisabled(names.empty());
+				if (BeginCombo("Camera", current && *current < names.size() ? names[*current].c_str() : "Free"))
 				{
-					if (Selectable("Frame model", !current.has_value()))
-						useCamera(std::nullopt);
+					if (Selectable("Free", !current.has_value()))
+						rhi.drawCalls.enqueue([this, view](QueueTimelineContextData& /*graphics*/) { myViews->FreeSceneCamera(view); });
 					for (size_t cameraIt = 0; cameraIt < names.size(); cameraIt++)
 					{
 						PushID(static_cast<int>(cameraIt));
 						if (Selectable(names[cameraIt].c_str(), current == cameraIt))
-							useCamera(cameraIt);
+							rhi.drawCalls.enqueue([this, view, cameraIt](QueueTimelineContextData& /*graphics*/) { myViews->UseSceneCamera(view, cameraIt); });
 						PopID();
 					}
 					EndCombo();
 				}
-				SetItemTooltip("What the view looks through: the model framed, or one of the model's cameras.");
+				EndDisabled();
+				SetItemTooltip("What the view looks through: one of the model's cameras, or its own (free), which the mouse and w, a, s, d move.");
+				if (Button("Frame Model"))
+					rhi.drawCalls.enqueue([this, view](QueueTimelineContextData& /*graphics*/) { myViews->UseSceneCamera(view, std::nullopt); });
+				SetItemTooltip("Moves the view's camera to frame the model (the view is free after).");
 			}
-			// the cameras' settings: the first view's shown, every view's set alike
+			// the view's camera's settings
 			auto& settings = App().GetScene().GetSettings();
-			const auto& camera = settings.cameras[0];
-			auto eachView = [](auto&& set)
-			{
-				for (size_t viewIt = 0; viewIt < SHADER_TYPES_SPLIT_VIEW_COUNT; viewIt++)
-					set(viewIt);
-			};
+			auto& camera = settings.cameras[view];
 			SeparatorText("Lens");
 			{
-				auto sensor = ui::SensorOfHeight(myViews->GetSensorHeight(0));
+				auto sensor = ui::SensorOfHeight(myViews->GetSensorHeight(view));
 				if (BeginCombo("Sensor", sensor ? gfx::camera::SensorName(*sensor).data() : "Custom"))
 				{
 					for (auto preset : gfx::camera::kSensors)
 						if (Selectable(gfx::camera::SensorName(preset).data(), sensor == preset))
-							eachView([this, preset](size_t view) { myViews->SetSensorHeight(view, gfx::camera::SensorSizeOf(preset).height); });
+							myViews->SetSensorHeight(view, gfx::camera::SensorSizeOf(preset).height);
 					EndCombo();
 				}
 				SetItemTooltip("The sensor's size: with the focal length it sets the field of view (smaller is narrower).");
@@ -2103,13 +2160,13 @@ void WindowedApplication::PrepareDraw()
 				{
 					for (size_t lensIt = 0; lensIt < lenses.size(); lensIt++)
 						if (Selectable(lenses[lensIt].name.c_str(), lensIndex == lensIt))
-							settings.SetCameras(&gfx::ViewCamera::lens, static_cast<uint32_t>(lensIt));
+							camera.lens.store(static_cast<uint32_t>(lensIt), std::memory_order_relaxed);
 					EndCombo();
 				}
 				SetItemTooltip("The pinhole is a perfect lens at any focal length. A real lens has its own focal length and aperture range, and its vignetting, color fringes and distortion.");
 				bool glare = camera.lensGlare.load(std::memory_order_relaxed);
 				if (SmallCheckbox("Lens Glare", &glare, prime))
-					settings.SetCameras(&gfx::ViewCamera::lensGlare, glare);
+					camera.lensGlare.store(glare, std::memory_order_relaxed);
 				SetItemTooltip("The lens flares, ghosts and starbursts of bright lights in view, such as the sun or lamps.");
 				// the focus (the depth of field): a system camera's modes
 				auto focusMode = static_cast<gfx::FocusMode>(camera.focusMode.load(std::memory_order_relaxed));
@@ -2131,8 +2188,8 @@ void WindowedApplication::PrepareDraw()
 						{
 							// manual starts from the focus it had
 							if (wanted == gfx::FocusMode::kManual)
-								settings.SetCameras(&gfx::ViewCamera::focusDistance, App().GetScene().GetFocusDistance(0));
-							settings.SetCameras(&gfx::ViewCamera::focusMode, static_cast<uint8_t>(wanted));
+								camera.focusDistance.store(App().GetScene().GetFocusDistance(view), std::memory_order_relaxed);
+							camera.focusMode.store(static_cast<uint8_t>(wanted), std::memory_order_relaxed);
 						}
 						SetItemTooltip("%s", tip);
 					}
@@ -2142,47 +2199,48 @@ void WindowedApplication::PrepareDraw()
 				bool continuous = camera.focusContinuous.load(std::memory_order_relaxed);
 				BeginDisabled(focusMode == gfx::FocusMode::kManual);
 				if (SmallCheckbox("Continuous", &continuous, prime && focusMode != gfx::FocusMode::kManual))
-					settings.SetCameras(&gfx::ViewCamera::focusContinuous, continuous);
+					camera.focusContinuous.store(continuous, std::memory_order_relaxed);
 				SetItemTooltip("Follows what the mode measures every frame (AF-C); off, holds the focus last acquired (AF-S), until Focus Now.");
 				SameLine();
 				BeginDisabled(continuous);
 				if (Button("Focus Now"))
-					settings.SetCameras(&gfx::ViewCamera::focusAcquire, true);
+					camera.focusAcquire.store(true, std::memory_order_relaxed);
 				SetItemTooltip("Acquires the focus once, as a half press of the shutter does.");
 				EndDisabled();
 				EndDisabled();
 				EndDisabled();
 				BeginDisabled(!prime || focusMode != gfx::FocusMode::kManual);
-				float focusDistance = App().GetScene().GetFocusDistance(0);
-				if (DragFloat("Focus Distance", &focusDistance, 0.01F, 0.01F, 10000.0F, "%.3g m", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.SetCameras(&gfx::ViewCamera::focusDistance, focusDistance);
+				// (the pinhole focuses everywhere: the draw thread measures no focus for it)
+				float focusDistance = App().GetScene().GetFocusDistance(view);
+				if (DragFloat("Focus Distance", &focusDistance, 0.01F, 0.01F, 10000.0F, prime ? "%.3g m" : "everywhere", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
+					camera.focusDistance.store(focusDistance, std::memory_order_relaxed);
 				EndDisabled();
 				SetItemTooltip("The distance the lens focuses at, meters: set by hand with the Manual focus, else what it focuses at now. Drag, or double-click to type.");
 				// the motion blur and the grain (see motionblur.slang, SharpenLens)
 				bool motionBlur = camera.motionBlur.load(std::memory_order_relaxed);
 				bool grain = camera.grain.load(std::memory_order_relaxed);
 				if (SmallCheckbox("Motion Blur", &motionBlur, prime))
-					settings.SetCameras(&gfx::ViewCamera::motionBlur, motionBlur);
+					camera.motionBlur.store(motionBlur, std::memory_order_relaxed);
 				SetItemTooltip("What moves while the shutter is open blurs: the slower the shutter, the longer the blur. With a real lens.");
 				if (SmallCheckbox("Grain", &grain, prime))
-					settings.SetCameras(&gfx::ViewCamera::grain, grain);
+					camera.grain.store(grain, std::memory_order_relaxed);
 				SetItemTooltip("The sensor's noise: grainier the higher the ISO. With a real lens.");
-				auto first = myViews->GetCamera(0);
-				bool orthographic = first && first->GetDesc().viewport.type == ViewType::Orthographic;
+				auto viewCamera = myViews->GetCamera(view);
+				bool orthographic = viewCamera && viewCamera->GetDesc().viewport.type == ViewType::Orthographic;
 				BeginDisabled(orthographic || prime);
-				float focalLength = myViews->GetFocalLength(0);
+				float focalLength = myViews->GetFocalLength(view);
 				if (DragFloat("Focal Length", &focalLength, 0.5F, 4.0F, 1200.0F, "%.3g mm", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					eachView([this, focalLength](size_t view) { myViews->SetFocalLength(view, focalLength); });
+					myViews->SetFocalLength(view, focalLength);
 				EndDisabled();
 				if (prime)
-					SetItemTooltip("A vertical field of view of %.1f degrees. A real lens's is fixed: choose the pinhole to change it.", static_cast<double>(glm::degrees(myViews->GetFieldOfView(0))));
+					SetItemTooltip("A vertical field of view of %.1f degrees. A real lens's is fixed: choose the pinhole to change it.", static_cast<double>(glm::degrees(myViews->GetFieldOfView(view))));
 				else
-					SetItemTooltip("A vertical field of view of %.1f degrees. Drag, or double-click to type.", static_cast<double>(glm::degrees(myViews->GetFieldOfView(0))));
+					SetItemTooltip("A vertical field of view of %.1f degrees. Drag, or double-click to type.", static_cast<double>(glm::degrees(myViews->GetFieldOfView(view))));
 			}
 			SeparatorText("Exposure");
 			{
 				auto mode = static_cast<gfx::camera::ExposureMode>(camera.exposureMode.load(std::memory_order_relaxed));
-				auto chosen = App().GetScene().GetViewExposure(0);
+				auto chosen = App().GetScene().GetViewExposure(view);
 				// a mode change keeps what the camera chose as what is set, so a priority starts from the exposure it had
 				static constexpr std::array kExposureModes{
 					std::pair{"Program", gfx::camera::ExposureMode::kProgram},
@@ -2198,46 +2256,47 @@ void WindowedApplication::PrepareDraw()
 					for (auto [name, wanted] : kExposureModes)
 						if (Selectable(name, mode == wanted))
 						{
-							settings.SetCameras(&gfx::ViewCamera::aperture, chosen.aperture);
-							settings.SetCameras(&gfx::ViewCamera::shutter, chosen.shutter);
-							settings.SetCameras(&gfx::ViewCamera::iso, chosen.iso);
-							settings.SetCameras(&gfx::ViewCamera::exposureMode, static_cast<uint8_t>(wanted));
+							camera.aperture.store(chosen.aperture, std::memory_order_relaxed);
+							camera.shutter.store(chosen.shutter, std::memory_order_relaxed);
+							camera.iso.store(chosen.iso, std::memory_order_relaxed);
+							camera.exposureMode.store(static_cast<uint8_t>(wanted), std::memory_order_relaxed);
 						}
 					EndCombo();
 				}
 				SetItemTooltip("Program: the camera picks the aperture, shutter and ISO for the scene's brightness. A priority mode lets you set one of them, Manual all three.");
 				float stops = camera.exposureStops.load(std::memory_order_relaxed);
 				if (DragFloat("Compensation", &stops, 0.05F, -16.0F, 16.0F, "%+.2f EV", ImGuiSliderFlags_AlwaysClamp))
-					settings.SetCameras(&gfx::ViewCamera::exposureStops, stops);
+					camera.exposureStops.store(stops, std::memory_order_relaxed);
 				SetItemTooltip("Brightens or darkens the camera's exposure, in stops. Drag, or double-click to type.");
 				// within the lens's aperture range (see Scene::GetExposureLimits)
-				const auto limits = App().GetScene().GetExposureLimits(0);
+				const auto limits = App().GetScene().GetExposureLimits(view);
 				bool apertureSet = mode == gfx::camera::ExposureMode::kManual || mode == gfx::camera::ExposureMode::kAperturePriority;
 				bool shutterSet = mode == gfx::camera::ExposureMode::kManual || mode == gfx::camera::ExposureMode::kShutterPriority;
 				bool isoSet = mode == gfx::camera::ExposureMode::kManual;
 				BeginDisabled(!apertureSet);
 				float aperture = apertureSet ? camera.aperture.load(std::memory_order_relaxed) : chosen.aperture;
 				if (DragFloat("Aperture", &aperture, 0.02F, limits.widestAperture, limits.narrowestAperture, "f/%.3g", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.SetCameras(&gfx::ViewCamera::aperture, aperture);
+					camera.aperture.store(aperture, std::memory_order_relaxed);
 				EndDisabled();
 				SetItemTooltip("The f-number: lower is wider open, more light and a shallower focus. Drag, or double-click to type.");
 				BeginDisabled(!shutterSet);
 				float shutter = shutterSet ? camera.shutter.load(std::memory_order_relaxed) : chosen.shutter;
 				if (DragFloat("Shutter", &shutter, 0.01F, limits.fastestShutter, limits.slowestShutter, "%.5g s", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.SetCameras(&gfx::ViewCamera::shutter, shutter);
+					camera.shutter.store(shutter, std::memory_order_relaxed);
 				EndDisabled();
 				SetItemTooltip("The shutter's time, seconds: %s. Drag, or double-click to type.", ui::ShutterText(shutter).c_str());
 				BeginDisabled(!isoSet);
 				float iso = isoSet ? camera.iso.load(std::memory_order_relaxed) : chosen.iso;
 				if (DragFloat("ISO", &iso, 1.0F, limits.lowestIso, limits.highestIso, "%.0f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoRoundToFormat))
-					settings.SetCameras(&gfx::ViewCamera::iso, iso);
+					camera.iso.store(iso, std::memory_order_relaxed);
 				EndDisabled();
 				SetItemTooltip("The sensor's sensitivity: higher is brighter and grainier. Drag, or double-click to type.");
 				TextDisabled("EV100 %.2f, %+.2f EV", static_cast<double>(chosen.Ev100()), static_cast<double>(chosen.Stops()));
 			}
 			PopItemWidth();
+			EndPopup();
+			End();
 		}
-		End();
 	}
 
 	// the environment's settings, the sky's or a panorama's: its light's scale, its rotation and whether it is the backdrop
@@ -2968,7 +3027,6 @@ void WindowedApplication::PrepareDraw()
 	{
 		{
 			const auto* viewport = GetMainViewport();
-			// (beside the Cameras window)
 			SetNextWindowPos(ImVec2(viewport->WorkPos.x + (GetFontSize() * 22.0F), viewport->WorkPos.y + (GetFontSize() * 1.5F)), ImGuiCond_FirstUseEver);
 		}
 		if (Begin("Global Illumination", &gShowGlobalIllumination, ImGuiWindowFlags_AlwaysAutoResize))
@@ -3349,7 +3407,7 @@ void WindowedApplication::PrepareDraw()
 	static std::optional<uint32_t> gAutoLoadExitFrames;
 	// SPEEDO_CAMERA=<x>,<y>,<z>,<pitch>,<yaw> (world space, degrees): where the views look from once the autoloads are
 	// installed (the model's install frames them first), for measurements and screenshots; SPEEDO_CAMERA=frame frames the
-	// model, as View > Cameras... > Frame model (a model with cameras starts looking through its first)
+	// model, as a view's camera's Frame Model does (a model with cameras starts looking through its first)
 	static std::optional<std::array<float, 5>> gAutoCamera;
 	// SPEEDO_CAMERA_VIEWS=<x,y,z,pitch,yaw>[;...]: views 1 and on placed apart, after SPEEDO_CAMERA placed them all (view 0 its
 	// pose): split screen's cameras, each where it is, for what follows one view only (the shadows, the indirect lighting)
@@ -4085,10 +4143,21 @@ void WindowedApplication::PrepareDraw()
 	// the views' grid is owned by the draw thread (see Views::OnResizeGrid), so track the requested one here. nothing else
 	// changes the grid, so the window's is current when this is initialized
 	static Extent2d gSplitScreenGrid{.width = myViews->GetGrid().x, .height = myViews->GetGrid().y};
-	auto setSplitScreenGrid = [this, &rhi](uint32_t width, uint32_t height)
+	// fromFirst: a view the grid adds takes the first view's camera's settings (View > Layout's; Views gives it the first
+	// view's pose, lens and scene camera, see Views::OnResizeGrid), where a layout the variables or a pasted pose set
+	// comes with its views' own
+	auto setSplitScreenGrid = [this, &rhi](uint32_t width, uint32_t height, bool fromFirst = false)
 	{
 		if (gSplitScreenGrid.width == width && gSplitScreenGrid.height == height)
 			return;
+		if (fromFirst)
+		{
+			auto& cameras = App().GetScene().GetSettings().cameras;
+			for (size_t viewIt = static_cast<size_t>(gSplitScreenGrid.width) * gSplitScreenGrid.height;
+				 viewIt < std::min(static_cast<size_t>(width) * height, cameras.size());
+				 viewIt++)
+				cameras[viewIt].CopyFrom(cameras.front());
+		}
 		gSplitScreenGrid = {.width = width, .height = height};
 		rhi.drawCalls.enqueue(
 			[this, grid = gSplitScreenGrid](QueueTimelineContextData& /*graphics*/) { myViews->OnResizeGrid({grid.width, grid.height}); });
@@ -4127,8 +4196,8 @@ void WindowedApplication::PrepareDraw()
 	}
 	if (Shortcut(ImGuiMod_Ctrl | ImGuiKey_Q, ImGuiInputFlags_RouteGlobal))
 		core::Application::Get()->RequestExit();
-	// the pose and the settings as the variables that reproduce them, to the clipboard (and the terminal): View > Cameras...
-	// > Copy Scene, for reporting what a view shows (a capture of it: px/cap.sh's variables, see CLAUDE.md)
+	// the pose and the settings as the variables that reproduce them, to the clipboard (and the terminal): Edit > Copy
+	// Scene, for reporting what a view shows (a capture of it: px/cap.sh's variables, see CLAUDE.md)
 	// (SPEEDO_COPY_SCENE_FRAME=<n> copies once n frames are drawn, for tests: the terminal has it. of the frames
 	// SPEEDO_AUTOLOAD_EXIT counts where it is set, the model in, else of all: the first 500 of a run drew no model yet)
 	static uint64_t gCopyPoseFrame = []
@@ -4157,13 +4226,13 @@ void WindowedApplication::PrepareDraw()
 		InternalPasteScene();
 	}
 	if (Shortcut(ImGuiMod_Ctrl | ImGuiKey_1, ImGuiInputFlags_RouteGlobal))
-		setSplitScreenGrid(1, 1);
+		setSplitScreenGrid(1, 1, true);
 	if (Shortcut(ImGuiMod_Ctrl | ImGuiKey_2, ImGuiInputFlags_RouteGlobal))
-		setSplitScreenGrid(1, 2);
+		setSplitScreenGrid(1, 2, true);
 	if (Shortcut(ImGuiMod_Ctrl | ImGuiKey_3, ImGuiInputFlags_RouteGlobal))
-		setSplitScreenGrid(2, 1);
+		setSplitScreenGrid(2, 1, true);
 	if (Shortcut(ImGuiMod_Ctrl | ImGuiKey_4, ImGuiInputFlags_RouteGlobal))
-		setSplitScreenGrid(2, 2);
+		setSplitScreenGrid(2, 2, true);
 	// the debug views: back to the light, or the one before or after in View > Debug View's order (the indirect
 	// lighting's only while it runs)
 	{
@@ -4305,7 +4374,7 @@ void WindowedApplication::PrepareDraw()
 						 std::tuple{"2x1", SHORTCUT_LABEL("3"), 2U, 1U},
 						 std::tuple{"2x2", SHORTCUT_LABEL("4"), 2U, 2U}})
 					if (MenuItem(label, shortcut, gSplitScreenGrid.width == width && gSplitScreenGrid.height == height))
-						setSplitScreenGrid(width, height);
+						setSplitScreenGrid(width, height, true);
 
 				ImGui::EndMenu();
 			}
@@ -4493,9 +4562,6 @@ void WindowedApplication::PrepareDraw()
 				}
 				ImGui::EndMenu();
 			}
-			if (MenuItem("Cameras...", nullptr, gShowCameras))
-				gShowCameras = !gShowCameras;
-			SetItemTooltip("The model's cameras, and the physical camera: its sensor, lens, focus, focal length and exposure.");
 			// what lights the scene (see InstallEnvironment), all of whose settings are in the Environment window, a
 			// panorama's file too (Open Panorama..., or Ctrl+E): the window alone, among the other windows (the user's ask)
 			if (MenuItem("Environment...", nullptr, gShowEnvironment))

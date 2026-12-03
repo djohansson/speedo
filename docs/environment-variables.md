@@ -127,7 +127,6 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 | `SPEEDO_UI` | `0` off. On. | `0` draws frames without the interface (autoloads, camera and captures still work). |
 | `SPEEDO_SHOW_ABOUT` | Exactly `1` on. Off. | Opens About Speedo at startup. |
 | `SPEEDO_SHOW_LIGHTS` | Exactly `1` on. Off. | Opens View > Lights... |
-| `SPEEDO_SHOW_CAMERAS` | Exactly `1` on. Off. | Opens View > Cameras... |
 | `SPEEDO_SHOW_ENVIRONMENT` | Exactly `1` on. Off. | Opens View > Environment... (without switching to the sky). `SPEEDO_SHOW_SKY=1`, its name before, does the same. |
 | `SPEEDO_SHOW_GLOBAL_ILLUMINATION` | Exactly `1` on. Off. | Opens View > Rendering Features > Global Illumination... |
 | `SPEEDO_SHOW_RAY_TRACING` | Exactly `1` on. Off. | Opens View > Rendering Features > Ray Tracing... |

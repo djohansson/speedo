@@ -79,21 +79,24 @@ void Views::InternalLayout()
 {
 	auto cameras = myCameras.Write();
 
-	// a view the grid adds takes the first view's sensor and lens (see SetLens), and the default field through it
+	// a view the grid adds takes the first view's camera: its pose and projection, and its sensor and lens (see SetLens;
+	// the first view itself the default field through its lens)
 	auto before = cameras.Get().size();
 	cameras.Get().resize(static_cast<size_t>(myGrid.x) * myGrid.y);
 	for (size_t cameraIt = before; cameraIt < cameras.Get().size(); cameraIt++)
 	{
-		if (cameraIt > 0)
+		if (cameraIt == 0)
 		{
-			const auto& first = myLenses.front();
-			auto& lens = InternalLens(cameraIt);
-			lens.sensorHeight.store(first.sensorHeight.load(std::memory_order_relaxed), std::memory_order_relaxed);
-			lens.focalLength.store(first.focalLength.load(std::memory_order_relaxed), std::memory_order_relaxed);
-			lens.margin.store(first.margin.load(std::memory_order_relaxed), std::memory_order_relaxed);
-			lens.squeeze.store(first.squeeze.load(std::memory_order_relaxed), std::memory_order_relaxed);
+			cameras.Get()[cameraIt].GetDesc().fovY = InternalRenderedFov(cameraIt, InternalPinnedFov(cameraIt, CameraCreateDesc{}.fovY));
+			continue;
 		}
-		cameras.Get()[cameraIt].GetDesc().fovY = InternalRenderedFov(cameraIt, InternalPinnedFov(cameraIt, CameraCreateDesc{}.fovY));
+		const auto& first = myLenses.front();
+		auto& lens = InternalLens(cameraIt);
+		lens.sensorHeight.store(first.sensorHeight.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		lens.focalLength.store(first.focalLength.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		lens.margin.store(first.margin.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		lens.squeeze.store(first.squeeze.load(std::memory_order_relaxed), std::memory_order_relaxed);
+		cameras.Get()[cameraIt] = cameras.Get().front();
 	}
 
 	auto width = myFramebufferExtent.x / myGrid.x;
@@ -163,13 +166,26 @@ void Views::OnResizeGrid(glm::uvec2 grid)
 		auto cameras = myCameras.Write();
 		myGrid = grid;
 	}
+	auto before = myCameras.Read().Get().size();
 	InternalLayout();
-	// a view the grid drops looks through no scene camera, and one it adds starts so
+	// a view the grid drops looks through no scene camera, and one it adds through the first view's (whose pose it took)
 	{
+		auto viewCount = static_cast<size_t>(grid.x) * grid.y;
 		auto scene = myScene.Write();
-		for (size_t viewIt = static_cast<size_t>(grid.x) * grid.y; viewIt < scene.Get().current.size(); viewIt++)
-			scene.Get().current[viewIt].reset();
+		auto& current = scene.Get().current;
+		for (size_t viewIt = 1; viewIt < current.size(); viewIt++)
+			if (viewIt >= viewCount)
+				current[viewIt].reset();
+			else if (viewIt >= before)
+				current[viewIt] = current.front();
 	}
+}
+
+void Views::FreeSceneCamera(size_t view)
+{
+	auto scene = myScene.Write();
+	if (view < scene.Get().current.size())
+		scene.Get().current[view].reset();
 }
 
 void Views::FrameBounds(const Bounds3f& bounds, const Bounds3f& reach, float pitch, bool horizon, bool whole, std::optional<size_t> view)
