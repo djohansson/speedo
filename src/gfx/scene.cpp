@@ -4343,6 +4343,8 @@ struct Scene::Impl
 				.airLightIndex = airLightIndex,
 				.fogVisibility = fogOn ? mySettings.fogVisibility.load(std::memory_order_relaxed) : 0.0F,
 				.fogHeight = mySettings.fogHeight.load(std::memory_order_relaxed),
+				.fogQuality = environment::FogQualityOf(
+					mySettings.fogQuality.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
 				.fogAlbedo = glm::vec3(
 					mySettings.fogAlbedo[0].load(std::memory_order_relaxed), mySettings.fogAlbedo[1].load(std::memory_order_relaxed),
 					mySettings.fogAlbedo[2].load(std::memory_order_relaxed)),

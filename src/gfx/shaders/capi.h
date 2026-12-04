@@ -476,7 +476,8 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 // across its viewport and _SLICE_COUNT slices along each cell's ray to the view's reach (fogReach, at most _FAR meters), the
 // first at the eye, the others nearly evenly _KNEE meters apart near the eye and growing in proportion to the distance past
 // it (as the cells across do), each cell lit at a point of it every frame and kept over frames; the aerial perspective's
-// volume holds the fog past the reach
+// volume holds the fog past the reach. the images' size, and the most a quality takes of them
+// (AerialPerspectiveData::fogVolumeSize, gfx::environment::kFogQualities)
 #define SHADER_TYPES_FOG_VOLUME_WIDTH 240u
 #define SHADER_TYPES_FOG_VOLUME_HEIGHT 135u
 #define SHADER_TYPES_FOG_VOLUME_SLICE_COUNT 128u
@@ -814,6 +815,9 @@ struct AerialPerspectiveData
 	// last frame's (its cells' history is where they were then)
 	alignas(16) FLOAT4(fogReach);
 	alignas(16) FLOAT4(fogPreviousReach);
+	// and its size (xyz: its cells across a view and its slices, the quality's, gfx::environment::FogQuality: the first of
+	// the images' SHADER_TYPES_FOG_VOLUME_WIDTH by _HEIGHT by _SLICE_COUNT each way)
+	alignas(16) UINT4(fogVolumeSize);
 	// the fog's banks (docs/volumetrics-plan.md, step 6), a second layer, low and dense, in banks and wisps: x its extinction
 	// within a bank at the ground (per km; 0 for none), y its scale height (km), z the share of the ground they cover, w
 	// their size across (m); the near volume takes them by a noise (FogBankExtinction), everything else at their mean (fog's

@@ -2362,8 +2362,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			ComputePipelineVariant variant{.entryPoint = kFogCullEntryPoint};
 			auto& binding = bindKernel(context, variant);
 			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
-			CommandEncoder(context.cmd).DispatchThreads(
-				binding.GetComputeLaunchParameters(variant), SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, viewCount);
+			CommandEncoder(context.cmd).DispatchThreads(binding.GetComputeLaunchParameters(variant), myFogVolumeSize[0], myFogVolumeSize[1], viewCount);
 		});
 	myFogScatteringPass = myGraph.AddPass(
 		"Fog Scattering",
@@ -2386,9 +2385,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// (a block wider each way across: the blocks are offset every frame)
 			CommandEncoder(context.cmd).DispatchThreads(
 				binding.GetComputeLaunchParameters(variant),
-				SHADER_TYPES_FOG_VOLUME_WIDTH + SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE,
-				SHADER_TYPES_FOG_VOLUME_HEIGHT + SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE,
-				SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * viewCount);
+				myFogVolumeSize[0] + SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE,
+				myFogVolumeSize[1] + SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE,
+				myFogVolumeSize[2] * viewCount);
 		});
 	myFogIntegratePass = myGraph.AddPass(
 		"Fog Integrate",
@@ -2403,8 +2402,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			ComputePipelineVariant variant{.entryPoint = kFogIntegrateEntryPoint};
 			auto& binding = bindKernel(context, variant);
 			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
-			CommandEncoder(context.cmd).DispatchThreads(
-				binding.GetComputeLaunchParameters(variant), SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, viewCount);
+			CommandEncoder(context.cmd).DispatchThreads(binding.GetComputeLaunchParameters(variant), myFogVolumeSize[0], myFogVolumeSize[1], viewCount);
 		});
 
 	// the clouds' rays, each frame they are on (see ComputeClouds: through the aerial perspective's and the fog's volumes
@@ -5149,6 +5147,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		// thicker, or has banks, to each view's reach (meters), the last frame's cells kept where the passes ran then
 		bool fogVolume = frame.aerialPerspective && (data.fog[0] >= 3.912F / renderer::kFogVolumeVisibility || banks);
 		data.fogVolume = fogVolume ? 1U : 0U;
+		// (its cells: the quality's, the first of the images' each way; the last frame's of another size aren't its history)
+		const auto& fogQuality = environment::kFogQualities[std::min<size_t>(frame.fogQuality, environment::kFogQualities.size() - 1)];
+		std::array<uint32_t, 3> fogVolumeSize{
+			std::min<uint32_t>(fogQuality.width, SHADER_TYPES_FOG_VOLUME_WIDTH), std::min<uint32_t>(fogQuality.height, SHADER_TYPES_FOG_VOLUME_HEIGHT),
+			std::clamp<uint32_t>(fogQuality.sliceCount, 2, SHADER_TYPES_FOG_VOLUME_SLICE_COUNT)};
+		myFogHistoryValid = myFogHistoryValid && fogVolumeSize == myFogVolumeSize;
+		myFogVolumeSize = fogVolumeSize;
+		std::copy_n(fogVolumeSize.data(), 3, data.fogVolumeSize);
 		data.fogHistory = myFogHistoryValid && fogVolume ? 1U : 0U;
 		data.fogHistoryBlend = renderer::kFogHistoryBlend;
 		for (uint32_t viewIt = 0; viewIt < 4; viewIt++)

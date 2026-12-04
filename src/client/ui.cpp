@@ -625,6 +625,20 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.fogWithoutSky, kDefaults.fogWithoutSky, "SPEEDO_FOG", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
 	apply(settings.fogVisibility, kDefaults.fogVisibility, "SPEEDO_FOG_VISIBILITY", number(kMinFogVisibility, kMaxFogVisibility));
 	apply(settings.fogHeight, kDefaults.fogHeight, "SPEEDO_FOG_HEIGHT", number(kMinFogHeight, kMaxFogHeight));
+	// and how finely its near volume is cut (SPEEDO_FOG_QUALITY=low|medium|high, see gfx::environment::kFogQualities;
+	// unset, the device's)
+	apply(
+		settings.fogQuality,
+		kDefaults.fogQuality,
+		"SPEEDO_FOG_QUALITY",
+		[](const char* value) -> std::optional<uint8_t>
+		{
+			for (size_t qualityIt = 0; qualityIt < gfx::environment::kFogQualities.size(); qualityIt++)
+				if (gfx::environment::kFogQualities[qualityIt].name == value)
+					return static_cast<uint8_t>(qualityIt + 1);
+			std::println(stderr, "SPEEDO_FOG_QUALITY={} not understood (low, medium or high)", value);
+			return std::nullopt;
+		});
 	// and its colour (SPEEDO_FOG_COLOR=r,g,b, each 0 to 1, or one value for a grey), a channel at a time, and its phase's
 	// asymmetry (SPEEDO_FOG_ANISOTROPY, 0 to environment::kFogMostAnisotropy)
 	for (size_t channelIt = 0; channelIt < settings.fogAlbedo.size(); channelIt++)
@@ -1289,6 +1303,9 @@ void WindowedApplication::InternalCopyScene()
 			text += std::format(" SPEEDO_FOG_VISIBILITY={:.4g}", static_cast<double>(visibility));
 		if (float height = settings.fogHeight.load(std::memory_order_relaxed); height != gfx::environment::kFogDefaultHeight)
 			text += std::format(" SPEEDO_FOG_HEIGHT={:.4g}", static_cast<double>(height));
+		// (its quality's default goes by the device, 0 for it: written where it was set)
+		if (auto quality = settings.fogQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::environment::kFogQualities.size())
+			text += std::format(" SPEEDO_FOG_QUALITY={}", gfx::environment::kFogQualities[quality - 1].name);
 		std::array<float, 3> albedo{};
 		for (size_t channelIt = 0; channelIt < albedo.size(); channelIt++)
 			albedo[channelIt] = settings.fogAlbedo[channelIt].load(std::memory_order_relaxed);
@@ -2732,6 +2749,31 @@ void WindowedApplication::PrepareDraw()
 				SetItemTooltip(
 					"How much more the fog scatters forward than sideways: 0 every way alike (thin mist lit around), 0.6 haze (the "
 					"default), 0.9 droplets alone (a bright halo around a light behind it). Drag, or double-click to type.");
+				// how finely its near volume is cut (Scene::Settings::fogQuality; 0 the device's; SPEEDO_FOG_QUALITY)
+				{
+					static constexpr std::array<const char*, 3> kNames{"Low", "Medium", "High"};
+					static_assert(kNames.size() == gfx::environment::kFogQualities.size());
+					auto setting = settings.fogQuality.load(std::memory_order_relaxed);
+					auto inEffect = gfx::environment::FogQualityOf(setting, App().GetScene().HasRayQueries());
+					auto preview = std::format("{}{}", kNames[inEffect], setting == 0 ? " (default)" : "");
+					if (BeginCombo("Fog Quality", preview.c_str()))
+					{
+						if (Selectable("The device's default", setting == 0))
+							settings.fogQuality.store(0, std::memory_order_relaxed);
+						SetItemTooltip("High with hardware ray queries, Low with software ray tracing.");
+						for (size_t qualityIt = 0; qualityIt < kNames.size(); qualityIt++)
+						{
+							const auto& quality = gfx::environment::kFogQualities[qualityIt];
+							if (Selectable(kNames[qualityIt], setting == qualityIt + 1))
+								settings.fogQuality.store(static_cast<uint8_t>(qualityIt + 1), std::memory_order_relaxed);
+							SetItemTooltip("%u by %u cells across the view, %u slices deep.", quality.width, quality.height, quality.sliceCount);
+						}
+						EndCombo();
+					}
+					SetItemTooltip(
+						"How finely a thick fog near the eye is cut into cells: finer for sharper shafts and tighter halos about "
+						"the lamps, and costs more (the Fog Scattering pass's time goes by the cells' count).");
+				}
 				EndDisabled();
 			}
 			// its banks (Scene::Settings::fogBanks; docs/volumetrics-plan.md, step 6)

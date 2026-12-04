@@ -8,22 +8,22 @@
 // 10 m) and every pick of the emitters' at the same point: no halo about a lamp, and the picks' colours in dots over
 // Bistro's night fog. a part of shaders.slang, which includes it after aerialperspective.slang
 
-// the slice (fractional, 0 at the eye, SHADER_TYPES_FOG_VOLUME_SLICE_COUNT - 1 at the reach) of a distance from the eye
+// the slice (fractional, 0 at the eye, sliceCount - 1 at the reach: AerialPerspectiveData::fogVolumeSize's z) of a distance from the eye
 // (meters) in a view's volume that goes reach meters, and back: about _KNEE meters apart near the eye, and in proportion
 // to the distance past it, as the cells across grow
-float FogVolumeRate(float reach)
+float FogVolumeRate(float reach, uint sliceCount)
 {
-	return log(max(reach, 1e-3) / SHADER_TYPES_FOG_VOLUME_KNEE + 1.0) / float(SHADER_TYPES_FOG_VOLUME_SLICE_COUNT - 1u);
+	return log(max(reach, 1e-3) / SHADER_TYPES_FOG_VOLUME_KNEE + 1.0) / float(sliceCount - 1u);
 }
 
-float FogVolumeSlice(float meters, float reach)
+float FogVolumeSlice(float meters, float reach, uint sliceCount)
 {
-	return log(max(meters, 0.0) / SHADER_TYPES_FOG_VOLUME_KNEE + 1.0) / FogVolumeRate(reach);
+	return log(max(meters, 0.0) / SHADER_TYPES_FOG_VOLUME_KNEE + 1.0) / FogVolumeRate(reach, sliceCount);
 }
 
-float FogVolumeDistance(float slice, float reach)
+float FogVolumeDistance(float slice, float reach, uint sliceCount)
 {
-	return SHADER_TYPES_FOG_VOLUME_KNEE * (exp(slice * FogVolumeRate(reach)) - 1.0);
+	return SHADER_TYPES_FOG_VOLUME_KNEE * (exp(slice * FogVolumeRate(reach, sliceCount)) - 1.0);
 }
 
 // the fog's banks (AerialPerspectiveData::fogBanks; docs/volumetrics-plan.md, step 6): a value noise over the world's
@@ -151,9 +151,12 @@ void FogVolumeAt(AerialPerspectiveData data, float2 local, uint viewIndex, float
 	float reach = data.fogReach[min(viewIndex, 3u)];
 	if (reach <= 0.0)
 		return;
-	float slice = FogVolumeSlice(min(meters, reach), reach);
-	float depth = float(SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT);
-	float3 uvw = float3(saturate(local), (float(viewIndex * SHADER_TYPES_FOG_VOLUME_SLICE_COUNT) + slice + 0.5) / depth);
+	uint3 volume = data.fogVolumeSize.xyz;
+	float slice = FogVolumeSlice(min(meters, reach), reach, volume.z);
+	// (the cells in use are the image's first each way: within their middles across, as the sampler clamps at the image's edge)
+	float3 extent = float3(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT);
+	float2 across = clamp(local * float2(volume.xy), 0.5, float2(volume.xy) - 0.5);
+	float3 uvw = float3(across, float(viewIndex * volume.z) + slice + 0.5) / extent;
 	float4 stored = gFogVolume.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], uvw, 0.0);
 	light = stored.rgb;
 	transmittance = stored.a;
@@ -184,10 +187,11 @@ void ComputeFogCull(uint3 id : SV_DispatchThreadID)
 {
 	uint frameIndex = gPushConstants.frameIndex;
 	AerialPerspectiveData data = gAerialPerspectiveData[frameIndex][0];
-	if (id.x >= SHADER_TYPES_FOG_VOLUME_WIDTH || id.y >= SHADER_TYPES_FOG_VOLUME_HEIGHT || id.z >= data.viewCount)
+	uint3 volume = data.fogVolumeSize.xyz;
+	if (id.x >= volume.x || id.y >= volume.y || id.z >= data.viewCount)
 		return;
 	ViewData view = gViewData[frameIndex][id.z];
-	float2 size = float2(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT);
+	float2 size = float2(volume.xy);
 	float2 low = view.viewport.xy + float2(id.xy) / size * view.viewport.zw;
 	float2 high = view.viewport.xy + float2(id.xy + 1u) / size * view.viewport.zw;
 	int2 first = int2(floor(low));
@@ -208,7 +212,7 @@ void ComputeFogCull(uint3 id : SV_DispatchThreadID)
 			reach = max(reach, length(world.xyz / world.w - view.eyePosition.xyz) * data.metersPerUnit);
 		}
 	}
-	gFogScatteringImages[data.historySlot][uint3(id.xy, id.z * SHADER_TYPES_FOG_VOLUME_SLICE_COUNT)] = float4(0.0, 0.0, 0.0, reach);
+	gFogScatteringImages[data.historySlot][uint3(id.xy, id.z * volume.z)] = float4(0.0, 0.0, 0.0, reach);
 }
 
 // a cell's place over frames: its own offset (by its place, the same every frame) turned every frame along the R3
@@ -262,15 +266,16 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	AerialPerspectiveData data = gAerialPerspectiveData[frameIndex][0];
 	// the cell this thread is, by the blocks' offset this frame, and whether it is one
 	const int side = int(SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE);
-	uint viewId = min(id.z / SHADER_TYPES_FOG_VOLUME_SLICE_COUNT, max(data.viewCount, 1u) - 1u);
-	uint slice = id.z % SHADER_TYPES_FOG_VOLUME_SLICE_COUNT;
+	// (the volume's cells across and its slices: the quality's, AerialPerspectiveData::fogVolumeSize)
+	uint3 volume = data.fogVolumeSize.xyz;
+	uint viewId = min(id.z / volume.z, max(data.viewCount, 1u) - 1u);
+	uint slice = id.z % volume.z;
 	// (the blocks' offset per slice as well: offset alike, a pixel's ray took every slice's blocks' errors on the same squares)
 	uint shifts = ShadowHash(uint2(data.frame, slice * 0x9e3779b9u + 0x7f4a7c15u));
 	int2 shift = int2(shifts % uint(side), (shifts >> 8u) % uint(side));
 	int2 cellId = int2(id.xy) - shift;
-	bool inside = id.z / SHADER_TYPES_FOG_VOLUME_SLICE_COUNT < data.viewCount && all(cellId >= 0) &&
-				  cellId.x < int(SHADER_TYPES_FOG_VOLUME_WIDTH) && cellId.y < int(SHADER_TYPES_FOG_VOLUME_HEIGHT);
-	uint3 cellAt = uint3(uint2(max(cellId, 0)), viewId * SHADER_TYPES_FOG_VOLUME_SLICE_COUNT + slice);
+	bool inside = id.z / volume.z < data.viewCount && all(cellId >= 0) && cellId.x < int(volume.x) && cellId.y < int(volume.y);
+	uint3 cellAt = uint3(uint2(max(cellId, 0)), viewId * volume.z + slice);
 	RWTexture3D<float4> cells = gFogScatteringImages[data.historySlot];
 	float reach = data.fogReach[min(viewId, 3u)];
 	// (the first slice: how far the cell's pixels see, ComputeFogCull's)
@@ -283,7 +288,7 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	ViewData view = gViewData[frameIndex][viewId];
 	float metersPerUnit = data.metersPerUnit;
 	float3 eye = view.eyePosition.xyz;
-	float2 size = float2(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT);
+	float2 size = float2(volume.xy);
 
 	// the cell's point this frame, and the lights' picks (per cell and frame)
 	uint2 place = uint2(cellAt.x + viewId * SHADER_TYPES_FOG_VOLUME_WIDTH, cellAt.y + slice * SHADER_TYPES_FOG_VOLUME_HEIGHT);
@@ -293,8 +298,8 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	EmitterRandom random = EmitterRandomAt(place, data.frame + 1u);
 	float2 ndc = (float2(cellAt.xy) + jitter.xy) / size * 2.0 - 1.0;
 	float3 ray = ViewRay(view, ndc);
-	float start = FogVolumeDistance(max(float(slice) - 1.0, 0.0), reach);
-	float end = FogVolumeDistance(float(slice), reach);
+	float start = FogVolumeDistance(max(float(slice) - 1.0, 0.0), reach, volume.z);
+	float end = FogVolumeDistance(float(slice), reach, volume.z);
 	float at = lerp(start, end, jitter.z); // meters
 	float3 point = eye + ray * (at / metersPerUnit);
 
@@ -313,8 +318,8 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 		for (int y = -1; y <= 1; y++)
 			for (int x = -1; x <= 1; x++)
 			{
-				int2 neighbour = clamp(int2(cellAt.xy) + int2(x, y), int2(0, 0), int2(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT) - 1);
-				seen = max(seen, cells[uint3(uint2(neighbour), viewId * SHADER_TYPES_FOG_VOLUME_SLICE_COUNT)].a);
+				int2 neighbour = clamp(int2(cellAt.xy) + int2(x, y), int2(0, 0), int2(volume.xy) - 1);
+				seen = max(seen, cells[uint3(uint2(neighbour), viewId * volume.z)].a);
 			}
 	}
 	bool hidden = start > seen;
@@ -339,7 +344,7 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 		float2 middleCell = float2(int2(group.xy * SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE) - shift) + 0.5 * float(side);
 		float2 middleNdc = clamp(middleCell / size, 0.0, 1.0) * 2.0 - 1.0;
 		// (cell n is between slices n - 1 and n)
-		float3 middle = eye + ViewRay(view, middleNdc) * (FogVolumeDistance(float(slice) - 0.5, reach) / metersPerUnit);
+		float3 middle = eye + ViewRay(view, middleNdc) * (FogVolumeDistance(float(slice) - 0.5, reach, volume.z) / metersPerUnit);
 		// (the candidates' numbers spread evenly over [0, 1), from an offset per block turned every frame by the golden ratio,
 		// so that the block's candidates spread evenly over the tree's picks, and the frames' between each other's: picked
 		// at random, they bunched, and every cell of the block took the same bunch, the fog's flicker in Bistro's night fog)
@@ -485,19 +490,20 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	// frame's lone sample after it, and kept its noise for as many frames)
 	if (data.fogHistory != 0u && view.previousEyePosition.w > 0.0)
 	{
-		float3 middle = eye + ViewRay(view, (float2(cellAt.xy) + 0.5) / size * 2.0 - 1.0) * (FogVolumeDistance(float(slice) - 0.5, reach) / metersPerUnit);
+		float3 middle = eye + ViewRay(view, (float2(cellAt.xy) + 0.5) / size * 2.0 - 1.0) * (FogVolumeDistance(float(slice) - 0.5, reach, volume.z) / metersPerUnit);
 		float4 clip = mul(view.previousViewProjection, float4(middle, 1.0));
 		float previousReach = data.fogPreviousReach[min(viewId, 3u)];
 		if (clip.w > 0.0 && previousReach > 0.0)
 		{
 			float2 uv = clip.xy / clip.w * 0.5 + 0.5;
-			float previousSlice = FogVolumeSlice(length(middle - view.previousEyePosition.xyz) * metersPerUnit, previousReach);
-			if (all(uv >= 0.0) && all(uv <= 1.0) && previousSlice <= float(SHADER_TYPES_FOG_VOLUME_SLICE_COUNT - 1u))
+			float previousSlice = FogVolumeSlice(length(middle - view.previousEyePosition.xyz) * metersPerUnit, previousReach, volume.z);
+			if (all(uv >= 0.0) && all(uv <= 1.0) && previousSlice <= float(volume.z - 1u))
 			{
 				// (the cells' middles: cell n's is slice n - 0.5; the first, the eye's, left out)
-				float last = clamp(previousSlice, 0.5, float(SHADER_TYPES_FOG_VOLUME_SLICE_COUNT) - 1.5);
-				float depth = float(SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT);
-				float3 uvw = float3(uv, (float(viewId * SHADER_TYPES_FOG_VOLUME_SLICE_COUNT) + last + 1.0) / depth);
+				float last = clamp(previousSlice, 0.5, float(volume.z) - 1.5);
+				// (within the cells in use, the image's first each way: see FogVolumeAt)
+				float3 extent = float3(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT);
+				float3 uvw = float3(clamp(uv * size, 0.5, size - 0.5), float(viewId * volume.z) + last + 1.0) / extent;
 				float4 kept = gFogScattering[data.historySlot ^ 1u].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], uvw, 0.0);
 				// (a hidden cell holds what it gathered as it is, its frames too, while it has any: the main depth's jitter
 				// moves a thin surface's edge from frame to frame, a baluster's or a window's frame, and a cell past it
@@ -515,11 +521,12 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 					if (kept.a >= kFogFireflyFrameCount)
 					{
 						float most = EmitterLuminance(kept.rgb);
-						float2 across = 1.0 / size;
+						float2 across = 1.0 / extent.xy;
 						for (uint neighbourIt = 0; neighbourIt < 4u; neighbourIt++)
 						{
 							float2 step = neighbourIt < 2u ? float2(neighbourIt == 0u ? -across.x : across.x, 0.0) : float2(0.0, neighbourIt == 2u ? -across.y : across.y);
-							most = max(most, EmitterLuminance(gFogScattering[data.historySlot ^ 1u].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], uvw + float3(step, 0.0), 0.0).rgb));
+							float2 beside = clamp(uvw.xy + step, 0.5 * across, (size - 0.5) * across);
+							most = max(most, EmitterLuminance(gFogScattering[data.historySlot ^ 1u].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], float3(beside, uvw.z), 0.0).rgb));
 						}
 						float bound = max(kFogFireflyRise * most, EmitterLuminance(kept.rgb) + kFogFireflyFloor / (max(view.exposure, 1e-6) * max(end - start, 1e-6)));
 						float luminance = EmitterLuminance(cell.rgb);
@@ -546,21 +553,22 @@ void ComputeFogIntegrate(uint3 id : SV_DispatchThreadID)
 {
 	uint frameIndex = gPushConstants.frameIndex;
 	AerialPerspectiveData data = gAerialPerspectiveData[frameIndex][0];
-	if (id.x >= SHADER_TYPES_FOG_VOLUME_WIDTH || id.y >= SHADER_TYPES_FOG_VOLUME_HEIGHT || id.z >= data.viewCount)
+	uint3 volume = data.fogVolumeSize.xyz;
+	if (id.x >= volume.x || id.y >= volume.y || id.z >= data.viewCount)
 		return;
-	uint first = id.z * SHADER_TYPES_FOG_VOLUME_SLICE_COUNT;
+	uint first = id.z * volume.z;
 	float reach = data.fogReach[min(id.z, 3u)];
 	Texture3D<float4> cells = gFogScattering[data.historySlot];
 	ViewData view = gViewData[frameIndex][id.z];
-	float3 ray = ViewRay(view, (float2(id.xy) + 0.5) / float2(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT) * 2.0 - 1.0);
+	float3 ray = ViewRay(view, (float2(id.xy) + 0.5) / float2(volume.xy) * 2.0 - 1.0);
 	float3 origin = float3(0.0, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + AerialPerspectiveAltitude(data, view.eyePosition.y), 0.0); // km
 	float3 light = 0.0;
 	float transmittance = 1.0;
 	float previous = 0.0;
 	gFogVolumeImage[uint3(id.xy, first)] = float4(light, transmittance);
-	for (uint slice = 1; slice < SHADER_TYPES_FOG_VOLUME_SLICE_COUNT; slice++)
+	for (uint slice = 1; slice < volume.z; slice++)
 	{
-		float distance = FogVolumeDistance(float(slice), reach);
+		float distance = FogVolumeDistance(float(slice), reach, volume.z);
 		float span = distance - previous;
 		float3 cellLight = cells.Load(int4(id.xy, first + slice, 0)).rgb;
 		float middle = 0.5 * (previous + distance); // meters

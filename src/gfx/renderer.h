@@ -165,6 +165,7 @@ struct FrameInputs
 	std::optional<uint32_t> airLightIndex;
 	float fogVisibility = 0.0F;
 	float fogHeight = 0.0F;
+	uint8_t fogQuality = 2; // of environment::kFogQualities: its near volume's cells (AerialPerspectiveData::fogVolumeSize)
 	// and what it scatters of what it takes per channel, and its phase's asymmetry (AerialPerspectiveData::fogScattering)
 	glm::vec3 fogAlbedo{environment::kFogDefaultAlbedo};
 	float fogAnisotropy = environment::kFogDefaultAnisotropy;
@@ -1120,6 +1121,9 @@ private:
 	FrameGraph::PassId myFogIntegratePass;
 	bool myFogHistoryValid = false;
 	std::array<float, 4> myFogReaches{};
+	// its cells across a view and its slices, the frame's (FrameInputs::fogQuality's: the passes' threads; the last
+	// frame's cells aren't valid where they were of another size)
+	std::array<uint32_t, 3> myFogVolumeSize{SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, SHADER_TYPES_FOG_VOLUME_SLICE_COUNT};
 	// the clouds' noises (gCloudNoise: their shape's and their detail's) and their weather, made when the clouds are
 	// first on and when the heaps' irregularity, which the weather is made with, changes (see ComputeCloudNoise), the
 	// frame's rays through them (see ComputeClouds), and their image, the frame's and the last's (see

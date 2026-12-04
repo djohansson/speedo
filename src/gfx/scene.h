@@ -323,6 +323,10 @@ public:
 		std::atomic<bool> fogWithoutSky = false;
 		std::atomic<float> fogVisibility = environment::kFogDefaultVisibility;
 		std::atomic<float> fogHeight = environment::kFogDefaultHeight;
+		// how finely its near volume is cut (environment::kFogQualities; Fog > Fog Quality, SPEEDO_FOG_QUALITY to start
+		// with another): 0, the default, for the device's (low through the BVHs, high with ray queries,
+		// environment::FogQualityOf), else an index of environment::kFogQualities plus one
+		std::atomic<uint8_t> fogQuality = 0;
 		// and what it scatters of what it takes, its colour, per channel 0 to 1 (Fog Colour, SPEEDO_FOG_COLOR=r,g,b), and its
 		// phase's asymmetry (Fog Anisotropy, SPEEDO_FOG_ANISOTROPY; see environment::kFogDefaultAnisotropy)
 		std::array<std::atomic<float>, 3> fogAlbedo{environment::kFogDefaultAlbedo, environment::kFogDefaultAlbedo, environment::kFogDefaultAlbedo};

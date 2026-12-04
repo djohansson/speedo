@@ -154,6 +154,32 @@ constexpr std::array<CloudQuality, 4> kCloudQualities{{
 }};
 constexpr uint8_t kCloudDefaultQuality = 1;
 
+// how finely the fog's near volume is cut (Scene::Settings::fogQuality; Fog > Fog Quality, SPEEDO_FOG_QUALITY=low|
+// medium|high): its cells across a view and its slices to the view's reach (AerialPerspectiveData::fogVolumeSize, see
+// ComputeFogScattering, which lights every cell every frame: the pass's time goes by their count). finer cells for
+// sharper shafts and tighter halos about the lamps, at their cost. high is the images' size
+// (SHADER_TYPES_FOG_VOLUME_WIDTH, _HEIGHT, _SLICE_COUNT)
+struct FogQuality
+{
+	std::string_view name;
+	uint32_t width;
+	uint32_t height;
+	uint32_t sliceCount;
+};
+constexpr std::array<FogQuality, 3> kFogQualities{{
+	{.name = "low", .width = 160, .height = 90, .sliceCount = 64},
+	{.name = "medium", .width = 200, .height = 112, .sliceCount = 96},
+	{.name = "high", .width = SHADER_TYPES_FOG_VOLUME_WIDTH, .height = SHADER_TYPES_FOG_VOLUME_HEIGHT, .sliceCount = SHADER_TYPES_FOG_VOLUME_SLICE_COUNT},
+}};
+// the quality in effect for a setting (0: the device's, low where the rays go through the BVHs, as the indirect
+// lighting's, gi::QualityOf, high with ray queries; else an index of kFogQualities plus one), as an index of kFogQualities
+[[nodiscard]] constexpr uint8_t FogQualityOf(uint8_t setting, bool rayQueries)
+{
+	if (setting == 0)
+		return rayQueries ? 2 : 0;
+	return static_cast<uint8_t>((setting < kFogQualities.size() ? setting : kFogQualities.size()) - 1);
+}
+
 // how much of the light around the fog that it scatters toward the eye comes from behind it within 60 degrees (see
 // FogAround): three quarters at the default asymmetry, and by the phase's share there at others (0.28 at 0, 0.87 at 0.8)
 [[nodiscard]] float FogForwardShare(float anisotropy);

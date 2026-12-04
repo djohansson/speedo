@@ -199,6 +199,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FOG_HEIGHT` | m, 1 to 5000. 200. | Scene. Height at which fog is about a third as dense as at the ground. |
 | `SPEEDO_FOG_COLOR` | `r,g,b`, each 0 to 1, or one value for a grey. 1. | Scene. What the fog scatters of the light it takes, per channel: darker for smoke, tinted for coloured haze. Its visibility stays the same. |
 | `SPEEDO_FOG_ANISOTROPY` | 0 to 0.95. 0.6. | Scene. How much more the fog scatters forward than sideways: 0 alike every way, 0.6 haze, 0.9 droplets. |
+| `SPEEDO_FOG_QUALITY` | `low`, `medium`, `high`. Device's: low through BVHs, high with ray queries. | Scene (written where set). How finely a thick fog's near volume is cut: 160x90 cells across a view and 64 slices, 200x112 and 96, 240x135 and 128. Finer for sharper shafts and tighter halos about the lamps; the Fog Scattering pass's time goes by the cells' count. |
 | `SPEEDO_FOG_BANKS` | `1` on. Off. | Scene. A second layer of fog, low and dense, in banks and wisps drifting with the wind. With the fog on. |
 | `SPEEDO_FOG_BANK_VISIBILITY` | km, 0.01 to 1000. 0.1. | Scene. Visibility within a bank at the ground. |
 | `SPEEDO_FOG_BANK_HEIGHT` | m, 1 to 5000. 10. | Scene. Height at which the banks are about a third as dense as at the ground. |
