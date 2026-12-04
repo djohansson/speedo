@@ -3373,8 +3373,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// take the probes' light of the last frame (SPEEDO_GI_BOUNCE=0 for the lights' light alone)
 	if (const char* rays = std::getenv("SPEEDO_GI_RAY_COUNT"); rays != nullptr && *rays != '\0')
 		myGiRayCount = std::clamp<uint32_t>(static_cast<uint32_t>(std::strtoul(rays, nullptr, 10)), 8U, 1024U);
-	// and at most this many rays a frame over all the probes traced (SPEEDO_GI_RAY_BUDGET, 500000): a scene filling its
-	// clips with surfaces traces every probe near them (DamagedHelmet 10400 of its 98000, which at 128 rays cost 10 ms)
+	// and at most this many rays a frame over all the probes traced (SPEEDO_GI_RAY_BUDGET; unset, the quality's,
+	// FrameInputs::giRayBudget): a scene filling its clips with surfaces traces every probe near them (DamagedHelmet
+	// 10400 of its 98000, which at 128 rays cost 10 ms)
 	if (const char* budget = std::getenv("SPEEDO_GI_RAY_BUDGET"); budget != nullptr && *budget != '\0')
 		myGiRayBudget = std::max<uint32_t>(static_cast<uint32_t>(std::strtoul(budget, nullptr, 10)), 1U);
 	if (const char* phases = std::getenv("SPEEDO_GI_RAY_PHASE_COUNT"); phases != nullptr && *phases != '\0')
@@ -6879,7 +6880,8 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	// 16, at most the count, in eights): the coarser clips updated in turn trace as many rays a probe as every frame
 	myGiRayCountThisFrame = myGiRayCount;
 	if (myGiActiveProbeCount > 0)
-		myGiRayCountThisFrame = std::clamp((myGiRayBudget / myGiActiveProbeCount) & ~7U, std::min(16U, myGiRayCount), myGiRayCount);
+		myGiRayCountThisFrame = std::clamp(
+			((myGiRayBudget != 0 ? myGiRayBudget : std::max(frame.giRayBudget, 1U)) / myGiActiveProbeCount) & ~7U, std::min(16U, myGiRayCount), myGiRayCount);
 	constexpr uint32_t kDepthTexelCount = SHADER_TYPES_GI_DEPTH_SIDE * SHADER_TYPES_GI_DEPTH_SIDE;
 	uint32_t probeTotal = myGiClipmap.total.probeCount;
 	// (a model all of which moves has a moving BVH alone: its static one is the default, a node that holds nothing)

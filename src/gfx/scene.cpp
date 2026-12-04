@@ -92,11 +92,11 @@ struct MaterialLayers
 }
 
 // the final gather's stride in effect (see Scene::Settings::giGatherStride): the setting's (1, 2 or 4), or with 0 the
-// device's
-[[nodiscard]] static uint32_t GatherStrideOf(uint32_t setting, bool rayQueries)
+// quality's
+[[nodiscard]] static uint32_t GatherStrideOf(uint32_t setting, const gi::Quality& quality)
 {
 	if (setting == 0)
-		return rayQueries ? gi::kRayQueryGatherStride : gi::kBvhGatherStride;
+		return quality.gatherStride;
 	return std::bit_floor(std::clamp<uint32_t>(setting, 1, 4));
 }
 
@@ -4279,6 +4279,10 @@ struct Scene::Impl
 				airLightColor = glm::vec3(light.intensity[0], light.intensity[1], light.intensity[2]);
 			}
 		}
+		// the indirect lighting's quality in effect, and its settings': the quality's where they are 0 (Settings::giQuality)
+		const auto& giQuality = gi::QualityOf(mySettings.giQuality.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed));
+		uint32_t giResolution = mySettings.giResolution.load(std::memory_order_relaxed);
+		uint32_t giCacheWarmRayCount = mySettings.giCacheWarmRayCount.load(std::memory_order_relaxed);
 		myRenderer->Record(
 			queues,
 			pipeline,
@@ -4299,16 +4303,17 @@ struct Scene::Impl
 				.hardwareRayQueries = myHardwareRayQueries.load(std::memory_order_relaxed),
 				.indirectLighting = mySettings.indirectLighting.load(std::memory_order_relaxed),
 				.traceTriangles = mySettings.traceTriangles.load(std::memory_order_relaxed),
-				.giResolution = mySettings.giResolution.load(std::memory_order_relaxed),
+				.giResolution = giResolution != 0 ? giResolution : giQuality.resolution,
+				.giRayBudget = giQuality.rayBudget,
 				.giSurfaceCache = mySettings.giSurfaceCache.load(std::memory_order_relaxed),
-				.giCacheWarmRayCount = mySettings.giCacheWarmRayCount.load(std::memory_order_relaxed),
+				.giCacheWarmRayCount = giCacheWarmRayCount != 0 ? giCacheWarmRayCount : giQuality.cacheWarmRayCount,
 				.giWorldGrid = mySettings.giWorldGrid.load(std::memory_order_relaxed),
 				.giNearField = mySettings.giNearField.load(std::memory_order_relaxed),
 				.giNearContact = mySettings.giNearContact.load(std::memory_order_relaxed),
 				.giNearStride = mySettings.giNearStride.load(std::memory_order_relaxed),
 				.giNearTemporal = mySettings.giNearTemporal.load(std::memory_order_relaxed),
 				.giGather = mySettings.giGather.load(std::memory_order_relaxed),
-				.giGatherStride = GatherStrideOf(mySettings.giGatherStride.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
+				.giGatherStride = GatherStrideOf(mySettings.giGatherStride.load(std::memory_order_relaxed), giQuality),
 				.lights = myLightData,
 				.modelLightCount = std::min(mySceneLightData.size(), myLightData.size()),
 				.captureLights = mySettings.captureLights.load(std::memory_order_relaxed),
@@ -4564,9 +4569,26 @@ std::optional<std::string> Scene::LoadModelAgain(std::atomic_uint8_t& progress, 
 {
 	return myImpl->LoadModelAgain(progress, cancelled);
 }
+const gi::Quality& Scene::GetGiQuality() const noexcept
+{
+	return gi::QualityOf(myImpl->mySettings.giQuality.load(std::memory_order_relaxed), HasRayQueries());
+}
+
+uint32_t Scene::GetGiResolution() const noexcept
+{
+	uint32_t resolution = myImpl->mySettings.giResolution.load(std::memory_order_relaxed);
+	return resolution != 0 ? resolution : GetGiQuality().resolution;
+}
+
+uint32_t Scene::GetGiCacheWarmRayCount() const noexcept
+{
+	uint32_t count = myImpl->mySettings.giCacheWarmRayCount.load(std::memory_order_relaxed);
+	return count != 0 ? count : GetGiQuality().cacheWarmRayCount;
+}
+
 uint32_t Scene::GetGatherStride() const noexcept
 {
-	return GatherStrideOf(myImpl->mySettings.giGatherStride.load(std::memory_order_relaxed), HasRayQueries());
+	return GatherStrideOf(myImpl->mySettings.giGatherStride.load(std::memory_order_relaxed), GetGiQuality());
 }
 
 uint32_t Scene::GetReflectionStride() const noexcept

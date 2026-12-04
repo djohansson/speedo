@@ -255,7 +255,8 @@ Variables marked Scene are View settings; the rest is the renderer's tuning ([in
 | Variable | Values (default) | What it does |
 |---|---|---|
 | `SPEEDO_GI` | `0` off. On. | Scene (always written). Indirect lighting: irradiance probes over a voxel clipmap. |
-| `SPEEDO_GI_RESOLUTION` | Voxels on the longest axis, 8 to 512. 128. | Scene. Last clip's resolution; finer clips follow. Finer costs steeply. |
+| `SPEEDO_GI_QUALITY` | `low`, `medium`, `high`. Device's: low through BVHs, high with ray queries. | Scene (written where set). Sets the resolution (96, 128, 128), the warm-up rays (1, 4, 4), the final gather's stride (4, 4, 2) and the probes' ray budget (250000, 500000, 500000), each where its own variable isn't set. |
+| `SPEEDO_GI_RESOLUTION` | Voxels on the longest axis, 8 to 512. The quality's. | Scene (written where set). Last clip's resolution; finer clips follow. Finer costs steeply. |
 | `SPEEDO_GI_TRACE` | `voxels`, else triangles. Triangles. | Scene. What rays meet: triangles via BVHs (where present) or voxels. Near field needs triangles. |
 | `SPEEDO_GI_CLIP_COUNT` | 1 to 4. 3. | Clipmap levels: the last covers the scene, each finer has half-size voxels and follows the eye. |
 | `SPEEDO_GI_LOOK_AHEAD` | 0 to 1 of a clip's half size. 0.75. | How far ahead of the eye finer clips are centered. |
@@ -263,7 +264,7 @@ Variables marked Scene are View settings; the rest is the renderer's tuning ([in
 | `SPEEDO_GI_EMISSION_REACH` | Probe spacings, 0 to 8 (0 no limit). 0.5. | Treats emissive hits nearer than this as from this far. Only with emissive lights off. |
 | `SPEEDO_GI_BOUNCE` | `0` off. On. | Voxels reflect the probes' last light (a bounce a frame); off, direct light only. |
 | `SPEEDO_GI_RAY_COUNT` | 8 to 1024. 128. | Most rays a probe traces per update. |
-| `SPEEDO_GI_RAY_BUDGET` | Rays per frame, at least 1. 500000. | Shared among traced probes, lowering their rays (to 16 at least). |
+| `SPEEDO_GI_RAY_BUDGET` | Rays per frame, at least 1. The quality's. | Shared among traced probes, lowering their rays (to 16 at least). |
 | `SPEEDO_GI_RAY_PHASE_COUNT` | 1 to 256. 32. | Updates before ray directions repeat. |
 | `SPEEDO_GI_HYSTERESIS` | 0 to 0.99. 0.97. | Share of its light a probe keeps per frame (at 60 fps if time based). |
 | `SPEEDO_GI_TIME_BASED` | `0` off. On. | Blends by elapsed time, not per frame, and lets the surface cache window grow and settle. |
@@ -274,7 +275,7 @@ Variables marked Scene are View settings; the rest is the renderer's tuning ([in
 | `SPEEDO_GI_RELIGHT_PHASE_COUNT` | 1 to 64. 4. | Updates over which static voxels are relit when lights change gradually. |
 | `SPEEDO_GI_CACHE` | `0` off. On. | Scene. Surface cache: voxel rays accumulated and filtered along surfaces. |
 | `SPEEDO_GI_CACHE_RAYS` | 1 to 64 per voxel. 1. | The cache's rays per update. |
-| `SPEEDO_GI_CACHE_WARM_RAYS` | 1 to 64 per voxel. 4. | Scene. Rays per update during warm-up (first 256 updates after a restart); the menu offers 4, 8, 16. More settles smoother but costs while it lasts. |
+| `SPEEDO_GI_CACHE_WARM_RAYS` | 1 to 64 per voxel. The quality's. | Scene (written where set). Rays per update during warm-up (first 256 updates after a restart); the menu offers 4, 8, 16. More settles smoother but costs while it lasts. |
 | `SPEEDO_GI_CACHE_SAMPLES` | 1 to 65535. 4096. | Most samples a voxel's average covers. |
 | `SPEEDO_GI_CACHE_FAST_SAMPLES` | 0 to 1024 (0 off). 16. | Samples of a voxel's fast average, which sets how soon each bounce follows the last. |
 | `SPEEDO_GI_CACHE_SEEN_SECONDS` | 0 to 60. 1. | How long after last being read a block is still filtered (at least 2 updates). |
@@ -295,7 +296,7 @@ Variables marked Scene are View settings; the rest is the renderer's tuning ([in
 | `SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT` | 1 to 1024. 64. | Frames the near field history holds while the view moves. |
 | `SPEEDO_GI_NEAR_STILL_FRAME_COUNT` | 1 to 2048. 256. | Longer history while view, model and lights are still. |
 | `SPEEDO_GI_GATHER` | `0` off. On. | Scene. Final gather: opaque surfaces' indirect light gathered by rays from each pixel instead of looked up in the voxels. Needs triangles. |
-| `SPEEDO_GI_GATHER_STRIDE` | `1`, `2`, `4`. Device's: 2 with ray queries, 4 through BVHs. | Scene (written where set). Final gather from every pixel, or every 2nd or 4th each way. |
+| `SPEEDO_GI_GATHER_STRIDE` | `1`, `2`, `4`. The quality's. | Scene (written where set). Final gather from every pixel, or every 2nd or 4th each way. |
 | `SPEEDO_GI_DEBUG` | 1 to 15. None. | Diagnostic. Starts in that indirect lighting debug view; `SPEEDO_DEBUG_VIEW` wins. |
 | `SPEEDO_GI_REFERENCE_RAYS` | 16 to 4096 per pixel. 256. | Diagnostic. Rays of the Surface Reference view; lower if a frame times the gpu out. |
 | `SPEEDO_GI_CACHE_SHOW` | Exactly `1` on. Off. | Diagnostic. Voxels show the surface cache's light alone. |

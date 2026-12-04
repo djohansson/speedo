@@ -80,6 +80,9 @@ struct FrameInputs
 	bool traceTriangles = true;
 	// its voxels along the scene's longest axis (see gi::MakeClipmap): a change makes the clipmap again
 	uint32_t giResolution = gi::kDefaultResolution;
+	// at most this many rays a frame over all the probes traced (the quality's, see gi::Quality; SPEEDO_GI_RAY_BUDGET's
+	// instead where it is set)
+	uint32_t giRayBudget = gi::kDefaultRayBudget;
 	// whether the surface cache refines the probes' light (see GiData::cacheRayCount)
 	bool giSurfaceCache = true;
 	// and the rays a voxel traces an update while its cache warms up, where more than the cache's own (see
@@ -753,7 +756,7 @@ private:
 	float myGiLookAhead = 0.75F; // SPEEDO_GI_LOOK_AHEAD: how far ahead of the eye the finer clips are centered, see gi::MakeClipmap
 	float myGiEmissionReach = 0.5F; // SPEEDO_GI_EMISSION_REACH: see GiData::emissionReach
 	uint32_t myGiRayCount = 128; // at most: SPEEDO_GI_RAY_COUNT
-	uint32_t myGiRayBudget = 500000; // rays a frame over all probes (SPEEDO_GI_RAY_BUDGET): fewer per probe where more are traced
+	uint32_t myGiRayBudget = 0; // rays a frame over all probes where SPEEDO_GI_RAY_BUDGET sets them (0: FrameInputs::giRayBudget)
 	uint32_t myGiReferenceRayCount = 256; // SPEEDO_GI_REFERENCE_RAYS, see GiData::referenceRayCount
 	uint32_t myGiRayCountThisFrame = 128;
 	uint32_t myGiActiveProbeCount = 0; // what the last frame of this index counted (see gGiStatistics)

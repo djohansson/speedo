@@ -237,14 +237,21 @@ public:
 		// View > Rendering Features > Global Illumination... > Rays; triangles by default, SPEEDO_GI_TRACE=voxels to start with the voxels)
 		std::atomic<bool> traceTriangles = true;
 		// the indirect lighting's voxels along the scene's longest axis (FrameInputs::giResolution; View > Rendering Features > Global Illumination...
-		// > Resolution, SPEEDO_GI_RESOLUTION to start with another): 128 by default, finer for light through narrow openings
-		std::atomic<uint32_t> giResolution = gi::kDefaultResolution;
+		// > Resolution, SPEEDO_GI_RESOLUTION to start with another): 0, the default, for the quality's (Scene::GetGiQuality),
+		// finer for light through narrow openings
+		std::atomic<uint32_t> giResolution = 0;
+		// the indirect lighting's quality (gi::kQualities; View > Rendering Features > Global Illumination... > Quality,
+		// SPEEDO_GI_QUALITY to start with another): what the resolution, the warm-up's rays and the final gather's stride
+		// are where they are left to it, and the probes' ray budget. 0, the default, for the device's (low through the
+		// BVHs, high with ray queries, gi::QualityOf), else an index of gi::kQualities plus one
+		std::atomic<uint8_t> giQuality = 0;
 		// whether the surface cache refines the probes' light (FrameInputs::giSurfaceCache; View > Rendering Features > Global Illumination... > Surface
 		// Cache; on by default, SPEEDO_GI_CACHE=0 to start without it)
 		std::atomic<bool> giSurfaceCache = true;
 		// and the rays a voxel traces an update while its cache warms up (FrameInputs::giCacheWarmRayCount; View > Rendering
-		// Features > Global Illumination... > Warm-Up Rays, SPEEDO_GI_CACHE_WARM_RAYS to start with another): 4 by default
-		std::atomic<uint32_t> giCacheWarmRayCount = gi::kDefaultCacheWarmRayCount;
+		// Features > Global Illumination... > Warm-Up Rays, SPEEDO_GI_CACHE_WARM_RAYS to start with another): 0, the
+		// default, for the quality's
+		std::atomic<uint32_t> giCacheWarmRayCount = 0;
 		// and where the surfaces' lookups take that light from (FrameInputs::giWorldGrid; View > Rendering Features > Global
 		// Illumination... > Light Store, SPEEDO_GI_WORLD=1 to start with the grid): the clipmap's voxels, the default, or the
 		// world cache's cells (docs/world-cache-plan.md), whose storage is only held while they are chosen
@@ -264,8 +271,8 @@ public:
 		// whether the opaque surfaces' indirect light is gathered by rays a pixel instead of read from the voxels around it
 		// (FrameInputs::giGather; View > Rendering Features > Global Illumination... > Final Gather, SPEEDO_GI_GATHER=0 to
 		// start without it; on by default, the user's call, 2026-11-27, having compared the two), and every how many
-		// pixels each way its rays are traced (1, 2 or 4, or 0, the default, for the device's: 2 with ray queries, 4
-		// through the BVHs, Scene::GetGatherStride; Final Gather Rays, SPEEDO_GI_GATHER_STRIDE)
+		// pixels each way its rays are traced (1, 2 or 4, or 0, the default, for the quality's, Scene::GetGatherStride;
+		// Final Gather Rays, SPEEDO_GI_GATHER_STRIDE)
 		std::atomic<bool> giGather = true;
 		std::atomic<uint32_t> giGatherStride = 0;
 		// temporal upscaling (FrameInputs::upscaling; View > Upscaling, SPEEDO_UPSCALING; performance by default, kDefaultUpscaling): a
@@ -604,8 +611,13 @@ public:
 	// the glossy reflections' stride in effect (Settings::reflectionStride, or the device's where that is 0: 1 with ray
 	// queries, 4 through the BVHs)
 	[[nodiscard]] uint32_t GetReflectionStride() const noexcept;
-	// the final gather's stride in effect (Settings::giGatherStride, or the device's where that is 0: 2 with ray queries,
-	// 4 through the BVHs)
+	// the indirect lighting's quality in effect (Settings::giQuality, or the device's where that is 0: low through the
+	// BVHs, high with ray queries), and with it the settings in effect that are left to it where they are 0: its
+	// resolution (Settings::giResolution), its warm-up's rays (giCacheWarmRayCount) and the final gather's stride
+	// (giGatherStride)
+	[[nodiscard]] const gi::Quality& GetGiQuality() const noexcept;
+	[[nodiscard]] uint32_t GetGiResolution() const noexcept;
+	[[nodiscard]] uint32_t GetGiCacheWarmRayCount() const noexcept;
 	[[nodiscard]] uint32_t GetGatherStride() const noexcept;
 	// and whether the fragments' sharp reflections are traced (Settings::fragmentReflections, or the device's where that
 	// is -1: with ray queries)

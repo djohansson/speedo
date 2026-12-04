@@ -5,9 +5,11 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 // indirect lighting (see GiData in gfx/shaders/capi.h and gi.slang): world space irradiance probes over a voxel radiance
@@ -20,8 +22,8 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::gi
 // snap of 4, so the finest clips lit nothing there)
 inline constexpr uint32_t kSnapProbes = SHADER_TYPES_GI_SNAP_PROBE_COUNT;
 
-// the last clip's voxels along the scene's longest axis (see MakeClipmap): by default, and what View > Rendering Features > Global Illumination...
-// > Resolution offers. finer resolves light through narrower openings (the sky under Sponza's curtains, which 128 drew as
+// the last clip's voxels along the scene's longest axis (see MakeClipmap): by default at medium and high (see
+// kQualities), and what View > Rendering Features > Global Illumination... > Resolution offers. finer resolves light through narrower openings (the sky under Sponza's curtains, which 128 drew as
 // spots at the corridor's end that faded as the eye neared them: the coarser clips' probes, 1.8 m apart; the surface
 // cache resolves it at the voxels' size, see ComputeGiCacheFilter) at a steep cost: Sponza's corridor without the cache
 // 2.1 ms a frame at 64, 2.6 at 96, 3.5 at 128, 5.4 at 192, 8.2 at 256, 11.9 at 320, 17.8 at 384 (RTX 4070 Ti SUPER,
@@ -45,21 +47,56 @@ inline constexpr float kMaxNearContact = 8.0F;
 // to 33.86, San Miguel 43.79 to 40.92), coarser at thin features' contacts
 inline constexpr uint32_t kDefaultNearStride = 4;
 // and the final gather's (see GiData::nearGather; Final Gather Rays, SPEEDO_GI_GATHER_STRIDE: 1, 2 or 4), where the
-// setting leaves it to the device (0): 2 with ray queries, a quarter of the pixels, its rays being all of the opaque
-// surfaces' indirect light where the near field's are a contact's; 4 through the BVHs, whose rays cost several times
-// theirs (as the reflections', Scene::GetReflectionStride)
+// setting leaves it to the quality (0, see kQualities): 2 at high, the device's with ray queries, a quarter of the
+// pixels, its rays being all of the opaque surfaces' indirect light where the near field's are a contact's; 4 at medium
+// and low, for the BVHs, whose rays cost several times theirs (as the reflections', Scene::GetReflectionStride)
 inline constexpr uint32_t kRayQueryGatherStride = 2;
 inline constexpr uint32_t kBvhGatherStride = 4;
 // the rays a voxel of the surface cache traces an update while its cache warms up (its first updates after it starts
 // over: a load, a light switched; see GiData::cacheRayCount, FrameInputs::giCacheWarmRayCount; View > Rendering
 // Features > Global Illumination... > Warm-Up Rays, SPEEDO_GI_CACHE_WARM_RAYS), by default, the counts the menu offers,
-// and at most. 4 by default (the user's call, 2026-11-24): with 16 the first seconds are 25 to 45% less blotched (the
+// and at most. 4 by default at medium and high (the user's call, 2026-11-24; low's is 1, see kQualities): with 16 the first seconds are 25 to 45% less blotched (the
 // glTF research set's veach-bidir's left wall smooth at 2 seconds rather than at 6 to 10), and while they last the
 // indirect lighting takes 0.8 to 3.4 ms a frame more in that set's interiors at 1440p, 12 more in Sponza and 33 more
 // in Bistro (14.1 to 47.1; 25.3 with 8)
 inline constexpr uint32_t kDefaultCacheWarmRayCount = 4;
 inline constexpr std::array<uint32_t, 3> kCacheWarmRayCounts{4, 8, 16};
 inline constexpr uint32_t kMaxCacheWarmRayCount = 64;
+// at most this many rays a frame over all the probes traced, by default (FrameInputs::giRayBudget, SPEEDO_GI_RAY_BUDGET)
+inline constexpr uint32_t kDefaultRayBudget = 500000;
+
+// the indirect lighting's quality (Scene::Settings::giQuality; View > Rendering Features > Global Illumination... >
+// Quality, SPEEDO_GI_QUALITY=low|medium|high): what its settings are where they are left to it (the resolution, the
+// warm-up's rays, the final gather's stride; each still set on its own) and the probes' ray budget. medium is what the
+// settings' defaults were, high the same with the final gather from every 2nd pixel. low is for where the rays go
+// through the BVHs, by what each was measured to give there and to show (an M4 at 1440p, the frame in Bistro by day in
+// a 1 km fog with glass reflections and at Sponza's benchmark pose; the picture's difference from medium's in stops blurred
+// over 8 pixels, two of medium's runs 0.013 and 0.025 apart): a resolution of 96, 4.6 and 2.5 ms less of 60.8 and
+// 20.1 (0.037 and 0.086); half the probes' rays, 1.1 and 0.2 ms (nothing past two runs' difference); and a warm-up
+// ray, 35 and 6 ms less while the caches warm up (110 and 32.5 then; nothing once they have). left out: a clip less
+// (4.3 ms in Bistro, none in Sponza, 0.022 and 0.119), probes twice as far apart (4.1 and 0.8 ms, 0.068 and 0.094),
+// and the final gather off, which costs more than it (the lookups' masks, 7 ms in Bistro)
+struct Quality
+{
+	std::string_view name;
+	uint32_t resolution = kDefaultResolution;
+	uint32_t cacheWarmRayCount = kDefaultCacheWarmRayCount;
+	uint32_t gatherStride = kBvhGatherStride;
+	uint32_t rayBudget = kDefaultRayBudget;
+};
+inline constexpr std::array<Quality, 3> kQualities{{
+	{.name = "low", .resolution = 96, .cacheWarmRayCount = 1, .gatherStride = 4, .rayBudget = 250000},
+	{.name = "medium", .resolution = 128, .cacheWarmRayCount = 4, .gatherStride = 4, .rayBudget = 500000},
+	{.name = "high", .resolution = 128, .cacheWarmRayCount = 4, .gatherStride = 2, .rayBudget = 500000},
+}};
+// the quality in effect for a setting (0: the device's, low where the rays go through the BVHs, whose rays cost several
+// times a ray query's, high with ray queries; else an index of kQualities plus one)
+[[nodiscard]] constexpr const Quality& QualityOf(uint8_t setting, bool rayQueries)
+{
+	if (setting == 0)
+		return rayQueries ? kQualities[2] : kQualities[0];
+	return kQualities[std::min<size_t>(setting, kQualities.size()) - 1];
+}
 
 // a level's voxels per axis, of a volume of size voxels: rounded up, so that it covers all of it (as GiLevelVoxels)
 [[nodiscard]] inline glm::uvec3 LevelVoxels(const glm::uvec3& size, uint32_t level)

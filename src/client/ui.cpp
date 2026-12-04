@@ -495,8 +495,22 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.giSurfaceCache, kDefaults.giSurfaceCache, "SPEEDO_GI_CACHE", unless("0"));
 	// (and where the lookups take its light from: SPEEDO_GI_WORLD=1, the world cache's cells; the clipmap's voxels else)
 	apply(settings.giWorldGrid, kDefaults.giWorldGrid, "SPEEDO_GI_WORLD", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
+	// (and its quality, SPEEDO_GI_QUALITY=low|medium|high, see gfx::gi::kQualities: the resolution, the warm-up's rays
+	// and the final gather's stride where they aren't set, and the probes' ray budget; unset, the device's)
+	apply(
+		settings.giQuality,
+		kDefaults.giQuality,
+		"SPEEDO_GI_QUALITY",
+		[](const char* value) -> std::optional<uint8_t>
+		{
+			for (size_t qualityIt = 0; qualityIt < gfx::gi::kQualities.size(); qualityIt++)
+				if (gfx::gi::kQualities[qualityIt].name == value)
+					return static_cast<uint8_t>(qualityIt + 1);
+			std::println(stderr, "SPEEDO_GI_QUALITY={} not understood (low, medium or high)", value);
+			return std::nullopt;
+		});
 	// (and the rays a voxel traces an update while its cache warms up, SPEEDO_GI_CACHE_WARM_RAYS: 1 to
-	// gi::kMaxCacheWarmRayCount, 4 by default; the menu offers gi::kCacheWarmRayCounts)
+	// gi::kMaxCacheWarmRayCount; unset, the quality's; the menu offers gi::kCacheWarmRayCounts)
 	apply(
 		settings.giCacheWarmRayCount,
 		kDefaults.giCacheWarmRayCount,
@@ -518,7 +532,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		"SPEEDO_GI_NEAR_STRIDE",
 		[](const char* value) { return std::optional<uint32_t>(std::string_view(value) == "2" ? 2U : 4U); });
 	// (and the final gather, on by default, SPEEDO_GI_GATHER=0 without: the opaque surfaces' indirect light gathered by
-	// rays a pixel, every SPEEDO_GI_GATHER_STRIDE-th pixel each way, 1, 2 or 4; unset, the device's, see
+	// rays a pixel, every SPEEDO_GI_GATHER_STRIDE-th pixel each way, 1, 2 or 4; unset, the quality's, see
 	// gfx::Scene::Settings::giGatherStride)
 	apply(settings.giGather, kDefaults.giGather, "SPEEDO_GI_GATHER", unless("0"));
 	apply(
@@ -1471,7 +1485,11 @@ void WindowedApplication::InternalCopyScene()
 		text += " SPEEDO_GI_CACHE=0";
 	if (settings.giWorldGrid.load(std::memory_order_relaxed))
 		text += " SPEEDO_GI_WORLD=1";
-	if (uint32_t rays = settings.giCacheWarmRayCount.load(std::memory_order_relaxed); rays != gfx::gi::kDefaultCacheWarmRayCount)
+	// (its quality's default goes by the device, 0 for it, and the warm-up's rays, the final gather's stride and the
+	// resolution by the quality, 0 for it: written where they were set)
+	if (auto quality = settings.giQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::gi::kQualities.size())
+		text += std::format(" SPEEDO_GI_QUALITY={}", gfx::gi::kQualities[quality - 1].name);
+	if (uint32_t rays = settings.giCacheWarmRayCount.load(std::memory_order_relaxed); rays != 0)
 		text += std::format(" SPEEDO_GI_CACHE_WARM_RAYS={}", rays);
 	if (!settings.giNearField.load(std::memory_order_relaxed))
 		text += " SPEEDO_GI_NEAR=0";
@@ -1485,12 +1503,11 @@ void WindowedApplication::InternalCopyScene()
 		text += std::format(" SPEEDO_GI_NEAR_STRIDE={}", stride);
 	if (!settings.giGather.load(std::memory_order_relaxed))
 		text += " SPEEDO_GI_GATHER=0";
-	// (its default goes by the device, 0 for it: written where it was set)
 	if (uint32_t stride = settings.giGatherStride.load(std::memory_order_relaxed); stride != 0)
 		text += std::format(" SPEEDO_GI_GATHER_STRIDE={}", stride);
 	if (auto upscaling = settings.upscaling.load(std::memory_order_relaxed); upscaling != gfx::kDefaultUpscaling)
 		text += std::format(" SPEEDO_UPSCALING={}", gfx::UpscalingName(upscaling));
-	if (auto resolution = settings.giResolution.load(std::memory_order_relaxed); resolution != gfx::gi::kDefaultResolution)
+	if (auto resolution = settings.giResolution.load(std::memory_order_relaxed); resolution != 0)
 		text += std::format(" SPEEDO_GI_RESOLUTION={}", resolution);
 	if (const auto* debugView = ui::FindDebugView(settings.debugView.load(std::memory_order_relaxed)))
 		text += std::format(" SPEEDO_DEBUG_VIEW={}", debugView->key);
@@ -3225,6 +3242,32 @@ void WindowedApplication::PrepareDraw()
 			// its options, greyed out while it is off
 			BeginDisabled(!indirectLighting);
 			{
+				// its quality (see Scene::Settings::giQuality; 0 the device's; SPEEDO_GI_QUALITY): what the options below
+				// that are left at their default are
+				static constexpr std::array kQualityLabels{
+					std::pair{"Low", "A coarser resolution, fewer rays and a rougher start while the light settles: for software ray tracing."},
+					std::pair{"Medium", "The full resolution, with the final gather from every 4th pixel."},
+					std::pair{"High", "The full resolution, with the final gather from every 2nd pixel: for hardware ray queries."}};
+				static_assert(kQualityLabels.size() == gfx::gi::kQualities.size());
+				auto setting = App().GetScene().GetSettings().giQuality.load(std::memory_order_relaxed);
+				auto inEffect = static_cast<size_t>(&App().GetScene().GetGiQuality() - gfx::gi::kQualities.data());
+				auto preview = std::format("{}{}", kQualityLabels[std::min(inEffect, kQualityLabels.size() - 1)].first, setting == 0 ? " (default)" : "");
+				if (BeginCombo("Quality", preview.c_str()))
+				{
+					if (Selectable("The device's default", setting == 0))
+						App().GetScene().GetSettings().giQuality.store(0, std::memory_order_relaxed);
+					SetItemTooltip("High with hardware ray queries, Low with software ray tracing.");
+					for (size_t qualityIt = 0; qualityIt < kQualityLabels.size(); qualityIt++)
+					{
+						if (Selectable(kQualityLabels[qualityIt].first, setting == qualityIt + 1))
+							App().GetScene().GetSettings().giQuality.store(static_cast<uint8_t>(qualityIt + 1), std::memory_order_relaxed);
+						SetItemTooltip("%s", kQualityLabels[qualityIt].second);
+					}
+					EndCombo();
+				}
+				SetItemTooltip("Sets the resolution, the warm-up rays and the final gather's rays below where they are left at their default.");
+			}
+			{
 				// how the probes' rays (and the voxels' shadow rays) find what they meet: the model's triangles through its
 				// BVHs, or the voxels (see GiData::trace)
 				bool traceTriangles = App().GetScene().GetSettings().traceTriangles.load(std::memory_order_relaxed);
@@ -3243,16 +3286,16 @@ void WindowedApplication::PrepareDraw()
 			{
 				// the last clip's voxels along the scene's longest axis (see gi::kResolutions): changing it voxelizes the
 				// scene again
-				auto current = App().GetScene().GetSettings().giResolution.load(std::memory_order_relaxed);
-				auto shown = std::format("{}{}", current, current == gfx::gi::kDefaultResolution ? " (default)" : "");
+				// (0 the quality's, see Scene::Settings::giResolution)
+				auto setting = App().GetScene().GetSettings().giResolution.load(std::memory_order_relaxed);
+				auto shown = std::format("{}{}", App().GetScene().GetGiResolution(), setting == 0 ? " (default)" : "");
 				if (BeginCombo("Resolution", shown.c_str()))
 				{
+					if (Selectable("The quality's default", setting == 0))
+						App().GetScene().GetSettings().giResolution.store(0, std::memory_order_relaxed);
 					for (auto resolution : gfx::gi::kResolutions)
-					{
-						auto label = std::format("{}{}", resolution, resolution == gfx::gi::kDefaultResolution ? " (default)" : "");
-						if (Selectable(label.c_str(), current == resolution))
+						if (Selectable(std::format("{}", resolution).c_str(), setting == resolution))
 							App().GetScene().GetSettings().giResolution.store(resolution, std::memory_order_relaxed);
-					}
 					EndCombo();
 				}
 				SetItemTooltip("The detail of the indirect lighting. Higher catches light through narrower openings, but each step up about doubles its cost.");
@@ -3283,15 +3326,17 @@ void WindowedApplication::PrepareDraw()
 				SetItemTooltip("Where the surface cache keeps its light.");
 			}
 			{
-				// the rays a voxel traces an update while its cache warms up (see gi::kDefaultCacheWarmRayCount)
-				uint32_t rays = App().GetScene().GetSettings().giCacheWarmRayCount.load(std::memory_order_relaxed);
-				auto label = [](uint32_t count)
-				{ return std::format("{}{}", count, count == gfx::gi::kDefaultCacheWarmRayCount ? " (default)" : ""); };
+				// the rays a voxel traces an update while its cache warms up (see gi::kDefaultCacheWarmRayCount; 0 the
+				// quality's, see Scene::Settings::giCacheWarmRayCount)
+				uint32_t setting = App().GetScene().GetSettings().giCacheWarmRayCount.load(std::memory_order_relaxed);
+				auto shown = std::format("{}{}", App().GetScene().GetGiCacheWarmRayCount(), setting == 0 ? " (default)" : "");
 				BeginDisabled(!surfaceCache);
-				if (BeginCombo("Warm-Up Rays", label(rays).c_str()))
+				if (BeginCombo("Warm-Up Rays", shown.c_str()))
 				{
+					if (Selectable("The quality's default", setting == 0))
+						App().GetScene().GetSettings().giCacheWarmRayCount.store(0, std::memory_order_relaxed);
 					for (auto count : gfx::gi::kCacheWarmRayCounts)
-						if (Selectable(label(count).c_str(), rays == count))
+						if (Selectable(std::format("{}", count).c_str(), setting == count))
 							App().GetScene().GetSettings().giCacheWarmRayCount.store(count, std::memory_order_relaxed);
 					EndCombo();
 				}
@@ -3359,7 +3404,7 @@ void WindowedApplication::PrepareDraw()
 				SetItemTooltip(
 					"Each pixel gathers its indirect light with rays instead of reading the light stored around it: no blocky "
 					"patches or light leaking at junctions, a little noisier while moving. On by default. Needs Rays: Triangles.");
-				// a ray every how many pixels each way (see Scene::Settings::giGatherStride; 0 the device's;
+				// a ray every how many pixels each way (see Scene::Settings::giGatherStride; 0 the quality's;
 				// SPEEDO_GI_GATHER_STRIDE)
 				static constexpr std::array kGatherStrides{
 					std::tuple{"Every pixel", 1U, "Finest, slowest."},
@@ -3375,9 +3420,9 @@ void WindowedApplication::PrepareDraw()
 				BeginDisabled(!(traced && gather));
 				if (BeginCombo("Final Gather Rays", preview.c_str()))
 				{
-					if (Selectable("The device's default", setting == 0))
+					if (Selectable("The quality's default", setting == 0))
 						App().GetScene().GetSettings().giGatherStride.store(0, std::memory_order_relaxed);
-					SetItemTooltip("Every 2nd pixel with hardware ray queries, every 4th with software.");
+					SetItemTooltip("Every 2nd pixel at High, every 4th at Medium and Low.");
 					for (auto [label, value, tooltip] : kGatherStrides)
 					{
 						if (Selectable(label, setting == value))
