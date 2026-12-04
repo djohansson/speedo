@@ -298,8 +298,14 @@ public:
 	// (re)creates the transients for the extent frames are rendered at, and outputExtent, the output's, which they are
 	// upscaled to (the same without upscaling, see FrameInputs::upscaling; the gpu must be done with the previous ones), and
 	// points the descriptors at them: the render target's color (in every frame's slot), the transmission texture and the
-	// transparency's lists. nothing if the extents are the same.
+	// transparency's lists. nothing if the extents are the same, and the emitters' stride (SetEmitterStride).
 	void Resize(Device& device, Pipeline& pipeline, rhi::Extent2d extent, rhi::Extent2d outputExtent);
+	// the emissive lights' traced pixels' stride (see EmitterData::stride): what a quality's is in effect
+	// (gi::Quality::emitterStride; SPEEDO_EMITTER_STRIDE's where it is set), what the transients were last made for, and
+	// the one the next Resize makes them for, which then (re)creates them at the same extents too
+	[[nodiscard]] uint32_t EmitterStrideOf(uint32_t quality) const noexcept { return myEmitterStrideAsked != 0 ? myEmitterStrideAsked : quality; }
+	[[nodiscard]] uint32_t GetEmitterStride() const noexcept { return myEmitterStride; }
+	void SetEmitterStride(uint32_t stride);
 
 	// puts the transients that are sampled without being written every frame in a layout their descriptors allow (call
 	// after Resize, before the next frame)
@@ -1232,10 +1238,12 @@ private:
 	uint32_t myEmitterSpatialCount = 0;
 	float myEmitterSpatialRadius = 8.0F;
 	uint32_t myEmitterFilterReach = 16;
-	// the traced pixels: every stride-th each way (SPEEDO_EMITTER_STRIDE), each a texel of the emitters' images; and how
+	// the traced pixels: every stride-th each way, each a texel of the emitters' images (SetEmitterStride; what
+	// SPEEDO_EMITTER_STRIDE asked for, 0 for nothing: see EmitterStrideOf); and how
 	// many frames a point found visible stays so under a still camera (SPEEDO_EMITTER_VISIBILITY_FRAME_COUNT, see
 	// EmitterData::visibilityFrameCount; a quarter of it where something moves)
 	uint32_t myEmitterStride = 4;
+	uint32_t myEmitterStrideAsked = 0;
 	uint32_t myEmitterVisibilityFrameCount = 8;
 	// the samples a newly seen traced pixel's light is the mean of, and the candidates each resamples
 	// (SPEEDO_EMITTER_NEW_SAMPLE_COUNT, SPEEDO_EMITTER_NEW_CANDIDATE_COUNT, see EmitterData::newSampleCount)

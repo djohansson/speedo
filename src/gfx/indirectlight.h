@@ -76,7 +76,12 @@ inline constexpr uint32_t kDefaultRayBudget = 500000;
 // 20.1 (0.037 and 0.086); half the probes' rays, 1.1 and 0.2 ms (nothing past two runs' difference); and a warm-up
 // ray, 35 and 6 ms less while the caches warm up (110 and 32.5 then; nothing once they have). left out: a clip less
 // (4.3 ms in Bistro, none in Sponza, 0.022 and 0.119), probes twice as far apart (4.1 and 0.8 ms, 0.068 and 0.094),
-// and the final gather off, which costs more than it (the lookups' masks, 7 ms in Bistro)
+// and the final gather off, which costs more than it (the lookups' masks, 7 ms in Bistro). and the emissive lights'
+// traced pixels (emitterStride: every how many pixels each way a pixel takes their light, where SPEEDO_EMITTER_STRIDE
+// doesn't say; see EmitterData::stride): every 8th at low, a quarter of the others' 4th, 1.0 ms less of Bistro's 38.6
+// by day there without the glass reflections (0.017, two runs as it was 0.013 apart) and 0.9 of 37.6 at night, where
+// the lamps are most of the light (0.061, two runs 0.001 apart; moving, 0.145 where two runs are 0.095 apart): the
+// user's call, 2026-12-04
 struct Quality
 {
 	std::string_view name;
@@ -84,11 +89,12 @@ struct Quality
 	uint32_t cacheWarmRayCount = kDefaultCacheWarmRayCount;
 	uint32_t gatherStride = kBvhGatherStride;
 	uint32_t rayBudget = kDefaultRayBudget;
+	uint32_t emitterStride = 4;
 };
 inline constexpr std::array<Quality, 3> kQualities{{
-	{.name = "low", .resolution = 96, .cacheWarmRayCount = 1, .gatherStride = 4, .rayBudget = 250000},
-	{.name = "medium", .resolution = 128, .cacheWarmRayCount = 4, .gatherStride = 4, .rayBudget = 500000},
-	{.name = "high", .resolution = 128, .cacheWarmRayCount = 4, .gatherStride = 2, .rayBudget = 500000},
+	{.name = "low", .resolution = 96, .cacheWarmRayCount = 1, .gatherStride = 4, .rayBudget = 250000, .emitterStride = 8},
+	{.name = "medium", .resolution = 128, .cacheWarmRayCount = 4, .gatherStride = 4, .rayBudget = 500000, .emitterStride = 4},
+	{.name = "high", .resolution = 128, .cacheWarmRayCount = 4, .gatherStride = 2, .rayBudget = 500000, .emitterStride = 4},
 }};
 // the quality in effect for a setting (0: the rendering's quality's, level, see quality::LevelOf; else an index of
 // kQualities plus one)

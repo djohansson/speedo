@@ -563,8 +563,9 @@ public:
 	// resizes what is sized after the output (its render targets), after the output was (re)created (the window's
 	// swapchain, or ImageOutput::Resize). call with the gpu idle, holding the draw lock.
 	void Resize();
-	// whether the render targets need resizing for a change of Settings::upscaling (the render size): call Resize, as for
-	// the output's, before the next frame. draw thread.
+	// whether the render targets need resizing for a change of Settings::upscaling (the render size) or of the emissive
+	// lights' traced pixels' stride (the indirect lighting's quality's, whose images are a share of the frame's): call
+	// Resize, as for the output's, before the next frame. draw thread.
 	[[nodiscard]] bool NeedsResize() const noexcept;
 
 	// a view's capture: its frames draw the view alone into output (an image of its own, of the view's aspect ratio, which

@@ -478,10 +478,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		}
 	}
 	// emissive surfaces as lights (see SHADER_TYPES_EMITTER_RAW_TEXTURE): a texel per traced pixel (every stride-th each way,
-	// SPEEDO_EMITTER_STRIDE: 1, 2, 4 or 8): its light, filtered along rows and columns, and its surface; per pixel, the
-	// light over frames and its surface; and the reservoirs (see Resize)
+	// SPEEDO_EMITTER_STRIDE: 1, 2, 4 or 8; unset, the indirect lighting's quality's, see SetEmitterStride): its light,
+	// filtered along rows and columns, and its surface; per pixel, the light over frames and its surface; and the
+	// reservoirs (see Resize)
 	if (const char* stride = std::getenv("SPEEDO_EMITTER_STRIDE"); stride != nullptr && *stride != '\0')
-		myEmitterStride = std::bit_floor(std::clamp<uint32_t>(static_cast<uint32_t>(std::strtoul(stride, nullptr, 10)), 1U, 8U));
+		myEmitterStride = myEmitterStrideAsked = std::bit_floor(std::clamp<uint32_t>(static_cast<uint32_t>(std::strtoul(stride, nullptr, 10)), 1U, 8U));
 	myEmitterRaw = myGraph.CreateImage({.name = "Emitter Raw", .format = Format::kR16G16B16A16Sfloat, .downscale = myEmitterStride});
 	myEmitterRows = myGraph.CreateImage({.name = "Emitter Rows", .format = Format::kR16G16B16A16Sfloat, .downscale = myEmitterStride});
 	myEmitterFiltered = myGraph.CreateImage({.name = "Emitter Filtered", .format = Format::kR16G16B16A16Sfloat, .downscale = myEmitterStride});
@@ -3844,6 +3845,14 @@ std::string_view Renderer::GetOcclusionModeName() const noexcept
 std::vector<std::pair<std::string, double>> Renderer::GetPassTimings() const
 {
 	return myPassTimings.Read().Get();
+}
+
+void Renderer::SetEmitterStride(uint32_t stride)
+{
+	ENSUREF(std::has_single_bit(stride) && stride <= 8, "an emitter stride of {}: 1, 2, 4 or 8", stride);
+	myEmitterStride = stride;
+	for (auto image : {myEmitterRaw, myEmitterRows, myEmitterFiltered})
+		myGraph.SetImageDownscale(image, stride);
 }
 
 void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Extent2d outputExtent)

@@ -712,6 +712,12 @@ struct Scene::Impl
 	{
 		return quality::UpscalingOf(mySettings.upscaling.load(std::memory_order_relaxed), QualityInEffect());
 	}
+	// and the emissive lights' traced pixels' stride: the indirect lighting's quality's (gi::Quality::emitterStride), or
+	// what SPEEDO_EMITTER_STRIDE asked for (Renderer::EmitterStrideOf)
+	[[nodiscard]] uint32_t EmitterStrideInEffect() const noexcept
+	{
+		return myRenderer->EmitterStrideOf(gi::QualityOf(mySettings.giQuality.load(std::memory_order_relaxed), QualityInEffect()).emitterStride);
+	}
 	// a switch of it under way (draw thread): the other variant's layouts compiling (future), then compiled; and whether
 	// it waits for the model to load again with its structures, which switches the layouts with it as it installs (else
 	// Prepare switches them alone: no model, or one without structures)
@@ -2861,6 +2867,7 @@ struct Scene::Impl
 		// the render target, the transparency's lists and the transmission texture: the renderer's frame graph's, at the
 		// render size (a share of the output's with temporal upscaling)
 		myUpscaling = UpscalingInEffect();
+		myRenderer->SetEmitterStride(EmitterStrideInEffect());
 		myRenderer->Resize(device, pipeline, RenderExtent(), extent);
 		myTransientMemory = myRenderer->GetGraph().GetTransientMemorySize();
 		myUnaliasedTransientMemory = myRenderer->GetGraph().GetUnaliasedTransientMemorySize();
@@ -4567,7 +4574,8 @@ void Scene::EndViewCapture()
 
 bool Scene::NeedsResize() const noexcept
 {
-	return IsReady() && myImpl->UpscalingInEffect() != myImpl->myUpscaling;
+	return IsReady() &&
+		   (myImpl->UpscalingInEffect() != myImpl->myUpscaling || myImpl->EmitterStrideInEffect() != myImpl->myRenderer->GetEmitterStride());
 }
 
 void Scene::Update(QueueRecorder& graphics, uint32_t frameIndex)

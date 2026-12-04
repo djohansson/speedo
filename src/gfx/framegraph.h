@@ -182,6 +182,10 @@ public:
 
 	[[nodiscard]] ImageId CreateImage(ImageDesc desc);
 	[[nodiscard]] BufferId CreateBuffer(BufferDesc desc);
+	// a transient image's share of the frame's size (ImageDesc::downscale) from the next Compile on, which (re)creates the
+	// transients for it at the same extents too: a setting of how coarsely an image samples the frame, changed while
+	// the graph runs
+	void SetImageDownscale(ImageId image, uint32_t downscale);
 	// images and buffers made elsewhere, bound before each Execute (see Bind): their contents persist, and they are
 	// outputs (passes writing them are never culled)
 	[[nodiscard]] ImageId ImportImage(std::string name, rhi::ImageAspect aspect = rhi::ImageAspect::kColor);
@@ -192,9 +196,9 @@ public:
 	void SetEnabled(PassId pass, bool enabled);
 
 	// culls, and (re)creates the transients for extent (the frame's, which they are sized after) and outputExtent (the
-	// output's, which the frame is upscaled to: see ImageDesc::outputSized) if either changed or they don't exist yet. the
-	// gpu must be done with the previous transients. returns whether it (re)created them, after which their views and
-	// buffers have changed.
+	// output's, which the frame is upscaled to: see ImageDesc::outputSized) if either changed, an image's share of them
+	// did (SetImageDownscale) or they don't exist yet. the gpu must be done with the previous transients. returns whether
+	// it (re)created them, after which their views and buffers have changed.
 	bool Compile(Device& device, rhi::Extent2d extent, rhi::Extent2d outputExtent);
 
 	// binds an imported image: as an attachment of a render target (e.g. the swapchain's current frame), or alone
@@ -442,6 +446,8 @@ private:
 	rhi::Extent2d myExtent{};
 	rhi::Extent2d myOutputExtent{};
 	bool myCompiled = false;
+	// an image's share of the frame's size changed since the transients were made (SetImageDownscale)
+	bool myTransientsStale = false;
 	// the device's images have layouts (rhi::DeviceLimits::imageLayouts): moving one to another is a write to the other
 	// queue (see Execute)
 	bool myImageLayouts = true;

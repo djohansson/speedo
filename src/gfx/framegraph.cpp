@@ -151,6 +151,16 @@ FrameGraph::ImageId FrameGraph::CreateImage(ImageDesc desc)
 	return {static_cast<uint32_t>(myResources.size() - 1)};
 }
 
+void FrameGraph::SetImageDownscale(ImageId image, uint32_t downscale)
+{
+	auto& resource = myResources.at(image.index);
+	ENSUREF(!resource.imported && downscale > 0, "{} takes no share of the frame's size", resource.name);
+	if (resource.imageDesc.downscale == downscale)
+		return;
+	resource.imageDesc.downscale = downscale;
+	myTransientsStale = true;
+}
+
 FrameGraph::BufferId FrameGraph::CreateBuffer(BufferDesc desc)
 {
 	ENSURE(!myCompiled);
@@ -683,12 +693,13 @@ bool FrameGraph::Compile(Device& device, Extent2d extent, Extent2d outputExtent)
 		myCompiled = true;
 	}
 	else if (
-		extent.width == myExtent.width && extent.height == myExtent.height && outputExtent.width == myOutputExtent.width &&
-		outputExtent.height == myOutputExtent.height)
+		!myTransientsStale && extent.width == myExtent.width && extent.height == myExtent.height &&
+		outputExtent.width == myOutputExtent.width && outputExtent.height == myOutputExtent.height)
 		return false;
 
 	myExtent = extent;
 	myOutputExtent = outputExtent;
+	myTransientsStale = false;
 	for (auto& resource : myResources)
 		resource.persistentValid = false;
 	InternalCreateTransients(device);

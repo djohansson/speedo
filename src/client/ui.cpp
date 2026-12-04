@@ -497,7 +497,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	// (and where the lookups take its light from: SPEEDO_GI_WORLD=1, the world cache's cells; the clipmap's voxels else)
 	apply(settings.giWorldGrid, kDefaults.giWorldGrid, "SPEEDO_GI_WORLD", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
 	// (and its quality, SPEEDO_GI_QUALITY=low|medium|high, see gfx::gi::kQualities: the resolution, the warm-up's rays
-	// and the final gather's stride where they aren't set, and the probes' ray budget; unset, the rendering's quality's)
+	// and the final gather's and the emissive lights' strides where they aren't set, and the probes' ray budget; unset,
+	// the rendering's quality's)
 	apply(
 		settings.giQuality,
 		kDefaults.giQuality,

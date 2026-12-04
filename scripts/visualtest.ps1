@@ -245,7 +245,10 @@ $checks = @(
 		# estimates a traced pixel, nothing reused: the same light, spread differently (the reference's blocks of traced
 		# pixels), so blurred wide. the CornellBox's eight boxes and their lamps, at an equal frame count (both views dim
 		# together over longer runs, to look into). measured 2026-11-11 on KosmicKrisp: 0.085 stops blurred over 24
-		# pixels, +0.002 stops of light
+		# pixels, +0.002 stops of light. 2026-12-04, low quality's every 8th pixel traced (through the BVHs; 80x45 of them
+		# at the check's size): 0.094 and -0.016, where every 4th (SPEEDO_EMITTER_STRIDE=4) is 0.084 and -0.000; against
+		# the reference at every pixel the filtered light is -0.014 at the 8th, -0.001 at the 4th, and at 1280x720 the
+		# check's own -0.001 at the 8th: the coarser grid's at so small a picture, not light lost at the sizes it is for
 		Name = 'emitters'
 		Model = 'test-assets/mcguire/CornellBox.zip'
 		Frames = 32
