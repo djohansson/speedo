@@ -28,7 +28,8 @@ the references' look rather than the defaults' cost; -GlassSet '' leaves them at
 The table, the chart and the measures say which scenes ran with it. -Kind core renders the files without the material
 extensions. -Only <scenes> renders those alone. -Units <scene=unit>
 gives a scene's unit (SPEEDO_UNITS) where it isn't meters. -Jobs clients run at once, each with a user directory of its
-own under -Work (their pipelines kept between runs). -Validate loads the validation layer, as visualtest.ps1 does.
+own under -Work (their pipelines kept between runs; temp/researchcompare/<preset> unless given: the build's folder
+holds compilation artifacts alone). -Validate loads the validation layer, as visualtest.ps1 does.
 
 -Timings times each scene after the captures, one client at a time, at the research plan's target (-TimingSize,
 2560x1440, with balanced upscaling, the plan's rather than the default; the same conditions and pose otherwise, the
@@ -54,10 +55,10 @@ windows-d3d12, linux-vulkan, ...), from which a comparison of platforms can be m
 an earlier run or put there by hand) and measures the rest as -Reuse does; the timings still run for every scene.
 
 .EXAMPLE
-pwsh scripts/researchcompare.ps1 -Preset x64-windows-clang-profile -Work build/researchcompare
+pwsh scripts/researchcompare.ps1 -Preset x64-windows-clang-profile -Work temp/researchcompare
 
 .EXAMPLE
-pwsh scripts/researchcompare.ps1 -Preset x64-windows-clang-profile -Work build/researchcompare -Timings -Chart docs/research-scenes/overview.jpg
+pwsh scripts/researchcompare.ps1 -Preset x64-windows-clang-profile -Work temp/researchcompare -Timings -Chart docs/research-scenes/overview.jpg
 #>
 [CmdletBinding()]
 param(
@@ -118,7 +119,7 @@ foreach ($tool in $clientExe, $compareExe)
 $assets = if ($env:SPEEDO_TEST_ASSETS) { $env:SPEEDO_TEST_ASSETS } else { Join-Path $root 'resources/test-assets' }
 $scenesRoot = Join-Path $assets 'gltf-research-scenes/scenes/gltf_research_scenes_glb/gltf_research_scenes/scenes'
 if (-not (Test-Path -LiteralPath $scenesRoot)) { [Console]::Error.WriteLine("no research scenes at ${scenesRoot}: fetch-test-assets.ps1 first"); exit 2 }
-if (-not $Work) { $Work = Join-Path $build 'researchcompare' }
+if (-not $Work) { $Work = Join-Path $root "temp/researchcompare/$Preset" }
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 $Work = (Resolve-Path -LiteralPath $Work).Path
 # the clients' profiles share one shader cache, the checkout's default profile's (SPEEDO_SHADER_CACHE: each profile's own
