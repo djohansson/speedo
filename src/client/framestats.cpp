@@ -5,8 +5,11 @@
 #include <core/runtimings.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <format>
 #include <print>
 #include <ranges>
+#include <string>
 #include <string_view>
 
 namespace client::inline SPEEDO_GRAPHICS_API_NAMESPACE
@@ -97,6 +100,15 @@ void FrameStats::PrintFrameTimes()
 		std::println("frame time: {:.3f} ms (median of {} half seconds)", median(settled), settled.size());
 	if (!warming.empty())
 		std::println("frame time warming up: {:.3f} ms (median of {} half seconds)", median(warming), warming.size());
+	// each half second's in order, those while the lighting warmed up marked (SPEEDO_FRAME_TIME_SERIES=1): how the frame
+	// time goes over a run, which the medians don't say
+	if (const char* series = std::getenv("SPEEDO_FRAME_TIME_SERIES"); series != nullptr && std::string_view(series) == "1")
+	{
+		std::string line;
+		for (const auto& [time, warmingUp] : myFrameTimes)
+			line += std::format(" {:.2f}{}", time, warmingUp ? "w" : "");
+		std::println("frame times, a half second each:{}", line);
+	}
 }
 
 void FrameStats::PrintCommandPoolCounts(uint32_t graphicsCount, uint32_t computeCount, uint32_t transferCount)
