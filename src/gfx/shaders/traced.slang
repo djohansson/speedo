@@ -884,18 +884,18 @@ float3 TracedEmitterKept(float3 position, float3 normal, float3 geometryNormal, 
 	return found ? light / covered : 0.0;
 }
 
-// the near field rays a traced hit's light takes where its lookup is weak (see TracedIndirect): one in the visibility
-// buffer's glossy reflections, which the Reflection passes filter over the surface and over frames, four in a fragment's
-// sharp ones
-static const uint kTracedNearRayCountGlossy = 1u;
-static const uint kTracedNearRayCountSharp = 4u;
+// the near field rays a traced hit's light takes where its lookup is weak (see TracedIndirect): one, a frame's of the
+// frames' that the Reflection passes filter for the visibility buffer's glossy reflections and the upscaler averages for
+// a fragment's sharp ones and its refractions (four a fragment showed nothing more, still or moving, nor sixteen, and
+// were half of what Bistro's panes cost the transmissive phase through the BVHs)
+static const uint kTracedNearRayCount = 1u;
 
 // the light near field rays from a traced hit gather (at position, normal toward the side the ray came from, off it by
 // bias, in voxels voxel big; GiNearTrace), cosine distributed about the normal by the pixel and the frame (TracedRandom,
 // offset from the glossy lobe's); fallback where none knows
 float3 TracedNearLight(GiData gi, float3 position, float3 normal, float bias, float voxel, float3 fallback)
 {
-	uint count = TracedGlossyHere() ? kTracedNearRayCountGlossy : kTracedNearRayCountSharp;
+	uint count = kTracedNearRayCount;
 	float2 first = TracedRandom(gFragmentPixel + uint2(17u, 59u));
 	float3 t;
 	float3 b;
