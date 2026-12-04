@@ -1352,6 +1352,18 @@ struct Scene::Impl
 		return {SkyWorld(mySkyMoonDrawn), mySkyMoonIlluminanceDrawn};
 	}
 
+	// for comparing runs: as many seconds a drawn frame (SPEEDO_TIME_FRAME_SECONDS), so that two runs have the sun where it
+	// was, and the exposure as far adapted, at the same frame, whatever their loads and frames took. negative where not set
+	[[nodiscard]] static double FixedFrameSeconds()
+	{
+		static const double kFrameSeconds = []
+		{
+			const char* seconds = std::getenv("SPEEDO_TIME_FRAME_SECONDS");
+			return seconds != nullptr && *seconds != '\0' ? std::max(std::strtod(seconds, nullptr), 0.0) : -1.0;
+		}();
+		return kFrameSeconds;
+	}
+
 	// the time of day advanced (Settings::advanceTime) by the real time since the last frame, and the sky drawn again for
 	// its sun when it has moved (see kSkyRedrawAngle): gEnvironment's sky fields, its view of itself, its panorama and the
 	// prefiltering, before the frame (the same queue), into the installed environment, and its dominant lights. draw thread.
@@ -1360,13 +1372,8 @@ struct Scene::Impl
 		auto now = std::chrono::steady_clock::now();
 		auto elapsed = std::chrono::duration<double>(now - myTimeLast).count();
 		myTimeLast = now;
-		// for comparing runs: as many seconds a drawn frame once a model is in (SPEEDO_TIME_FRAME_SECONDS), so that two runs
-		// have the sun where it was at the same frame, whatever their loads and frames took
-		static const double kFrameSeconds = []
-		{
-			const char* seconds = std::getenv("SPEEDO_TIME_FRAME_SECONDS");
-			return seconds != nullptr && *seconds != '\0' ? std::max(std::strtod(seconds, nullptr), 0.0) : -1.0;
-		}();
+		// a fixed frame's length, once a model is in (see FixedFrameSeconds)
+		const double kFrameSeconds = FixedFrameSeconds();
 		if (kFrameSeconds >= 0.0)
 			elapsed = myModel ? kFrameSeconds : 0.0;
 		// the frames' length, for the motion blur's shutter (smoothed; the fixed one as it is)
@@ -1586,6 +1593,12 @@ struct Scene::Impl
 		auto now = std::chrono::steady_clock::now();
 		auto elapsed = myAutoExposureLast ? std::chrono::duration<double>(now - *myAutoExposureLast).count() : 0.0;
 		myAutoExposureLast = now;
+		// a fixed frame's length where runs are compared (see FixedFrameSeconds), as the scene's clock takes it: by the
+		// real time a quicker run's frames arrived less adapted than a slower one's, the lighting having taken the frame's
+		// length (the motion tests' exposures differed by the variants' speed). above 0: a clock that stands still would
+		// leave the exposure where it began
+		if (auto fixed = FixedFrameSeconds(); fixed > 0.0 && elapsed > 0.0)
+			elapsed = fixed;
 		// a view's first measure is taken as it is (a view split screen adds starts settled). by the time elapsed, whatever
 		// it is, so that the exposure takes as long to settle at any frame rate (a long frame, a load's, used to take the
 		// target at once past a second: whether it did depended on how the frames went)

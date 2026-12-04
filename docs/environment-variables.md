@@ -139,7 +139,7 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 
 | Variable | Values (default) | What it does |
 |---|---|---|
-| `SPEEDO_TIME_FRAME_SECONDS` | Seconds per frame. Real time. | Counts each frame as this long so runs match frame for frame (time of day, motion blur, indirect lighting blending, which takes it clamped to 1/480 to 1/4 s). |
+| `SPEEDO_TIME_FRAME_SECONDS` | Seconds per frame. Real time. | Counts each frame as this long so runs match frame for frame (time of day, motion blur, indirect lighting blending, which takes it clamped to 1/480 to 1/4 s, and above 0 the auto exposure's and the look distance's adaptation). |
 | `SPEEDO_ANIMATION` | Index, or `none` for the rest pose. 0. | Which animation plays. |
 | `SPEEDO_ANIMATION_TIME` | Seconds. Plays from 0. | Pauses animations at that time; Copy Scene writes it. |
 | `SPEEDO_ANIMATION_FRAME_SECONDS` | Seconds per frame. Real time. | Advances animations a fixed step per frame; prints where it got to at exit. |
