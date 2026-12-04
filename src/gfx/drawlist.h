@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <vector>
@@ -152,13 +153,17 @@ void PlanDrawRuns(DrawList& list, uint32_t maxDrawCount);
 // must hold them all
 void WriteDrawRecords(std::span<DrawList* const> lists, std::span<DrawRecord> records);
 
-// a frame index's indirect draws' commands, handed out in recording order (Take, by RecordDrawList) from chunks of
-// kChunkCommandCount, made as the frame needs them and kept for its next use. the draw thread's: a chunk is mapped from the
-// first command taken from it until End, which the frame calls once it has recorded
+// a frame index's indirect draws' commands, handed out in blocks of consecutive ones (Take, by RecordDrawList) from
+// chunks of kChunkCommandCount, made as the frame needs them and kept for its next use. a block is its taker's alone, and
+// Take any thread's (the frame's passes record at once, see FrameGraph::Execute); a chunk is mapped from the first block
+// taken from it until End, which the frame calls once it has recorded
 class DrawStream final
 {
 public:
 	static constexpr uint32_t kChunkCommandCount = 1U << 14;
+	// a block's commands: what a recording takes at a time (those it leaves unused are lost to the frame, at most a
+	// block's per draw list recorded)
+	static constexpr uint32_t kBlockCommandCount = 1U << 8;
 
 	DrawStream() = default;
 	explicit DrawStream(Device& device) : myDevice(&device), myMaxDrawCount(device.GetLimits().maxDrawIndirectCount) {}
@@ -168,15 +173,17 @@ public:
 	DrawStream& operator=(const DrawStream&) = delete;
 	DrawStream& operator=(DrawStream&&) noexcept = default;
 
-	// a command's place: its buffer (BufferUsage::kIndirect), its index in it, and its memory, to write it to
-	struct Command
+	// a block's place: its buffer (BufferUsage::kIndirect), its first command's index in it, and the commands' memory, to
+	// write them to
+	struct Block
 	{
 		const Buffer* buffer = nullptr;
-		uint32_t index = 0;
-		DrawIndexedIndirectCommand* memory = nullptr;
+		uint32_t first = 0;
+		std::span<DrawIndexedIndirectCommand> memory;
 	};
-	[[nodiscard]] Command Take();
-	// makes the commands taken visible to the gpu and unmaps their chunks, for the next frame to start over
+	[[nodiscard]] Block Take();
+	// makes the commands taken visible to the gpu and unmaps their chunks, for the next frame to start over. the draw
+	// thread, nothing recording
 	void End();
 
 	// each run of draws with the same pipeline and state as one indirect draw, else direct draws (see RecordDrawList)
@@ -194,8 +201,10 @@ private:
 
 	Device* myDevice = nullptr;
 	uint32_t myMaxDrawCount = 1;
+	// guards what follows while the frame records (Take). its own object: a stream moves (the renderer's are a vector's)
+	std::unique_ptr<std::mutex> myMutex = std::make_unique<std::mutex>();
 	std::vector<Chunk> myChunks;
-	size_t myChunk = 0; // the one commands are taken from
+	size_t myChunk = 0; // the one blocks are taken from
 	uint32_t myUsedCount = 0; // of its commands
 };
 

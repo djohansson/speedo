@@ -1158,7 +1158,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
 		// tiles cleared rather than drawn: none of them may be kept (see InternalPlanShadowCache)
 		if (missingCount > 0)
-			myShadowCacheStale = true;
+			myShadowCacheStale.store(true, std::memory_order_relaxed);
 		encoder.BindIndexBuffer(*myShadowDrawList.indexBuffer, 0, IndexType::kUint32);
 		binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
@@ -1270,7 +1270,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			auto missingCount = InternalRequestDrawListPipelines(context, binding, myShadowTransmittanceList, {&transmittanceVariant, 1}, inputs.executor);
 			myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
 			if (missingCount > 0)
-				myShadowCacheStale = true; // its tiles cleared too (see InternalPlanShadowCache)
+				myShadowCacheStale.store(true, std::memory_order_relaxed); // its tiles cleared too (see InternalPlanShadowCache)
 			encoder.BindIndexBuffer(*myShadowTransmittanceList.indexBuffer, 0, IndexType::kUint32);
 			binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
@@ -2726,25 +2726,15 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// the backdrop, the transparency's resolve, exposure and tonemapping, into the swapchain image (ComputeMain); or, with
 	// temporal upscaling, the backdrop and the transparency's resolve at the render size (Composite), which the Upscale
 	// passes reconstruct at the output's and Sharpen maps into the swapchain image (see upscale.slang). a thread per pixel of what
-	// each writes, with the output's image bound in its slot by the passes that write it (and declare it, so that it is
-	// in the general layout by then: bound before, its layout was the acquired image's, undefined)
-	auto outputKernel = [this](FrameGraph::PassContext& context, ComputePipelineVariant variant, Extent2d extent, bool writesOutput)
+	// each writes; the output's image is bound in its slot before the frame records (see Record), and the passes that
+	// write it declare it, so that it is in the general layout by then
+	auto outputKernel = [this](FrameGraph::PassContext& context, ComputePipelineVariant variant, Extent2d extent)
 	{
 		const auto& inputs = *myFrame.inputs;
 		auto cmd = context.cmd;
 		auto& binding = InternalBinding(context);
 
 		binding.BindLayoutAuto(myFrame.mainLayout, PipelineBindPoint::kCompute);
-		if (writesOutput)
-			binding.GetPipeline().SetDescriptorData(
-				myFrame.mainLayout, "gRWTextures",
-				ImageBinding{
-					.sampler = {},
-					.imageView = GetOutput().GetTarget(inputs.outputIndex).GetAttachments()[0],
-					.layout = ImageLayout::kGeneral},
-				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
-				inputs.outputIndex);
-
 		binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
 		binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
 		// the backdrop's: the views, the environment and its sampler; and the transparency lists
@@ -2792,7 +2782,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myUiBlurSource, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[this, outputKernel](FrameGraph::PassContext& context)
-		{ outputKernel(context, ComputePipelineVariant{}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent(), true); });
+		{ outputKernel(context, ComputePipelineVariant{}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
 	myCompositePass = myGraph.AddPass(
 		"Composite",
 		[this, &useComposited](FrameGraph::PassBuilder& builder)
@@ -2800,7 +2790,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			useComposited(builder);
 			builder.Use(myComposite, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, outputKernel](FrameGraph::PassContext& context) { outputKernel(context, ComputePipelineVariant{}, myGraph.GetExtent(), false); });
+		[this, outputKernel](FrameGraph::PassContext& context) { outputKernel(context, ComputePipelineVariant{}, myGraph.GetExtent()); });
 	// FSR 3.1's passes (see upscale.slang): the reconstructed previous depth cleared to the far plane; the inputs prepared
 	// (the dilated depth and motion, the depth pushed to where the points were, the farthest depth, the luma); the shading
 	// change's pyramid (and the farthest depth's mean) and the shading change; the reactivity (the dilated reactive masks,
@@ -2812,7 +2802,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 	};
 	auto upscaleKernel = [this, outputKernel](FrameGraph::PassContext& context, uint8_t entryPoint, Extent2d extent)
-	{ outputKernel(context, ComputePipelineVariant{.entryPoint = entryPoint}, extent, false); };
+	{ outputKernel(context, ComputePipelineVariant{.entryPoint = entryPoint}, extent); };
 	auto halfExtent = [this] { return Extent2d{.width = (myGraph.GetExtent().width + 1) / 2, .height = (myGraph.GetExtent().height + 1) / 2}; };
 	myUpscalePasses[0] = myGraph.AddPass(
 		"Upscale Clear",
@@ -3018,7 +3008,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, outputKernel](FrameGraph::PassContext& context)
 		{
 			outputKernel(
-				context, ComputePipelineVariant{.entryPoint = kLensEntryPoint}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent(), false);
+				context, ComputePipelineVariant{.entryPoint = kLensEntryPoint}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent());
 		});
 	// the lens's glare (see lens.slang, flare.slang): the lens's image blurred over itself (the Bloom pass: the chain's
 	// levels down from it, then each summed back up into the one above, a dispatch each with a barrier between, as the
@@ -3178,10 +3168,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, outputKernel](FrameGraph::PassContext& context)
 		{
 			outputKernel(
-				context,
-				ComputePipelineVariant{.entryPoint = kSharpenEntryPoint},
-				GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent(),
-				true);
+				context, ComputePipelineVariant{.entryPoint = kSharpenEntryPoint}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent());
 		});
 
 	// for the host to read the histogram once the frame is done (see UpdateAutoExposure)
@@ -4560,7 +4547,7 @@ void Renderer::RestartSequences()
 	myGiFrameSeconds = myGiFixedFrameSeconds.value_or(1.0 / 60.0);
 	myGiRestart = true;
 	// the shadow views drawn again rather than kept
-	myShadowCacheStale = true;
+	myShadowCacheStale.store(true, std::memory_order_relaxed);
 	// what the gpu counted (read back a frame index's SHADER_TYPES_FRAME_COUNT frames later), from its defaults again, and
 	// the frames before the restart's counts skipped as they are read
 	myStaleStatisticsCount = SHADER_TYPES_FRAME_COUNT;
@@ -5545,6 +5532,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myGraph.SetEnabled(myGlassHistoryPass, myTwoPhases);
 
 	myGraph.Bind(myOutput, GetOutput().GetTarget(frame.outputIndex), 0);
+	// and in its slot of the storage images, for the passes that write it (ComputeMain, Sharpen): in the general layout, as
+	// they declare it. set here, before any pass records: the passes bind the set at once
+	pipeline.SetDescriptorData(
+		myFrame.mainLayout, "gRWTextures",
+		ImageBinding{
+			.sampler = {}, .imageView = GetOutput().GetTarget(frame.outputIndex).GetAttachments()[0], .layout = ImageLayout::kGeneral},
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
+		frame.outputIndex);
 	myGraph.Bind(myExposureHistogram, *frame.exposureHistogram);
 
 	// temporal upscaling (see upscale.slang): the frame composited at the render size and reconstructed at the output's with
@@ -5872,7 +5867,7 @@ void Renderer::InternalPlanShadowCache(const FrameInputs& frame)
 	auto viewCount = myShadowPlan.views.size();
 	myShadowViewKept.assign(viewCount, 0);
 	bool transmittance = !myShadowTransmittanceList.Empty();
-	bool stale = std::exchange(myShadowCacheStale, false);
+	bool stale = myShadowCacheStale.exchange(false, std::memory_order_relaxed);
 	if (myShadowCacheOn && !stale && myGraph.IsPersistentValid(myShadowAtlas) && frame.model == myShadowCachedModel &&
 		myShadowDrawList.items.size() == myShadowCachedDrawCount &&
 		myShadowTransmittanceList.items.size() == myShadowCachedTransmittanceCount && myCausticsThisFrame == myShadowCachedCaustics &&

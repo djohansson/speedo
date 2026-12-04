@@ -242,9 +242,12 @@ DrawStream::~DrawStream()
 	End();
 }
 
-DrawStream::Command DrawStream::Take()
+DrawStream::Block DrawStream::Take()
 {
+	static_assert(kChunkCommandCount % kBlockCommandCount == 0); // a chunk is whole blocks
+
 	ENSURE(myDevice != nullptr);
+	std::scoped_lock lock(*myMutex);
 	if (myChunk < myChunks.size() && myUsedCount == kChunkCommandCount)
 	{
 		myChunk++;
@@ -262,8 +265,8 @@ DrawStream::Command DrawStream::Take()
 		auto memory = chunk.buffer->Map();
 		chunk.memory = std::span(reinterpret_cast<DrawIndexedIndirectCommand*>(memory.data()), kChunkCommandCount);
 	}
-	auto index = myUsedCount++;
-	return {.buffer = chunk.buffer.get(), .index = index, .memory = &chunk.memory[index]};
+	auto first = std::exchange(myUsedCount, myUsedCount + kBlockCommandCount);
+	return {.buffer = chunk.buffer.get(), .first = first, .memory = chunk.memory.subspan(first, kBlockCommandCount)};
 }
 
 void DrawStream::End()
@@ -417,7 +420,11 @@ void RecordDrawList(
 	CommandEncoder encoder(cmd);
 	pushConstants.viewId = viewIndex;
 	drawlist::DrawState state(cmd, binding, pushConstants, executor);
-	// indirect: the run of draws since the state last changed, one indirect draw of their consecutive commands
+	// indirect: the commands taken from the stream, a block at a time, and the run of draws since the state last changed,
+	// one indirect draw of their consecutive commands (a run ends too where the next block isn't the one after: another
+	// recording took it)
+	DrawStream::Block block;
+	uint32_t blockUsedCount = 0;
 	const Buffer* runBuffer = nullptr;
 	uint32_t runFirst = 0;
 	uint32_t runCount = 0;
@@ -445,17 +452,21 @@ void RecordDrawList(
 		// the first instance names the draw's record (SV_StartInstanceLocation), which the shader adds the instance to
 		if (stream.indirect)
 		{
-			auto command = stream.Take();
-			if (runCount > 0 &&
-				(command.buffer != runBuffer || runFirst + runCount != command.index || runCount == stream.GetMaxDrawCount()))
+			if (blockUsedCount == block.memory.size())
+			{
+				block = stream.Take();
+				blockUsedCount = 0;
+			}
+			auto index = block.first + blockUsedCount;
+			if (runCount > 0 && (block.buffer != runBuffer || runFirst + runCount != index || runCount == stream.GetMaxDrawCount()))
 				flush();
 			if (runCount == 0)
 			{
-				runBuffer = command.buffer;
-				runFirst = command.index;
+				runBuffer = block.buffer;
+				runFirst = index;
 			}
 			runCount++;
-			*command.memory = DrawIndexedIndirectCommand{
+			block.memory[blockUsedCount++] = DrawIndexedIndirectCommand{
 				.indexCount = item.indexCount, .instanceCount = item.instanceCount, .firstIndex = item.firstIndex, .firstInstance = item.record};
 		}
 		else
