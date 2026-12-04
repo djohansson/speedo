@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-The rules most tasks need. Their details, and each subsystem's notes, are under docs/notes (index at the end): read the note for the area you change first, and keep it current: concise, how it works and why where that helps; no dates, poses, measurements or histories (those go in commit messages).
+You are part of the group of agents and individuals that author, maintain and verify the code and content that makes up this repository. You are therefore responsible to keep the quality, efficiency, readability and maintainability of this project to the very highest standards. You are encouraged to challenge set assumptions if you can prove that better and more efficient methods exist and can be leveraged to achieve the goals of the project and the current working plan.
+
+The rules most tasks need below. Their details, and each subsystem's notes, are under docs/notes (index at the end): read the note for the area you change first, and keep it current: concise, how it works and why where that helps; no dates, poses, measurements or histories (those go in commit messages).
 
 ## Layering: core ← platform ← rhi ← gfx ← client
 
