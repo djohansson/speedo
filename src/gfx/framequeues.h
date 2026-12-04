@@ -16,24 +16,23 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 class FrameQueues final
 {
 public:
-	// graphics: the graphics queue's timeline context, and its queue. firstWaits: what the
-	// frame's first graphics submission waits for (the swapchain image). compute: the compute queue's
-	// context and queue, or none, where everything is recorded on the graphics queue
-	FrameQueues(
-		QueueTimelineContextData& graphics,
-		Queue& graphicsQueue,
-		QueueDeviceSyncInfo&& firstWaits,
-		QueueTimelineContextData* compute = nullptr,
-		Queue* computeQueue = nullptr);
+	// graphics: the graphics queue and the frame's command pool of it. firstWaits: what the frame's first graphics
+	// submission waits for (the swapchain image). compute: the compute queue and the frame's pool of it, or none, where
+	// everything is recorded on the graphics queue
+	FrameQueues(QueueRecorder graphics, QueueDeviceSyncInfo&& firstWaits, std::optional<QueueRecorder> compute = std::nullopt);
 	FrameQueues(const FrameQueues&) = delete;
 	FrameQueues& operator=(const FrameQueues&) = delete;
 	~FrameQueues();
 
 	[[nodiscard]] CommandBufferHandle Graphics() const;
-	[[nodiscard]] Queue& GetGraphicsQueue() const noexcept { return myGraphicsQueue; }
+	[[nodiscard]] Queue& GetGraphicsQueue() const noexcept { return myGraphics.queue; }
+	// the frame's command pool of the graphics queue: for what is recorded beside the frame's command buffers (secondary
+	// command buffers)
+	[[nodiscard]] CommandPool& GetGraphicsPool() const noexcept { return myGraphics.pool; }
 	// whether the frame has a compute queue apart, and its queue (null without)
-	[[nodiscard]] bool HasCompute() const noexcept { return myCompute != nullptr; }
-	[[nodiscard]] Queue* GetComputeQueue() const noexcept { return myComputeQueue; }
+	[[nodiscard]] bool HasCompute() const noexcept { return myCompute.has_value(); }
+	[[nodiscard]] Queue* GetComputeQueue() const noexcept { return myCompute ? &myCompute->queue : nullptr; }
+	[[nodiscard]] CommandPool* GetComputePool() const noexcept { return myCompute ? &myCompute->pool : nullptr; }
 	// the open compute command buffer (see BeginCompute)
 	[[nodiscard]] CommandBufferHandle Compute() const;
 	[[nodiscard]] bool ComputeOpen() const noexcept { return myComputeCmd.has_value(); }
@@ -53,14 +52,12 @@ public:
 	[[nodiscard]] std::pair<CommandBuffer, QueueDeviceSyncInfo> TakeGraphics();
 
 private:
-	QueueTimelineContextData& myGraphics;
-	Queue& myGraphicsQueue;
+	QueueRecorder myGraphics;
 	std::optional<CommandBuffer> myGraphicsCmd;
 	QueueDeviceSyncInfo myGraphicsWaits; // what the open graphics command buffer's submission waits for
-	QueueTimelineContextData* myCompute = nullptr;
-	Queue* myComputeQueue = nullptr;
+	std::optional<QueueRecorder> myCompute;
 	std::optional<CommandBuffer> myComputeCmd;
-	uint64_t myComputeWait = 0; // the graphics timeline value the open compute command buffer's submission waits for
+	QueueDeviceSyncInfo myComputeWaits; // what the open compute command buffer's submission waits for
 };
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE

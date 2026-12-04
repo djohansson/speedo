@@ -28,7 +28,7 @@ struct Uploads
 
 // hands `resource` to a graphics queue submission that waits for all graphics work submitted so far, and releases it
 // from that submission's timeline callback, i.e. once the gpu can no longer be using it. call on the draw thread.
-void RetireAfterGraphicsWork(QueueTimelineContextData& graphics, std::shared_ptr<void> resource);
+void RetireAfterGraphicsWork(QueueRecorder& graphics, std::shared_ptr<void> resource);
 
 // records writing data to buffer at offset into cmd (a command buffer of the graphics queue's): after the frames in
 // flight have read the old data, and before whatever follows reads the new
@@ -37,15 +37,15 @@ void RecordBufferUpdate(CommandBufferHandle cmd, const Buffer& buffer, uint64_t 
 // writes data to buffer at offset, in a submission on the graphics queue that is ordered after all graphics work
 // submitted so far, and before all that follows. call on the draw thread.
 void UpdateBufferOnGraphics(
-	QueueTimelineContextData& graphics, const Buffer& buffer, uint64_t offset, std::span<const std::byte> data);
+	QueueRecorder& graphics, const Buffer& buffer, uint64_t offset, std::span<const std::byte> data);
 
 // records commands (record(cmd)) in a submission on the graphics queue that is ordered after all graphics work submitted so
 // far, and before all that follows. call on the draw thread.
-void RecordOnGraphics(QueueTimelineContextData& graphics, core::std_extra::function_ref<void(CommandBufferHandle)> record);
+void RecordOnGraphics(QueueRecorder& graphics, core::std_extra::function_ref<void(CommandBufferHandle)> record);
 
 // in a graphics queue submission that waits for the uploads, acquires the uploaded resources for the graphics queue
 // family and transitions the images to a shader readable layout. once that has executed, has the draw thread call
-// bind(QueueTimelineContextData& graphics), a draw call (see RHI::drawCalls). call on the draw thread.
-void TransitionThenBind(RHI& rhi, QueueTimelineContextData& graphics, const Uploads& uploads, DrawCall bind);
+// bind(QueueRecorder& graphics), a draw call (see RHI::drawCalls). call on the draw thread.
+void TransitionThenBind(RHI& rhi, QueueRecorder& graphics, const Uploads& uploads, DrawCall bind);
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE

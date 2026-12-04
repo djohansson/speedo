@@ -72,7 +72,7 @@ using SemaphoreCreateDesc = gfx::SemaphoreCreateDesc;
 using SemaphoreHandle = gfx::SemaphoreHandle;
 using RHI = gfx::RHI;
 using DrawCall = gfx::DrawCall;
-using QueueTimelineContextData = gfx::QueueTimelineContextData;
+using QueueRecorder = gfx::QueueRecorder;
 
 namespace windowedapplication
 {

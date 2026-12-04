@@ -15,8 +15,14 @@
 #include <atomic>
 
 #include <cstdint>
+#include <deque>
+#include <format>
 #include <memory>
+#include <mutex>
 //#include <source_location>
+#include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace rhi
@@ -119,6 +125,50 @@ struct ObjectTraits<Queue<G>>
 	using CreateDescType = QueueCreateDesc<G>;
 };
 
+// a command pool leased from a queue (Queue::AcquirePool): one thread's at a time while it is held, and handed back as
+// the lease goes, after everything recorded from it was submitted (or dropped). the queue hands it out again once the
+// gpu is done with what was recorded from it
+template <GraphicsApi G>
+class CommandPoolLease final
+{
+public:
+	constexpr CommandPoolLease() noexcept = default;
+	CommandPoolLease(Queue<G>& queue, std::unique_ptr<CommandPool<G>>&& pool) noexcept
+		: myQueue(&queue)
+		, myPool(std::move(pool))
+	{}
+	CommandPoolLease(CommandPoolLease&& other) noexcept
+		: myQueue(std::exchange(other.myQueue, nullptr))
+		, myPool(std::move(other.myPool))
+	{}
+	CommandPoolLease(const CommandPoolLease&) = delete;
+	~CommandPoolLease() { Return(); }
+
+	[[maybe_unused]] CommandPoolLease& operator=(CommandPoolLease&& other) noexcept
+	{
+		Return();
+		myQueue = std::exchange(other.myQueue, nullptr);
+		myPool = std::move(other.myPool);
+		return *this;
+	}
+	CommandPoolLease& operator=(const CommandPoolLease&) = delete;
+
+	[[nodiscard]] explicit operator bool() const noexcept { return myPool != nullptr; }
+	[[nodiscard]] CommandPool<G>& operator*() const noexcept { return *myPool; }
+	[[nodiscard]] CommandPool<G>* operator->() const noexcept { return myPool.get(); }
+
+	// hands the pool back now (the destructor does)
+	void Return() noexcept;
+
+private:
+	Queue<G>* myQueue = nullptr;
+	std::unique_ptr<CommandPool<G>> myPool;
+};
+
+// a queue type's queue and state (Device::GetQueue): the backend's queue, the timeline its submits signal, each with the
+// timeline's next value, the callbacks to run as the timeline reaches their submits', the queue's gpu scopes, and the
+// command pools recorded from for it. used under its context's lock (QueueTimelineContext), but for the pools, which
+// any thread leases and hands back
 template <GraphicsApi G>
 class Queue final : public DeviceObject<Queue<G>>
 {
@@ -126,42 +176,41 @@ public:
 	using SuperType = DeviceObject<Queue<G>>;
 	using CreateDescType = ObjectTraits<Queue<G>>::CreateDescType;
 
-	constexpr Queue() noexcept = default;
 	explicit Queue(CreateDescType&& queueDesc);
-	Queue(Queue<G>&& other) noexcept;
+	Queue(const Queue&) = delete;
 	~Queue();
 
-	[[maybe_unused]] Queue& operator=(Queue&& other) noexcept;
+	Queue& operator=(const Queue&) = delete;
 	[[nodiscard]] operator auto() const noexcept { return myQueue; }//NOLINT(google-explicit-constructor)
 
-	void Swap(Queue& rhs) noexcept;
-	friend void Swap(Queue& lhs, Queue& rhs) noexcept { lhs.Swap(rhs); }
+	[[nodiscard]] uint32_t GetQueueFamilyIndex() const noexcept { return this->GetDesc().queueFamilyIndex; }
 
-	// queues a submission of commands (each ended if it is still recording, and handed back to its pool), with syncInfo's
-	// waits, signals and callbacks. commands may be empty: a submission that only waits and signals. Submit sends what is
-	// queued
-	void EnqueueSubmit(QueueDeviceSyncInfo<G>&& syncInfo, std::vector<CommandBuffer<G>>&& commands);
-	void EnqueueSubmit(QueueDeviceSyncInfo<G>&& syncInfo, CommandBuffer<G>&& commands);
-	void EnqueueSubmit(QueueDeviceSyncInfo<G>&& syncInfo);
-	[[nodiscard]] QueueHostSyncInfo<G> Submit();
+	// the timeline, and the value of the last submit: what all the queue's work submitted so far is done by
+	[[nodiscard]] const Semaphore<G>& GetSemaphore() const noexcept { return myTimeline; }
+	[[nodiscard]] uint64_t GetSubmittedValue() const noexcept { return mySubmittedValue; }
+	// the waits of a submission (on any queue) that runs after all this queue's work submitted so far
+	[[nodiscard]] QueueDeviceSyncInfo<G> AfterSubmitted(PipelineStage stages = PipelineStage::kAllCommands) const;
 
-	template <typename T, typename... Ts>
-	void EnqueuePresent(T&& first, Ts&&... rest);
-	// presentResult (optional) receives the vkQueuePresentKHR result, e.g. to recreate an out of date swapchain
-	[[maybe_unused]] QueueHostSyncInfo<G> Present(PresentResult* presentResult = nullptr);
+	// submits commands (each ended if it is still recording, and handed back to its pool), with syncInfo's waits, its
+	// signals (of other semaphores than the timeline) and its callbacks, signaling the timeline with its next value, which
+	// is returned. commands may be none: a submission that only waits and signals
+	[[maybe_unused]] uint64_t Submit(QueueDeviceSyncInfo<G>&& syncInfo, std::vector<CommandBuffer<G>>&& commands);
+	[[maybe_unused]] uint64_t Submit(QueueDeviceSyncInfo<G>&& syncInfo, CommandBuffer<G>&& commands);
+	[[maybe_unused]] uint64_t Submit(QueueDeviceSyncInfo<G>&& syncInfo);
 
+	// presents. presentResult (optional) receives the result, e.g. to recreate an out of date swapchain
+	[[maybe_unused]] QueueHostSyncInfo<G> Present(QueuePresentInfo<G>&& present, PresentResult* presentResult = nullptr);
 
 	void WaitIdle() const;
-	
+
+	// hands the executor the callbacks of the submits the timeline is past (timelineValue: the timeline's, or more to run
+	// them all, the gpu idle)
 	bool SubmitCallbacks(core::TaskExecutor& executor, uint64_t timelineValue) const;
+	bool SubmitCallbacks(core::TaskExecutor& executor) const { return SubmitCallbacks(executor, myTimeline.GetValue()); }
 
-	[[nodiscard]] auto& GetPool() noexcept { return myPools[0]; }
-	[[nodiscard]] const auto& GetPool() const noexcept { return myPools[0]; }
-
-	// switches to the other of the queue's two pools, and resets it (see CommandPool::Reset): once the gpu is done with
-	// everything recorded from it, i.e. after the fences of the submits before the previous switch. no command buffer of
-	// either pool may be held over it
-	void SwapAndResetPool();
+	// a command pool of the queue's family, the caller's alone until the lease goes: one the gpu is done with (the timeline
+	// has reached the value submitted last when it was handed back), reset, or a new one. any thread
+	[[nodiscard]] CommandPoolLease<G> AcquirePool();
 
 	// totals over all queues: gpu submits (vkQueueSubmit calls), and the submit batches (VkSubmitInfos) they carried
 	[[nodiscard]] static uint64_t GetSubmitCount() noexcept { return gSubmitCount.load(std::memory_order_relaxed); }
@@ -174,19 +223,45 @@ public:
 	[[nodiscard]] typename GpuProfiler<G>::Scope CreateGpuScope(CommandBufferHandle<G> cmd);
 
 private:
+	friend class CommandPoolLease<G>;
+
 	Queue(
 		CreateDescType&& queueDesc,
 		QueueHandle<G>&& handle);
 
+	// the backend's: the pending submits sent, the pending present presented, the queue waited for, and a command pool
+	// of its family made
+	void InternalSubmit();
+	[[nodiscard]] QueueHostSyncInfo<G> InternalPresent(PresentResult* presentResult);
+	void InternalWaitIdle() const;
+	[[nodiscard]] std::unique_ptr<CommandPool<G>> InternalCreatePool(std::string_view name) const;
+
+	void InternalReturnPool(std::unique_ptr<CommandPool<G>>&& pool) noexcept;
+	// the pools the queue keeps, destroyed (the gpu idle, none leased): before the backend's queue goes
+	void InternalDestroyPools();
+
 	[[nodiscard]] typename GpuProfiler<G>::Scope InternalGpuScope(CommandBufferHandle<G> cmd, const SourceLocationData& srcLoc);
 
 	QueueHandle<G> myQueue{};
-	std::array<CommandPool<G>, 2> myPools;
+	Semaphore<G> myTimeline;
+	uint64_t mySubmittedValue = 0;
 	std::vector<QueueSubmitInfo<G>> myPendingSubmits;
 	QueuePresentInfo<G> myPendingPresent{};
 	std::vector<char> myScratchMemory;
 	using TimelineCallbackData = std::tuple<std::vector<core::TaskHandle>, uint64_t>;
 	mutable core::ConcurrentQueue<TimelineCallbackData> myTimelineCallbacks;
+
+	// the pools handed back, in the order of the values submitted last as each was (see AcquirePool)
+	struct RetiredPool
+	{
+		std::unique_ptr<CommandPool<G>> pool;
+		uint64_t value = 0;
+	};
+	std::mutex myPoolMutex;
+	std::deque<RetiredPool> myRetiredPools;
+	uint64_t myCompletedValue = 0; // the timeline's value when last read
+	uint32_t myPoolCount = 0; // made so far
+	uint32_t myLeasedPoolCount = 0;
 
 	std::unique_ptr<GpuProfiler<G>> myProfiler;
 
@@ -194,21 +269,17 @@ private:
 	static inline std::atomic_uint64_t gSubmitBatchCount = 0; //NOLINT(readability-identifier-naming)
 };
 
-// a queue type's state: its queue (one: a family's queues ran nothing side by side, each frame's work waiting for the
-// frame before's on the timeline), the timeline its submits signal, and the fences of its submits since they were last
-// waited for
+// who records for a queue and submits to it: the queue, and a command pool leased from it for the recording (a frame's,
+// a load's). one thread's
 template <GraphicsApi G>
-struct QueueTimelineContextData
+struct QueueRecorder
 {
-	Semaphore<G> semaphore;
-	uint64_t timeline = 0ULL;
-	uint32_t queueFamilyIndex = 0UL;
-	Queue<G> queue;
-	QueueHostSyncInfo<G> submits;
+	Queue<G>& queue;
+	CommandPool<G>& pool;
 };
 
 template <GraphicsApi G>
-using QueueTimelineContext = core::ConcurrentAccess<std::shared_ptr<QueueTimelineContextData<G>>>;
+using QueueTimelineContext = core::ConcurrentAccess<std::shared_ptr<Queue<G>>>;
 
 #if (SPEEDO_PROFILING_LEVEL > 0)
 #	define GPU_SCOPE(cmd, queue, tag) auto COUNTED_VAR_DECLARE(tag) = (queue).CreateGpuScope<SOURCE_LOCATION_DATA(tag)>(cmd)

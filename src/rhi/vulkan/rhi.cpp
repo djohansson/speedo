@@ -162,7 +162,7 @@ SwapchainCreateDesc<kVk> DetectSuitableSwapchain(
 	// Windows driver, a swapchain whose frames the graphics queue presented hung in vkDestroySwapchainKHR when a
 	// fullscreen switch released it (4 runs of the presentation test in 8; from the compute queue, 0 in 12). (the
 	// graphics family can present: devices are picked for it, see DetectAndCreateDevices)
-	auto queueFamily = [&device](QueueType type) { return static_cast<uint32_t>(device.GetQueue(type).Read()->queueFamilyIndex); };
+	auto queueFamily = [&device](QueueType type) { return static_cast<uint32_t>(device.GetQueue(type).Read()->GetQueueFamilyIndex()); };
 	config.graphicsQueueFamily = queueFamily(kQueueTypeGraphics);
 	config.presentQueueFamily = config.graphicsQueueFamily;
 	if (auto computeFamily = queueFamily(kQueueTypeCompute);

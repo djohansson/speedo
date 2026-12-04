@@ -27,12 +27,8 @@ template <>
 Queue<kD3D12>::Queue(CreateDescType&& desc, QueueHandle<kD3D12>&& handle)
 	: DeviceObject<Queue<kD3D12>>(std::forward<CreateDescType>(desc))
 	, myQueue(std::forward<QueueHandle<kD3D12>>(handle))
-	, myPools({
-		  CommandPool<kD3D12>(CommandPoolCreateDesc<kD3D12>{
-			  SuperType::CreateDeviceObjectCreateDesc("CommandPool 0"), 0, GetDesc().queueFamilyIndex, myQueue}),
-		  CommandPool<kD3D12>(CommandPoolCreateDesc<kD3D12>{
-			  SuperType::CreateDeviceObjectCreateDesc("CommandPool 1"), 0, GetDesc().queueFamilyIndex, myQueue}),
-	  })
+	, myTimeline(SemaphoreCreateDesc<kD3D12>{
+		  SuperType::CreateDeviceObjectCreateDesc(std::format("{} Timeline Semaphore", GetDesc().name)), SemaphoreType::kTimeline})
 {
 #if (SPEEDO_PROFILING_LEVEL > 0)
 	// a ring of 4096 timestamps, as Vulkan's backend has (a frame writes about 40). no setup command buffer: the first
@@ -67,28 +63,10 @@ Queue<kD3D12>::Queue(QueueCreateDesc<kD3D12>&& queueDesc)
 {}
 
 template <>
-void Queue<kD3D12>::Swap(Queue& other) noexcept
+std::unique_ptr<CommandPool<kD3D12>> Queue<kD3D12>::InternalCreatePool(std::string_view name) const
 {
-	DeviceObject<Queue<kD3D12>>::Swap(other);
-	std::swap(myQueue, other.myQueue);
-	std::swap(myPools, other.myPools);
-	std::swap(myPendingSubmits, other.myPendingSubmits);
-	std::swap(myScratchMemory, other.myScratchMemory);
-	std::swap(myTimelineCallbacks, other.myTimelineCallbacks);
-	std::swap(myProfiler, other.myProfiler);
-}
-
-template <>
-Queue<kD3D12>::Queue(Queue<kD3D12>&& other) noexcept
-{
-	Swap(other);
-}
-
-template <>
-Queue<kD3D12>& Queue<kD3D12>::operator=(Queue<kD3D12>&& other) noexcept
-{
-	Swap(other);
-	return *this;
+	return std::make_unique<CommandPool<kD3D12>>(
+		CommandPoolCreateDesc<kD3D12>{SuperType::CreateDeviceObjectCreateDesc(name), 0, GetDesc().queueFamilyIndex, myQueue});
 }
 
 template <>
@@ -102,16 +80,15 @@ Queue<kD3D12>::~Queue()
 		return;
 
 	// the pools first: their command buffers are this queue's
-	myPools = {};
+	InternalDestroyPools();
 	myQueue->Release();
 }
 
 template <>
-QueueHostSyncInfo<kD3D12> Queue<kD3D12>::Submit()
+void Queue<kD3D12>::InternalSubmit()
 {
-	ZoneScopedN("Queue::Submit");
+	ZoneScopedN("Queue::InternalSubmit");
 
-	uint64_t maxTimelineValue = 0;
 	std::vector<ID3D12CommandList*> lists;
 	std::vector<d3d12::CommandPoolObject*> pools;
 	for (auto& submit : myPendingSubmits)
@@ -147,16 +124,12 @@ QueueHostSyncInfo<kD3D12> Queue<kD3D12>::Submit()
 
 		if (!submit.callbacks.empty())
 			myTimelineCallbacks.enqueue({std::move(submit.callbacks), submit.timelineValue});
-
-		maxTimelineValue = std::max(maxTimelineValue, submit.timelineValue);
 	}
 	myPendingSubmits.clear();
-
-	return QueueHostSyncInfo<kD3D12>{.fences = {}, .maxTimelineValue = maxTimelineValue};
 }
 
 template <>
-QueueHostSyncInfo<kD3D12> Queue<kD3D12>::Present(PresentResult* presentResult)
+QueueHostSyncInfo<kD3D12> Queue<kD3D12>::InternalPresent(PresentResult* presentResult)
 {
 	ZoneScopedN("Queue::Present");
 
@@ -206,7 +179,7 @@ QueueHostSyncInfo<kD3D12> Queue<kD3D12>::Present(PresentResult* presentResult)
 }
 
 template <>
-void Queue<kD3D12>::WaitIdle() const
+void Queue<kD3D12>::InternalWaitIdle() const
 {
 	ZoneScopedN("Queue::WaitIdle");
 

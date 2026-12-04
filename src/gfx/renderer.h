@@ -209,7 +209,7 @@ struct FrameInputs
 	// the frame's histograms (SHADER_TYPES_FRAME_HISTOGRAM_BINS per frame index: per view the exposure's bins, then the distances'),
 	// host visible: ComputeMain counts into the frame's, which the host reads once the frame is done
 	Buffer* exposureHistogram = nullptr;
-	// the queue the frame is recorded for (its pool's secondary command buffers record the views), and its timeline
+	// the queue the frame is recorded for, and its timeline
 	Queue* graphicsQueue = nullptr;
 	uint64_t graphicsTimeline = 0;
 	// the ui: records its uploads (outside of a render pass), and its draws (in target, the swapchain frame begun)

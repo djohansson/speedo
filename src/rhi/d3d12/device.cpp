@@ -354,7 +354,7 @@ void Device<kD3D12>::WaitIdle() const
 	for (const auto& [type, queue] : myQueues)
 	{
 		auto access = queue->Read();
-		access->queue.WaitIdle();
+		access->WaitIdle();
 	}
 }
 
@@ -371,25 +371,15 @@ void Device<kD3D12>::InternalCreateQueues()
 	for (uint32_t familyIt = 0; familyIt < kQueueTypes.size(); familyIt++)
 	{
 		const auto [type, name] = kQueueTypes[familyIt];
-		auto context = std::make_shared<QueueTimelineContext<kD3D12>>(std::make_shared<QueueTimelineContextData<kD3D12>>(
-			Semaphore<kD3D12>{SemaphoreCreateDesc<kD3D12>{
-				CreateDeviceObjectCreateDesc(std::format("{} Queue Timeline Semaphore", name)), SemaphoreType::kTimeline}},
-			uint64_t{},
-			uint32_t{}));
-		{
-			auto data = context->Write();
-			data->queueFamilyIndex = familyIt;
-			auto& queue = data->queue;
-			queue = Queue<kD3D12>(QueueCreateDesc<kD3D12>{
-				CreateDeviceObjectCreateDesc(std::format("{} Queue 0", name)),
-				0,
-				familyIt,
-				static_cast<uint32_t>(GetQueueFamilies()[familyIt].timestampValidBits > 0)});
-			// the direct queue, which swapchains present from
-			if (type == kQueueTypeGraphics)
-				myAllocator->directQueue = queue;
-		}
-		queues.emplace(type, context);
+		auto queue = std::make_shared<Queue<kD3D12>>(QueueCreateDesc<kD3D12>{
+			CreateDeviceObjectCreateDesc(std::format("{} Queue", name)),
+			0,
+			familyIt,
+			static_cast<uint32_t>(GetQueueFamilies()[familyIt].timestampValidBits > 0)});
+		// the direct queue, which swapchains present from
+		if (type == kQueueTypeGraphics)
+			myAllocator->directQueue = *queue;
+		queues.emplace(type, std::make_shared<QueueTimelineContext<kD3D12>>(std::move(queue)));
 	}
 }
 

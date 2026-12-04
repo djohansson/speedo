@@ -139,110 +139,41 @@ void Device<kVk>::InternalCreateQueues()
 {
 	ZoneScopedN("Device::InternalCreateQueues");
 
+	// a queue for each of the families chosen (device::DedicatedFamilies, as the constructor chose the families the
+	// resources are shared by): the family's first queue, the device being made with one a family
+	constexpr std::array kQueueTypes{
+		std::pair{kQueueTypeGraphics, "Graphics"}, std::pair{kQueueTypeCompute, "Compute"}, std::pair{kQueueTypeTransfer, "Transfer"}};
+	const auto& queueFamilies = GetQueueFamilies();
+	const auto families = device::DedicatedFamilies(queueFamilies);
+	ENSUREF(families[0] != UINT32_MAX, "Failed to find a suitable graphics queue!");
+
 	auto& queues = GetQueues();
-
-	queues.emplace(
-		kQueueTypeGraphics,
-		std::make_shared<QueueTimelineContext<kVk>>(std::make_shared<QueueTimelineContextData<kVk>>(
-			Semaphore<kVk>{SemaphoreCreateDesc<kVk>{CreateDeviceObjectCreateDesc(std::format("Graphics Queue Timeline Semaphore")), SemaphoreType::kTimeline}},
-			uint64_t{},
-			uint32_t{})));
-	queues.emplace(
-		kQueueTypeCompute,
-		std::make_shared<QueueTimelineContext<kVk>>(std::make_shared<QueueTimelineContextData<kVk>>(
-			Semaphore<kVk>{SemaphoreCreateDesc<kVk>{CreateDeviceObjectCreateDesc(std::format("Compute Queue Timeline Semaphore")), SemaphoreType::kTimeline}},
-			uint64_t{},
-			uint32_t{})));
-	queues.emplace(
-		kQueueTypeTransfer,
-		std::make_shared<QueueTimelineContext<kVk>>(std::make_shared<QueueTimelineContextData<kVk>>(
-			Semaphore<kVk>{SemaphoreCreateDesc<kVk>{CreateDeviceObjectCreateDesc(std::format("Transfer Queue Timeline Semaphore")), SemaphoreType::kTimeline}},
-			uint64_t{},
-			uint32_t{})));
-
-	auto isDedicatedQueueFamily = [](const QueueFamilyDesc<kVk>& queueFamily, VkQueueFlagBits type)
+	for (size_t typeIt = 0; typeIt < kQueueTypes.size(); typeIt++)
 	{
-		return (queueFamily.flags & type) && (queueFamily.flags >= type) && (queueFamily.queueCount > 0);
-	};
+		const auto [type, name] = kQueueTypes[typeIt];
+		const uint32_t family = families[typeIt];
+		if (family == UINT32_MAX)
+			continue;
 
-	bool hasDedicatedCompute = false;
-	bool hasDedicatedTransfer = false;
-	std::array<uint32_t, 3> families{}; // the graphics, compute and transfer queues'
-	{
-		auto graphics = queues[kQueueTypeGraphics]->Write();
-		auto compute = queues[kQueueTypeCompute]->Write();
-		auto transfer = queues[kQueueTypeTransfer]->Write();
-	
-		const auto& queueFamilies = GetQueueFamilies();
-		for (unsigned queueFamilyIt = 0; queueFamilyIt < queueFamilies.size(); queueFamilyIt++)
-		{
-			const auto& queueFamily = queueFamilies[queueFamilyIt];
-
-			// the family's first queue (the device is made with one a family, see the constructor)
-			if (isDedicatedQueueFamily(queueFamily, VK_QUEUE_GRAPHICS_BIT))
-			{
-				graphics->queueFamilyIndex = queueFamilyIt;
-				graphics->queue = Queue<kVk>(
-					QueueCreateDesc<kVk>
-					{
-						CreateDeviceObjectCreateDesc("Graphics Queue"),
-						0,
-						queueFamilyIt,
-						static_cast<uint32_t>(queueFamily.timestampValidBits > 0)
-					}
-				);
-			}
-			else if (isDedicatedQueueFamily(queueFamily, VK_QUEUE_COMPUTE_BIT))
-			{
-				compute->queueFamilyIndex = queueFamilyIt;
-				compute->queue = Queue<kVk>(
-					QueueCreateDesc<kVk>
-					{
-						CreateDeviceObjectCreateDesc("Compute Queue"),
-						0,
-						queueFamilyIt,
-						static_cast<uint32_t>(queueFamily.timestampValidBits > 0)
-					}
-				);
-			}
-			else if (isDedicatedQueueFamily(queueFamily, VK_QUEUE_TRANSFER_BIT))
-			{
-				transfer->queueFamilyIndex = queueFamilyIt;
-				transfer->queue = Queue<kVk>(
-					QueueCreateDesc<kVk>
-					{
-						CreateDeviceObjectCreateDesc("Transfer Queue"),
-						0,
-						queueFamilyIt,
-						VK_FALSE, // requires VK_QUEUE_GRAPHICS_BIT or VK_QUEUE_COMPUTE_BIT
-					}
-				);
-			}
-		}
-
-		ENSUREF(graphics->queue.IsValid(), "Failed to find a suitable graphics queue!");
-
-		hasDedicatedCompute = compute->queue.IsValid();
-		hasDedicatedTransfer = transfer->queue.IsValid();
-		families = {
-			graphics->queueFamilyIndex,
-			hasDedicatedCompute ? compute->queueFamilyIndex : UINT32_MAX,
-			hasDedicatedTransfer ? transfer->queueFamilyIndex : UINT32_MAX};
+		// timestamps need a family with graphics or compute: the transfer family has neither
+		const bool supportsProfiling = type != kQueueTypeTransfer && queueFamilies[family].timestampValidBits > 0;
+		queues.emplace(
+			type,
+			std::make_shared<QueueTimelineContext<kVk>>(std::make_shared<Queue<kVk>>(QueueCreateDesc<kVk>{
+				CreateDeviceObjectCreateDesc(std::format("{} Queue", name)), 0, family, static_cast<uint32_t>(supportsProfiling)})));
 	}
-	// (the families the resources are shared by were chosen alike, before there were queues: see the constructor)
-	ENSURE(families == device::DedicatedFamilies(GetQueueFamilies()));
 
-	// alias queue types without a dedicated queue to another type. the whole ConcurrentAccess is shared (not just its
-	// data), so that locking any alias locks the same mutex. done after the write scopes above have been released.
+	// queue types without a dedicated queue alias another type's. the whole ConcurrentAccess is shared (not just its
+	// queue), so that locking any alias locks the same mutex.
 
 	// Alias compute to graphics queue if no dedicated compute queue is found.
 	// This is valid as long as the graphics queue family supports compute operations, which is guaranteed by the Vulkan spec.
-	if (!hasDedicatedCompute)
+	if (families[1] == UINT32_MAX)
 		queues[kQueueTypeCompute] = queues[kQueueTypeGraphics];
 
 	// Alias transfer to compute queue if no dedicated transfer queue is found.
 	// This is valid as long as the compute queue family supports transfer operations, which is guaranteed by the Vulkan spec.
-	if (!hasDedicatedTransfer)
+	if (families[2] == UINT32_MAX)
 		queues[kQueueTypeTransfer] = queues[kQueueTypeCompute];
 }
 
@@ -291,7 +222,7 @@ Device<kVk>::Device(CreateDescType&& desc, const Instance<kVk>& instance)
 	{
 		auto& queuePriorities = queuePriorityList.emplace_back();
 		const auto& queueFamilyProperty = physicalDeviceInfo.queueFamilyProperties[queueFamilyIt];
-		// one queue a family: a queue type's work is one queue's (see QueueTimelineContextData)
+		// one queue a family: a queue type's work is one queue's (see Queue)
 		queuePriorities.resize(std::min<uint32_t>(queueFamilyProperty.queueCount, 1));
 		std::ranges::fill(queuePriorities, 1.0F);
 

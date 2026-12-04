@@ -10,21 +10,12 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 
 using namespace rhi;
 
-FrameQueues::FrameQueues(
-	QueueTimelineContextData& graphics,
-	Queue& graphicsQueue,
-	QueueDeviceSyncInfo&& firstWaits,
-	QueueTimelineContextData* compute,
-	Queue* computeQueue)
+FrameQueues::FrameQueues(QueueRecorder graphics, QueueDeviceSyncInfo&& firstWaits, std::optional<QueueRecorder> compute)
 	: myGraphics(graphics)
-	, myGraphicsQueue(graphicsQueue)
-	, myGraphicsCmd(graphicsQueue.GetPool().Begin())
+	, myGraphicsCmd(graphics.pool.Begin())
 	, myGraphicsWaits(std::move(firstWaits))
 	, myCompute(compute)
-	, myComputeQueue(computeQueue)
-{
-	ENSURE((compute == nullptr) == (computeQueue == nullptr));
-}
+{}
 
 FrameQueues::~FrameQueues()
 {
@@ -49,30 +40,23 @@ void FrameQueues::SplitGraphics(bool waitCompute)
 	ZoneScopedN("FrameQueues::SplitGraphics");
 
 	ENSUREF(myGraphicsCmd, "the frame's graphics command buffer was taken");
-	auto sync = std::exchange(myGraphicsWaits, {});
-	sync.signalSemaphores.push_back(myGraphics.semaphore);
-	sync.signalSemaphoreValues.push_back(++myGraphics.timeline);
-	ENSURE(&myGraphics.queue == &myGraphicsQueue);
-	myGraphicsQueue.EnqueueSubmit(std::move(sync), std::move(*myGraphicsCmd));
-	myGraphics.submits |= myGraphicsQueue.Submit();
-	myGraphicsCmd = myGraphicsQueue.GetPool().Begin();
+	myGraphics.queue.Submit(std::exchange(myGraphicsWaits, {}), std::move(*myGraphicsCmd));
+	myGraphicsCmd = myGraphics.pool.Begin();
 
 	if (waitCompute)
 	{
 		// (what is submitted: not the open compute command buffer, if any)
-		ENSUREF(myCompute != nullptr, "the frame has no compute queue apart");
-		myGraphicsWaits.waitSemaphores.push_back(myCompute->semaphore);
-		myGraphicsWaits.waitDstStageMasks.push_back(PipelineStage::kAllCommands);
-		myGraphicsWaits.waitSemaphoreValues.push_back(myCompute->timeline);
+		ENSUREF(myCompute, "the frame has no compute queue apart");
+		myGraphicsWaits = myCompute->queue.AfterSubmitted();
 	}
 }
 
 void FrameQueues::BeginCompute()
 {
-	ENSUREF(myCompute != nullptr, "the frame has no compute queue apart");
+	ENSUREF(myCompute, "the frame has no compute queue apart");
 	ENSUREF(!myComputeCmd, "a compute command buffer is open already");
-	myComputeCmd = myComputeQueue->GetPool().Begin();
-	myComputeWait = myGraphics.timeline;
+	myComputeCmd = myCompute->pool.Begin();
+	myComputeWaits = myGraphics.queue.AfterSubmitted();
 }
 
 void FrameQueues::SubmitCompute()
@@ -80,16 +64,7 @@ void FrameQueues::SubmitCompute()
 	ZoneScopedN("FrameQueues::SubmitCompute");
 
 	ENSUREF(myComputeCmd, "no compute command buffer is open (FrameQueues::BeginCompute)");
-	QueueDeviceSyncInfo sync{
-		.waitSemaphores = {myGraphics.semaphore},
-		.waitDstStageMasks = {PipelineStage::kAllCommands},
-		.waitSemaphoreValues = {myComputeWait},
-		.signalSemaphores = {myCompute->semaphore},
-		.signalSemaphoreValues = {++myCompute->timeline},
-	};
-	ENSURE(&myCompute->queue == myComputeQueue);
-	myComputeQueue->EnqueueSubmit(std::move(sync), std::move(*myComputeCmd));
-	myCompute->submits |= myComputeQueue->Submit();
+	myCompute->queue.Submit(std::exchange(myComputeWaits, {}), std::move(*myComputeCmd));
 	myComputeCmd.reset();
 }
 

@@ -119,18 +119,12 @@ void Submit(rhi::Device<G>& device, Record&& record)
 	using namespace rhi;
 
 	auto compute = device.GetQueue(rhi::kQueueTypeCompute).Write();
-	auto& queue = compute->queue;
-	auto& submits = compute->submits;
-	auto cmd = queue.GetPool().Begin();
+	auto& queue = *compute;
+	auto pool = queue.AcquirePool();
+	auto cmd = pool->Begin();
 	record(cmd);
 	cmd.End();
-	queue.EnqueueSubmit(
-		QueueDeviceSyncInfo<G>{
-			.signalSemaphores = {compute->semaphore},
-			.signalSemaphoreValues = {++compute->timeline},
-		},
-		std::move(cmd));
-	submits |= queue.Submit();
+	queue.Submit(QueueDeviceSyncInfo<G>{}, std::move(cmd));
 	queue.WaitIdle();
 	auto& executor = core::Application::Get()->GetExecutor();
 	queue.SubmitCallbacks(executor, std::numeric_limits<uint64_t>::max());

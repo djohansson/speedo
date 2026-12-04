@@ -2246,12 +2246,12 @@ void WindowedApplication::PrepareDraw()
 				if (BeginCombo("Camera", current && *current < names.size() ? names[*current].c_str() : "Free"))
 				{
 					if (Selectable("Free", !current.has_value()))
-						rhi.drawCalls.enqueue([this, view](QueueTimelineContextData& /*graphics*/) { myViews->FreeSceneCamera(view); });
+						rhi.drawCalls.enqueue([this, view](QueueRecorder& /*graphics*/) { myViews->FreeSceneCamera(view); });
 					for (size_t cameraIt = 0; cameraIt < names.size(); cameraIt++)
 					{
 						PushID(static_cast<int>(cameraIt));
 						if (Selectable(names[cameraIt].c_str(), current == cameraIt))
-							rhi.drawCalls.enqueue([this, view, cameraIt](QueueTimelineContextData& /*graphics*/) { myViews->UseSceneCamera(view, cameraIt); });
+							rhi.drawCalls.enqueue([this, view, cameraIt](QueueRecorder& /*graphics*/) { myViews->UseSceneCamera(view, cameraIt); });
 						PopID();
 					}
 					EndCombo();
@@ -2259,7 +2259,7 @@ void WindowedApplication::PrepareDraw()
 				EndDisabled();
 				SetItemTooltip("What the view looks through: one of the model's cameras, or its own (free), which the mouse and w, a, s, d move.");
 				if (Button("Frame Model"))
-					rhi.drawCalls.enqueue([this, view](QueueTimelineContextData& /*graphics*/) { myViews->UseSceneCamera(view, std::nullopt); });
+					rhi.drawCalls.enqueue([this, view](QueueRecorder& /*graphics*/) { myViews->UseSceneCamera(view, std::nullopt); });
 				SetItemTooltip("Moves the view's camera to frame the model (the view is free after).");
 				// Capture: the view drawn alone at its quality's size and saved as a png in the user profile's captures folder
 				// (see gViewCaptureRequest), one at a time; the quality's shared by the views, high (4K's pixels) by default
@@ -4051,7 +4051,7 @@ void WindowedApplication::PrepareDraw()
 		if (gAutoFrame)
 		{
 			// on the draw thread, as the Camera menu does
-			rhi.drawCalls.enqueue([this](QueueTimelineContextData& /*graphics*/) { myViews->UseSceneCamera(std::nullopt); });
+			rhi.drawCalls.enqueue([this](QueueRecorder& /*graphics*/) { myViews->UseSceneCamera(std::nullopt); });
 		}
 		else if (gAutoCamera)
 		{
@@ -4059,7 +4059,7 @@ void WindowedApplication::PrepareDraw()
 			// few frames: the install may be queued after the scene names its file
 			auto values = *gAutoCamera;
 			rhi.drawCalls.enqueue(
-				[this, values, views = gAutoViewCameras](QueueTimelineContextData& /*graphics*/)
+				[this, values, views = gAutoViewCameras](QueueRecorder& /*graphics*/)
 				{
 					myViews->Place(glm::vec3(values[0], values[1], values[2]), glm::vec3(glm::radians(values[3]), glm::radians(values[4]), 0.0F));
 					for (size_t viewIt = 0; viewIt < views.size(); viewIt++)
@@ -4070,7 +4070,7 @@ void WindowedApplication::PrepareDraw()
 		if (gAutoViewsAround)
 		{
 			rhi.drawCalls.enqueue(
-				[this](QueueTimelineContextData& /*graphics*/)
+				[this](QueueRecorder& /*graphics*/)
 				{
 					auto grid = myViews->GetGrid();
 					auto viewCount = static_cast<size_t>(grid.x) * grid.y;
@@ -4081,7 +4081,7 @@ void WindowedApplication::PrepareDraw()
 		// and the sensor and the focal length named (after the placement or the framing, which set the field of view)
 		if (gAutoLens)
 		{
-			rhi.drawCalls.enqueue([this, lens = *gAutoLens](QueueTimelineContextData& /*graphics*/) { lens.Apply(*myViews); });
+			rhi.drawCalls.enqueue([this, lens = *gAutoLens](QueueRecorder& /*graphics*/) { lens.Apply(*myViews); });
 		}
 		// and what moves where a pasted pose has it, held there (each of these frames, as the camera: the install starts
 		// the animation over)
@@ -4277,7 +4277,7 @@ void WindowedApplication::PrepareDraw()
 			if (Repeatable())
 				rhi.drawCalls.enqueue(
 					[this, frames = *gAutoLoadExitFrames, path = capturing ? std::string(capture) : std::string()](
-						QueueTimelineContextData& /*graphics*/)
+						QueueRecorder& /*graphics*/)
 					{
 						myScene->RestartSequences();
 						myViews->RestartSequences();
@@ -4340,7 +4340,7 @@ void WindowedApplication::PrepareDraw()
 		}
 		gSplitScreenGrid = {.width = width, .height = height};
 		rhi.drawCalls.enqueue(
-			[this, grid = gSplitScreenGrid](QueueTimelineContextData& /*graphics*/) { myViews->OnResizeGrid({grid.width, grid.height}); });
+			[this, grid = gSplitScreenGrid](QueueRecorder& /*graphics*/) { myViews->OnResizeGrid({grid.width, grid.height}); });
 	};
 	// SPEEDO_LAYOUT=<columns>x<rows> (1x1, 1x2, 2x1 or 2x2): the views' grid at startup, as View > Layout sets it
 	if (static bool gLayoutDone = false; !gLayoutDone)

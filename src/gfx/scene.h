@@ -561,7 +561,7 @@ public:
 
 	// updates the frame's buffers for the frame about to be recorded, after its fence: the exposure histogram it read,
 	// the animation and what it moves, and the lights (nothing until ready). draw thread.
-	void Update(QueueTimelineContextData& graphics, uint32_t frameIndex);
+	void Update(QueueRecorder& graphics, uint32_t frameIndex);
 
 	// the frames' sequences and histories started again, as on the first frame drawn (see Renderer::RestartSequences; the
 	// grain's frames too, and an animation that plays from its start; the views' jitter is the views', see

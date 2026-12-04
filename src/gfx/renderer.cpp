@@ -7142,7 +7142,8 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, Pipeline& pip
 	ASSERT(extent.width >= grid.x && extent.height >= grid.y);
 
 	// the views, in a secondary command buffer run inside the pass's render target
-	auto cmd = graphicsQueue.GetPool().BeginSecondary(*context.beginInfo);
+	ENSUREF(context.pool != nullptr, "the views are recorded in a secondary command buffer, of the pass's command pool");
+	auto cmd = context.pool->BeginSecondary(*context.beginInfo);
 	CommandEncoder encoder(cmd);
 
 	// vertices are pulled from gVertexBuffer by SV_VertexID, so there is no vertex input state to bind

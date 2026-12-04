@@ -904,7 +904,7 @@ void FrameGraph::Execute(CommandBufferHandle cmd, GpuProfiler* profiler)
 
 	for (auto passIt : myOrder)
 		if (auto& pass = myPasses[passIt]; pass.enabled && !framegraph::Skipped(pass.name))
-			InternalRecord(cmd, pass, kGraphicsQueue, profiler);
+			InternalRecord(cmd, nullptr, pass, kGraphicsQueue, profiler);
 }
 
 void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, GpuProfiler* computeProfiler, bool compute)
@@ -1074,7 +1074,8 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 		}
 
 		auto cmd = queue == kComputeQueue ? queues.Compute() : queues.Graphics();
-		InternalRecord(cmd, pass, queue, queue == kComputeQueue ? computeProfiler : graphicsProfiler);
+		auto* pool = queue == kComputeQueue ? queues.GetComputePool() : &queues.GetGraphicsPool();
+		InternalRecord(cmd, pool, pass, queue, queue == kComputeQueue ? computeProfiler : graphicsProfiler);
 		for (const auto& access : accesses)
 		{
 			auto& uses = myResources[access.resource].queueUses[queue];
@@ -1091,7 +1092,7 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 		splitGraphics(true);
 }
 
-void FrameGraph::InternalRecord(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler)
+void FrameGraph::InternalRecord(CommandBufferHandle cmd, CommandPool* pool, Pass& pass, QueueIndex queue, GpuProfiler* profiler)
 {
 	ZoneScoped;
 	ZoneName(pass.name.c_str(), pass.name.size());
@@ -1105,16 +1106,16 @@ void FrameGraph::InternalRecord(CommandBufferHandle cmd, Pass& pass, QueueIndex 
 	// for crash reports, what the gpu had begun and not ended: around the pass, outside its render pass (one begun for
 	// secondary command buffers can hold nothing else)
 	CrashBreadcrumb breadcrumb(cmd, pass.name);
-	InternalRecordPass(cmd, pass, queue, inside ? profiler : nullptr);
+	InternalRecordPass(cmd, pool, pass, queue, inside ? profiler : nullptr);
 	breadcrumb.End();
 	scope.End();
 }
 
-void FrameGraph::InternalRecordPass(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler)
+void FrameGraph::InternalRecordPass(CommandBufferHandle cmd, CommandPool* pool, Pass& pass, QueueIndex queue, GpuProfiler* profiler)
 {
 	InternalBarriers(cmd, pass, queue);
 
-	PassContext context{.graph = *this, .cmd = cmd, .pass = pass.name};
+	PassContext context{.graph = *this, .cmd = cmd, .pool = pool, .pass = pass.name};
 	if (pass.attachments.empty())
 	{
 		pass.execute(context);

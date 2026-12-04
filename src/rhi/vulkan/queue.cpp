@@ -12,7 +12,17 @@ namespace rhi
 IMPLEMENT_OBJECT_GETINSTANCE(Queue<kVk>);
 IMPLEMENT_DEVICEOBJECT_GETDEVICE(Queue<kVk>);
 
-// (SubmitCallbacks and EnqueueSubmit are every backend's, in queue.inl)
+// (SubmitCallbacks, Submit and the command pools are every backend's, in queue.inl)
+
+template <>
+std::unique_ptr<CommandPool<kVk>> Queue<kVk>::InternalCreatePool(std::string_view name) const
+{
+	return std::make_unique<CommandPool<kVk>>(CommandPoolCreateDesc<kVk>{
+		SuperType::CreateDeviceObjectCreateDesc(name),
+		VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+		GetDesc().queueFamilyIndex,
+		myQueue});
+}
 
 template <>
 Queue<kVk>::Queue(
@@ -20,28 +30,8 @@ Queue<kVk>::Queue(
 	QueueHandle<kVk>&& handle)
 	: DeviceObject<Queue<kVk>>(std::forward<CreateDescType>(desc))
 	, myQueue(std::forward<QueueHandle<kVk>>(handle))
-	, myPools(
-		{
-			CommandPool<kVk>(
-				CommandPoolCreateDesc<kVk>
-				{
-					SuperType::CreateDeviceObjectCreateDesc("CommandPool 0"),
-					VK_COMMAND_POOL_CREATE_TRANSIENT_BIT|VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-					GetDesc().queueFamilyIndex,
-					myQueue
-				}
-			),
-			CommandPool<kVk>(
-				CommandPoolCreateDesc<kVk>
-				{
-					SuperType::CreateDeviceObjectCreateDesc("CommandPool 1"),
-					VK_COMMAND_POOL_CREATE_TRANSIENT_BIT|VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-					GetDesc().queueFamilyIndex,
-					myQueue
-				}
-			)
-		}
-	)
+	, myTimeline(SemaphoreCreateDesc<kVk>{
+		  SuperType::CreateDeviceObjectCreateDesc(std::format("{} Timeline Semaphore", GetDesc().name)), SemaphoreType::kTimeline})
 {
 	static_assert(
 		static_cast<uint32_t>(kQueueFamilyFlagBitsGraphics) ==
@@ -64,14 +54,17 @@ Queue<kVk>::Queue(
 
 #if (SPEEDO_PROFILING_LEVEL > 0)
 	// a ring of 4096 timestamps (a frame writes about 40): KosmicKrisp's query pools are Metal counter heaps, of at most
-	// 4096 samples
+	// 4096 samples. its setup's command buffer from a pool of its own, gone once it ran (the profiler waits for it)
 	if (GetDesc().supportsProfiling)
+	{
+		auto setupPool = InternalCreatePool(std::format("{} Profiler Setup CommandPool", GetDesc().name));
 		myProfiler = std::make_unique<GpuProfiler<kVk>>(
 			QueryPool<kVk>(QueryPoolCreateDesc<kVk>{
 				SuperType::CreateDeviceObjectCreateDesc(std::format("{} Profiler", GetDesc().name)), 4096}),
 			myQueue,
-			GetPool().Allocate(),
+			setupPool->Allocate(),
 			GetDesc().name);
+	}
 #endif
 }
 
@@ -94,26 +87,6 @@ Queue<kVk>::Queue(QueueCreateDesc<kVk>&& queueDesc)
 {}
 
 template <>
-void Queue<kVk>::Swap(Queue& other) noexcept
-{
-	DeviceObject<Queue<kVk>>::Swap(other);
-	std::swap(myQueue, other.myQueue);
-	std::swap(myPools, other.myPools);
-	std::swap(myPendingSubmits, other.myPendingSubmits);
-	std::swap(myScratchMemory, other.myScratchMemory);
-	std::swap(myTimelineCallbacks, other.myTimelineCallbacks);
-#if (SPEEDO_PROFILING_LEVEL > 0)
-	std::swap(myProfiler, other.myProfiler);
-#endif
-}
-
-template <>
-Queue<kVk>::Queue(Queue<kVk>&& other) noexcept
-{
-	Swap(other);
-}
-
-template <>
 Queue<kVk>::~Queue()
 {
 	ZoneScopedN("Queue::~Queue()");
@@ -122,27 +95,22 @@ Queue<kVk>::~Queue()
 
 	ASSERT(myTimelineCallbacks.size_approx() == 0);
 
+	InternalDestroyPools();
+
 	// queues are owned by the device, and only stop being tracked
 	if (IsValid())
 		Untrack(VK_OBJECT_TYPE_QUEUE, myQueue);
 }
 
-template <>
-Queue<kVk>& Queue<kVk>::operator=(Queue<kVk>&& other) noexcept
-{
-	Swap(other);
-	return *this;
-}
-
-// (EnqueuePresent and the gpu profiler's scopes are every backend's, in queue.inl)
+// (Submit, Present, the pools' leases and the gpu profiler's scopes are every backend's, in queue.inl)
 
 template <>
-QueueHostSyncInfo<kVk> Queue<kVk>::Submit()
+void Queue<kVk>::InternalSubmit()
 {
-	ZoneScopedN("Queue::Submit");
+	ZoneScopedN("Queue::InternalSubmit");
 
 	if (myPendingSubmits.empty())
-		return {};
+		return;
 
 	myScratchMemory.resize(
 		(sizeof(VkSubmitInfo) + sizeof(VkTimelineSemaphoreSubmitInfo)) *
@@ -198,11 +166,7 @@ QueueHostSyncInfo<kVk> Queue<kVk>::Submit()
 		submitInfo.pCommandBuffers = pendingSubmit.commandBuffers.data();
 	}
 
-	QueueHostSyncInfo<kVk> result;
-	result.fences.emplace_back(FenceCreateDesc<kVk>{SuperType::CreateDeviceObjectCreateDesc("submitFence")});
-	result.maxTimelineValue = maxTimelineValue;
-	
-	Result<kVk> submitResult;
+	// (no fence: the submits signal the queue's timeline, which is what is waited for)
 	{
 		ZoneScopedN("Queue::Submit::vkQueueSubmit");
 
@@ -210,7 +174,7 @@ QueueHostSyncInfo<kVk> Queue<kVk>::Submit()
 			myQueue,
 			myPendingSubmits.size(),
 			submitBegin,
-			result.fences.back()),
+			VK_NULL_HANDLE),
 			reinterpret_cast<uintptr_t>(myQueue));
 	}
 
@@ -225,12 +189,10 @@ QueueHostSyncInfo<kVk> Queue<kVk>::Submit()
 	gSubmitBatchCount.fetch_add(myPendingSubmits.size(), std::memory_order_relaxed);
 
 	myPendingSubmits.clear();
-
-	return result;
 }
 
 template <>
-void Queue<kVk>::WaitIdle() const
+void Queue<kVk>::InternalWaitIdle() const
 {
 	ZoneScopedN("Queue::WaitIdle");
 
@@ -238,7 +200,7 @@ void Queue<kVk>::WaitIdle() const
 }
 
 template <>
-QueueHostSyncInfo<kVk> Queue<kVk>::Present(PresentResult* presentResult)
+QueueHostSyncInfo<kVk> Queue<kVk>::InternalPresent(PresentResult* presentResult)
 {
 	ZoneScopedN("Queue::Present");
 

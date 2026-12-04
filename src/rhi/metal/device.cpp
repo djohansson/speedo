@@ -388,7 +388,7 @@ void Device<kMetal>::WaitIdle() const
 	for (const auto& [type, queue] : myQueues)
 	{
 		auto access = queue->Read();
-		access->queue.WaitIdle();
+		access->WaitIdle();
 	}
 }
 
@@ -408,21 +408,13 @@ void Device<kMetal>::InternalCreateQueues()
 	for (uint32_t familyIt = 0; familyIt < kQueueTypes.size(); familyIt++)
 	{
 		const auto [type, name] = kQueueTypes[familyIt];
-		auto context = std::make_shared<QueueTimelineContext<kMetal>>(std::make_shared<QueueTimelineContextData<kMetal>>(
-			Semaphore<kMetal>{SemaphoreCreateDesc<kMetal>{
-				CreateDeviceObjectCreateDesc(std::format("{} Queue Timeline Semaphore", name)), SemaphoreType::kTimeline}},
-			uint64_t{},
-			uint32_t{}));
-		{
-			auto data = context->Write();
-			data->queueFamilyIndex = familyIt;
-			data->queue = Queue<kMetal>(QueueCreateDesc<kMetal>{
-				CreateDeviceObjectCreateDesc(std::format("{} Queue 0", name)),
+		queues.emplace(
+			type,
+			std::make_shared<QueueTimelineContext<kMetal>>(std::make_shared<Queue<kMetal>>(QueueCreateDesc<kMetal>{
+				CreateDeviceObjectCreateDesc(std::format("{} Queue", name)),
 				0,
 				familyIt,
-				static_cast<uint32_t>(GetQueueFamilies()[familyIt].timestampValidBits > 0)});
-		}
-		queues.emplace(type, context);
+				static_cast<uint32_t>(GetQueueFamilies()[familyIt].timestampValidBits > 0)})));
 	}
 }
 

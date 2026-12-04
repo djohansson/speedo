@@ -12,26 +12,14 @@ using namespace rhi;
 
 // hands `resource` to a graphics queue submission that waits for all graphics work submitted so far, and releases it
 // from that submission's timeline callback, i.e. once the gpu can no longer be using it. call on the draw thread.
-void RetireAfterGraphicsWork(QueueTimelineContextData& graphics, std::shared_ptr<void> resource)
+void RetireAfterGraphicsWork(QueueRecorder& graphics, std::shared_ptr<void> resource)
 {
 	if (!resource)
 		return;
 
-	auto& graphicsQueue = graphics.queue;
-	auto& graphicsSubmits = graphics.submits;
-
-	std::vector<core::TaskHandle> callbacks;
-	callbacks.emplace_back(core::CreateTask([resource = std::move(resource)] {}).handle);
-
-	graphicsQueue.EnqueueSubmit(QueueDeviceSyncInfo{
-		.waitSemaphores = {graphics.semaphore},
-		.waitDstStageMasks = {PipelineStage::kAllCommands},
-		.waitSemaphoreValues = {graphics.timeline},
-		.signalSemaphores = {graphics.semaphore},
-		.signalSemaphoreValues = {++graphics.timeline},
-		.callbacks = std::move(callbacks)});
-
-	graphicsSubmits |= graphicsQueue.Submit();
+	auto syncInfo = graphics.queue.AfterSubmitted();
+	syncInfo.callbacks.emplace_back(core::CreateTask([resource = std::move(resource)] {}).handle);
+	graphics.queue.Submit(std::move(syncInfo));
 }
 
 // writes data to buffer at offset, in a submission on the graphics queue that is ordered after all graphics work
@@ -55,64 +43,38 @@ void RecordBufferUpdate(CommandBufferHandle cmd, const Buffer& buffer, uint64_t 
 }
 
 void UpdateBufferOnGraphics(
-	QueueTimelineContextData& graphics, const Buffer& buffer, uint64_t offset, std::span<const std::byte> data)
+	QueueRecorder& graphics, const Buffer& buffer, uint64_t offset, std::span<const std::byte> data)
 {
 	if (data.empty())
 		return;
 
-	auto& graphicsQueue = graphics.queue;
-	auto& graphicsSubmits = graphics.submits;
-
-	auto cmd = graphicsQueue.GetPool().Begin();
+	auto cmd = graphics.pool.Begin();
 	{
-		GPU_SCOPE(cmd, graphicsQueue, UpdateBuffer); //NOLINT(bugprone-suspicious-stringview-data-usage)
+		GPU_SCOPE(cmd, graphics.queue, UpdateBuffer); //NOLINT(bugprone-suspicious-stringview-data-usage)
 		RecordBufferUpdate(cmd, buffer, offset, data);
 	}
 	cmd.End();
 
-	graphicsQueue.EnqueueSubmit(QueueDeviceSyncInfo{
-		.waitSemaphores = {graphics.semaphore},
-		.waitDstStageMasks = {PipelineStage::kAllCommands},
-		.waitSemaphoreValues = {graphics.timeline},
-		.signalSemaphores = {graphics.semaphore},
-		.signalSemaphoreValues = {++graphics.timeline}},
-		std::move(cmd));
-
-	graphicsSubmits |= graphicsQueue.Submit();
+	graphics.queue.Submit(graphics.queue.AfterSubmitted(), std::move(cmd));
 }
 
-void RecordOnGraphics(QueueTimelineContextData& graphics, core::std_extra::function_ref<void(CommandBufferHandle)> record)
+void RecordOnGraphics(QueueRecorder& graphics, core::std_extra::function_ref<void(CommandBufferHandle)> record)
 {
-	auto& graphicsQueue = graphics.queue;
-	auto& graphicsSubmits = graphics.submits;
-
-	auto cmd = graphicsQueue.GetPool().Begin();
+	auto cmd = graphics.pool.Begin();
 	record(cmd);
 	cmd.End();
 
-	graphicsQueue.EnqueueSubmit(QueueDeviceSyncInfo{
-		.waitSemaphores = {graphics.semaphore},
-		.waitDstStageMasks = {PipelineStage::kAllCommands},
-		.waitSemaphoreValues = {graphics.timeline},
-		.signalSemaphores = {graphics.semaphore},
-		.signalSemaphoreValues = {++graphics.timeline}},
-		std::move(cmd));
-
-	graphicsSubmits |= graphicsQueue.Submit();
+	graphics.queue.Submit(graphics.queue.AfterSubmitted(), std::move(cmd));
 }
 
-void TransitionThenBind(RHI& rhi, QueueTimelineContextData& graphics, const Uploads& uploads, DrawCall bind)
+void TransitionThenBind(RHI& rhi, QueueRecorder& graphics, const Uploads& uploads, DrawCall bind)
 {
-	auto& graphicsQueue = graphics.queue;
-	auto& graphicsSubmits = graphics.submits;
+	const uint32_t graphicsQueueFamilyIndex = graphics.queue.GetQueueFamilyIndex();
 
 	// what to wait for: all graphics work so far, and the latest upload on each other semaphore. uploads on the graphics
-	// semaphore (the transfer queue type aliases the graphics queue's context) are covered by the first.
-	QueueDeviceSyncInfo syncInfo{
-		.waitSemaphores = {graphics.semaphore},
-		.waitDstStageMasks = {PipelineStage::kAllCommands},
-		.waitSemaphoreValues = {graphics.timeline},};
-	std::vector<const Semaphore*> waitSemaphores{&graphics.semaphore};
+	// semaphore (the transfer queue type aliases the graphics queue) are covered by the first.
+	auto syncInfo = graphics.queue.AfterSubmitted();
+	std::vector<const Semaphore*> waitSemaphores{&graphics.queue.GetSemaphore()};
 	auto waitFor = [&](const Upload& upload)
 	{
 		ENSURE(upload.semaphore != nullptr);
@@ -131,9 +93,9 @@ void TransitionThenBind(RHI& rhi, QueueTimelineContextData& graphics, const Uplo
 		}
 	};
 
-	auto cmd = graphicsQueue.GetPool().Begin();
+	auto cmd = graphics.pool.Begin();
 	{
-		GPU_SCOPE(cmd, graphicsQueue, Transition); //NOLINT(bugprone-suspicious-stringview-data-usage)
+		GPU_SCOPE(cmd, graphics.queue, Transition); //NOLINT(bugprone-suspicious-stringview-data-usage)
 
 		CommandEncoder encoder(cmd);
 		for (const auto& [buffer, upload] : uploads.buffers)
@@ -142,7 +104,7 @@ void TransitionThenBind(RHI& rhi, QueueTimelineContextData& graphics, const Uplo
 			encoder.AcquireOwnership(
 				*buffer,
 				upload.queueFamilyIndex,
-				graphics.queueFamilyIndex,
+				graphicsQueueFamilyIndex,
 				PipelineStage::kAllCommands,
 				Access::kShaderRead | Access::kIndexRead);
 		}
@@ -152,7 +114,7 @@ void TransitionThenBind(RHI& rhi, QueueTimelineContextData& graphics, const Uplo
 			waitFor(upload);
 			// in the upload's layout, which the transition below starts from
 			encoder.AcquireOwnership(
-				*image, upload.queueFamilyIndex, graphics.queueFamilyIndex, PipelineStage::kAllCommands, Access::kShaderRead);
+				*image, upload.queueFamilyIndex, graphicsQueueFamilyIndex, PipelineStage::kAllCommands, Access::kShaderRead);
 			image->Transition(cmd, ImageLayout::kShaderReadOnly);
 		}
 	}
@@ -160,12 +122,8 @@ void TransitionThenBind(RHI& rhi, QueueTimelineContextData& graphics, const Uplo
 
 	auto [transitionDoneTask, transitionDoneFuture] = core::CreateTask([&rhi, bind = std::move(bind)]() mutable { rhi.drawCalls.enqueue(std::move(bind)); });
 
-	syncInfo.signalSemaphores = {graphics.semaphore};
-	syncInfo.signalSemaphoreValues = {++graphics.timeline};
 	syncInfo.callbacks.emplace_back(transitionDoneTask);
-	graphicsQueue.EnqueueSubmit(std::move(syncInfo), std::move(cmd));
-
-	graphicsSubmits |= graphicsQueue.Submit();
+	graphics.queue.Submit(std::move(syncInfo), std::move(cmd));
 }
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE

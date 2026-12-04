@@ -60,12 +60,8 @@ template <>
 Queue<kMetal>::Queue(CreateDescType&& desc, QueueHandle<kMetal>&& handle)
 	: DeviceObject<Queue<kMetal>>(std::forward<CreateDescType>(desc))
 	, myQueue(std::forward<QueueHandle<kMetal>>(handle))
-	, myPools({
-		  CommandPool<kMetal>(CommandPoolCreateDesc<kMetal>{
-			  SuperType::CreateDeviceObjectCreateDesc("CommandPool 0"), 0, GetDesc().queueFamilyIndex, myQueue}),
-		  CommandPool<kMetal>(CommandPoolCreateDesc<kMetal>{
-			  SuperType::CreateDeviceObjectCreateDesc("CommandPool 1"), 0, GetDesc().queueFamilyIndex, myQueue}),
-	  })
+	, myTimeline(SemaphoreCreateDesc<kMetal>{
+		  SuperType::CreateDeviceObjectCreateDesc(std::format("{} Timeline Semaphore", GetDesc().name)), SemaphoreType::kTimeline})
 {
 	// what the argument buffers reference made resident on it (see metal::ResidencySetOf)
 	myQueue->addResidencySet(metal::ResidencySetOf(myQueue->device()));
@@ -103,28 +99,10 @@ Queue<kMetal>::Queue(QueueCreateDesc<kMetal>&& queueDesc)
 {}
 
 template <>
-void Queue<kMetal>::Swap(Queue& other) noexcept
+std::unique_ptr<CommandPool<kMetal>> Queue<kMetal>::InternalCreatePool(std::string_view name) const
 {
-	DeviceObject<Queue<kMetal>>::Swap(other);
-	std::swap(myQueue, other.myQueue);
-	std::swap(myPools, other.myPools);
-	std::swap(myPendingSubmits, other.myPendingSubmits);
-	std::swap(myScratchMemory, other.myScratchMemory);
-	std::swap(myTimelineCallbacks, other.myTimelineCallbacks);
-	std::swap(myProfiler, other.myProfiler);
-}
-
-template <>
-Queue<kMetal>::Queue(Queue<kMetal>&& other) noexcept
-{
-	Swap(other);
-}
-
-template <>
-Queue<kMetal>& Queue<kMetal>::operator=(Queue<kMetal>&& other) noexcept
-{
-	Swap(other);
-	return *this;
+	return std::make_unique<CommandPool<kMetal>>(
+		CommandPoolCreateDesc<kMetal>{SuperType::CreateDeviceObjectCreateDesc(name), 0, GetDesc().queueFamilyIndex, myQueue});
 }
 
 template <>
@@ -138,16 +116,15 @@ Queue<kMetal>::~Queue()
 		return;
 
 	// the pools first: their command buffers are this queue's
-	myPools = {};
+	InternalDestroyPools();
 	myQueue->release();
 }
 
 template <>
-QueueHostSyncInfo<kMetal> Queue<kMetal>::Submit()
+void Queue<kMetal>::InternalSubmit()
 {
-	ZoneScopedN("Queue::Submit");
+	ZoneScopedN("Queue::InternalSubmit");
 
-	uint64_t maxTimelineValue = 0;
 	// what was made or released since the last submit, resident or not before the command buffers that use it run
 	metal::CommitResidency(myQueue->device());
 	NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
@@ -200,17 +177,13 @@ QueueHostSyncInfo<kMetal> Queue<kMetal>::Submit()
 
 		if (!submit.callbacks.empty())
 			myTimelineCallbacks.enqueue({std::move(submit.callbacks), submit.timelineValue});
-
-		maxTimelineValue = std::max(maxTimelineValue, submit.timelineValue);
 	}
 	pool->release();
 	myPendingSubmits.clear();
-
-	return QueueHostSyncInfo<kMetal>{.fences = {}, .maxTimelineValue = maxTimelineValue};
 }
 
 template <>
-QueueHostSyncInfo<kMetal> Queue<kMetal>::Present(PresentResult* presentResult)
+QueueHostSyncInfo<kMetal> Queue<kMetal>::InternalPresent(PresentResult* presentResult)
 {
 	ZoneScopedN("Queue::Present");
 
@@ -294,7 +267,7 @@ QueueHostSyncInfo<kMetal> Queue<kMetal>::Present(PresentResult* presentResult)
 }
 
 template <>
-void Queue<kMetal>::WaitIdle() const
+void Queue<kMetal>::InternalWaitIdle() const
 {
 	ZoneScopedN("Queue::WaitIdle");
 

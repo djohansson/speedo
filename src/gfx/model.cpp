@@ -1626,15 +1626,16 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 	}
 
 	// one queue lock at a time: the queue types may alias the same context (see Device::GetQueue)
-	auto graphicsQueueFamilyIndex = device.GetQueue(kQueueTypeGraphics).Read()->queueFamilyIndex;
+	auto graphicsQueueFamilyIndex = device.GetQueue(kQueueTypeGraphics).Read()->GetQueueFamilyIndex();
 
 	std::shared_ptr<Model> model;
 	{
 		auto transfer = device.GetQueue(kQueueTypeTransfer).Write();
-		auto& transferQueue = transfer->queue;
-		auto& transferSubmits = transfer->submits;
+		auto& transferQueue = *transfer;
 
-		auto cmd = transferQueue.GetPool().Begin();
+		// a command pool for the upload, handed back once it is submitted
+		auto pool = transferQueue.AcquirePool();
+		auto cmd = pool->Begin();
 
 		std::vector<core::TaskHandle> timelineCallbacks;
 		auto upload = [&](std::string_view what, uint64_t size, BufferUsage usage, Buffer&& staging)
@@ -1696,8 +1697,9 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 			buffers.emitterCount = emitterCount;
 		}
 
+		// (the value its submission signals is set once it is submitted, below)
 		auto uploadInfo = Upload{
-			.semaphore = &transfer->semaphore, .value = ++transfer->timeline, .queueFamilyIndex = transfer->queueFamilyIndex};
+			.semaphore = &transferQueue.GetSemaphore(), .value = 0, .queueFamilyIndex = transferQueue.GetQueueFamilyIndex()};
 		model = std::make_shared<Model>(
 			std::move(desc), std::move(buffers), uploadInfo, std::move(movingBvh), std::move(movingGlass), std::move(rayQueryGeometries));
 
@@ -1710,16 +1712,9 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 		// the caller may drop the model before the upload has completed, e.g. if the load it is part of is cancelled
 		timelineCallbacks.emplace_back(core::CreateTask([model] {}).handle);
 
-		transferQueue.EnqueueSubmit(QueueDeviceSyncInfo{
-			.waitSemaphores = {transfer->semaphore},
-			.waitDstStageMasks = {PipelineStage::kTransfer},
-			.waitSemaphoreValues = {transferSubmits.maxTimelineValue},
-			.signalSemaphores = {transfer->semaphore},
-			.signalSemaphoreValues = {uploadInfo.value},
-			.callbacks = std::move(timelineCallbacks)},
-			std::move(cmd));
-
-		transferSubmits |= transferQueue.Submit();
+		auto syncInfo = transferQueue.AfterSubmitted(PipelineStage::kTransfer);
+		syncInfo.callbacks = std::move(timelineCallbacks);
+		model->SetUploadValue(transferQueue.Submit(std::move(syncInfo), std::move(cmd)));
 	}
 
 	return model;

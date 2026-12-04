@@ -53,22 +53,79 @@ QueuePresentInfo<G> operator|(QueuePresentInfo<G>&& lhs, QueuePresentInfo<G>&& r
 }
 
 template <GraphicsApi G>
-void Queue<G>::SwapAndResetPool()
+void CommandPoolLease<G>::Return() noexcept
 {
-	ENSURE(myPendingSubmits.empty());
-	ENSURE(myPendingPresent.waitSemaphores.empty());
-	ENSURE(myPendingPresent.swapchains.empty());
-	ENSURE(myPendingPresent.imageIndices.empty());
-	ENSURE(myPendingPresent.results.empty());
-	ENSUREF(
-		myPools[0].GetOutstandingCount() == 0 && myPools[1].GetOutstandingCount() == 0,
-		"command buffers held over a pool switch: submit (or drop) them first");
-
-	myPools[0].Swap(myPools[1]);
-	myPools[0].Reset();
+	if (myPool)
+		std::exchange(myQueue, nullptr)->InternalReturnPool(std::move(myPool));
 }
 
-// the submissions enqueued and the timeline callbacks: the same for every backend (Submit hands them to the backend)
+// the command pools: the same for every backend (which makes them, InternalCreatePool)
+
+template <GraphicsApi G>
+CommandPoolLease<G> Queue<G>::AcquirePool()
+{
+	ZoneScopedN("Queue::AcquirePool");
+
+	std::unique_ptr<CommandPool<G>> pool;
+	uint32_t index = 0;
+	{
+		std::scoped_lock lock(myPoolMutex);
+		// the one handed back first, if the gpu is done with it (the timeline read where the last reading doesn't say)
+		if (!myRetiredPools.empty())
+		{
+			auto& first = myRetiredPools.front();
+			if (first.value > myCompletedValue)
+				myCompletedValue = myTimeline.GetValue();
+			if (first.value <= myCompletedValue)
+			{
+				pool = std::move(first.pool);
+				myRetiredPools.pop_front();
+			}
+		}
+		if (!pool)
+			index = myPoolCount++;
+		myLeasedPoolCount++;
+	}
+	if (pool)
+		pool->Reset();
+	else
+		pool = InternalCreatePool(std::format("{} CommandPool {}", this->GetDesc().name, index));
+
+	return CommandPoolLease<G>(*this, std::move(pool));
+}
+
+template <GraphicsApi G>
+void Queue<G>::InternalReturnPool(std::unique_ptr<CommandPool<G>>&& pool) noexcept
+{
+	ENSUREF(
+		pool->GetOutstandingCount() == 0,
+		"a command pool handed back while {} of its command buffers are held: submit (or drop) them first",
+		pool->GetOutstandingCount());
+
+	// reusable once the timeline reaches what was submitted last: everything recorded from it was submitted by now
+	std::scoped_lock lock(myPoolMutex);
+	ENSURE(myLeasedPoolCount > 0);
+	myLeasedPoolCount--;
+	myRetiredPools.push_back(RetiredPool{.pool = std::move(pool), .value = GetSubmittedValue()});
+}
+
+template <GraphicsApi G>
+void Queue<G>::InternalDestroyPools()
+{
+	std::scoped_lock lock(myPoolMutex);
+	ENSUREF(myLeasedPoolCount == 0, "{} command pools are leased from a queue as it goes", myLeasedPoolCount);
+	myRetiredPools.clear();
+}
+
+// the submits, the presents and the timeline callbacks: the same for every backend (which sends them, InternalSubmit and
+// InternalPresent)
+
+template <GraphicsApi G>
+QueueDeviceSyncInfo<G> Queue<G>::AfterSubmitted(PipelineStage stages) const
+{
+	return QueueDeviceSyncInfo<G>{
+		.waitSemaphores = {myTimeline}, .waitDstStageMasks = {stages}, .waitSemaphoreValues = {GetSubmittedValue()}};
+}
 
 template <GraphicsApi G>
 bool Queue<G>::SubmitCallbacks(core::TaskExecutor& executor, uint64_t timelineValue) const
@@ -93,10 +150,11 @@ bool Queue<G>::SubmitCallbacks(core::TaskExecutor& executor, uint64_t timelineVa
 }
 
 template <GraphicsApi G>
-void Queue<G>::EnqueueSubmit(QueueDeviceSyncInfo<G>&& syncInfo, std::vector<CommandBuffer<G>>&& commands)
+uint64_t Queue<G>::Submit(QueueDeviceSyncInfo<G>&& syncInfo, std::vector<CommandBuffer<G>>&& commands)
 {
-	ZoneScopedN("Queue::EnqueueSubmit");
+	ZoneScopedN("Queue::Submit");
 
+	// the commands ended and handed back to their pools (the caller's)
 	QueueSubmitInfo<G> submitInfo{std::move(syncInfo), {}, 0};
 	submitInfo.commandBuffers.reserve(commands.size());
 	for (auto& command : commands)
@@ -104,39 +162,47 @@ void Queue<G>::EnqueueSubmit(QueueDeviceSyncInfo<G>&& syncInfo, std::vector<Comm
 		ENSURE(!command.IsSecondary());
 		submitInfo.commandBuffers.push_back(command.Release());
 	}
-	if (!submitInfo.signalSemaphoreValues.empty())
-		submitInfo.timelineValue = *std::ranges::max_element(submitInfo.signalSemaphoreValues);
 
+	// the timeline's next value, signaled by the submit: taken and sent together, so that the values are submitted in order
+	const uint64_t value = mySubmittedValue + 1;
+	submitInfo.signalSemaphores.push_back(myTimeline);
+	submitInfo.signalSemaphoreValues.push_back(value);
+	submitInfo.timelineValue = value;
 	myPendingSubmits.emplace_back(std::move(submitInfo));
+	InternalSubmit();
+	mySubmittedValue = value;
+
+	return value;
 }
 
 template <GraphicsApi G>
-void Queue<G>::EnqueueSubmit(QueueDeviceSyncInfo<G>&& syncInfo, CommandBuffer<G>&& commands)
+uint64_t Queue<G>::Submit(QueueDeviceSyncInfo<G>&& syncInfo, CommandBuffer<G>&& commands)
 {
 	std::vector<CommandBuffer<G>> list;
 	list.push_back(std::move(commands));
-	EnqueueSubmit(std::move(syncInfo), std::move(list));
+	return Submit(std::move(syncInfo), std::move(list));
 }
 
 template <GraphicsApi G>
-void Queue<G>::EnqueueSubmit(QueueDeviceSyncInfo<G>&& syncInfo)
+uint64_t Queue<G>::Submit(QueueDeviceSyncInfo<G>&& syncInfo)
 {
-	EnqueueSubmit(std::move(syncInfo), std::vector<CommandBuffer<G>>{});
+	return Submit(std::move(syncInfo), std::vector<CommandBuffer<G>>{});
 }
-
-// a present's info merged into the pending one, and a gpu profiler's scope: the same for every backend
 
 template <GraphicsApi G>
-template <typename T, typename... Ts>
-void Queue<G>::EnqueuePresent(T&& first, Ts&&... rest)
+QueueHostSyncInfo<G> Queue<G>::Present(QueuePresentInfo<G>&& present, PresentResult* presentResult)
 {
-	ZoneScopedN("Queue::EnqueuePresent");
-
-	myPendingPresent |= std::forward<T>(first);
-
-	if constexpr (sizeof...(rest) > 0)
-		EnqueuePresent(std::forward<Ts>(rest)...);
+	myPendingPresent |= std::move(present);
+	return InternalPresent(presentResult);
 }
+
+template <GraphicsApi G>
+void Queue<G>::WaitIdle() const
+{
+	InternalWaitIdle();
+}
+
+// a gpu profiler's scope: the same for every backend
 
 template <GraphicsApi G>
 template <SourceLocationData Location>

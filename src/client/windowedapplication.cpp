@@ -110,29 +110,19 @@ bool WindowedApplication::Draw()
 	if (&device.GetQueue(kQueueTypeTransfer) != &device.GetQueue(kQueueTypeGraphics))
 	{
 		auto transfer = device.GetQueue(kQueueTypeTransfer).Read();
-		frameTasks.emplace_back(
-			core::CreateTask([&executor, &queue = transfer->queue, &semaphore = transfer->semaphore]
-			{ queue.SubmitCallbacks(executor, semaphore.GetValue()); }).handle);
+		frameTasks.emplace_back(core::CreateTask([&executor, &queue = *transfer] { queue.SubmitCallbacks(executor); }).handle);
 	}
 
 	if (frameReady)
 	{
 		auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-		auto& graphicsQueue = graphics->queue;
-		auto& graphicsSubmits = graphics->submits;
+		auto& graphicsQueue = *graphics;
 
-		frameTasks.emplace_back(
-			core::CreateTask([&executor, &queue = graphicsQueue, &semaphore = graphics->semaphore]
-			{ queue.SubmitCallbacks(executor, semaphore.GetValue()); }).handle);
-
-		for (auto& fence : graphicsSubmits.fences)
-			fence.Wait();
-
-		graphicsSubmits = {};
+		frameTasks.emplace_back(core::CreateTask([&executor, &queue = graphicsQueue] { queue.SubmitCallbacks(executor); }).handle);
 
 		// the frame's slot of the per frame buffers (the views', the draw records, the indirect lighting's parameters,
-		// ...), the frames' in turn, and the last frame in it done: the fences above are the queue's last frame's, for its
-		// command pools. the slot isn't the swapchain image (newFrameIndex), which is only
+		// ...), the frames' in turn, and the last frame in it done: the one wait of the cpu for the gpu, with as many
+		// frames in flight as there are slots. the slot isn't the swapchain image (newFrameIndex), which is only
 		// for what is the image's (ComputeMain's storage view of it, the ui's render target, the capture): fifo hands
 		// the images out in turn, mailbox and immediate needn't (an image a newer frame replaced comes back at once), and
 		// buffers kept by the image were written over while a frame still on the gpu read them (Sponza's indirect
@@ -140,25 +130,28 @@ bool WindowedApplication::Draw()
 		auto frameSlot = static_cast<uint16_t>(myFrameSlot);
 		myFrameSlot = (myFrameSlot + 1) % SHADER_TYPES_FRAME_COUNT;
 		if (auto timeline = myFrameSlotTimelines[frameSlot]; timeline > 0)
-			graphics->semaphore.Wait(timeline);
+			graphicsQueue.GetSemaphore().Wait(timeline);
 		// and what the slot's last frame presented with, once the present is done with it
 		InternalRetirePresents(frameSlot);
 
 		// the queue's gpu scopes the gpu is done with, for Tracy and the renderers' pass timings (see Renderer::Record)
 		if (auto* profiler = graphicsQueue.GetProfiler())
 			profiler->Collect();
-		graphicsQueue.SwapAndResetPool();
-		
+
+		// the frame's command pool: one the gpu is done with what was recorded from, or a new one (Queue::AcquirePool),
+		// handed back once the frame is submitted
+		auto graphicsPool = graphicsQueue.AcquirePool();
+		QueueRecorder recorder{.queue = graphicsQueue, .pool = *graphicsPool};
+
 		DrawCall drawCall;
 		while (rhi.drawCalls.try_dequeue(drawCall))
 		{
 			ZoneScopedN("WindowedApplication::Draw::drawCall");
-			drawCall(*graphics.Get());
+			drawCall(recorder);
 		}
 
 		FrameContext frame{
-			.graphics = *graphics.Get(),
-			.graphicsQueue = graphicsQueue,
+			.graphics = recorder,
 			.swapchain = swapchain,
 			.frameSlot = frameSlot,
 			.outputIndex = static_cast<uint16_t>(outputIndex),
@@ -177,20 +170,17 @@ bool WindowedApplication::Draw()
 		if (myAsyncCompute)
 		{
 			auto compute = device.GetQueue(kQueueTypeCompute).Write();
-			auto& computeQueue = compute->queue;
-			auto& computeSubmits = compute->submits;
-			for (auto& fence : computeSubmits.fences)
-				fence.Wait();
-			computeSubmits = {};
+			auto& computeQueue = *compute;
 			if (auto* profiler = computeQueue.GetProfiler())
 				profiler->Collect();
-			computeQueue.SwapAndResetPool();
-			queues.emplace(*graphics.Get(), graphicsQueue, InternalFrameWaits(frame), compute.Get().get(), &computeQueue);
+			// (its pool handed back with the lock: the frame's compute command buffers are submitted as it is recorded)
+			auto computePool = computeQueue.AcquirePool();
+			queues.emplace(frame.graphics, InternalFrameWaits(frame), QueueRecorder{.queue = computeQueue, .pool = *computePool});
 			InternalRecord(*queues, frame);
 		}
 		else
 		{
-			queues.emplace(*graphics.Get(), graphicsQueue, InternalFrameWaits(frame));
+			queues.emplace(frame.graphics, InternalFrameWaits(frame));
 			InternalRecord(*queues, frame);
 		}
 
@@ -253,9 +243,7 @@ void WindowedApplication::InternalSubmit(gfx::FrameQueues& queues, FrameContext&
 	ZoneScopedN("WindowedApplication::InternalSubmit");
 
 	auto& device = GetRHI().GetPrimaryDevice();
-	auto& graphics = frame.graphics;
-	auto& graphicsQueue = frame.graphicsQueue;
-	auto& graphicsSubmits = graphics.submits;
+	auto& graphicsQueue = frame.graphics.queue;
 	auto* swapchain = frame.swapchain;
 	auto frameSlot = frame.frameSlot;
 	auto outputIndex = frame.outputIndex;
@@ -263,8 +251,6 @@ void WindowedApplication::InternalSubmit(gfx::FrameQueues& queues, FrameContext&
 	// the frame's last graphics command buffer, waiting for what the frame's first waits for (InternalFrameWaits) if
 	// it is the only one, or for the compute queue's work (see FrameQueues)
 	auto [cmd, frameSync] = queues.TakeGraphics();
-	frameSync.signalSemaphores.push_back(graphics.semaphore);
-	frameSync.signalSemaphoreValues.push_back(++graphics.timeline);
 
 	// what the present needs (none headless): the acquired image, and a semaphore the frame signals for the present
 	auto presentInfo = swapchain != nullptr ? std::optional(swapchain->PreparePresent()) : std::nullopt;
@@ -293,10 +279,8 @@ void WindowedApplication::InternalSubmit(gfx::FrameQueues& queues, FrameContext&
 		frameSync.signalSemaphoreValues.push_back(1);
 	}
 	frameSync.callbacks = std::move(frame.callbacks);
-	graphicsQueue.EnqueueSubmit(std::move(frameSync), std::move(cmd));
-	myFrameSlotTimelines[frameSlot] = graphics.timeline;
-
-	graphicsSubmits |= graphicsQueue.Submit();
+	// (the value the slot's next frame waits for: see Draw)
+	myFrameSlotTimelines[frameSlot] = graphicsQueue.Submit(std::move(frameSync), std::move(cmd));
 
 	// from the queue the swapchain says (Swapchain::GetPresentQueueType: a dedicated compute queue where its family can
 	// present, its images shared by both families, else the graphics queue)
@@ -310,15 +294,12 @@ void WindowedApplication::InternalSubmit(gfx::FrameQueues& queues, FrameContext&
 			// one lock at a time: the compute queue's is another context than the graphics queue's here (another
 			// family), so holding both doesn't deadlock (see Device::GetQueue)
 			auto present = device.GetQueue(swapchain->GetPresentQueueType()).Write();
-			auto& presentQueue = present->queue;
-			presentQueue.EnqueuePresent(std::move(*presentInfo));
-			auto presented = presentQueue.Present(&presentResult);
+			auto presented = present->Present(std::move(*presentInfo), &presentResult);
 			std::ranges::move(presented.fences, std::back_inserter(myPresentFences[frameSlot]));
 		}
 		else
 		{
-			graphicsQueue.EnqueuePresent(std::move(*presentInfo));
-			auto presented = graphicsQueue.Present(&presentResult);
+			auto presented = graphicsQueue.Present(std::move(*presentInfo), &presentResult);
 			std::ranges::move(presented.fences, std::back_inserter(myPresentFences[frameSlot]));
 		}
 		swapchain->OnPresentResult(presentResult);
@@ -375,7 +356,7 @@ bool WindowedApplication::InternalPrepareViewCapture()
 	auto waitIdle = [this]
 	{
 		auto graphics = GetRHI().GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
-		graphics->queue.WaitIdle();
+		graphics->WaitIdle();
 	};
 	// read back: the scene draws into the window's output again, and the capture's image goes
 	if (myViewCapture && myViewCapture->frameCount == 0)
@@ -450,8 +431,8 @@ void WindowedApplication::InternalRecord(gfx::FrameQueues& queues, FrameContext&
 			queues,
 			Scene::FrameTarget{
 				.frameIndex = frame.frameSlot,
-				.graphicsQueue = &frame.graphicsQueue,
-				.graphicsTimeline = frame.graphics.timeline,
+				.graphicsQueue = &frame.graphics.queue,
+				.graphicsTimeline = frame.graphics.queue.GetSubmittedValue(),
 				.executor = &GetExecutor()});
 		// a read back of it, if asked for (a model's thumbnail)
 		myPreview->RecordCapture(queues.Graphics(), frame.callbacks);
@@ -477,8 +458,8 @@ void WindowedApplication::InternalRecord(gfx::FrameQueues& queues, FrameContext&
 		Scene::FrameTarget{
 			.frameIndex = frameSlot,
 			.outputIndex = frame.outputIndex,
-			.graphicsQueue = &frame.graphicsQueue,
-			.graphicsTimeline = frame.graphics.timeline,
+			.graphicsQueue = &frame.graphics.queue,
+			.graphicsTimeline = frame.graphics.queue.GetSubmittedValue(),
 			.prepareUi = [this, &uiFrame, &frame, frameSlot](CommandBufferHandle cmd)
 			{ myImGuiRenderer->PrepareFrame(cmd, uiFrame.drawData, uiFrame.sequence, frameSlot, frame.callbacks); },
 			.drawUi = [this, &uiFrame, frameSlot](CommandBufferHandle cmd, gfx::IRenderTarget& target)
@@ -501,7 +482,7 @@ void WindowedApplication::InternalRecord(gfx::FrameQueues& queues, FrameContext&
 		{
 			gRepeatableCaptureFrame.reset();
 			GetRHI().drawCalls.enqueue(
-				[this](QueueTimelineContextData& /*graphics*/)
+				[this](QueueRecorder& /*graphics*/)
 				{
 					myScene->RestartSequences();
 					myViews->RestartSequences();
@@ -704,10 +685,12 @@ void WindowedApplication::Shutdown()
 		settled = true;
 		{
 			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
+			auto pool = graphics->AcquirePool();
+			QueueRecorder recorder{.queue = *graphics, .pool = *pool};
 			DrawCall drawCall;
 			while (rhi.drawCalls.try_dequeue(drawCall))
 			{
-				drawCall(*graphics.Get());
+				drawCall(recorder);
 				settled = false;
 			}
 		}
@@ -730,7 +713,7 @@ void WindowedApplication::Shutdown()
 				visited.emplace_back(context);
 
 				auto queues = context->Write();
-				queues->queue.SubmitCallbacks(executor, kAllTimelineValues);
+				queues->SubmitCallbacks(executor, kAllTimelineValues);
 			}
 		}
 		executor.JoinAll();

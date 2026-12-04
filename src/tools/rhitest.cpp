@@ -103,20 +103,13 @@ void Submit(rhi::Device<G>& device, Record&& record, rhi::QueueType type = rhi::
 	using namespace rhi;
 
 	auto compute = device.GetQueue(type).Write();
-	auto& queue = compute->queue;
-	auto& submits = compute->submits;
-	auto cmd = queue.GetPool().Begin();
+	auto& queue = *compute;
+	auto pool = queue.AcquirePool();
+	auto cmd = pool->Begin();
 	std::vector<core::TaskHandle> callbacks;
 	record(cmd, callbacks);
 	cmd.End();
-	queue.EnqueueSubmit(
-		QueueDeviceSyncInfo<G>{
-			.signalSemaphores = {compute->semaphore},
-			.signalSemaphoreValues = {++compute->timeline},
-			.callbacks = std::move(callbacks),
-		},
-		std::move(cmd));
-	submits |= queue.Submit();
+	queue.Submit(QueueDeviceSyncInfo<G>{.callbacks = std::move(callbacks)}, std::move(cmd));
 	queue.WaitIdle();
 	auto& executor = core::Application::Get()->GetExecutor();
 	queue.SubmitCallbacks(executor, std::numeric_limits<uint64_t>::max());
@@ -338,7 +331,7 @@ bool RunQueues(const char* backend, const std::filesystem::path& shaderDir, rhi:
 
 	auto& pipeline = device.GetPipeline();
 	auto layout = pipeline.CreateLayout("RhiTestQueues", Compile<G>(shaderDir, "rhitestimage.slang", "ComputeRhiTestImage"));
-	auto family = [&device](QueueType type) { return static_cast<uint32_t>(device.GetQueue(type).Read()->queueFamilyIndex); };
+	auto family = [&device](QueueType type) { return static_cast<uint32_t>(device.GetQueue(type).Read()->GetQueueFamilyIndex()); };
 	const auto computeFamily = family(kQueueTypeCompute);
 	const auto graphicsFamily = family(kQueueTypeGraphics);
 

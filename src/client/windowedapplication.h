@@ -113,8 +113,7 @@ private:
 	// (InternalUpdate), recorded (InternalRecord), submitted and presented. draw thread, under gDrawMutex
 	struct FrameContext
 	{
-		gfx::QueueTimelineContextData& graphics; // the graphics queues' context, locked for the frame
-		gfx::Queue& graphicsQueue; // its queue
+		gfx::QueueRecorder graphics; // the graphics queue (its context locked for the frame), and the frame's command pool
 		gfx::Swapchain* swapchain = nullptr; // none headless
 		uint16_t frameSlot = 0; // the frame's slot of the per frame buffers (see SHADER_TYPES_FRAME_COUNT)
 		uint16_t outputIndex = 0; // the output's image it is drawn into (the swapchain's, or headless the image output's)

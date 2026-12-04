@@ -177,7 +177,7 @@ bool WindowedApplication::InternalPrepareWindow(gfx::Swapchain* swapchain)
 	{
 		{
 			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-			graphics->queue.WaitIdle();
+			graphics->WaitIdle();
 		}
 		App().GetScene().Resize();
 	}

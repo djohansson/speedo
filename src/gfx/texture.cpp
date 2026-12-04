@@ -78,15 +78,16 @@ namespace detail
 	}
 
 	// one queue lock at a time: the queue types may alias the same context (see Device::GetQueue)
-	auto graphicsQueueFamilyIndex = device.GetQueue(kQueueTypeGraphics).Read()->queueFamilyIndex;
+	auto graphicsQueueFamilyIndex = device.GetQueue(kQueueTypeGraphics).Read()->GetQueueFamilyIndex();
 
 	Texture texture;
 	{
 		auto transfer = device.GetQueue(kQueueTypeTransfer).Write();
-		auto& transferQueue = transfer->queue;
-		auto& transferSubmits = transfer->submits;
+		auto& transferQueue = *transfer;
 
-		auto cmd = transferQueue.GetPool().Begin();
+		// a command pool for the upload, handed back once it is submitted
+		auto pool = transferQueue.AcquirePool();
+		auto cmd = pool->Begin();
 
 		core::TaskCreateInfo<void> transferDone;
 		texture.image = std::make_shared<Image>(std::move(desc), std::move(staging), cmd, transferDone);
@@ -99,8 +100,9 @@ namespace detail
 																			  : static_cast<ComponentSwizzle>(std::to_underlying(ComponentSwizzle::kR) + channels[channel]);
 		texture.view = std::make_shared<ImageView>(ImageViewCreateDesc{
 			device.CreateDeviceObjectCreateDesc(name), *texture.image, texture.image->GetDesc().format, ImageAspect::kColor, 0, components});
+		// (the value its submission signals is set once it is submitted, below)
 		texture.upload = gfx::Upload{
-			.semaphore = &transfer->semaphore, .value = ++transfer->timeline, .queueFamilyIndex = transfer->queueFamilyIndex};
+			.semaphore = &transferQueue.GetSemaphore(), .value = 0, .queueFamilyIndex = transferQueue.GetQueueFamilyIndex()};
 
 		CommandEncoder(cmd).ReleaseOwnership(
 			*texture.image, texture.upload.queueFamilyIndex, graphicsQueueFamilyIndex, PipelineStage::kTransfer, Access::kTransferWrite);
@@ -111,16 +113,8 @@ namespace detail
 		// the caller may drop the texture before the upload has completed, e.g. if the load it is part of is cancelled
 		transferTimelineCallbacks.emplace_back(core::CreateTask([image = texture.image, view = texture.view] {}).handle);
 
-		transferQueue.EnqueueSubmit(QueueDeviceSyncInfo{
-			.waitSemaphores = {},
-			.waitDstStageMasks = {},
-			.waitSemaphoreValues = {},
-			.signalSemaphores = {transfer->semaphore},
-			.signalSemaphoreValues = {texture.upload.value},
-			.callbacks = std::move(transferTimelineCallbacks)},
-			std::move(cmd));
-
-		transferSubmits |= transferQueue.Submit();
+		texture.upload.value =
+			transferQueue.Submit(QueueDeviceSyncInfo{.callbacks = std::move(transferTimelineCallbacks)}, std::move(cmd));
 	}
 
 	return texture;

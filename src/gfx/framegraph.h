@@ -109,6 +109,9 @@ public:
 	{
 		FrameGraph& graph;
 		CommandBufferHandle cmd{};
+		// the command pool cmd is of, for the secondary command buffers a pass records and runs in it (null where the
+		// graph was given a command buffer alone, see Execute)
+		CommandPool* pool = nullptr;
 		// a raster pass's render target, begun (with the contents its builder asked for), and how
 		IRenderTarget* target = nullptr;
 		const RenderTargetBeginInfo* beginInfo = nullptr;
@@ -290,9 +293,9 @@ private:
 	void InternalCreateTransients(Device& device);
 	void InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueIndex queue);
 	// records a pass onto queue, in profiler's scope (if any) named after it: inside its render target, or around it
-	void InternalRecord(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
+	void InternalRecord(CommandBufferHandle cmd, CommandPool* pool, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
 	// its barriers, and the callback (in its render target, if it has one: profiler's scope, if any, inside it)
-	void InternalRecordPass(CommandBufferHandle cmd, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
+	void InternalRecordPass(CommandBufferHandle cmd, CommandPool* pool, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
 	// an image's transition on queue (which then holds it, if to the general layout: see Resource::generalHolder)
 	void InternalTransition(CommandBufferHandle cmd, Resource& resource, rhi::ImageLayout layout, QueueIndex queue);
 	[[nodiscard]] rhi::ImageLayout InternalLayout(const Resource& resource) const;

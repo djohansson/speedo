@@ -66,9 +66,9 @@ public:
 
 } // namespace detail
 
-// a call for the draw thread, with its graphics queue's context (see RHI::drawCalls)
+// a call for the draw thread, with the graphics queue and the frame's command pool (see RHI::drawCalls)
 template <GraphicsApi G>
-using DrawCall = core::std_extra::move_only_function<void(QueueTimelineContextData<G>&)>;
+using DrawCall = core::std_extra::move_only_function<void(QueueRecorder<G>&)>;
 
 template <GraphicsApi G>
 class RHI final

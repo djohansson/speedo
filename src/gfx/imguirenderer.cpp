@@ -713,7 +713,7 @@ bool ImGuiRenderer::ReplaceShaders(const ShaderSet& shaderSet)
 	}
 	{
 		auto graphics = state.device.GetQueue(kQueueTypeGraphics).Write();
-		graphics->queue.WaitIdle();
+		graphics->WaitIdle();
 	}
 	const std::pair<std::string, ShaderSet> layout{"ImGui", shaderSet};
 	return state.pipeline.ReplaceShaders(std::span(&layout, 1));

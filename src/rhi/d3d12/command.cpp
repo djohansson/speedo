@@ -1,6 +1,6 @@
 // the D3D12 backend's command pools and command buffers: a command buffer is a command allocator of its own and a command
 // list (an allocator records one list at a time, and a pool's command buffers may record at once), taken from the pool's
-// free ones or made, and given back to them when the pool is reset (its commands done: Queue::SwapAndResetPool), which
+// free ones or made, and given back to them when the pool is reset (its commands done: Queue::AcquirePool), which
 // resets its allocator and frees what its commands held (backend.h's CommandBufferObject)
 #include <rhi/d3d12/backend.h>
 

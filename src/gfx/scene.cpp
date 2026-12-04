@@ -1098,7 +1098,7 @@ struct Scene::Impl
 
 	// writes materials, starting at slot first (see UpdateBufferOnGraphics). call on the draw thread.
 	void UpdateMaterials(
-		RHI& rhi, QueueTimelineContextData& graphics, uint32_t first, std::span<const MaterialData> materials)
+		RHI& rhi, QueueRecorder& graphics, uint32_t first, std::span<const MaterialData> materials)
 	{
 		ENSURE(first + materials.size() <= myMaterialCapacity);
 
@@ -1110,7 +1110,7 @@ struct Scene::Impl
 	// makes gMaterialData hold count materials: if it is smaller, a new buffer of the next power of two, the default
 	// materials in it (material 0 as it is), bound in its place, and the old one retired once the gpu is done with it
 	// (NodePerformanceTest has 10000 materials per model). call on the draw thread, before writing the materials
-	void GrowMaterials(RHI& rhi, QueueTimelineContextData& graphics, size_t count)
+	void GrowMaterials(RHI& rhi, QueueRecorder& graphics, size_t count)
 	{
 		if (count <= myMaterialCapacity)
 			return;
@@ -1345,7 +1345,7 @@ struct Scene::Impl
 	// the time of day advanced (Settings::advanceTime) by the real time since the last frame, and the sky drawn again for
 	// its sun when it has moved (see kSkyRedrawAngle): gEnvironment's sky fields, its view of itself, its panorama and the
 	// prefiltering, before the frame (the same queue), into the installed environment, and its dominant lights. draw thread.
-	void UpdateSky(RHI& rhi, QueueTimelineContextData& graphics)
+	void UpdateSky(RHI& rhi, QueueRecorder& graphics)
 	{
 		auto now = std::chrono::steady_clock::now();
 		auto elapsed = std::chrono::duration<double>(now - myTimeLast).count();
@@ -1454,7 +1454,7 @@ struct Scene::Impl
 	// queue's; returns what the commands use, to retire once the submit they are in is done
 	[[nodiscard]] std::shared_ptr<void> RecordEnvironment(
 		CommandBufferHandle cmd,
-		QueueTimelineContextData& graphics,
+		QueueRecorder& graphics,
 		const EnvironmentTexture& environment,
 		const Buffer& environmentBuffer,
 		float skyAerosols = 1.0F)
@@ -1465,7 +1465,7 @@ struct Scene::Impl
 
 	// the same in a submit of its own
 	void RecordEnvironment(
-		QueueTimelineContextData& graphics, const EnvironmentTexture& environment, const Buffer& environmentBuffer, float skyAerosols = 1.0F)
+		QueueRecorder& graphics, const EnvironmentTexture& environment, const Buffer& environmentBuffer, float skyAerosols = 1.0F)
 	{
 		std::shared_ptr<void> used;
 		RecordOnGraphics(graphics, [&](CommandBufferHandle cmd) { used = RecordEnvironment(cmd, graphics, environment, environmentBuffer, skyAerosols); });
@@ -1477,7 +1477,7 @@ struct Scene::Impl
 	// before any environment is installed, the sky's sun where the time of day puts it. if one of the model's directional
 	// lights already shines from where one of them does (within kMergeAngle), they are the same light, merged: the model's
 	// (as authored, and maybe animated) is kept alone, unless merging is off (mySettings.mergeLights). call on the draw thread.
-	void SyncLights(RHI& rhi, QueueTimelineContextData& graphics)
+	void SyncLights(RHI& rhi, QueueRecorder& graphics)
 	{
 		std::vector<LightData> lights = mySceneLightData;
 		// the model's lights' sizes: the ui's, else a directional light the sun's, a point or spot light none
@@ -1552,7 +1552,7 @@ struct Scene::Impl
 
 	// writes texture views, starting at slot first (see UpdateBufferOnGraphics). call on the draw thread.
 	void UpdateTextureViews(
-		RHI& rhi, QueueTimelineContextData& graphics, uint32_t first, std::span<const TextureView> views)
+		RHI& rhi, QueueRecorder& graphics, uint32_t first, std::span<const TextureView> views)
 	{
 		ENSURE(first + views.size() <= SHADER_TYPES_TEXTURE_VIEW_COUNT);
 
@@ -1790,7 +1790,7 @@ struct Scene::Impl
 
 	// what KHR_animation_pointer channels (and lights that follow nodes) set, as the model's last Animate left it: patches
 	// and uploads the materials, texture views and lights that changed. call on the draw thread.
-	void ApplyPointerValues(RHI& rhi, QueueTimelineContextData& graphics, const Model& model)
+	void ApplyPointerValues(RHI& rhi, QueueRecorder& graphics, const Model& model)
 	{
 		const auto& animation = model.GetDesc().animation;
 		if (animation.pointerTargets.empty() && animation.lightLinks.empty())
@@ -1899,7 +1899,7 @@ struct Scene::Impl
 		DrawCall bind;
 	};
 	std::vector<DeferredBind> myDeferredBinds; // draw thread
-	void BindAfterRayQuerySwitch(QueueTimelineContextData& graphics, std::optional<bool> hardware, std::string name, DrawCall bind)
+	void BindAfterRayQuerySwitch(QueueRecorder& graphics, std::optional<bool> hardware, std::string name, DrawCall bind)
 	{
 		if (hardware && *hardware != myHardwareRayQueries.load(std::memory_order_relaxed))
 			switch (InternalApplyRayQuerySwitch(graphics))
@@ -1941,7 +1941,7 @@ struct Scene::Impl
 
 	void InstallModel(
 		RHI& rhi,
-		QueueTimelineContextData& graphics,
+		QueueRecorder& graphics,
 		const std::shared_ptr<Model>& model,
 		std::vector<MaterialTextures> textures,
 		std::vector<std::string> filePaths,
@@ -1972,7 +1972,7 @@ struct Scene::Impl
 		// everything is switched at once, after the textures are readable: one descriptor set update, and no frame draws
 		// the new model with the old materials or the other way around
 		// (after the shaders' switch to its variant, where it was loaded for the other: see BindAfterRayQuerySwitch)
-		DrawCall bind = [this, &rhi, model, textures = std::move(textures), filePaths = std::move(filePaths), arrangement, again, pending = std::move(pending)](QueueTimelineContextData& graphics) mutable
+		DrawCall bind = [this, &rhi, model, textures = std::move(textures), filePaths = std::move(filePaths), arrangement, again, pending = std::move(pending)](QueueRecorder& graphics) mutable
 		{
 			auto& device = rhi.GetPrimaryDevice();
 			auto& pipeline = myPipeline;
@@ -2439,7 +2439,7 @@ struct Scene::Impl
 		};
 		TransitionThenBind(
 			rhi, graphics, uploads,
-			[this, hardware, name = model->GetDesc().name, bind = std::move(bind)](QueueTimelineContextData& graphics) mutable
+			[this, hardware, name = model->GetDesc().name, bind = std::move(bind)](QueueRecorder& graphics) mutable
 			{ BindAfterRayQuerySwitch(graphics, hardware, std::move(name), std::move(bind)); });
 	}
 
@@ -2447,7 +2447,7 @@ struct Scene::Impl
 	// makes an uploaded image the texture sampled by material 0, retiring the previous one. call on the draw thread.
 	void InstallImage(
 		RHI& rhi,
-		QueueTimelineContextData& graphics,
+		QueueRecorder& graphics,
 		const std::shared_ptr<Image>& image,
 		const std::shared_ptr<ImageView>& imageView,
 		const Upload& upload,
@@ -2457,7 +2457,7 @@ struct Scene::Impl
 
 		rhi::CrashEvent(std::format("image installed: {}", image->GetName()));
 
-		TransitionThenBind(rhi, graphics, Uploads{.images = {{image, upload}}}, [this, &rhi, image, imageView, pending = std::move(pending)](QueueTimelineContextData& graphics)
+		TransitionThenBind(rhi, graphics, Uploads{.images = {{image, upload}}}, [this, &rhi, image, imageView, pending = std::move(pending)](QueueRecorder& graphics)
 		{
 			auto& device = rhi.GetPrimaryDevice();
 			auto& pipeline = myPipeline;
@@ -2674,7 +2674,7 @@ struct Scene::Impl
 		}
 		rhi.drawCalls.enqueue(
 			[this, &rhi, model, textures = std::move(textures), filePaths, arrangement, hardware, again,
-			 pending = std::make_shared<PendingInstall>(myPendingInstallCount)](QueueTimelineContextData& graphics) mutable
+			 pending = std::make_shared<PendingInstall>(myPendingInstallCount)](QueueRecorder& graphics) mutable
 			{ InstallModel(rhi, graphics, model, std::move(textures), std::move(filePaths), arrangement, hardware, again, std::move(pending)); });
 		return filePath;
 	}
@@ -2690,14 +2690,14 @@ struct Scene::Impl
 			return;
 		rhi.drawCalls.enqueue(
 			[this, &rhi, image, imageView, upload, pending = std::make_shared<PendingInstall>(myPendingInstallCount)](
-				QueueTimelineContextData& graphics) mutable { InstallImage(rhi, graphics, image, imageView, upload, std::move(pending)); });
+				QueueRecorder& graphics) mutable { InstallImage(rhi, graphics, image, imageView, upload, std::move(pending)); });
 	}
 
 
 	// makes an uploaded environment the one the scene is lit by, retiring the previous one. call on the draw thread.
 	void InstallEnvironment(
 		RHI& rhi,
-		QueueTimelineContextData& graphics,
+		QueueRecorder& graphics,
 		const std::shared_ptr<const EnvironmentTexture>& environment,
 		std::string name,
 		std::string path,
@@ -2716,7 +2716,7 @@ struct Scene::Impl
 			rhi,
 			graphics,
 			uploads,
-			[this, &rhi, environment, name = std::move(name), path = std::move(path), pending = std::move(pending)](QueueTimelineContextData& graphics) mutable
+			[this, &rhi, environment, name = std::move(name), path = std::move(path), pending = std::move(pending)](QueueRecorder& graphics) mutable
 			{
 				auto& device = rhi.GetPrimaryDevice();
 				auto& pipeline = myPipeline;
@@ -2786,7 +2786,7 @@ struct Scene::Impl
 			name = *color == glm::vec3(0.0F) ? std::string("None") : std::format("Uniform {}, {}, {}", color->x, color->y, color->z);
 		rhi.drawCalls.enqueue(
 			[this, &rhi, environment = std::move(environment), name = std::move(name), path = filePath.value_or(std::string()),
-			 pending = std::make_shared<PendingInstall>(myPendingInstallCount)](QueueTimelineContextData& graphics) mutable
+			 pending = std::make_shared<PendingInstall>(myPendingInstallCount)](QueueRecorder& graphics) mutable
 			{ InstallEnvironment(rhi, graphics, environment, name, path, std::move(pending)); });
 	}
 
@@ -2845,10 +2845,10 @@ struct Scene::Impl
 
 		{
 			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-			auto& graphicsQueue = graphics->queue;
-			auto& graphicsSubmits = graphics->submits;
-			
-			auto cmd = graphicsQueue.GetPool().Begin();
+			auto& graphicsQueue = *graphics;
+
+			auto pool = graphicsQueue.AcquirePool();
+			auto cmd = pool->Begin();
 
 			Output().Prepare(cmd);
 
@@ -2856,15 +2856,7 @@ struct Scene::Impl
 
 			cmd.End();
 
-			graphicsQueue.EnqueueSubmit(QueueDeviceSyncInfo{
-				.waitSemaphores = {},
-				.waitDstStageMasks = {},
-				.waitSemaphoreValues = {},
-				.signalSemaphores = {graphics->semaphore},
-				.signalSemaphoreValues = {++graphics->timeline}},
-				std::move(cmd));
-
-			graphicsSubmits |= graphicsQueue.Submit();
+			graphicsQueue.Submit(QueueDeviceSyncInfo{}, std::move(cmd));
 		}
 
 		// Draw only writes the current output image's element of these arrays, but a dirty set is updated as a whole:
@@ -2962,10 +2954,10 @@ struct Scene::Impl
 		static_assert(kDefaultSamplerId < SHADER_TYPES_GLOBAL_SAMPLER_COUNT);
 		{
 			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-			auto& graphicsQueue = graphics->queue;
-			auto& graphicsSubmits = graphics->submits;
-			
-			auto cmd = graphicsQueue.GetPool().Begin();
+			auto& graphicsQueue = *graphics;
+
+			auto pool = graphicsQueue.AcquirePool();
+			auto cmd = pool->Begin();
 
 			blackTexture->Transition(cmd, ImageLayout::kTransferDestination);
 			blackTexture->Clear(cmd, {.color = {0.0F, 0.0F, 0.0F, 1.0F}});
@@ -3171,16 +3163,7 @@ struct Scene::Impl
 
 			cmd.End();
 
-			graphicsQueue.EnqueueSubmit(QueueDeviceSyncInfo{
-				.waitSemaphores = {},
-				.waitDstStageMasks = {},
-				.waitSemaphoreValues = {},
-				.signalSemaphores = {graphics->semaphore},
-				.signalSemaphoreValues = {++graphics->timeline},
-				.callbacks = std::move(timelineCallbacks)},
-				std::move(cmd));
-
-			graphicsSubmits |= graphicsQueue.Submit();
+			graphicsQueue.Submit(QueueDeviceSyncInfo{.callbacks = std::move(timelineCallbacks)}, std::move(cmd));
 		}
 
 		// the shaders compile in the background (see InternalStartShaderCompiles), and the rest is made from them once they
@@ -3652,7 +3635,7 @@ struct Scene::Impl
 		myPipelineFutures.clear();
 		{
 			auto graphics = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
-			graphics->queue.WaitIdle();
+			graphics->WaitIdle();
 		}
 		if (!myPipeline.ReplaceShaders(own))
 			return ApplyResult::kBusy;
@@ -3696,9 +3679,11 @@ struct Scene::Impl
 		if (!myDeferredBinds.empty())
 		{
 			auto deferred = std::exchange(myDeferredBinds, {});
-			auto graphics = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
+			auto graphicsQueue = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
+			auto pool = graphicsQueue->AcquirePool();
+			QueueRecorder graphics{.queue = *graphicsQueue, .pool = *pool};
 			for (auto& [hardware, name, bind] : deferred)
-				BindAfterRayQuerySwitch(*graphics, hardware, std::move(name), std::move(bind));
+				BindAfterRayQuerySwitch(graphics, hardware, std::move(name), std::move(bind));
 			return;
 		}
 		bool wanted = InternalWantsHardwareRayQueries();
@@ -3764,8 +3749,10 @@ struct Scene::Impl
 		// (a model with structures switches them as its reload installs)
 		if (sw.waitsForModel && myModel && myModel->HasBvh())
 			return;
-		auto graphics = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
-		(void)InternalApplyRayQuerySwitch(*graphics);
+		auto graphicsQueue = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
+		auto pool = graphicsQueue->AcquirePool();
+		QueueRecorder graphics{.queue = *graphicsQueue, .pool = *pool};
+		(void)InternalApplyRayQuerySwitch(graphics);
 	}
 
 	// waits (from a load) until the shaders may be of the variant whose structures a model was loaded with: the variant in
@@ -3800,7 +3787,7 @@ struct Scene::Impl
 		kBusy,
 		kNone,
 	};
-	[[nodiscard]] RayQuerySwitchResult InternalApplyRayQuerySwitch(QueueTimelineContextData& graphics)
+	[[nodiscard]] RayQuerySwitchResult InternalApplyRayQuerySwitch(QueueRecorder& graphics)
 	{
 		if (!myRayQuerySwitch || myRayQuerySwitchCompiled.load(std::memory_order_acquire) != (myRayQuerySwitch->hardware ? 1 : 0))
 			return RayQuerySwitchResult::kNone;
@@ -4133,7 +4120,7 @@ struct Scene::Impl
 		CreateOutputDependentObjects(rhi);
 	}
 
-	void Update(QueueTimelineContextData& graphics, uint32_t frameIndex)
+	void Update(QueueRecorder& graphics, uint32_t frameIndex)
 	{
 		myMovingPlaced = false;
 		// what doesn't move compacted, once its build is done (see AccelerationStructures::RecordCompaction)
@@ -4564,7 +4551,7 @@ bool Scene::NeedsResize() const noexcept
 	return IsReady() && myImpl->mySettings.upscaling.load(std::memory_order_relaxed) != myImpl->myUpscaling;
 }
 
-void Scene::Update(QueueTimelineContextData& graphics, uint32_t frameIndex)
+void Scene::Update(QueueRecorder& graphics, uint32_t frameIndex)
 {
 	if (IsReady())
 		myImpl->Update(graphics, frameIndex);

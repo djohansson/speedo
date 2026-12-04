@@ -1,5 +1,5 @@
 // the Metal backend's command pools and command buffers: Metal 4's, each recorded into a command allocator of its own,
-// both the pool's and kept for the next ones once the gpu is done with them (Queue::SwapAndResetPool resets the pool),
+// both the pool's and kept for the next ones once the gpu is done with them (Queue::AcquirePool resets the pool),
 // with the argument tables they bind through and the upload chunks their bytes go in (Metal 4 has no setBytes)
 #include <rhi/metal/backend.h>
 

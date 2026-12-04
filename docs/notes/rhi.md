@@ -61,16 +61,18 @@ A frame's index (`FrameInputs::frameIndex`, `PushConstants::frameIndex`, every p
 
 - The swapchain image index (`Swapchain::Flip`) is the output index (`FrameInputs::outputIndex`), used only for what belongs to the image: ComputeMain's and the UI blur's storage views (`gRWTextures` slots below `SHADER_TYPES_OUTPUT_IMAGE_COUNT`), the UI render target and the capture.
 - Reason: fifo hands images out in turn, but mailbox and immediate do not, so a frame still on the gpu read buffers the next frame wrote over.
-- The queue's fences cannot stand in for the slot's wait: they are the frame before's submits', waited for before the queue's command pools are reset.
+- The slot's wait is the cpu's only wait for the gpu's frames: as many frames can be in flight as there are slots. Nothing else holds a frame back: a submit returns no fence, and the command pools are reused by the timeline ("Command buffers").
 - Test state kept from frame to frame under mailbox too, since unthrottled frames reach states fifo's do not.
 
 ## Command buffers: one owner each
 
-A `rhi::CommandBuffer` (`rhi/command.h`) is move-only with a single owner. Code that records into it borrows its handle (`CommandBufferHandle`); only the owner can end it and hand it on, to `Queue::EnqueueSubmit(syncInfo, std::move(cmd))`, or, for a secondary buffer, to `CommandEncoder::ExecuteCommands(std::move(secondaries))`. Both end it if still recording and return it to its pool (`CommandBuffer::Release`).
+A `rhi::CommandBuffer` (`rhi/command.h`) is move-only with a single owner. Code that records into it borrows its handle (`CommandBufferHandle`); only the owner can end it and hand it on, to `Queue::Submit(syncInfo, std::move(cmd))`, or, for a secondary buffer, to `CommandEncoder::ExecuteCommands(std::move(secondaries))`. Both end it if still recording and return it to its pool (`CommandBuffer::Release`).
 
-- The pool (`CommandPool`, two per queue, swapped and reset by `Queue::SwapAndResetPool`) hands out buffers (`Begin`, `BeginSecondary`, `Allocate`) and makes them reusable all at once on reset, which traps if any is still held. A buffer dropped unsubmitted is ended and returned unrun, with a warning in validation builds.
+- `Queue::Submit` sends the commands at once with `syncInfo`'s waits, signals and callbacks, signals the queue's timeline (`GetSemaphore`) with its next value and returns that value: what waits for the work waits for it. `AfterSubmitted()` is the wait for all the queue's work submitted so far (`GetSubmittedValue`).
+- A pool (`CommandPool`) is leased from its queue (`Queue::AcquirePool`, a `CommandPoolLease`): the holder's alone while the lease lasts, handing out buffers (`Begin`, `BeginSecondary`, `Allocate`), and handed back as the lease goes, which traps if a buffer is still held. The queue hands a pool out again, reset, once its timeline has reached the value submitted last when the pool came back, and makes a new one where none is that far: there are as many as were ever in use at once (a frame's until the gpu is done with the frame, a load's until its upload ran). A buffer dropped unsubmitted is ended and returned unrun, with a warning in validation builds.
+- Who records for a queue takes a `QueueRecorder` (the queue and a leased pool): the frame's (`Draw` leases a pool per frame, which the draw calls and the frame's updates share), a load's own.
 - The frame's buffer is `Draw`'s, lent to the scenes, renderer and ui. Uploads and transitions (`UpdateBufferOnGraphics`, `TransitionThenBind`, loader copies) begin buffers of their own. A helper must never end the frame's buffer: that once left the frame recording into an ended buffer.
-- A pool's buffers must not be recorded on several threads at once; parallel recording needs a pool per thread.
+- A pool's buffers must not be recorded on several threads at once: each thread that records leases a pool of its own.
 
 ## Queues: aliased queue types share one lock
 

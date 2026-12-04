@@ -14,10 +14,10 @@ template <GraphicsApi G>
 class CommandPool;
 
 // a command buffer being recorded, with a single owner. what records into it borrows its handle (it converts to a
-// CommandBufferHandle); only its owner can end it, and submit it (Queue::EnqueueSubmit) or execute it
+// CommandBufferHandle); only its owner can end it, and submit it (Queue::Submit) or execute it
 // (CommandEncoder::ExecuteCommands, a secondary one), which take it. made by its pool (CommandPool::Begin,
-// BeginSecondary) and used under the lock of the queue owning the pool, and not kept past the pool's next reset
-// (Queue::SwapAndResetPool checks)
+// BeginSecondary) and used by the thread that holds the pool's lease, and not kept past it (the queue checks as the
+// pool is handed back)
 template <GraphicsApi G>
 class CommandBuffer final
 {
@@ -72,7 +72,7 @@ struct ObjectTraits<CommandPool<G>>
 	using CreateDescType = CommandPoolCreateDesc<G>;
 };
 
-// a queue's command buffers (see Queue::GetPool): handed out one at a time (CommandBuffer), taken back once submitted,
+// a queue's command buffers (see Queue::AcquirePool): handed out one at a time (CommandBuffer), taken back once submitted,
 // and made reusable all at once by Reset (when the gpu is done with everything recorded from it). allocated as needed,
 // several at a time, and kept until the pool goes
 template <GraphicsApi G>

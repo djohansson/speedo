@@ -312,6 +312,8 @@ public:
 	[[nodiscard]] bool AnimatesCameras() const noexcept;
 	// the upload of its buffers, which gpu work that uses them must wait for and acquire them from
 	[[nodiscard]] const Upload& GetUpload() const noexcept { return myUpload; }
+	// the value the upload's submission signals: the load's to set once it has submitted, the model its alone until then
+	void SetUploadValue(uint64_t value) noexcept { myUpload.value = value; }
 
 	// loads a model file (.obj, .gltf or .glb) through the asset cache (see core::file::LoadAsset and mesh::Import) and
 	// uploads it on the
