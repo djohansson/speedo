@@ -63,6 +63,8 @@ int main(int argc, char** argv)
 		}
 	}
 
+	// (the entry points it compiles kept between runs, as a client's in its profile: see gfx::ShaderLoader::CachePathIn)
+	const auto cachePath = gfx::ShaderLoader::CachePathIn(std::filesystem::temp_directory_path() / "speedo-shaderprecompile");
 	std::vector<std::filesystem::path> written;
 	for (auto format : formats)
 		for (auto layout : layouts)
@@ -72,7 +74,7 @@ int main(int argc, char** argv)
 			auto name = gfx::ShaderLoader::PrecompiledPath(layout.file, layout.config).filename();
 			if (std::ranges::contains(written, name))
 				continue;
-			auto shaderSet = gfx::ShaderLoader::Compile(layout.file, layout.config, {shaderPath}, std::nullopt);
+			auto shaderSet = gfx::ShaderLoader::Compile(layout.file, layout.config, {shaderPath}, cachePath, std::nullopt);
 			gfx::ShaderLoader::SavePrecompiled(outPath / name, shaderSet);
 			written.push_back(name);
 			std::println(

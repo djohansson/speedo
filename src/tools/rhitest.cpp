@@ -81,6 +81,16 @@ constexpr bool kRunsImages = true;
 template <GraphicsApi G>
 constexpr bool kRunsDraws = true;
 
+// the test's profile, and where its compiled shaders are kept between runs (see gfx::ShaderLoader::CachePathIn)
+std::filesystem::path ProfilePath()
+{
+	return std::filesystem::temp_directory_path() / "speedo-rhitest";
+}
+std::filesystem::path ShaderCachePath()
+{
+	return gfx::ShaderLoader::CachePathIn(ProfilePath());
+}
+
 template <GraphicsApi G>
 rhi::ShaderSet Compile(const std::filesystem::path& shaderDir, std::string_view file, const char* entryPoint)
 {
@@ -90,7 +100,7 @@ rhi::ShaderSet Compile(const std::filesystem::path& shaderDir, std::string_view 
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 	};
 	config.format = kFormat<G>;
-	return gfx::ShaderLoader::Compile(shaderDir / file, config, {shaderDir}, std::nullopt);
+	return gfx::ShaderLoader::Compile(shaderDir / file, config, {shaderDir}, ShaderCachePath(), std::nullopt);
 }
 
 // one command buffer on a queue (the compute queue's, unless asked: draws take the graphics queue, which a device with a
@@ -498,7 +508,7 @@ std::vector<EnvironmentOutput> RunEnvironment(const std::filesystem::path& shade
 	config.format = kFormat<G>;
 	auto layout = pipeline.CreateLayout(
 		"RhiTestEnvironment",
-		gfx::ShaderLoader::Compile(gfxShaderDir / "environment.slang", config, {gfxShaderDir}, std::nullopt),
+		gfx::ShaderLoader::Compile(gfxShaderDir / "environment.slang", config, {gfxShaderDir}, ShaderCachePath(), std::nullopt),
 		std::array{kSet});
 
 	SamplerVector<G> sampler(SamplerVectorCreateDesc<G>{
@@ -695,7 +705,7 @@ DrawPixels RunDraw(const std::filesystem::path& shaderDir, rhi::Device<G>& devic
 			.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		};
 		config.format = kFormat<G>;
-		return pipeline.CreateLayout(name, gfx::ShaderLoader::Compile(shaderDir / "rhitestdraw.slang", config, {shaderDir}, std::nullopt));
+		return pipeline.CreateLayout(name, gfx::ShaderLoader::Compile(shaderDir / "rhitestdraw.slang", config, {shaderDir}, ShaderCachePath(), std::nullopt));
 	};
 	auto layout = drawLayout("RhiTestDraw", "VertexRhiTestDraw");
 	auto indirectLayout = drawLayout("RhiTestDrawIndirect", "VertexRhiTestDrawIndirect");
@@ -1020,7 +1030,7 @@ int main(int argc, char** argv)
 			return 2;
 		}
 	}
-	std::filesystem::path profile = std::filesystem::temp_directory_path() / "speedo-rhitest";
+	std::filesystem::path profile = ProfilePath();
 	std::filesystem::create_directories(profile);
 
 	core::Environment env;

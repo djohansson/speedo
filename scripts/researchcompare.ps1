@@ -121,6 +121,10 @@ if (-not (Test-Path -LiteralPath $scenesRoot)) { [Console]::Error.WriteLine("no 
 if (-not $Work) { $Work = Join-Path $build 'researchcompare' }
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
 $Work = (Resolve-Path -LiteralPath $Work).Path
+# the clients' profiles share one shader cache, the checkout's default profile's (SPEEDO_SHADER_CACHE: each profile's own
+# otherwise, see gfx::ShaderLoader), so that a shader is compiled once, whichever script, worker or client run by hand
+# meets it first
+if (-not $env:SPEEDO_SHADER_CACHE) { $env:SPEEDO_SHADER_CACHE = Join-Path $root '.speedo/shader-cache' }
 $Review = if ([IO.Path]::IsPathRooted($Review)) { $Review } else { Join-Path $root $Review }
 New-Item -ItemType Directory -Force -Path $Review | Out-Null
 

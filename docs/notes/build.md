@@ -209,7 +209,7 @@ Setup resolves the SDK's path (`SDKROOT`, naming the SDK version, so that an SDK
 **The client on lavapipe.** After the asset checks every platform runs the client itself, headless and validated, on lavapipe (mesa's Vulkan driver on the cpu, from the mesa port): `visualtest.ps1 -Validate` (docs/visual-testing-plan.md), whose scenes go through the load, upload and draw path, plus two research checks against path traced references (docs/research-scenes-plan.md). The macOS runner's gpu is a virtual machine's, so lavapipe is used there too.
 
 - `SPEEDO_EXECUTOR_THREAD_COUNT=2` reproduces a 4-core runner's executor.
-- The shader cache between runs is kept with `actions/cache` (keyed by `src/gfx` and the ports, pruned to 1 GB by `scripts/prune-shader-cache.ps1`; docs/shader-compile-plan.md, "The cache").
+- The shader cache between runs (`SPEEDO_SHADER_CACHE`, the workflow's `.speedo/shader-cache`, which every client and tool of a job shares) is kept with `actions/cache` (keyed by `src/gfx` and the ports, pruned to 1 GB by `scripts/prune-shader-cache.ps1`; docs/shader-compile-plan.md, "The cache").
 - The Windows runner's processes are elevated, and the Vulkan loader ignores its path variables (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, layer paths) in an elevated process, so the Windows step registers the driver and the validation layer under `HKLM\SOFTWARE\Khronos\Vulkan` on the runner alone. The same holds for any client run as administrator.
 - Mesa's disk cache is not implemented on Windows, so every lavapipe client there compiles its pipelines again.
 

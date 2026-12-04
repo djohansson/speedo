@@ -300,6 +300,10 @@ $logs = Join-Path $Work "logs/$Preset"
 New-Item -ItemType Directory -Force -Path (Join-Path $Work 'assets'), $logs | Out-Null
 $Work = (Resolve-Path $Work).Path
 Write-Output "work dir: $Work"
+# the clients' profiles share one shader cache, the checkout's default profile's (SPEEDO_SHADER_CACHE: each profile's own
+# otherwise, see gfx::ShaderLoader), so that a shader is compiled once, whichever script, worker or client run by hand
+# meets it first
+if (-not $env:SPEEDO_SHADER_CACHE) { $env:SPEEDO_SHADER_CACHE = Join-Path $root '.speedo/shader-cache' }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 

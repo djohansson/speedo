@@ -96,14 +96,15 @@ static uint32_t WorkerCount()
 // each) is more than it saves
 static constexpr size_t kMinKeysPerWorker = 4;
 
-// where the compiled entry points are kept (see CompileInWorkers): beside the executable, shared by every profile of the
-// build (a fresh profile, a test's, compiles nothing a shader edit didn't change), and the workers' request and response
-// files under it
-static std::filesystem::path CacheRoot()
+// where the compiled entry points are kept (see CompileInWorkers), and the workers' request and response files under it:
+// the caller's (its profile's, see ShaderLoader::CachePathIn), or the one SPEEDO_SHADER_CACHE names, which the profiles
+// of a test run share (a fresh profile, a worker's, compiles nothing a shader edit didn't change; the entries are named
+// by what they were compiled from, so any number of builds and clients may share one)
+static std::filesystem::path CacheRoot(const std::filesystem::path& cachePath)
 {
-	auto executable = core::file::GetExecutablePath();
-	ENSUREF(executable, "the executable's path: {}", executable ? std::string() : executable.error().message());
-	return executable->parent_path() / "shader-cache";
+	if (const char* shared = std::getenv("SPEEDO_SHADER_CACHE"); shared != nullptr && *shared != '\0')
+		return std::filesystem::absolute(shared);
+	return cachePath;
 }
 
 static std::string RandomHex()
@@ -391,10 +392,11 @@ static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 	const ShaderLoader::SlangConfiguration& config,
 	shadercompiler::Request request,
 	uint32_t workerCount,
+	const std::filesystem::path& cachePath,
 	std::vector<std::filesystem::path>* dependencies)
 {
 	const auto start = std::chrono::steady_clock::now();
-	const auto cacheRoot = CacheRoot();
+	const auto cacheRoot = CacheRoot(cachePath);
 	const auto jobs = cacheRoot / "jobs" / RandomHex();
 	const size_t entryCount = request.entryPoints.size();
 
@@ -567,8 +569,10 @@ static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 }
 } // namespace shaderloader
 
-ShaderLoader::ShaderLoader(std::vector<std::filesystem::path>&& includePaths, std::optional<std::filesystem::path>&& intermediatePath)
+ShaderLoader::ShaderLoader(
+	std::vector<std::filesystem::path>&& includePaths, std::filesystem::path&& cachePath, std::optional<std::filesystem::path>&& intermediatePath)
 	: myIncludePaths(std::move(includePaths))
+	, myCachePath(std::move(cachePath))
 	, myIntermediatePath(std::move(intermediatePath))
 {
 	// (where it compiles in this process: in worker processes, as many as compile at once)
@@ -637,14 +641,20 @@ std::filesystem::path ShaderLoader::PrecompiledPath(const std::filesystem::path&
 	return file.parent_path() / std::format("{}-{}.shaderset", file.stem().string(), ParametersHash(config));
 }
 
+std::filesystem::path ShaderLoader::CachePathIn(const std::filesystem::path& profilePath)
+{
+	return profilePath / "shader-cache";
+}
+
 rhi::ShaderSet ShaderLoader::Compile(
 	const std::filesystem::path& file,
 	const SlangConfiguration& config,
 	const std::vector<std::filesystem::path>& includePaths,
+	const std::filesystem::path& cachePath,
 	const std::optional<std::filesystem::path>& intermediatePath,
 	std::vector<std::filesystem::path>* dependencies)
 {
-	auto shaderSet = TryCompile(file, config, includePaths, intermediatePath, dependencies);
+	auto shaderSet = TryCompile(file, config, includePaths, cachePath, intermediatePath, dependencies);
 	// (a failure's diagnostics in the message: printed before it, to a piped stdout, they were lost when the assert
 	// trapped before the buffer was flushed, a client's log in assettest)
 	ENSUREF(shaderSet, "{}", shaderSet ? std::string() : shaderSet.error());
@@ -655,6 +665,7 @@ std::expected<rhi::ShaderSet, std::string> ShaderLoader::TryCompile(
 	const std::filesystem::path& file,
 	const SlangConfiguration& config,
 	const std::vector<std::filesystem::path>& includePaths,
+	const std::filesystem::path& cachePath,
 	const std::optional<std::filesystem::path>& intermediatePath,
 	std::vector<std::filesystem::path>* dependencies)
 {
@@ -678,7 +689,7 @@ std::expected<rhi::ShaderSet, std::string> ShaderLoader::TryCompile(
 	if (uint32_t workerCount = shaderloader::WorkerCount(); workerCount > 0)
 	{
 		request.intermediatePath.clear(); // (the workers dump none)
-		return shaderloader::CompileInWorkers(file, config, std::move(request), workerCount, dependencies);
+		return shaderloader::CompileInWorkers(file, config, std::move(request), workerCount, cachePath, dependencies);
 	}
 
 	const auto& compiler = shaderloader::GetCompiler();
@@ -780,7 +791,7 @@ std::expected<rhi::ShaderSet, std::string> ShaderLoader::TryLoad(const std::file
 	std::string failure;
 	auto compile = [this, &shaderSet, &dependencies, &file, &config, &failure](auto& /*todo: use me: in*/) -> std::error_code
 	{
-		auto compiled = TryCompile(file, config, myIncludePaths, myIntermediatePath, &dependencies);
+		auto compiled = TryCompile(file, config, myIncludePaths, myCachePath, myIntermediatePath, &dependencies);
 		if (!compiled)
 		{
 			failure = compiled.error();

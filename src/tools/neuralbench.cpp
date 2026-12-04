@@ -107,6 +107,12 @@ struct Constants
 	uint32_t initMeans;
 };
 
+// the bench's profile, its compiled shaders kept in it between runs (see gfx::ShaderLoader::CachePathIn)
+std::filesystem::path ProfilePath()
+{
+	return std::filesystem::temp_directory_path() / "speedo-neuralbench";
+}
+
 // the shader binaries a backend takes
 template <GraphicsApi G>
 constexpr rhi::ShaderFormat kFormat =
@@ -168,7 +174,7 @@ void RunConfig(const char* backend, const std::filesystem::path& shaderDir, rhi:
 	constexpr std::array<uint32_t, 1> kPushedSets{kSet};
 	auto layout = pipeline.CreateLayout(
 		std::format("NeuralBench {} {}", config.name, sampleCount),
-		gfx::ShaderLoader::Compile(shaderDir / "neuralbench.slang", slang, {shaderDir}, std::nullopt),
+		gfx::ShaderLoader::Compile(shaderDir / "neuralbench.slang", slang, {shaderDir}, gfx::ShaderLoader::CachePathIn(ProfilePath()), std::nullopt),
 		kPushedSets);
 
 	const uint32_t gridEntryCount = config.GridEntryCount();
@@ -442,7 +448,7 @@ void Run(const char* backend, const std::filesystem::path& shaderDir, std::strin
 int main(int argc, char** argv)
 {
 	std::filesystem::path shaderDir = std::filesystem::absolute(argc > 1 ? argv[1] : "src/tools");
-	std::filesystem::path profile = std::filesystem::temp_directory_path() / "speedo-neuralbench";
+	std::filesystem::path profile = ProfilePath();
 	std::filesystem::create_directories(profile);
 
 	core::Environment env;

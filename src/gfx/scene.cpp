@@ -556,6 +556,7 @@ struct Scene::Impl
 	struct ShaderCompileSet
 	{
 		std::filesystem::path includePath;
+		std::filesystem::path cachePath;
 		std::filesystem::path intermediatePath;
 		ShaderCompile zPrepass;
 		ShaderCompile main;
@@ -3214,7 +3215,9 @@ struct Scene::Impl
 		auto& variables = core::Application::Get()->GetEnv().variables;
 		ShaderCompileSet compiles;
 		compiles.includePath = std::get<std::filesystem::path>(variables["ShaderPath"]);
-		compiles.intermediatePath = std::get<std::filesystem::path>(variables["UserProfilePath"]) / ".slang.intermediate";
+		const auto& profilePath = std::get<std::filesystem::path>(variables["UserProfilePath"]);
+		compiles.cachePath = ShaderLoader::CachePathIn(profilePath);
+		compiles.intermediatePath = profilePath / ".slang.intermediate";
 		auto layouts = SceneShaderLayouts(compiles.includePath, hardwareRayQueries, RayQueryWatchOn());
 		ENSURE(layouts.size() == 4);
 		compiles.zPrepass = {.file = layouts[0].file, .config = layouts[0].config};
@@ -3251,7 +3254,7 @@ struct Scene::Impl
 			{
 				ZoneScopedN("Scene::ShaderCompiles");
 				const auto& compiles = *myShaderCompiles;
-				ShaderLoader loader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.intermediatePath));
+				ShaderLoader loader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
 				auto all = compiles.All();
 				for (size_t compileIt = 0; compileIt < all.size(); compileIt++)
 				{
@@ -3545,7 +3548,7 @@ struct Scene::Impl
 			{
 				ZoneScopedN("Scene::ShaderReload");
 				const auto& compiles = *myShaderCompiles;
-				ShaderLoader loader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.intermediatePath));
+				ShaderLoader loader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
 				for (auto [name, compile] : std::array{
 						 std::pair{"VertexZPrepass", &compiles.zPrepass},
 						 std::pair{"Main", &compiles.main},
@@ -3724,7 +3727,7 @@ struct Scene::Impl
 				{
 					ZoneScopedN("Scene::RayQuerySwitch");
 					const auto& compiles = *sw.compiles;
-					ShaderLoader loader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.intermediatePath));
+					ShaderLoader loader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
 					for (auto [name, compile] : kRayQueryLayouts)
 						sw.layouts.emplace_back(name, loader.TryLoad((compiles.*compile).file, (compiles.*compile).config));
 				});
@@ -3950,7 +3953,7 @@ struct Scene::Impl
 		auto& device = rhi.GetPrimaryDevice();
 		auto& pipeline = myPipeline;
 		const auto& compiles = *myShaderCompiles;
-		ShaderLoader shaderLoader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.intermediatePath));
+		ShaderLoader shaderLoader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
 
 		auto zPrepassSet = shaderLoader.Load(compiles.zPrepass.file, compiles.zPrepass.config);
 		myShaderLayoutResources["VertexZPrepass"] = ShaderLoader::SerializedResources(zPrepassSet);

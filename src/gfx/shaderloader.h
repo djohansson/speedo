@@ -65,7 +65,9 @@ public:
 	// number, as a shader reload's beside a preview's
 	constexpr ShaderLoader() noexcept = delete;
 	explicit ShaderLoader(
-		std::vector<std::filesystem::path>&& includePaths, std::optional<std::filesystem::path>&& intermediatePath = std::nullopt);
+		std::vector<std::filesystem::path>&& includePaths,
+		std::filesystem::path&& cachePath,
+		std::optional<std::filesystem::path>&& intermediatePath = std::nullopt);
 	~ShaderLoader();
 	ShaderLoader(const ShaderLoader&) = delete;
 	ShaderLoader(ShaderLoader&&) noexcept = delete;
@@ -82,12 +84,17 @@ public:
 	[[nodiscard]] static std::string ParametersHash(const SlangConfiguration& config);
 	// where an install's precompiled shaders of file and config are (see Load)
 	[[nodiscard]] static std::filesystem::path PrecompiledPath(const std::filesystem::path& file, const SlangConfiguration& config);
+	// where a profile keeps its compiled entry points (see Compile's cachePath): its shader-cache
+	[[nodiscard]] static std::filesystem::path CachePathIn(const std::filesystem::path& profilePath);
 	// compiles file through the shader compiler library (a hard failure if it isn't there, or the compile fails), with the
-	// include paths and where slang dumps its intermediates; the files it included in dependencies
+	// include paths, where the compiled entry points are kept between compiles (cachePath: the profile's, see
+	// CachePathIn; SPEEDO_SHADER_CACHE names another, which several profiles may share) and where slang dumps its
+	// intermediates; the files it included in dependencies
 	[[nodiscard]] static rhi::ShaderSet Compile(
 		const std::filesystem::path& file,
 		const SlangConfiguration& config,
 		const std::vector<std::filesystem::path>& includePaths,
+		const std::filesystem::path& cachePath,
 		const std::optional<std::filesystem::path>& intermediatePath,
 		std::vector<std::filesystem::path>* dependencies = nullptr);
 	// as Compile, but a compile that fails gives why (see TryLoad)
@@ -95,6 +102,7 @@ public:
 		const std::filesystem::path& file,
 		const SlangConfiguration& config,
 		const std::vector<std::filesystem::path>& includePaths,
+		const std::filesystem::path& cachePath,
 		const std::optional<std::filesystem::path>& intermediatePath,
 		std::vector<std::filesystem::path>* dependencies = nullptr);
 	// writes shaders where a precompiled set is read from (see tools/shaderprecompile.cpp)
@@ -105,6 +113,7 @@ public:
 
 private:
 	std::vector<std::filesystem::path> myIncludePaths;
+	std::filesystem::path myCachePath;
 	std::optional<std::filesystem::path> myIntermediatePath;
 };
 

@@ -1,6 +1,7 @@
-# Prunes a build's shader cache (build/<preset>/shader-cache, see docs/shader-compile-plan.md, "The cache"): what a client
-# hasn't used for -MaxAgeDays, then the least recently used until the rest fit in -MaxSizeGB. The cache holds each entry
-# point's compiled code, named by a hash of its source, slang's version and the configuration, and round one's keys records;
+# Prunes a shader cache (a profile's shader-cache, or the one SPEEDO_SHADER_CACHE names: see docs/shader-compile-plan.md,
+# "The cache"): what a client hasn't used for -MaxAgeDays, then the least recently used until the rest fit in
+# -MaxSizeGB. The cache holds each entry point's compiled code, named by a hash of its source, slang's version and the
+# configuration, and round one's keys records;
 # the client removes none, so every shader edit adds what it changed (a developer's grew to 17.6 GB in six days,
 # 2026-11-24). It dates a file when it takes one (gfx/shaderloader.cpp's MarkUsed), so a file's date is its last use. What
 # goes is compiled again where it is next needed: a layout's cold compile, 40 s to 2 minutes.
@@ -10,11 +11,12 @@
 # shares are made) stay, as does anything else. A running client is safe: one that looks for a file removed meanwhile
 # compiles it again.
 #
-#   pwsh scripts/prune-shader-cache.ps1 -DryRun                           (every preset's, what would go)
-#   pwsh scripts/prune-shader-cache.ps1 -Preset x64-windows-clang-profile -MaxSizeGB 1
-#   pwsh scripts/prune-shader-cache.ps1 -Path build/x64-linux-clang-profile/shader-cache   (CI's, before it is kept)
+# Without -Path: the checkout's default profile's (.speedo/shader-cache), and SPEEDO_SHADER_CACHE's where it is set.
+#
+#   pwsh scripts/prune-shader-cache.ps1 -DryRun                           (what would go)
+#   pwsh scripts/prune-shader-cache.ps1 -Path temp/user/shader-cache -MaxSizeGB 1   (a scratch profile's)
+#   pwsh scripts/prune-shader-cache.ps1 -Path $env:SPEEDO_SHADER_CACHE    (CI's, before it is kept)
 param(
-	[string[]] $Preset,
 	[string[]] $Path,
 	[double] $MaxSizeGB = 2,
 	[double] $MaxAgeDays = 14,
@@ -25,8 +27,11 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $directories = @(
 	if ($Path) { $Path | ForEach-Object { if ([IO.Path]::IsPathRooted($_)) { $_ } else { Join-Path (Get-Location) $_ } } }
-	if ($Preset) { $Preset | ForEach-Object { Join-Path $root "build/$_/shader-cache" } }
-	if (-not $Path -and -not $Preset) { Get-ChildItem -Path (Join-Path $root 'build/*/shader-cache') -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName }
+	if (-not $Path)
+	{
+		@((Join-Path $root '.speedo/shader-cache'), $env:SPEEDO_SHADER_CACHE) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } |
+			Select-Object -Unique
+	}
 )
 if ($directories.Count -eq 0)
 {
