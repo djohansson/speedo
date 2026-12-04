@@ -176,18 +176,21 @@ static MTL::Texture* CreateUploadedTexture(
 
 } // namespace image
 
+// no layouts in Metal: kept for rhi's bookkeeping. a transition orders the image's uses in its new layout after those
+// in its old, as Vulkan's image barrier does (the frame graph adds no barrier of its own beside one): a barrier in
+// the open encoder (a new encoder begins after the queue's work, see CommandBufferObject::ComputeEncoder)
+template <>
+void Image<kMetal>::TransitionFrom(CommandBufferHandle<kMetal> cmd, ImageLayout from, ImageLayout to, ImageAspect /*aspectFlags*/) const
+{
+	if (cmd != nullptr && from != to)
+		CommandEncoder<kMetal>(cmd).Barrier(PipelineStage::kAllCommands, Access::kNone, PipelineStage::kAllCommands, Access::kNone);
+}
+
 template <>
 void Image<kMetal>::Transition(CommandBufferHandle<kMetal> cmd, ImageLayout layout, ImageAspect aspectFlags)
 {
-	// no layouts in Metal: kept for rhi's bookkeeping. a transition orders the image's uses in its new layout after those
-	// in its old, as Vulkan's image barrier does (the frame graph adds no barrier of its own beside one): a barrier in
-	// the open encoder (a new encoder begins after the queue's work, see CommandBufferObject::ComputeEncoder)
-	if (cmd != nullptr && layout != GetDesc().layout)
-		CommandEncoder<kMetal>(cmd).Barrier(PipelineStage::kAllCommands, Access::kNone, PipelineStage::kAllCommands, Access::kNone);
-	if (aspectFlags == ImageAspect::kNone)
-		aspectFlags = AspectOf(GetDesc().format);
-	InternalSetImageLayout(layout);
-	InternalSetAspectFlags(aspectFlags);
+	TransitionFrom(cmd, GetDesc().layout, layout, aspectFlags);
+	SetLayout(layout, aspectFlags);
 }
 
 template <>
@@ -197,19 +200,20 @@ void Image<kMetal>::BlitFrom(CommandBufferHandle<kMetal> /*cmd*/, const Image& /
 }
 
 template <>
-void Image<kMetal>::GenerateMips(CommandBufferHandle<kMetal> cmd, ImageLayout layout)
+void Image<kMetal>::GenerateMips(CommandBufferHandle<kMetal> cmd, ImageLayout /*layout*/) const
 {
 	ZoneScopedN("Image::GenerateMips");
 
-	ENSURE(GetDesc().layout == ImageLayout::kTransferDestination);
 	if (GetDesc().levelCount > 1)
 		cmd->ComputeEncoder()->generateMipmaps(std::get<0>(myImage));
-	InternalSetImageLayout(layout);
-	InternalSetAspectFlags(ImageAspect::kColor);
 }
 
 template <>
-void Image<kMetal>::Clear(CommandBufferHandle<kMetal> cmd, const ClearValue& value, const std::optional<ImageSubresourceRange<kMetal>>& /*range*/)
+void Image<kMetal>::Clear(
+	CommandBufferHandle<kMetal> cmd,
+	const ClearValue& value,
+	ImageLayout /*layout*/,
+	const std::optional<ImageSubresourceRange<kMetal>>& /*range*/) const
 {
 	ZoneScopedN("Image::Clear");
 

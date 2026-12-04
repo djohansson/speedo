@@ -103,9 +103,25 @@ void RenderImageSet<G>::Transition(
 	CommandBufferHandle<G> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index)
 {
 	myImages[index]->Transition(cmd, layout, aspectFlags);
-	
+
 	this->InternalGetDesc().imageAspectFlags[index] = aspectFlags;
 	this->InternalUpdateAttachments();
+}
+
+template <GraphicsApi G>
+void RenderImageSet<G>::SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint32_t index)
+{
+	myImages[index]->SetLayout(layout, aspectFlags);
+
+	this->InternalGetDesc().imageAspectFlags[index] = aspectFlags;
+	this->InternalUpdateAttachments();
+}
+
+template <GraphicsApi G>
+void RenderImageSet<G>::TransitionFrom(
+	CommandBufferHandle<G> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
+{
+	myImages[index]->TransitionFrom(cmd, from, to, aspectFlags);
 }
 
 } // namespace rhi

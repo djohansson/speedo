@@ -45,9 +45,9 @@ public:
 	[[nodiscard]] size_t GetImageCount() const noexcept { return myImages.size(); }
 	[[nodiscard]] std::shared_ptr<const Image<G>> GetImage(size_t index) const { ENSURE(index < GetImageCount()); return myImages[index]; }
 
-	virtual void End(CommandBufferHandle<G> cmd);
-
-	virtual void Transition(CommandBufferHandle<G> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index);
+	void Transition(CommandBufferHandle<G> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index) final;
+	void SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint32_t index) final;
+	void TransitionFrom(CommandBufferHandle<G> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const final;
 
 private:
 	std::vector<std::shared_ptr<Image<G>>> myImages;

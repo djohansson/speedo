@@ -365,8 +365,11 @@ void RenderTarget<DerivedType, kVk>::InternalUpdateAttachments()
 		auto& attachmentDesc = myAttachmentDescs[attachmentIt];
 		auto& attachmentRef = myAttachmentsReferences[attachmentIt];
 
-		if (auto layout = vk::ToVk(this->GetLayout(attachmentIt)); layout != attachmentDesc.initialLayout)
-			attachmentDesc.initialLayout = layout;
+		// (a render pass object's: dynamic rendering begins with the attachments in their attachment layouts, the final
+		// ones here, whatever they are tracked in while this is recorded: see IRenderTarget::Begin)
+		if (!this->GetDesc().useDynamicRendering)
+			if (auto layout = vk::ToVk(this->GetLayout(attachmentIt)); layout != attachmentDesc.initialLayout)
+				attachmentDesc.initialLayout = layout;
 
 		// a depth stencil attachment's view is of its depth. compared as such: recreating the view on every transition
 		// destroys it under command buffers that still use it (a render target used by consecutive frames)
@@ -421,7 +424,7 @@ void RenderTarget<DerivedType, kVk>::InternalUpdateAttachments()
 					.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR,
 					.pNext = nullptr,
 					.imageView = attachment,
-					.imageLayout = vk::ToVk(GetLayout(i)),
+					.imageLayout = attachmentDesc.finalLayout,
 					.loadOp = attachmentDesc.loadOp,
 					.storeOp = attachmentDesc.storeOp,
 					.clearValue = vk::ToVk(clearValue, AspectOf(this->GetDesc().imageFormats[i])),
@@ -435,7 +438,7 @@ void RenderTarget<DerivedType, kVk>::InternalUpdateAttachments()
 					.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR,
 					.pNext = nullptr,
 					.imageView = attachment,
-					.imageLayout = vk::ToVk(GetLayout(i)),
+					.imageLayout = attachmentDesc.finalLayout,
 					.loadOp = attachmentDesc.loadOp,
 					.storeOp = attachmentDesc.storeOp,
 					.clearValue = vk::ToVk(clearValue, AspectOf(this->GetDesc().imageFormats[i])),
@@ -452,7 +455,7 @@ void RenderTarget<DerivedType, kVk>::InternalUpdateAttachments()
 					.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO_KHR,
 					.pNext = nullptr,
 					.imageView = attachment,
-					.imageLayout = vk::ToVk(GetLayout(i)),
+					.imageLayout = attachmentDesc.finalLayout,
 					.loadOp = depth ? attachmentDesc.stencilLoadOp : attachmentDesc.loadOp,
 					.storeOp = depth ? attachmentDesc.stencilStoreOp : attachmentDesc.storeOp,
 					.clearValue = vk::ToVk(clearValue, AspectOf(this->GetDesc().imageFormats[i])),

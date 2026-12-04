@@ -155,6 +155,19 @@ void Swapchain<kD3D12>::Transition(CommandBufferHandle<kD3D12> cmd, ImageLayout 
 }
 
 template <>
+void Swapchain<kD3D12>::SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint32_t index)
+{
+	myFrames[myFrameIndex].SetLayout(layout, aspectFlags, index);
+}
+
+template <>
+void Swapchain<kD3D12>::TransitionFrom(
+	CommandBufferHandle<kD3D12> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
+{
+	myFrames[myFrameIndex].TransitionFrom(cmd, from, to, aspectFlags, index);
+}
+
+template <>
 void Swapchain<kD3D12>::SetLoadOp(LoadOp loadOp, uint32_t index, LoadOp stencilLoadOp)
 {
 	myFrames[myFrameIndex].SetLoadOp(loadOp, index, stencilLoadOp);

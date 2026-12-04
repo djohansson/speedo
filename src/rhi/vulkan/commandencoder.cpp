@@ -232,13 +232,13 @@ static void TransferOwnership(
 }
 
 static void TransferOwnership(
-	VkCommandBuffer cmd, const Image<kVk>& image, uint32_t srcFamily, uint32_t dstFamily, const OwnershipBarrier& barrier)
+	VkCommandBuffer cmd, const Image<kVk>& image, ImageLayout imageLayout, uint32_t srcFamily, uint32_t dstFamily, const OwnershipBarrier& barrier)
 {
 	if (srcFamily == dstFamily || !image.GetDevice().GetSharedQueueFamilies().empty())
 		return;
 
 	const auto& desc = image.GetDesc();
-	auto layout = vk::ToVk(desc.layout);
+	auto layout = vk::ToVk(imageLayout);
 	VkImageMemoryBarrier imageBarrier{
 		.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
 		.pNext = nullptr,
@@ -276,16 +276,16 @@ void CommandEncoder<kVk>::AcquireOwnership(
 
 template <>
 void CommandEncoder<kVk>::ReleaseOwnership(
-	const Image<kVk>& image, uint32_t srcFamily, uint32_t dstFamily, PipelineStage srcStages, Access srcAccess) const
+	const Image<kVk>& image, ImageLayout layout, uint32_t srcFamily, uint32_t dstFamily, PipelineStage srcStages, Access srcAccess) const
 {
-	commandencoder::TransferOwnership(myCmd, image, srcFamily, dstFamily, commandencoder::Release(srcStages, srcAccess));
+	commandencoder::TransferOwnership(myCmd, image, layout, srcFamily, dstFamily, commandencoder::Release(srcStages, srcAccess));
 }
 
 template <>
 void CommandEncoder<kVk>::AcquireOwnership(
-	const Image<kVk>& image, uint32_t srcFamily, uint32_t dstFamily, PipelineStage dstStages, Access dstAccess) const
+	const Image<kVk>& image, ImageLayout layout, uint32_t srcFamily, uint32_t dstFamily, PipelineStage dstStages, Access dstAccess) const
 {
-	commandencoder::TransferOwnership(myCmd, image, srcFamily, dstFamily, commandencoder::Acquire(dstStages, dstAccess));
+	commandencoder::TransferOwnership(myCmd, image, layout, srcFamily, dstFamily, commandencoder::Acquire(dstStages, dstAccess));
 }
 
 } // namespace rhi

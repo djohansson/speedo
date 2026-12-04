@@ -103,6 +103,8 @@ public:
 	void ClearRect(CommandBufferHandle<G> cmd, const ClearValue& value, uint32_t index, const Rect& rect) const final;
 
 	void Transition(CommandBufferHandle<G> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index) final;
+	void SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint32_t index) final;
+	void TransitionFrom(CommandBufferHandle<G> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const final;
 
 	void SetLoadOp(LoadOp loadOp, uint32_t index, LoadOp stencilLoadOp = {}) final;
 	void SetStoreOp(StoreOp storeOp, uint32_t index, StoreOp stencilStoreOp = {}) final;

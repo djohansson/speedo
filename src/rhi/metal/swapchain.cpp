@@ -158,6 +158,19 @@ void Swapchain<kMetal>::Transition(CommandBufferHandle<kMetal> cmd, ImageLayout 
 }
 
 template <>
+void Swapchain<kMetal>::SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint32_t index)
+{
+	myFrames[myFrameIndex].SetLayout(layout, aspectFlags, index);
+}
+
+template <>
+void Swapchain<kMetal>::TransitionFrom(
+	CommandBufferHandle<kMetal> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
+{
+	myFrames[myFrameIndex].TransitionFrom(cmd, from, to, aspectFlags, index);
+}
+
+template <>
 void Swapchain<kMetal>::SetLoadOp(LoadOp loadOp, uint32_t index, LoadOp stencilLoadOp)
 {
 	myFrames[myFrameIndex].SetLoadOp(loadOp, index, stencilLoadOp);

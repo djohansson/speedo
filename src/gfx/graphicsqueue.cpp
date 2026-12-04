@@ -114,7 +114,7 @@ void TransitionThenBind(RHI& rhi, QueueRecorder& graphics, const Uploads& upload
 			waitFor(upload);
 			// in the upload's layout, which the transition below starts from
 			encoder.AcquireOwnership(
-				*image, upload.queueFamilyIndex, graphicsQueueFamilyIndex, PipelineStage::kAllCommands, Access::kShaderRead);
+				*image, image->GetDesc().layout, upload.queueFamilyIndex, graphicsQueueFamilyIndex, PipelineStage::kAllCommands, Access::kShaderRead);
 			image->Transition(cmd, ImageLayout::kShaderReadOnly);
 		}
 	}

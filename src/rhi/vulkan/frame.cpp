@@ -44,33 +44,31 @@ ImageLayout Frame<kVk>::GetLayout(uint32_t) const
 }
 
 template <>
-void Frame<kVk>::End(CommandBufferHandle<kVk> cmd)
+void Frame<kVk>::SetLayout(ImageLayout layout, ImageAspect /*aspectFlags*/, uint32_t index)
 {
-	RenderTarget<Frame<kVk>, kVk>::End(cmd);
+	ENSURE(index == 0);
 
-	myImageLayout = vk::FromVk(GetAttachmentDescs()[0].finalLayout);
+	myImageLayout = layout;
 }
 
 template <>
-void Frame<kVk>::Transition(CommandBufferHandle<kVk> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index)
+void Frame<kVk>::TransitionFrom(
+	CommandBufferHandle<kVk> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
 {
 	ZoneScopedN("Frame::TransitionColor");
 
 	ENSURE(index == 0);
 
-	if (GetLayout(index) != layout)
-	{
+	if (from != to)
 		TransitionImageLayout(
-			cmd,
-			GetDesc().images[index],
-			vk::ToVk(GetDesc().imageFormats[index]),
-			vk::ToVk(myImageLayout),
-			vk::ToVk(layout),
-			1,
-			vk::ToVk(aspectFlags));
+			cmd, GetDesc().images[index], vk::ToVk(GetDesc().imageFormats[index]), vk::ToVk(from), vk::ToVk(to), 1, vk::ToVk(aspectFlags));
+}
 
-		myImageLayout = layout;
-	}
+template <>
+void Frame<kVk>::Transition(CommandBufferHandle<kVk> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index)
+{
+	TransitionFrom(cmd, myImageLayout, layout, aspectFlags, index);
+	SetLayout(layout, aspectFlags, index);
 }
 
 template <>

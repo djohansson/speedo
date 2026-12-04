@@ -648,18 +648,4 @@ IMPLEMENT_DEVICEOBJECT_GETDEVICE(RenderImageSet<kMetal>);
 template class RenderTarget<RenderImageSet<kMetal>, kMetal>;
 template class RenderTarget<Frame<kMetal>, kMetal>;
 
-// a render image set's End: the pass leaves its images as Vulkan's render pass does (an attachment's layout: rhi's
-// bookkeeping, Metal has none)
-template <>
-void RenderImageSet<kMetal>::End(CommandBufferHandle<kMetal> cmd)
-{
-	SuperType::End(cmd);
-	for (uint32_t imageIt = 0; imageIt < GetImageCount(); imageIt++)
-	{
-		auto& image = *myImages[imageIt];
-		image.InternalSetImageLayout(
-			HasColorComponent(image.GetDesc().format) ? ImageLayout::kColorAttachment : ImageLayout::kDepthStencilAttachment);
-	}
-}
-
 } // namespace rhi

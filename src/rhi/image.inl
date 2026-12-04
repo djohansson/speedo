@@ -24,6 +24,13 @@ Image<G>& Image<G>::operator=(Image&& other) noexcept
 }
 
 template <GraphicsApi G>
+void Image<G>::SetLayout(ImageLayout layout, ImageAspect aspectFlags) noexcept
+{
+	InternalSetImageLayout(layout);
+	InternalSetAspectFlags(aspectFlags == ImageAspect::kNone ? AspectOf(this->GetDesc().format) : aspectFlags);
+}
+
+template <GraphicsApi G>
 void ImageView<G>::Swap(ImageView& rhs) noexcept
 {
 	DeviceObject<ImageView<G>>::Swap(rhs);

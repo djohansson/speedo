@@ -2956,7 +2956,7 @@ struct Scene::Impl
 			auto cmd = pool->Begin();
 
 			blackTexture->Transition(cmd, ImageLayout::kTransferDestination);
-			blackTexture->Clear(cmd, {.color = {0.0F, 0.0F, 0.0F, 1.0F}});
+			blackTexture->Clear(cmd, {.color = {0.0F, 0.0F, 0.0F, 1.0F}}, ImageLayout::kTransferDestination);
 			blackTexture->Transition(cmd, ImageLayout::kShaderReadOnly);
 
 			{

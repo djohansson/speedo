@@ -384,7 +384,7 @@ bool RunQueues(const char* backend, const std::filesystem::path& shaderDir, rhi:
 			source->Transition(cmd, ImageLayout::kShaderReadOnly);
 			first.Transition(cmd, ImageLayout::kGeneral);
 			dispatch(cmd, *sourceView, ImageLayout::kShaderReadOnly, firstView);
-			CommandEncoder<G>(cmd).ReleaseOwnership(first, computeFamily, graphicsFamily, PipelineStage::kComputeShader, Access::kShaderWrite);
+			CommandEncoder<G>(cmd).ReleaseOwnership(first, ImageLayout::kGeneral, computeFamily, graphicsFamily, PipelineStage::kComputeShader, Access::kShaderWrite);
 		},
 		kQueueTypeCompute);
 
@@ -395,7 +395,7 @@ bool RunQueues(const char* backend, const std::filesystem::path& shaderDir, rhi:
 		[&](CommandBuffer<G>& cmd, std::vector<core::TaskHandle>&)
 		{
 			CommandEncoder<G> encoder(cmd);
-			encoder.AcquireOwnership(first, computeFamily, graphicsFamily, PipelineStage::kComputeShader, Access::kShaderRead);
+			encoder.AcquireOwnership(first, ImageLayout::kGeneral, computeFamily, graphicsFamily, PipelineStage::kComputeShader, Access::kShaderRead);
 			second.Transition(cmd, ImageLayout::kGeneral);
 			dispatch(cmd, firstView, ImageLayout::kGeneral, secondView);
 			second.Transition(cmd, ImageLayout::kTransferSource);
@@ -405,7 +405,7 @@ bool RunQueues(const char* backend, const std::filesystem::path& shaderDir, rhi:
 				Access::kShaderWrite | Access::kTransferWrite,
 				PipelineStage::kHost,
 				Access::kHostRead);
-			encoder.ReleaseOwnership(first, graphicsFamily, computeFamily, PipelineStage::kComputeShader, Access::kNone);
+			encoder.ReleaseOwnership(first, ImageLayout::kGeneral, graphicsFamily, computeFamily, PipelineStage::kComputeShader, Access::kNone);
 		},
 		kQueueTypeGraphics);
 
@@ -415,7 +415,7 @@ bool RunQueues(const char* backend, const std::filesystem::path& shaderDir, rhi:
 		[&](CommandBuffer<G>& cmd, std::vector<core::TaskHandle>&)
 		{
 			CommandEncoder<G> encoder(cmd);
-			encoder.AcquireOwnership(first, graphicsFamily, computeFamily, PipelineStage::kTransfer, Access::kTransferRead);
+			encoder.AcquireOwnership(first, ImageLayout::kGeneral, graphicsFamily, computeFamily, PipelineStage::kTransfer, Access::kTransferRead);
 			first.Transition(cmd, ImageLayout::kTransferSource);
 			encoder.CopyImageToBuffer(first, firstReadback);
 			encoder.Barrier(PipelineStage::kTransfer, Access::kTransferWrite, PipelineStage::kHost, Access::kHostRead);

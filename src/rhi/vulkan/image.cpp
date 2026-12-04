@@ -110,9 +110,20 @@ void Image<kVk>::Transition(CommandBufferHandle<kVk> cmd, ImageLayout layout, Im
 			0,
 			GetDesc().levelCount,
 			vk::ToVk(aspectFlags));
-		InternalSetImageLayout(layout);
-		InternalSetAspectFlags(aspectFlags);
+		SetLayout(layout, aspectFlags);
 	}
+}
+
+template <>
+void Image<kVk>::TransitionFrom(CommandBufferHandle<kVk> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags) const
+{
+	ZoneScopedN("Image::TransitionFrom");
+
+	if (aspectFlags == ImageAspect::kNone)
+		aspectFlags = AspectOf(GetDesc().format);
+
+	if (from != to)
+		TransitionImageLayout(cmd, *this, vk::ToVk(from), vk::ToVk(to), 0, GetDesc().levelCount, vk::ToVk(aspectFlags));
 }
 
 template <>
@@ -133,11 +144,10 @@ void Image<kVk>::BlitFrom(CommandBufferHandle<kVk> cmd, const Image& source)
 }
 
 template <>
-void Image<kVk>::GenerateMips(CommandBufferHandle<kVk> cmd, ImageLayout layout)
+void Image<kVk>::GenerateMips(CommandBufferHandle<kVk> cmd, ImageLayout layout) const
 {
 	ZoneScopedN("Image::GenerateMips");
 
-	ENSURE(GetDesc().layout == ImageLayout::kTransferDestination);
 	auto levelCount = GetDesc().levelCount;
 	for (uint32_t level = 1; level < levelCount; level++)
 	{
@@ -156,17 +166,17 @@ void Image<kVk>::GenerateMips(CommandBufferHandle<kVk> cmd, ImageLayout layout)
 	if (levelCount > 1)
 		TransitionImageLayout(
 			cmd, *this, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk::ToVk(layout), 0, levelCount - 1, VK_IMAGE_ASPECT_COLOR_BIT);
-	TransitionImageLayout(
-		cmd, *this, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, vk::ToVk(layout), levelCount - 1, 1, VK_IMAGE_ASPECT_COLOR_BIT);
-	InternalSetImageLayout(layout);
-	InternalSetAspectFlags(ImageAspect::kColor);
+	if (layout != ImageLayout::kTransferDestination)
+		TransitionImageLayout(
+			cmd, *this, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, vk::ToVk(layout), levelCount - 1, 1, VK_IMAGE_ASPECT_COLOR_BIT);
 }
 
 template <>
 void Image<kVk>::Clear(
 	CommandBufferHandle<kVk> cmd,
 	const ClearValue& value,
-	const std::optional<ImageSubresourceRange<kVk>>& range)
+	ImageLayout layout,
+	const std::optional<ImageSubresourceRange<kVk>>& range) const
 {
 	ZoneScopedN("Image::clear");
 
@@ -184,7 +194,7 @@ void Image<kVk>::Clear(
 		vkCmdClearColorImage(
 			cmd,
 			static_cast<VkImage>(*this),
-			vk::ToVk(GetDesc().layout),
+			vk::ToVk(layout),
 			&clearValue.color,
 			1,
 			range ? &range.value() : &defaultRange);
@@ -194,7 +204,7 @@ void Image<kVk>::Clear(
 		vkCmdClearDepthStencilImage(
 			cmd,
 			static_cast<VkImage>(*this),
-			vk::ToVk(GetDesc().layout),
+			vk::ToVk(layout),
 			&clearValue.depthStencil,
 			1,
 			range ? &range.value() : &defaultRange);

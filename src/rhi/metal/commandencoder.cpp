@@ -330,11 +330,11 @@ void CommandEncoder<kMetal>::AcquireOwnership(const Buffer<kMetal>&, uint32_t, u
 {}
 
 template <>
-void CommandEncoder<kMetal>::ReleaseOwnership(const Image<kMetal>&, uint32_t, uint32_t, PipelineStage, Access) const
+void CommandEncoder<kMetal>::ReleaseOwnership(const Image<kMetal>&, ImageLayout, uint32_t, uint32_t, PipelineStage, Access) const
 {}
 
 template <>
-void CommandEncoder<kMetal>::AcquireOwnership(const Image<kMetal>&, uint32_t, uint32_t, PipelineStage, Access) const
+void CommandEncoder<kMetal>::AcquireOwnership(const Image<kMetal>&, ImageLayout, uint32_t, uint32_t, PipelineStage, Access) const
 {}
 
 template <>

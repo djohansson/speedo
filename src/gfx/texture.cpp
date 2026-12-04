@@ -104,7 +104,7 @@ namespace detail
 			.semaphore = &transferQueue.GetSemaphore(), .value = 0, .queueFamilyIndex = transferQueue.GetQueueFamilyIndex()};
 
 		CommandEncoder(cmd).ReleaseOwnership(
-			*texture.image, texture.upload.queueFamilyIndex, graphicsQueueFamilyIndex, PipelineStage::kTransfer, Access::kTransferWrite);
+			*texture.image, texture.image->GetDesc().layout, texture.upload.queueFamilyIndex, graphicsQueueFamilyIndex, PipelineStage::kTransfer, Access::kTransferWrite);
 		cmd.End();
 
 		std::vector<core::TaskHandle> transferTimelineCallbacks;

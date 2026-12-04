@@ -411,13 +411,17 @@ void AcquireImage(CommandBufferObject& cmd, ImageObject& image, bool general)
 } // namespace d3d12
 
 template <>
+void Image<kD3D12>::TransitionFrom(CommandBufferHandle<kD3D12> cmd, ImageLayout from, ImageLayout to, ImageAspect /*aspectFlags*/) const
+{
+	// (D3D12's layout is the image object's, tracked as the lists record: from says only whether the contents are kept)
+	d3d12::TransitionImage(*cmd, *std::get<0>(myImage), d3d12::ToD3D12Layout(to), from == ImageLayout::kUndefined);
+}
+
+template <>
 void Image<kD3D12>::Transition(CommandBufferHandle<kD3D12> cmd, ImageLayout layout, ImageAspect aspectFlags)
 {
-	if (aspectFlags == ImageAspect::kNone)
-		aspectFlags = AspectOf(GetDesc().format);
-	d3d12::TransitionImage(*cmd, *std::get<0>(myImage), d3d12::ToD3D12Layout(layout), GetDesc().layout == ImageLayout::kUndefined);
-	InternalSetImageLayout(layout);
-	InternalSetAspectFlags(aspectFlags);
+	TransitionFrom(cmd, GetDesc().layout, layout, aspectFlags);
+	SetLayout(layout, aspectFlags);
 }
 
 template <>
@@ -451,7 +455,7 @@ static void TransitionLevel(d3d12::CommandBufferObject& cmd, ID3D12Resource* res
 } // namespace image
 
 template <>
-void Image<kD3D12>::GenerateMips(CommandBufferHandle<kD3D12> cmd, ImageLayout layout)
+void Image<kD3D12>::GenerateMips(CommandBufferHandle<kD3D12> cmd, ImageLayout layout) const
 {
 	ZoneScopedN("Image::GenerateMips");
 
@@ -489,11 +493,14 @@ void Image<kD3D12>::GenerateMips(CommandBufferHandle<kD3D12> cmd, ImageLayout la
 		object->layout = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
 	}
 	d3d12::TransitionImage(*cmd, *object, d3d12::ToD3D12Layout(layout));
-	InternalSetImageLayout(layout);
 }
 
 template <>
-void Image<kD3D12>::Clear(CommandBufferHandle<kD3D12> cmd, const ClearValue& value, const std::optional<ImageSubresourceRange<kD3D12>>& /*range*/)
+void Image<kD3D12>::Clear(
+	CommandBufferHandle<kD3D12> cmd,
+	const ClearValue& value,
+	ImageLayout imageLayout,
+	const std::optional<ImageSubresourceRange<kD3D12>>& /*range*/) const
 {
 	ZoneScopedN("Image::Clear");
 
@@ -505,7 +512,7 @@ void Image<kD3D12>::Clear(CommandBufferHandle<kD3D12> cmd, const ClearValue& val
 	auto& allocator = *cmd->device;
 	const auto format = GetDesc().format;
 	const auto layout = object->layout;
-	const bool discard = GetDesc().layout == ImageLayout::kUndefined;
+	const bool discard = imageLayout == ImageLayout::kUndefined;
 	const bool depth = HasDepthComponent(format);
 	ENSUREF(
 		(object->flags & (depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) != 0,

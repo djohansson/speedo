@@ -102,11 +102,14 @@ public:
 	// queue of another (dstFamily): resources are exclusive to one family at a time. record the release on the source
 	// queue after the writes (in srcStages, with srcAccess), and the same transfer's acquire on the destination queue
 	// before the uses (in dstStages, with dstAccess), in a submission that waits for the release's. an image keeps its
-	// layout. both are no-ops if the families are the same.
+	// layout, the one it is in by then: given, not read from what the image tracks (see Image::Transition). both are
+	// no-ops if the families are the same.
 	void ReleaseOwnership(const Buffer<G>& buffer, uint32_t srcFamily, uint32_t dstFamily, PipelineStage srcStages, Access srcAccess) const;
 	void AcquireOwnership(const Buffer<G>& buffer, uint32_t srcFamily, uint32_t dstFamily, PipelineStage dstStages, Access dstAccess) const;
-	void ReleaseOwnership(const Image<G>& image, uint32_t srcFamily, uint32_t dstFamily, PipelineStage srcStages, Access srcAccess) const;
-	void AcquireOwnership(const Image<G>& image, uint32_t srcFamily, uint32_t dstFamily, PipelineStage dstStages, Access dstAccess) const;
+	void ReleaseOwnership(
+		const Image<G>& image, ImageLayout layout, uint32_t srcFamily, uint32_t dstFamily, PipelineStage srcStages, Access srcAccess) const;
+	void AcquireOwnership(
+		const Image<G>& image, ImageLayout layout, uint32_t srcFamily, uint32_t dstFamily, PipelineStage dstStages, Access dstAccess) const;
 
 	[[nodiscard]] CommandBufferHandle<G> GetHandle() const noexcept { return myCmd; }
 

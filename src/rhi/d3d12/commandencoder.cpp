@@ -377,17 +377,17 @@ void CommandEncoder<kD3D12>::AcquireOwnership(const Buffer<kD3D12>&, uint32_t, u
 {}
 
 template <>
-void CommandEncoder<kD3D12>::ReleaseOwnership(const Image<kD3D12>& image, uint32_t, uint32_t, PipelineStage, Access) const
+void CommandEncoder<kD3D12>::ReleaseOwnership(const Image<kD3D12>& image, ImageLayout, uint32_t, uint32_t, PipelineStage, Access) const
 {
 	ImageHandle<kD3D12> object = image;
 	d3d12::ReleaseImage(*myCmd, *object);
 }
 
 template <>
-void CommandEncoder<kD3D12>::AcquireOwnership(const Image<kD3D12>& image, uint32_t, uint32_t, PipelineStage, Access) const
+void CommandEncoder<kD3D12>::AcquireOwnership(const Image<kD3D12>& image, ImageLayout layout, uint32_t, uint32_t, PipelineStage, Access) const
 {
 	ImageHandle<kD3D12> object = image;
-	d3d12::AcquireImage(*myCmd, *object, image.GetDesc().layout == ImageLayout::kGeneral);
+	d3d12::AcquireImage(*myCmd, *object, layout == ImageLayout::kGeneral);
 }
 
 template <>

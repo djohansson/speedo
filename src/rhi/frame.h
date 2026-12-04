@@ -48,10 +48,10 @@ public:
 
 	[[nodiscard]] ImageLayout GetLayout(uint32_t) const final;
 
-	void End(CommandBufferHandle<G> cmd) final;
-
 	void Transition(CommandBufferHandle<G> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index) final;
-	
+	void SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint32_t index) final;
+	void TransitionFrom(CommandBufferHandle<G> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const final;
+
 	[[nodiscard]] QueuePresentInfo<G> PreparePresent();
 
 private:

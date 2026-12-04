@@ -490,16 +490,4 @@ IMPLEMENT_DEVICEOBJECT_GETDEVICE(RenderImageSet<kD3D12>);
 template class RenderTarget<RenderImageSet<kD3D12>, kD3D12>;
 template class RenderTarget<Frame<kD3D12>, kD3D12>;
 
-template <>
-void RenderImageSet<kD3D12>::End(CommandBufferHandle<kD3D12> cmd)
-{
-	SuperType::End(cmd);
-	for (uint32_t imageIt = 0; imageIt < GetImageCount(); imageIt++)
-	{
-		auto& image = *myImages[imageIt];
-		image.InternalSetImageLayout(
-			HasColorComponent(image.GetDesc().format) ? ImageLayout::kColorAttachment : ImageLayout::kDepthStencilAttachment);
-	}
-}
-
 } // namespace rhi

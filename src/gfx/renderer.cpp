@@ -1608,7 +1608,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			for (auto buffer : {myGiVoxels, myGiStaticVoxels, myGiRadiance, myGiDirect, myGiKept, myGiAhead, myGiRays, myGiIrradiance, myGiProbeDepth, myGiFlags, myGiVisibility, myGiCache})
 				encoder.FillBuffer(context.graph.GetBuffer(buffer), 0, 0, 0);
 			for (auto volume : myGiVolumes)
-				context.graph.GetImage(volume).Clear(context.cmd, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
+				context.graph.GetImage(volume).Clear(context.cmd, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}}, ImageLayout::kTransferDestination);
 		});
 	// a clip voxelized starts from the static voxels kept, shifted by how far it moved (none of them when all of it is
 	// voxelized again), so that only what scrolled in is voxelized
@@ -2301,7 +2301,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Cloud Environment Mips",
 		[this](FrameGraph::PassBuilder& builder) { builder.Use(myCloudEnvironment, ResourceUse::TransferDestination()); },
 		[this](FrameGraph::PassContext& context)
-		{ context.graph.GetImage(myCloudEnvironment).GenerateMips(context.cmd, ImageLayout::kShaderReadOnly); });
+		{ context.graph.GetImage(myCloudEnvironment).GenerateMips(context.cmd, ImageLayout::kTransferDestination); });
 	myCloudIrradiancePass = myGraph.AddPass(
 		"Cloud Irradiance",
 		[this](FrameGraph::PassBuilder& builder)
@@ -2680,7 +2680,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Transmission Mips",
 		[this](FrameGraph::PassBuilder& builder) { builder.Use(myTransmission, ResourceUse::TransferDestination()); },
 		[this](FrameGraph::PassContext& context)
-		{ context.graph.GetImage(myTransmission).GenerateMips(context.cmd, ImageLayout::kShaderReadOnly); });
+		{ context.graph.GetImage(myTransmission).GenerateMips(context.cmd, ImageLayout::kTransferDestination); });
 	myTransmissivePhase = mainPass(MainPassPhase::kTransmissive);
 	// the rough glass's light the transmissive phase wrote, kept for the next frame's fragments to average theirs with
 	// (see ComputeGlassHistory)
@@ -2741,7 +2741,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				ImageBinding{
 					.sampler = {},
 					.imageView = GetOutput().GetTarget(inputs.outputIndex).GetAttachments()[0],
-					.layout = GetOutput().GetTarget(inputs.outputIndex).GetLayout(0)},
+					.layout = ImageLayout::kGeneral},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 				inputs.outputIndex);
 

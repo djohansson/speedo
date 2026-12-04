@@ -11,6 +11,7 @@
 #include <functional>
 #include <numeric>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -707,14 +708,28 @@ ImageLayout FrameGraph::InternalLayout(const Resource& resource) const
 	return std::get<Image*>(resource.boundImage)->GetDesc().layout;
 }
 
-void FrameGraph::InternalTransition(CommandBufferHandle cmd, Resource& resource, ImageLayout layout, QueueIndex queue)
+FrameGraph::Step FrameGraph::InternalBeginStep(QueueIndex queue, uint32_t pass) const
 {
+	return {
+		.queue = queue,
+		.pass = pass,
+		.firstTransition = static_cast<uint32_t>(myPlannedTransitions.size()),
+		.firstHandOff = static_cast<uint32_t>(myPlannedHandOffs.size())};
+}
+
+void FrameGraph::InternalPlanTransition(Step& step, uint32_t index, ImageLayout layout, QueueIndex queue)
+{
+	auto& resource = myResources[index];
+	myPlannedTransitions.push_back({.resource = index, .from = InternalLayout(resource), .to = layout});
+	step.transitionCount++;
+	// the image is tracked where the transition leaves it, for what is planned next (and for what is recorded outside
+	// the graph, after all of it)
 	if (!resource.imported)
-		resource.transientImage->Transition(cmd, layout, resource.imageDesc.aspect);
+		resource.transientImage->SetLayout(layout, resource.imageDesc.aspect);
 	else if (auto* bound = std::get_if<std::pair<IRenderTarget*, uint32_t>>(&resource.boundImage))
-		bound->first->Transition(cmd, layout, resource.imageDesc.aspect, bound->second);
+		bound->first->SetLayout(layout, resource.imageDesc.aspect, bound->second);
 	else
-		std::get<Image*>(resource.boundImage)->Transition(cmd, layout, resource.imageDesc.aspect);
+		std::get<Image*>(resource.boundImage)->SetLayout(layout, resource.imageDesc.aspect);
 	resource.generalHolder = layout == ImageLayout::kGeneral ? queue : kQueueCount;
 }
 
@@ -737,45 +752,50 @@ bool FrameGraph::InternalGraphicsMove(const Resource& resource, const ResourceUs
 	return myHandOffs && layout == ImageLayout::kGeneral && resource.generalHolder == kGraphicsQueue;
 }
 
-void FrameGraph::InternalRelease(CommandBufferHandle cmd, Resource& resource, QueueIndex queue)
+void FrameGraph::InternalPlanRelease(Step& step, uint32_t index, QueueIndex queue)
 {
-	auto* image = InternalImage(resource);
-	ENSUREF(image != nullptr, "{}: a render target's attachment can't move between queues in the general layout", resource.name);
-	auto other = queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue;
+	auto& resource = myResources[index];
+	ENSUREF(
+		InternalImage(resource) != nullptr,
+		"{}: a render target's attachment can't move between queues in the general layout",
+		resource.name);
 	const auto& state = resource.states[queue];
 	auto stages = state.writeStages | state.readStages;
-	CommandEncoder(cmd).ReleaseOwnership(
-		*image, myQueueFamilies[queue], myQueueFamilies[other], stages == PipelineStage::kNone ? PipelineStage::kAllCommands : stages, state.writeAccess);
+	myPlannedHandOffs.push_back(
+		{.resource = index,
+		 .acquire = false,
+		 .stages = stages == PipelineStage::kNone ? PipelineStage::kAllCommands : stages,
+		 .access = state.writeAccess});
+	step.handOffCount++;
 	resource.generalHolder = kQueueCount;
 }
 
-void FrameGraph::InternalAcquire(CommandBufferHandle cmd, Resource& resource, QueueIndex queue, const ResourceUse& use)
+void FrameGraph::InternalPlanAcquire(Step& step, uint32_t index, QueueIndex queue, const ResourceUse& use)
 {
-	auto* image = InternalImage(resource);
-	ENSUREF(image != nullptr, "{}: a render target's attachment can't move between queues in the general layout", resource.name);
+	auto& resource = myResources[index];
+	ENSUREF(
+		InternalImage(resource) != nullptr,
+		"{}: a render target's attachment can't move between queues in the general layout",
+		resource.name);
 	ENSUREF(resource.generalHolder != (queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue), "{}: used while the other queue holds it", resource.name);
-	auto other = queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue;
-	CommandEncoder(cmd).AcquireOwnership(*image, myQueueFamilies[other], myQueueFamilies[queue], use.stages, use.access);
+	myPlannedHandOffs.push_back({.resource = index, .acquire = true, .stages = use.stages, .access = use.access});
+	step.handOffCount++;
 	resource.generalHolder = queue;
 }
 
-void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueIndex queue)
+void FrameGraph::InternalPlanBarriers(Step& step, const Pass& pass, QueueIndex queue)
 {
-	auto srcStages = PipelineStage::kNone;
-	auto srcAccess = Access::kNone;
-	auto dstStages = PipelineStage::kNone;
-	auto dstAccess = Access::kNone;
 	std::vector<std::pair<uint32_t, ImageLayout>> transitions;
 	std::vector<std::pair<uint32_t, const ResourceUse*>> acquires; // hand-offs (see Resource::generalHolder)
 
-	auto wait = [&](PipelineStage stages, Access access, const ResourceUse& use)
+	auto wait = [&step](PipelineStage stages, Access access, const ResourceUse& use)
 	{
 		if (stages == PipelineStage::kNone)
 			return;
-		srcStages |= stages;
-		srcAccess |= access;
-		dstStages |= use.stages;
-		dstAccess |= use.access;
+		step.srcStages |= stages;
+		step.srcAccess |= access;
+		step.dstStages |= use.stages;
+		step.dstAccess |= use.access;
 	};
 
 	for (const auto& [index, use] : pass.uses)
@@ -832,12 +852,40 @@ void FrameGraph::InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueInde
 		}
 	}
 
-	if (srcStages != PipelineStage::kNone)
-		CommandEncoder(cmd).Barrier(srcStages, srcAccess, dstStages, dstAccess);
+	// (after the loop: a transition's old layout is the one the image is in before the pass)
 	for (auto [index, layout] : transitions)
-		InternalTransition(cmd, myResources[index], layout, queue);
+		InternalPlanTransition(step, index, layout, queue);
 	for (auto [index, use] : acquires)
-		InternalAcquire(cmd, myResources[index], queue, *use);
+		InternalPlanAcquire(step, index, queue, *use);
+}
+
+void FrameGraph::InternalRecordBarriers(const Step& step, CommandBufferHandle cmd) const
+{
+	CommandEncoder encoder(cmd);
+	if (step.srcStages != PipelineStage::kNone)
+		encoder.Barrier(step.srcStages, step.srcAccess, step.dstStages, step.dstAccess);
+	for (const auto& transition : std::span(myPlannedTransitions).subspan(step.firstTransition, step.transitionCount))
+	{
+		const auto& resource = myResources[transition.resource];
+		if (!resource.imported)
+			resource.transientImage->TransitionFrom(cmd, transition.from, transition.to, resource.imageDesc.aspect);
+		else if (const auto* bound = std::get_if<std::pair<IRenderTarget*, uint32_t>>(&resource.boundImage))
+			bound->first->TransitionFrom(cmd, transition.from, transition.to, resource.imageDesc.aspect, bound->second);
+		else
+			std::get<Image*>(resource.boundImage)->TransitionFrom(cmd, transition.from, transition.to, resource.imageDesc.aspect);
+	}
+	// (in the general layout, which a hand-off keeps: see Resource::generalHolder)
+	auto other = step.queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue;
+	for (const auto& handOff : std::span(myPlannedHandOffs).subspan(step.firstHandOff, step.handOffCount))
+	{
+		const auto& image = *InternalImage(myResources[handOff.resource]);
+		if (handOff.acquire)
+			encoder.AcquireOwnership(
+				image, ImageLayout::kGeneral, myQueueFamilies[other], myQueueFamilies[step.queue], handOff.stages, handOff.access);
+		else
+			encoder.ReleaseOwnership(
+				image, ImageLayout::kGeneral, myQueueFamilies[step.queue], myQueueFamilies[other], handOff.stages, handOff.access);
+	}
 }
 
 namespace framegraph
@@ -904,9 +952,12 @@ void FrameGraph::Execute(CommandBufferHandle cmd, GpuProfiler* profiler)
 		resource.usedThisFrame = false;
 	myHandOffs = false;
 
-	for (auto passIt : myOrder)
-		if (auto& pass = myPasses[passIt]; pass.enabled && !framegraph::Skipped(pass.name))
-			InternalRecord(cmd, nullptr, pass, kGraphicsQueue, profiler);
+	InternalPlan(false, false);
+	for (const auto& step : mySteps)
+	{
+		ENSURE(step.kind == Step::Kind::kRecord);
+		InternalRecord(step, cmd, nullptr, profiler);
+	}
 }
 
 void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, GpuProfiler* computeProfiler, bool compute)
@@ -930,6 +981,43 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 	myQueueFamilies[kGraphicsQueue] = queues.GetGraphicsQueue().GetDesc().queueFamilyIndex;
 	myQueueFamilies[kComputeQueue] = queues.HasCompute() ? queues.GetComputeQueue()->GetDesc().queueFamilyIndex : myQueueFamilies[kGraphicsQueue];
 
+	InternalPlan(queues.HasCompute(), compute);
+
+	// the steps recorded in their order, each queue's into its open command buffer
+	for (const auto& step : mySteps)
+	{
+		switch (step.kind)
+		{
+		case Step::Kind::kRecord:
+			if (step.queue == kComputeQueue)
+				InternalRecord(step, queues.Compute(), queues.GetComputePool(), computeProfiler);
+			else
+				InternalRecord(step, queues.Graphics(), &queues.GetGraphicsPool(), graphicsProfiler);
+			break;
+		case Step::Kind::kSplitGraphics:
+			queues.SplitGraphics(false);
+			break;
+		case Step::Kind::kSplitGraphicsWaitCompute:
+			queues.SplitGraphics(true);
+			break;
+		case Step::Kind::kBeginCompute:
+			queues.BeginCompute();
+			break;
+		case Step::Kind::kSubmitCompute:
+			queues.SubmitCompute();
+			break;
+		}
+	}
+}
+
+void FrameGraph::InternalPlan(bool hasCompute, bool compute)
+{
+	ZoneScopedN("FrameGraph::InternalPlan");
+
+	mySteps.clear();
+	myPlannedTransitions.clear();
+	myPlannedHandOffs.clear();
+
 	auto enabled = [](const Pass& pass) { return pass.enabled && !framegraph::Skipped(pass.name); };
 	// a transient's first use this frame, and whether that discards its contents (not a persistent one's that holds what
 	// an earlier frame left in it)
@@ -941,21 +1029,33 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 	// next), and the latest of the other queue's that the open one waits for
 	std::array<int32_t, kQueueCount> submission{0, 0};
 	std::array<int32_t, kQueueCount> waited{-1, -1};
+	bool computeOpen = false; // a compute command buffer is (see FrameQueues::ComputeOpen)
 	bool computeUsed = false;
+	// a step between passes, if it records anything
+	auto add = [this](const Step& step)
+	{
+		if (step.transitionCount > 0 || step.handOffCount > 0)
+			mySteps.push_back(step);
+	};
 	// a compute submission ends with what the compute queue holds in its general layout released (see
 	// Resource::generalHolder): the graphics queue never waits on it to leave that layout
 	auto submitCompute = [&]
 	{
 		if (myHandOffs)
-			for (auto& resource : myResources)
-				if (resource.image && resource.generalHolder == kComputeQueue)
-					InternalRelease(queues.Compute(), resource, kComputeQueue);
-		queues.SubmitCompute();
+		{
+			auto step = InternalBeginStep(kComputeQueue);
+			for (uint32_t index = 0; index < myResources.size(); index++)
+				if (const auto& resource = myResources[index]; resource.image && resource.generalHolder == kComputeQueue)
+					InternalPlanRelease(step, index, kComputeQueue);
+			add(step);
+		}
+		mySteps.push_back({.kind = Step::Kind::kSubmitCompute});
+		computeOpen = false;
 		submission[kComputeQueue]++;
 	};
 	auto splitGraphics = [&](bool waitCompute)
 	{
-		queues.SplitGraphics(waitCompute);
+		mySteps.push_back({.kind = waitCompute ? Step::Kind::kSplitGraphicsWaitCompute : Step::Kind::kSplitGraphics});
 		submission[kGraphicsQueue]++;
 		if (waitCompute)
 			waited[kGraphicsQueue] = submission[kComputeQueue] - 1;
@@ -966,6 +1066,7 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 	// there: a write on the graphics queue, whose submission the compute one waits for
 	auto beginCompute = [&](size_t orderIt)
 	{
+		auto step = InternalBeginStep(kGraphicsQueue);
 		std::vector<uint32_t> seen;
 		for (auto it = orderIt; it < myOrder.size(); it++)
 		{
@@ -984,17 +1085,19 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 					continue;
 				if (InternalLayout(resource) != use.layout)
 				{
-					InternalTransition(queues.Graphics(), resource, use.layout, kGraphicsQueue);
+					InternalPlanTransition(step, index, use.layout, kGraphicsQueue);
 					resource.states[kGraphicsQueue] = {};
 				}
 				if (myHandOffs && resource.generalHolder == kGraphicsQueue)
-					InternalRelease(queues.Graphics(), resource, kGraphicsQueue);
+					InternalPlanRelease(step, index, kGraphicsQueue);
 				resource.queueUses[kGraphicsQueue].lastUse = submission[kGraphicsQueue];
 				resource.queueUses[kGraphicsQueue].lastWrite = submission[kGraphicsQueue];
 			}
 		}
+		add(step);
 		splitGraphics(false);
-		queues.BeginCompute();
+		mySteps.push_back({.kind = Step::Kind::kBeginCompute});
+		computeOpen = true;
 		waited[kComputeQueue] = submission[kGraphicsQueue] - 1;
 		computeUsed = true;
 	};
@@ -1044,7 +1147,7 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 		if (!enabled(pass))
 			continue;
 
-		auto queue = pass.async && compute && queues.HasCompute() ? kComputeQueue : kGraphicsQueue;
+		auto queue = pass.async && compute && hasCompute ? kComputeQueue : kGraphicsQueue;
 		collect(pass, queue);
 		auto wait = crossQueueWait(queue);
 		if (queue == kComputeQueue)
@@ -1058,9 +1161,9 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 					const auto& resource = myResources[entry.first];
 					return InternalGraphicsMove(resource, entry.second, discards(resource));
 				});
-			if (queues.ComputeOpen() && (wait > waited[kComputeQueue] || move))
+			if (computeOpen && (wait > waited[kComputeQueue] || move))
 				submitCompute();
-			if (!queues.ComputeOpen())
+			if (!computeOpen)
 			{
 				beginCompute(orderIt);
 				collect(pass, queue); // (what it uses as the graphics queue's moves left it)
@@ -1070,14 +1173,14 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 		{
 			// what the compute queue did and the graphics queue doesn't yet wait for: its submission ends (if it is the open
 			// one), and the graphics commands from here on wait for it
-			if (queues.ComputeOpen() && wait == submission[kComputeQueue])
+			if (computeOpen && wait == submission[kComputeQueue])
 				submitCompute();
 			splitGraphics(true);
 		}
 
-		auto cmd = queue == kComputeQueue ? queues.Compute() : queues.Graphics();
-		auto* pool = queue == kComputeQueue ? queues.GetComputePool() : &queues.GetGraphicsPool();
-		InternalRecord(cmd, pool, pass, queue, queue == kComputeQueue ? computeProfiler : graphicsProfiler);
+		auto step = InternalBeginStep(queue, myOrder[orderIt]);
+		InternalPlanBarriers(step, pass, queue);
+		mySteps.push_back(step);
 		for (const auto& access : accesses)
 		{
 			auto& uses = myResources[access.resource].queueUses[queue];
@@ -1088,14 +1191,21 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 	}
 
 	// and the frame's graphics work after the graph waits for its compute work (unless it does already)
-	if (queues.ComputeOpen())
+	if (computeOpen)
 		submitCompute();
 	if (computeUsed && waited[kGraphicsQueue] < submission[kComputeQueue] - 1)
 		splitGraphics(true);
 }
 
-void FrameGraph::InternalRecord(CommandBufferHandle cmd, CommandPool* pool, Pass& pass, QueueIndex queue, GpuProfiler* profiler)
+void FrameGraph::InternalRecord(const Step& step, CommandBufferHandle cmd, CommandPool* pool, GpuProfiler* profiler)
 {
+	if (step.pass == UINT32_MAX)
+	{
+		InternalRecordBarriers(step, cmd);
+		return;
+	}
+	auto& pass = myPasses[step.pass];
+
 	ZoneScoped;
 	ZoneName(pass.name.c_str(), pass.name.size());
 
@@ -1109,7 +1219,7 @@ void FrameGraph::InternalRecord(CommandBufferHandle cmd, CommandPool* pool, Pass
 	// for crash reports, what the gpu had begun and not ended: around the pass, outside its render pass (one begun for
 	// secondary command buffers can hold nothing else)
 	CrashBreadcrumb breadcrumb(cmd, pass.name);
-	InternalRecordPass(cmd, pool, pass, queue, inside ? profiler : nullptr);
+	InternalRecordPass(step, cmd, pool, pass, inside ? profiler : nullptr);
 	breadcrumb.End();
 	scope.End();
 	if (myTimesRecording)
@@ -1130,9 +1240,9 @@ std::vector<std::pair<std::string, double>> FrameGraph::GetRecordTimes() const
 	return times;
 }
 
-void FrameGraph::InternalRecordPass(CommandBufferHandle cmd, CommandPool* pool, Pass& pass, QueueIndex queue, GpuProfiler* profiler)
+void FrameGraph::InternalRecordPass(const Step& step, CommandBufferHandle cmd, CommandPool* pool, Pass& pass, GpuProfiler* profiler)
 {
-	InternalBarriers(cmd, pass, queue);
+	InternalRecordBarriers(step, cmd);
 
 	PassContext context{.graph = *this, .cmd = cmd, .pool = pool, .pass = pass.name};
 	if (pass.attachments.empty())
@@ -1165,11 +1275,9 @@ void FrameGraph::InternalRecordPass(CommandBufferHandle cmd, CommandPool* pool, 
 		target->SetLoadOp(attachment.load, index, depth ? attachment.load : LoadOp{});
 		target->SetStoreOp(attachment.store, index, depth ? attachment.store : StoreOp{});
 		target->SetClearValue(attachment.clear, index);
-		// in its layout already (see InternalBarriers): updates the render target's attachment from the image's
-		target->Transition(
-			cmd, depth ? ImageLayout::kDepthStencilAttachment : ImageLayout::kColorAttachment, resource.imageDesc.aspect, index);
 	}
 
+	// (the attachments are in their layouts by the step's transitions, which the render target begins with)
 	context.target = target;
 	context.beginInfo = &target->Begin(cmd, pass.contents);
 	auto scope = framegraph::BeginPassScope(profiler, cmd, pass.name, myTimingGroup, PipelineStage::kTopOfPipe);

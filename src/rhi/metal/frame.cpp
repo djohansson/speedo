@@ -49,17 +49,25 @@ ImageLayout Frame<kMetal>::GetLayout(uint32_t /*index*/) const
 }
 
 template <>
-void Frame<kMetal>::End(CommandBufferHandle<kMetal> cmd)
-{
-	RenderTarget<Frame<kMetal>, kMetal>::End(cmd);
-	myImageLayout = ImageLayout::kColorAttachment; // as Vulkan's render pass leaves it
-}
-
-template <>
 void Frame<kMetal>::Transition(CommandBufferHandle<kMetal> /*cmd*/, ImageLayout layout, ImageAspect /*aspectFlags*/, uint32_t index)
 {
 	ENSURE(index == 0);
 	myImageLayout = layout;
+}
+
+template <>
+void Frame<kMetal>::SetLayout(ImageLayout layout, ImageAspect /*aspectFlags*/, uint32_t index)
+{
+	ENSURE(index == 0);
+	myImageLayout = layout;
+}
+
+// (no layouts in Metal, and a drawable's uses are its render pass's alone: nothing to record)
+template <>
+void Frame<kMetal>::TransitionFrom(
+	CommandBufferHandle<kMetal> /*cmd*/, ImageLayout /*from*/, ImageLayout /*to*/, ImageAspect /*aspectFlags*/, uint32_t index) const
+{
+	ENSURE(index == 0);
 }
 
 template <>

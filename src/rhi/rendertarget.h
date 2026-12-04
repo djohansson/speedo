@@ -47,6 +47,8 @@ struct IRenderTarget
 	[[nodiscard]] virtual ImageLayout GetLayout(uint32_t index) const = 0;
 	[[nodiscard]] virtual const std::optional<PipelineRenderingCreateInfo<G>>& GetPipelineRenderingCreateInfo() const = 0;
 
+	// begins rendering to the attachments, each in its attachment layout by then (a color attachment's, a depth stencil
+	// attachment's: the caller's to see to, with Transition or TransitionFrom), and leaves them there
 	// TODO(djohansson): make these two a single scoped call
 	[[maybe_unused]] virtual const RenderTargetBeginInfo<G>& Begin(CommandBufferHandle<G> cmd, SubpassContents contents) = 0;
 	virtual void End(CommandBufferHandle<G> cmd) = 0;
@@ -80,11 +82,21 @@ struct IRenderTarget
 	// an attachment cleared within rect, inside the render target's render pass (begun)
 	virtual void ClearRect(CommandBufferHandle<G> cmd, const ClearValue& value, uint32_t index, const Rect& rect) const = 0;
 
+	// an attachment's move to a layout from the one it is tracked in (GetLayout); or, for what is recorded in another
+	// order than the layouts change in, the layout it is tracked in set alone (SetLayout) and its move's commands from
+	// and to the layouts given (TransitionFrom): see Image::Transition
 	virtual void Transition(
 		CommandBufferHandle<G> cmd,
 		ImageLayout layout,
 		ImageAspect aspectFlags,
 		uint32_t index) = 0;
+	virtual void SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint32_t index) = 0;
+	virtual void TransitionFrom(
+		CommandBufferHandle<G> cmd,
+		ImageLayout from,
+		ImageLayout to,
+		ImageAspect aspectFlags,
+		uint32_t index) const = 0;
 
 	virtual void SetLoadOp(LoadOp loadOp, uint32_t index, LoadOp stencilLoadOp = {}) = 0; //NOLINT(google-default-arguments)
 	// what a kClear load op clears an attachment to

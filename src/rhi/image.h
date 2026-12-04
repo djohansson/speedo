@@ -121,17 +121,27 @@ public:
 	// image placed over memory another resource used since, whose bytes its contents no longer are)
 	void Discard() noexcept { InternalSetImageLayout(ImageLayout::kUndefined); }
 
+	// the image tracks the layout it is in (its desc's), for the commands that follow it: Transition moves it from there,
+	// in the order it is recorded in. what is recorded in another order than the layouts change in (gfx's FrameGraph,
+	// whose passes record apart) tracks them ahead of the recording instead: SetLayout says where the image is once
+	// everything decided so far has run, with no commands, and the commands take the layouts they need as arguments
+	// (TransitionFrom, Clear, GenerateMips), neither reading nor changing what the image tracks
+	void Transition(CommandBufferHandle<G> cmd, ImageLayout layout, ImageAspect aspectFlags = {});
+	void SetLayout(ImageLayout layout, ImageAspect aspectFlags = {}) noexcept;
+	void TransitionFrom(CommandBufferHandle<G> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags = {}) const;
+	// clears the image, in layout (kTransferDestination, or kGeneral)
 	void Clear(
 		CommandBufferHandle<G> cmd,
-		const ClearValue& value = {},
-		const std::optional<ImageSubresourceRange<G>>& range = std::nullopt);
-	void Transition(CommandBufferHandle<G> cmd, ImageLayout layout, ImageAspect aspectFlags = {});
+		const ClearValue& value,
+		ImageLayout layout,
+		const std::optional<ImageSubresourceRange<G>>& range = std::nullopt) const;
 	// blits source's level 0 (in kTransferSource) to this image's level 0, scaled (linear) to its size. leaves all of this
 	// image's levels in kTransferDestination
 	void BlitFrom(CommandBufferHandle<G> cmd, const Image& source);
 	// fills levels 1 and up from level 0, each blitted (linear) from the one above, with all levels in
-	// kTransferDestination (as BlitFrom leaves them). leaves them in layout
-	void GenerateMips(CommandBufferHandle<G> cmd, ImageLayout layout);
+	// kTransferDestination (as BlitFrom leaves them: the caller's to see to). leaves them in layout, which the caller
+	// tracks (SetLayout)
+	void GenerateMips(CommandBufferHandle<G> cmd, ImageLayout layout) const;
 
 private:
 	Image( // copies buffer in initialData (byteCount bytes) into the target. initialData buffer gets automatically garbage

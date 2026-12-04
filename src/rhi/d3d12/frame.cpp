@@ -49,18 +49,26 @@ ImageLayout Frame<kD3D12>::GetLayout(uint32_t /*index*/) const
 }
 
 template <>
-void Frame<kD3D12>::End(CommandBufferHandle<kD3D12> cmd)
+void Frame<kD3D12>::SetLayout(ImageLayout layout, ImageAspect /*aspectFlags*/, uint32_t index)
 {
-	RenderTarget<Frame<kD3D12>, kD3D12>::End(cmd);
-	myImageLayout = ImageLayout::kColorAttachment; // as Vulkan's render pass leaves it
+	ENSURE(index == 0);
+	myImageLayout = layout;
+}
+
+// (D3D12's layout is the image object's, tracked as the lists record: from says only whether the contents are kept)
+template <>
+void Frame<kD3D12>::TransitionFrom(
+	CommandBufferHandle<kD3D12> cmd, ImageLayout from, ImageLayout to, ImageAspect /*aspectFlags*/, uint32_t index) const
+{
+	ENSURE(index == 0);
+	d3d12::TransitionImage(*cmd, *GetDesc().images[0], d3d12::ToD3D12Layout(to), from == ImageLayout::kUndefined);
 }
 
 template <>
-void Frame<kD3D12>::Transition(CommandBufferHandle<kD3D12> cmd, ImageLayout layout, ImageAspect /*aspectFlags*/, uint32_t index)
+void Frame<kD3D12>::Transition(CommandBufferHandle<kD3D12> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index)
 {
-	ENSURE(index == 0);
-	d3d12::TransitionImage(*cmd, *GetDesc().images[0], d3d12::ToD3D12Layout(layout), myImageLayout == ImageLayout::kUndefined);
-	myImageLayout = layout;
+	TransitionFrom(cmd, myImageLayout, layout, aspectFlags, index);
+	SetLayout(layout, aspectFlags, index);
 }
 
 template <>

@@ -302,13 +302,69 @@ private:
 	void InternalCull();
 	void InternalSchedule(bool async);
 	void InternalCreateTransients(Device& device);
-	void InternalBarriers(CommandBufferHandle cmd, Pass& pass, QueueIndex queue);
-	// records a pass onto queue, in profiler's scope (if any) named after it: inside its render target, or around it
-	void InternalRecord(CommandBufferHandle cmd, CommandPool* pool, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
-	// its barriers, and the callback (in its render target, if it has one: profiler's scope, if any, inside it)
-	void InternalRecordPass(CommandBufferHandle cmd, CommandPool* pool, Pass& pass, QueueIndex queue, GpuProfiler* profiler);
+
+	// what Execute records is decided before any of it is recorded (InternalPlan), so that the recording needn't be in
+	// the order the commands run in. a step is a pass's on its queue, after the barrier its uses wait behind, its images'
+	// moves to the layouts it uses them in and the hand-offs it takes; or the same without a pass, what a queue records
+	// between passes (the graphics queue's moves and hand-offs before a compute submission begins, a compute submission's
+	// hand-offs as it ends); or what becomes of the queues' command buffers there (see FrameQueues). the layouts and
+	// uses the resources track (and the images, see rhi's Image::SetLayout) are as the steps planned so far leave them:
+	// recording a step reads what it was planned with, and changes none of that
+	struct Transition
+	{
+		uint32_t resource;
+		rhi::ImageLayout from;
+		rhi::ImageLayout to;
+	};
+	// a hand-off of an image in the general layout (see Resource::generalHolder): its release by the step's queue, which
+	// held it, to the other, or its acquire from the other
+	struct HandOff
+	{
+		uint32_t resource;
+		bool acquire;
+		rhi::PipelineStage stages;
+		rhi::Access access;
+	};
+	struct Step
+	{
+		enum class Kind : uint8_t
+		{
+			kRecord,
+			kSplitGraphics, // FrameQueues::SplitGraphics
+			kSplitGraphicsWaitCompute, // the same, what follows waiting for the compute queue's work
+			kBeginCompute, // FrameQueues::BeginCompute
+			kSubmitCompute, // FrameQueues::SubmitCompute
+		};
+		Kind kind = Kind::kRecord;
+		// what records (kRecord): on which queue, the pass (of myPasses, or none), the barrier before it (if it waits for
+		// any stages), and its transitions and hand-offs (of myPlannedTransitions and myPlannedHandOffs)
+		QueueIndex queue = kGraphicsQueue;
+		uint32_t pass = UINT32_MAX;
+		rhi::PipelineStage srcStages = rhi::PipelineStage::kNone;
+		rhi::Access srcAccess = rhi::Access::kNone;
+		rhi::PipelineStage dstStages = rhi::PipelineStage::kNone;
+		rhi::Access dstAccess = rhi::Access::kNone;
+		uint32_t firstTransition = 0;
+		uint32_t transitionCount = 0;
+		uint32_t firstHandOff = 0;
+		uint32_t handOffCount = 0;
+	};
+	// plans the frame's steps: all on the graphics queue, or (hasCompute: the frame has a compute queue apart) the passes
+	// asked for the compute queue on it if compute allows it this frame
+	void InternalPlan(bool hasCompute, bool compute);
+	// a step that records on queue, with nothing planned for it yet (what is planned next is its own, until the next begins)
+	[[nodiscard]] Step InternalBeginStep(QueueIndex queue, uint32_t pass = UINT32_MAX) const;
+	// what a pass's uses need before it records on queue: the barrier, the transitions and the hand-offs
+	void InternalPlanBarriers(Step& step, const Pass& pass, QueueIndex queue);
 	// an image's transition on queue (which then holds it, if to the general layout: see Resource::generalHolder)
-	void InternalTransition(CommandBufferHandle cmd, Resource& resource, rhi::ImageLayout layout, QueueIndex queue);
+	void InternalPlanTransition(Step& step, uint32_t index, rhi::ImageLayout layout, QueueIndex queue);
+	// records a step's barrier, transitions and hand-offs
+	void InternalRecordBarriers(const Step& step, CommandBufferHandle cmd) const;
+	// records a step (kRecord): its pass (if any) in profiler's scope (if any) named after it, inside its render target
+	// or around it
+	void InternalRecord(const Step& step, CommandBufferHandle cmd, CommandPool* pool, GpuProfiler* profiler);
+	// its barriers, and the callback (in its render target, if it has one: profiler's scope, if any, inside it)
+	void InternalRecordPass(const Step& step, CommandBufferHandle cmd, CommandPool* pool, Pass& pass, GpuProfiler* profiler);
 	[[nodiscard]] rhi::ImageLayout InternalLayout(const Resource& resource) const;
 	// whether the graphics queue must move an image before a compute queue pass uses it as use says (see Execute): it is in
 	// a layout the compute queue can't take or leave (an attachment's, present), or in the graphics queue's own general
@@ -316,8 +372,8 @@ private:
 	[[nodiscard]] bool InternalGraphicsMove(const Resource& resource, const ResourceUse& use, bool discards) const;
 	// a hand-off of an image in the general layout (see Resource::generalHolder): its release by queue, which holds it, or
 	// its acquire by queue
-	void InternalRelease(CommandBufferHandle cmd, Resource& resource, QueueIndex queue);
-	void InternalAcquire(CommandBufferHandle cmd, Resource& resource, QueueIndex queue, const ResourceUse& use);
+	void InternalPlanRelease(Step& step, uint32_t index, QueueIndex queue);
+	void InternalPlanAcquire(Step& step, uint32_t index, QueueIndex queue, const ResourceUse& use);
 	// the image a resource is (a transient, or one bound alone), or none (a render target's attachment)
 	[[nodiscard]] Image* InternalImage(const Resource& resource) const;
 
@@ -343,6 +399,10 @@ private:
 	// is recorded, and the graphics queue's that don't wait for them before those that do (SPEEDO_REORDER_PASSES=0: as
 	// added)
 	std::vector<uint32_t> myOrder;
+	// the frame's steps, in the order their commands run in, and what they were planned with (see Step)
+	std::vector<Step> mySteps;
+	std::vector<Transition> myPlannedTransitions;
+	std::vector<HandOff> myPlannedHandOffs;
 	uint64_t myTransientMemorySize = 0;
 	uint64_t myUnaliasedTransientMemorySize = 0;
 };
