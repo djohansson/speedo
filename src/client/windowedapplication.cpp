@@ -80,6 +80,14 @@ bool WindowedApplication::Draw()
 
 	rhi::CrashHeartbeat();
 
+	// the draw thread's time by what it does (see FrameStats::Phase): each phase ends where it is named
+	auto phaseEnds = [this, last = std::chrono::steady_clock::now()](FrameStats::Phase phase) mutable
+	{
+		auto now = std::chrono::steady_clock::now();
+		myFrameStats.AddPhase(phase, now - last);
+		last = now;
+	};
+
 	std::unique_lock lock(gDrawMutex);
 	std::vector<core::TaskHandle> frameTasks;
 
@@ -99,9 +107,11 @@ bool WindowedApplication::Draw()
 	// the window, and what the scenes make, before the frame (see InternalPrepare): none drawn while the window can't be
 	if (!InternalPrepare(swapchain))
 		return false;
+	phaseEnds(FrameStats::Phase::kPrepare);
 
 	// the swapchain's next image (headless, the image output's one, always ready)
 	auto flip = swapchain != nullptr ? std::optional(swapchain->Flip()) : std::nullopt;
+	phaseEnds(FrameStats::Phase::kAcquire);
 	bool frameReady = !flip || flip->success;
 	uint32_t outputIndex = flip ? flip->newFrameIndex : 0;
 
@@ -130,6 +140,7 @@ bool WindowedApplication::Draw()
 			graphicsQueue.GetSemaphore().Wait(timeline);
 		// and what the slot's last frame presented with, once the present is done with it
 		InternalRetirePresents(frameSlot);
+		phaseEnds(FrameStats::Phase::kWait);
 
 		// the queue's gpu scopes the gpu is done with, for Tracy and the renderers' pass timings (see Renderer::Record)
 		if (auto* profiler = graphicsQueue.GetProfiler())
@@ -155,6 +166,7 @@ bool WindowedApplication::Draw()
 			.drawPreview = myPreview && myPreviewVisible.load(std::memory_order_relaxed),
 			.acquireSemaphore = flip ? std::move(flip->acquireNextImageSemaphore) : Semaphore{}};
 		InternalUpdate(frame);
+		phaseEnds(FrameStats::Phase::kUpdate);
 
 		ZoneScopedN("WindowedApplication::Draw::submit");
 
@@ -176,8 +188,10 @@ bool WindowedApplication::Draw()
 			queues.emplace(frame.graphics, InternalFrameWaits(frame));
 		}
 		InternalRecord(*queues, frame);
+		phaseEnds(FrameStats::Phase::kRecord);
 
 		InternalSubmit(*queues, frame);
+		phaseEnds(FrameStats::Phase::kSubmit);
 
 		// the frame counted: the frame rate, the submits per frame, the frame times (see FrameStats)
 		myFrameStats.Count(myScene && myScene->IsReady() && myScene->GetRenderer().IsLightingWarmingUp());
@@ -626,6 +640,14 @@ void WindowedApplication::Shutdown()
 	rhi::CrashEvent("shutdown");
 
 	myFrameStats.PrintFrameTimes();
+	myFrameStats.PrintPhaseTimes();
+	{
+		auto& device = GetRHI().GetPrimaryDevice();
+		FrameStats::PrintCommandPoolCounts(
+			device.GetQueue(kQueueTypeGraphics).GetPoolCount(),
+			device.GetQueue(kQueueTypeCompute).GetPoolCount(),
+			device.GetQueue(kQueueTypeTransfer).GetPoolCount());
+	}
 	// what auto exposure settled on, to capture the same view at it (SPEEDO_AUTO_EXPOSURE=0 SPEEDO_EXPOSURE=<stops>):
 	// measured as it adapts, a capture's change mixes the exposure's with the scene's
 	if (myScene && myScene->GetSettings().cameras[0].AutoExposure())

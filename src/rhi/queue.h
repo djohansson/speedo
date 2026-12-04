@@ -211,6 +211,12 @@ public:
 	// a command pool of the queue's family, the caller's alone until the lease goes: one the gpu is done with (the timeline
 	// has reached the value submitted last when it was handed back), reset, or a new one. any thread
 	[[nodiscard]] CommandPoolLease<G> AcquirePool();
+	// how many pools the queue has made: as many as were ever in use at once (leased, or waiting for the gpu)
+	[[nodiscard]] uint32_t GetPoolCount() const
+	{
+		std::scoped_lock lock(myPoolMutex);
+		return myPoolCount;
+	}
 
 	// totals over all queues: gpu submits (vkQueueSubmit calls), and the submit batches (VkSubmitInfos) they carried
 	[[nodiscard]] static uint64_t GetSubmitCount() noexcept { return gSubmitCount.load(std::memory_order_relaxed); }
@@ -259,7 +265,7 @@ private:
 		std::unique_ptr<CommandPool<G>> pool;
 		uint64_t value = 0;
 	};
-	std::mutex myPoolMutex;
+	mutable std::mutex myPoolMutex;
 	std::deque<RetiredPool> myRetiredPools;
 	uint64_t myCompletedValue = 0; // the timeline's value when last read
 	uint32_t myPoolCount = 0; // made so far

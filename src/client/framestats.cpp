@@ -58,7 +58,13 @@ void FrameStats::Count(bool warming)
 		auto frames = static_cast<float>(myFrameCount);
 		gFramesPerSecond.store(frames / std::chrono::duration<float>(now - myTime).count(), std::memory_order_relaxed);
 		if (framestats::gCollectFrameTimes)
+		{
 			myFrameTimes.emplace_back(std::chrono::duration<float, std::milli>(now - myTime).count() / frames, myWarming);
+			auto& phaseTimes = myPhaseTimes.emplace_back();
+			for (size_t phaseIt = 0; phaseIt < kPhaseCount; phaseIt++)
+				phaseTimes[phaseIt] = std::chrono::duration<float, std::milli>(myPhases[phaseIt]).count() / frames;
+		}
+		myPhases = {};
 		gSubmitsPerFrame.store(static_cast<float>(submitCount - mySubmitCount) / frames, std::memory_order_relaxed);
 		gSubmitBatchesPerFrame.store(static_cast<float>(submitBatchCount - mySubmitBatchCount) / frames, std::memory_order_relaxed);
 		myFrameCount = 0;
@@ -91,6 +97,53 @@ void FrameStats::PrintFrameTimes()
 		std::println("frame time: {:.3f} ms (median of {} half seconds)", median(settled), settled.size());
 	if (!warming.empty())
 		std::println("frame time warming up: {:.3f} ms (median of {} half seconds)", median(warming), warming.size());
+}
+
+void FrameStats::PrintCommandPoolCounts(uint32_t graphicsCount, uint32_t computeCount, uint32_t transferCount)
+{
+	if (framestats::gCollectFrameTimes)
+		std::println("command pools: graphics {}, compute {}, transfer {}", graphicsCount, computeCount, transferCount);
+}
+
+void FrameStats::PrintPhaseTimes()
+{
+	if (myFrameTimes.size() <= 2 || myPhaseTimes.size() != myFrameTimes.size())
+		return;
+	// over the half seconds PrintFrameTimes takes as settled
+	auto warmed = std::ranges::find_if(myFrameTimes, [](const auto& time) { return time.second; });
+	auto first = static_cast<size_t>((warmed != myFrameTimes.end() ? warmed : myFrameTimes.begin() + static_cast<ptrdiff_t>(myFrameTimes.size() / 4)) - myFrameTimes.begin());
+	std::array<std::vector<float>, kPhaseCount> phases;
+	std::vector<float> rest;
+	for (size_t timeIt = first; timeIt < myFrameTimes.size(); timeIt++)
+	{
+		if (myFrameTimes[timeIt].second)
+			continue;
+		float left = myFrameTimes[timeIt].first;
+		for (size_t phaseIt = 0; phaseIt < kPhaseCount; phaseIt++)
+		{
+			phases[phaseIt].push_back(myPhaseTimes[timeIt][phaseIt]);
+			left -= myPhaseTimes[timeIt][phaseIt];
+		}
+		rest.push_back(left);
+	}
+	if (rest.empty())
+		return;
+	auto median = [](std::vector<float>& times)
+	{
+		std::ranges::sort(times);
+		return times[times.size() / 2];
+	};
+	std::println(
+		"draw thread: prepare {:.3f}, acquire {:.3f}, wait {:.3f}, update {:.3f}, record {:.3f}, submit {:.3f}, between frames {:.3f} ms "
+		"(medians of {} half seconds)",
+		median(phases[std::to_underlying(Phase::kPrepare)]),
+		median(phases[std::to_underlying(Phase::kAcquire)]),
+		median(phases[std::to_underlying(Phase::kWait)]),
+		median(phases[std::to_underlying(Phase::kUpdate)]),
+		median(phases[std::to_underlying(Phase::kRecord)]),
+		median(phases[std::to_underlying(Phase::kSubmit)]),
+		median(rest),
+		rest.size());
 }
 
 } // namespace client::inline SPEEDO_GRAPHICS_API_NAMESPACE
