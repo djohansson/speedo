@@ -170,15 +170,12 @@ bool WindowedApplication::InternalPrepareWindow(gfx::Swapchain* swapchain)
 			return false;
 		}
 	}
-	// a change of the render size (View > Upscaling), with the graphics queues done with the render targets (theirs alone),
-	// waited for under their lock: a device wait raced the loaders' submits on the queues aliased to them (KosmicKrisp's
-	// transfer queue is its graphics queue; validation's threading errors, at a startup with SPEEDO_UPSCALING)
+	// a change of the render size (View > Upscaling), with the graphics queue done with the render targets (its alone).
+	// the queue's wait, which locks it: a wait outside its lock raced the loaders' submits on a queue the transfer queue
+	// type has too (KosmicKrisp's; validation's threading errors, at a startup with SPEEDO_UPSCALING)
 	else if (App().GetScene().NeedsResize())
 	{
-		{
-			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-			graphics->WaitIdle();
-		}
+		device.GetQueue(kQueueTypeGraphics).WaitIdle();
 		App().GetScene().Resize();
 	}
 	if (swapchain != nullptr)

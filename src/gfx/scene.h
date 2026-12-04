@@ -485,8 +485,8 @@ public:
 
 	// makes the rest once the shaders have compiled (the layouts, their bindings, the environment filter and the renderer,
 	// sized after the output), and creates its compute pipelines on the executor: ready once they are all made. call before
-	// each frame until it returns true, on the draw thread, holding the draw lock and outside the graphics queue's (what
-	// it makes submits to the queue). until then the scene isn't ready: it draws the output cleared with the ui over it
+	// each frame until it returns true, on the draw thread, holding the draw lock, before the frame is begun (what
+	// it makes submits to the queue, and waits for it). until then the scene isn't ready: it draws the output cleared with the ui over it
 	// (Record), its loads import but wait to install (LoadModels and the others), and it has no renderer
 	bool Prepare();
 	// whether the scene reloads its shaders when their sources change, between frames (in Prepare), keeping its state (a

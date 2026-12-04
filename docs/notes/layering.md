@@ -58,7 +58,7 @@ gfx and the client are compiled once per graphics api the platform has (Vulkan e
 
 The server (`src/server`, an application of its own that links no graphics or platform code) and the client talk through a small RPC stub: the server binds a zeromq REP socket on `tcp://*:5555` and the client's REQ socket connects to `tcp://localhost:5555`. Requests are zpp::bits RPC calls (`server::RpcSay`) made by the `Rpc` task chain on each side, which polls once and requeues itself rather than blocking (core.md, "Parallel work is tasks; callables are templates or tasks, not `std::function`").
 
-`Draw` runs the frame in phases: `InternalPrepare` (outside the graphics queue's lock: window changes, `Scene::Prepare`, the preview), then a `FrameContext` through `InternalUpdate` (per frame buffers, before the command buffer is begun, since updates submit buffers of their own), `InternalRecord` (preview, scene with the ui over it, captures in `client/framecapture.cpp`) and `InternalSubmit`. The passes depend on one another within a frame, so they do not go through the `drawCalls` queue.
+`Draw` runs the frame in phases: `InternalPrepare` (before the frame, as it submits and waits of its own: window changes, `Scene::Prepare`, the preview), then a `FrameContext` through `InternalUpdate` (per frame buffers, before the command buffer is begun, since updates submit buffers of their own), `InternalRecord` (preview, scene with the ui over it, captures in `client/framecapture.cpp`) and `InternalSubmit`. The passes depend on one another within a frame, so they do not go through the `drawCalls` queue.
 
 Other files: `client/ui.cpp` (menus, windows, autoload variables), `client/loading.cpp` (files by type, zip archives extracted into the user profile, folders), `client/windowedapplicationdetail.h` (shared internals). Menus hold what is picked or switched; a setting with many options is a window a menu item opens (`SPEEDO_SHOW_SKY`, `SPEEDO_SHOW_GLOBAL_ILLUMINATION`, `SPEEDO_SHOW_RAY_TRACING` open them at startup), or for a view's camera a popup its camera icon opens. A checkbox for something that cannot run now is greyed out and unchecked, its setting kept (`SmallCheckbox` with `available`).
 
@@ -99,7 +99,7 @@ File > Open... (`client/browser.cpp`, `InternalDrawBrowser`) lists a folder's su
 
 - Cached under `<user profile>/thumbnails`, written beside the entry and renamed over it, keyed by the source file's path, size and time (for captures also the files the render reads).
 - A capture's header carries its version: the importers' versions and the client's look (`RenderVersion` in `thumbnails.cpp`, a hash of the shader sources plus a `renderer-vN` tag to bump when C++ changes how a model is drawn). An out of date capture is shown until drawn again. Unused entries are pruned after 30 days (`Thumbnails::Prune`).
-- The image preview is a second, uncached `Thumbnails` (`RequestPreview`, `GetPreview`), made by `Draw` under the draw lock before it takes the graphics queue's lock.
+- The image preview is a second, uncached `Thumbnails` (`RequestPreview`, `GetPreview`), made by `Draw` under the draw lock before the frame.
 
 ### ImGui's renderer
 

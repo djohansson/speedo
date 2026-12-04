@@ -9,7 +9,7 @@
 // graphics queue's, ended and submitted where what follows must wait for the compute queue (a timeline wait begins a
 // submission), and the compute queue's, where the device runs one beside the graphics queue
 // (rhi::DeviceLimits::asyncCompute). the frame's last graphics command buffer is the caller's to submit (TakeGraphics).
-// draw thread, with the queues' contexts locked by the caller for the frame
+// draw thread
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
 

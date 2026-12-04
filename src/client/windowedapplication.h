@@ -98,7 +98,7 @@ private:
 	// and the swapchain (or headless, the image) and the render targets resized after the window. false where no frame is
 	// drawn now (a change under way, minimized, no area). draw thread, under gDrawMutex (windowedapplicationwindow.cpp)
 	[[nodiscard]] bool InternalPrepareWindow(gfx::Swapchain* swapchain);
-	// before a frame, outside of the graphics queue's lock: the window (InternalPrepareWindow, whose false it returns),
+	// before a frame (what it makes submits and waits of its own): the window (InternalPrepareWindow, whose false it returns),
 	// then what the scene makes once its shaders are compiled (Scene::Prepare), and the browser's preview, made once
 	// asked for and the scene ready, and prepared the same. draw thread, under gDrawMutex
 	[[nodiscard]] bool InternalPrepare(gfx::Swapchain* swapchain);
@@ -113,7 +113,7 @@ private:
 	// (InternalUpdate), recorded (InternalRecord), submitted and presented. draw thread, under gDrawMutex
 	struct FrameContext
 	{
-		gfx::QueueRecorder graphics; // the graphics queue (its context locked for the frame), and the frame's command pool
+		gfx::QueueRecorder graphics; // the graphics queue, and the frame's command pool of it
 		gfx::Swapchain* swapchain = nullptr; // none headless
 		uint16_t frameSlot = 0; // the frame's slot of the per frame buffers (see SHADER_TYPES_FRAME_COUNT)
 		uint16_t outputIndex = 0; // the output's image it is drawn into (the swapchain's, or headless the image output's)

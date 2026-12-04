@@ -2844,8 +2844,7 @@ struct Scene::Impl
 		myUnaliasedTransientMemory = myRenderer->GetGraph().GetUnaliasedTransientMemorySize();
 
 		{
-			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-			auto& graphicsQueue = *graphics;
+			auto& graphicsQueue = device.GetQueue(kQueueTypeGraphics);
 
 			auto pool = graphicsQueue.AcquirePool();
 			auto cmd = pool->Begin();
@@ -2953,8 +2952,7 @@ struct Scene::Impl
 		// initialize stuff on graphics queue
 		static_assert(kDefaultSamplerId < SHADER_TYPES_GLOBAL_SAMPLER_COUNT);
 		{
-			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-			auto& graphicsQueue = *graphics;
+			auto& graphicsQueue = device.GetQueue(kQueueTypeGraphics);
 
 			auto pool = graphicsQueue.AcquirePool();
 			auto cmd = pool->Begin();
@@ -3633,10 +3631,7 @@ struct Scene::Impl
 			if (!future.IsReady())
 				return ApplyResult::kBusy;
 		myPipelineFutures.clear();
-		{
-			auto graphics = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
-			graphics->WaitIdle();
-		}
+		myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).WaitIdle();
 		if (!myPipeline.ReplaceShaders(own))
 			return ApplyResult::kBusy;
 		InternalRequestPipelines();
@@ -3679,9 +3674,9 @@ struct Scene::Impl
 		if (!myDeferredBinds.empty())
 		{
 			auto deferred = std::exchange(myDeferredBinds, {});
-			auto graphicsQueue = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
-			auto pool = graphicsQueue->AcquirePool();
-			QueueRecorder graphics{.queue = *graphicsQueue, .pool = *pool};
+			auto& graphicsQueue = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics);
+			auto pool = graphicsQueue.AcquirePool();
+			QueueRecorder graphics{.queue = graphicsQueue, .pool = *pool};
 			for (auto& [hardware, name, bind] : deferred)
 				BindAfterRayQuerySwitch(graphics, hardware, std::move(name), std::move(bind));
 			return;
@@ -3749,9 +3744,9 @@ struct Scene::Impl
 		// (a model with structures switches them as its reload installs)
 		if (sw.waitsForModel && myModel && myModel->HasBvh())
 			return;
-		auto graphicsQueue = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
-		auto pool = graphicsQueue->AcquirePool();
-		QueueRecorder graphics{.queue = *graphicsQueue, .pool = *pool};
+		auto& graphicsQueue = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics);
+		auto pool = graphicsQueue.AcquirePool();
+		QueueRecorder graphics{.queue = graphicsQueue, .pool = *pool};
 		(void)InternalApplyRayQuerySwitch(graphics);
 	}
 
@@ -3927,7 +3922,7 @@ struct Scene::Impl
 	}
 
 	// the rest of what the constructor made, once the shaders have compiled (their loads read the cache): on the draw
-	// thread, outside the graphics queue's lock (see Scene::Prepare)
+	// thread, before a frame (see Scene::Prepare)
 	void InternalFinishInitialization()
 	{
 		auto& rhi = myRHI;
@@ -4131,7 +4126,7 @@ struct Scene::Impl
 			RetireAfterGraphicsWork(graphics, std::move(previous));
 		}
 		// the frame's exposure histogram, and instance and joint buffers, now that the frame's previous use of them is done
-		// (see the fences above)
+		// (the caller waited for the slot's last frame: WindowedApplication::Draw)
 		UpdateAutoExposure(myRHI, frameIndex);
 		if (myModel && myModel->Moves())
 		{

@@ -63,7 +63,6 @@ namespace client::inline SPEEDO_GRAPHICS_API_NAMESPACE
 
 using namespace gfx;
 using namespace rhi;
-using QueueTimelineContext = gfx::QueueTimelineContext;
 using CommandBufferHandle = gfx::CommandBufferHandle;
 using Queue = gfx::Queue;
 using QueueDeviceSyncInfo = gfx::QueueDeviceSyncInfo;

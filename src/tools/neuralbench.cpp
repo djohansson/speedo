@@ -118,8 +118,7 @@ void Submit(rhi::Device<G>& device, Record&& record)
 {
 	using namespace rhi;
 
-	auto compute = device.GetQueue(rhi::kQueueTypeCompute).Write();
-	auto& queue = *compute;
+	auto& queue = device.GetQueue(rhi::kQueueTypeCompute);
 	auto pool = queue.AcquirePool();
 	auto cmd = pool->Begin();
 	record(cmd);

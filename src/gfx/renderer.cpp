@@ -4617,7 +4617,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	bool staleStatistics = myStaleStatisticsCount > 0;
 	if (staleStatistics)
 		myStaleStatisticsCount--;
-	// what the occlusion culling decided the last time this frame index ran (the caller waited for its fence), and
+	// what the occlusion culling decided the last time this frame index ran (the caller waited for it), and
 	// emptied for this frame
 	{
 		auto& buffer = myCullStatisticsBuffers[inputs.frameIndex];
@@ -4838,7 +4838,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		if (item.variant.fragmentShader == 0)
 			item.variant.depthTest = DepthTest::kEqual;
 	// the shadows: planned for the frame, and written for the shader to read once the frame's previous use of its
-	// buffers is done (the caller waited for its fence)
+	// buffers is done (the caller waited for it)
 	ENSURE(frame.lights.size() <= SHADER_TYPES_LIGHT_COUNT); // see Scene::UpdateLights
 	myShadowPlan = frame.shadows && frame.model != nullptr
 		? shadows::Plan(frame.lights, frame.cameras, frame.sceneBounds)
@@ -5419,7 +5419,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myGraph.SetEnabled(myScatterBlurPass, !myScatterDrawList.Empty());
 	myGraph.SetEnabled(myScatterDenoisePass, !myScatterDrawList.Empty());
 
-	// the draws' per draw values, in the frame's buffer (its previous use is done: after the frame's fence). a frame with
+	// the draws' per draw values, in the frame's buffer (its previous use is done: the caller waited for it). a frame with
 	// more draws than it holds gets a bigger one (NodePerformanceTest's two encodings side by side have 40000), and the
 	// old one is kept until the frames in flight, whose descriptor sets name it, are done
 	{
@@ -6115,7 +6115,7 @@ void Renderer::InternalPlanCulling(Pipeline& pipeline, const FrameInputs& frame)
 	}
 	ENSURE(myCullJobs.size() <= kCullJobCount && views.size() <= kCullViewCount);
 
-	// written for the gpu to read once the frame's previous use of them is done (the caller waited for its fence). the
+	// written for the gpu to read once the frame's previous use of them is done (the caller waited for it). the
 	// commands and counts grow with them (NodePerformanceTest's two encodings: 40000 draws a view), and the visibility
 	// (whose contents a bigger buffer loses: every draw then waits for the pyramid, once)
 	auto write = [](Buffer& buffer, std::span<const std::byte> bytes)

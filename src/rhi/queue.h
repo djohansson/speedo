@@ -9,7 +9,6 @@
 #include <rhi/types.h>
 
 #include <core/taskexecutor.h>
-#include <core/concurrentaccess.h>
 #include <core/std_extra.h>
 
 #include <atomic>
@@ -167,8 +166,9 @@ private:
 
 // a queue type's queue and state (Device::GetQueue): the backend's queue, the timeline its submits signal, each with the
 // timeline's next value, the callbacks to run as the timeline reaches their submits', the queue's gpu scopes, and the
-// command pools recorded from for it. used under its context's lock (QueueTimelineContext), but for the pools, which
-// any thread leases and hands back
+// command pools recorded from for it. any thread's: it locks for itself, a submit (its value taken and its commands
+// sent together, so that the timeline's values are submitted in order), a present and a wait each at a time, and the
+// pools apart. what a thread records it records from a pool it leased, unlocked
 template <GraphicsApi G>
 class Queue final : public DeviceObject<Queue<G>>
 {
@@ -187,7 +187,7 @@ public:
 
 	// the timeline, and the value of the last submit: what all the queue's work submitted so far is done by
 	[[nodiscard]] const Semaphore<G>& GetSemaphore() const noexcept { return myTimeline; }
-	[[nodiscard]] uint64_t GetSubmittedValue() const noexcept { return mySubmittedValue; }
+	[[nodiscard]] uint64_t GetSubmittedValue() const noexcept { return mySubmittedValue.load(std::memory_order_acquire); }
 	// the waits of a submission (on any queue) that runs after all this queue's work submitted so far
 	[[nodiscard]] QueueDeviceSyncInfo<G> AfterSubmitted(PipelineStage stages = PipelineStage::kAllCommands) const;
 
@@ -244,7 +244,9 @@ private:
 
 	QueueHandle<G> myQueue{};
 	Semaphore<G> myTimeline;
-	uint64_t mySubmittedValue = 0;
+	// held by a submit, a present and a wait: the backend's queue is one thread's at a time, and so are the three below
+	mutable std::mutex mySubmitMutex;
+	std::atomic_uint64_t mySubmittedValue = 0; // written under mySubmitMutex, once the submit is sent
 	std::vector<QueueSubmitInfo<G>> myPendingSubmits;
 	QueuePresentInfo<G> myPendingPresent{};
 	std::vector<char> myScratchMemory;
@@ -277,9 +279,6 @@ struct QueueRecorder
 	Queue<G>& queue;
 	CommandPool<G>& pool;
 };
-
-template <GraphicsApi G>
-using QueueTimelineContext = core::ConcurrentAccess<std::shared_ptr<Queue<G>>>;
 
 #if (SPEEDO_PROFILING_LEVEL > 0)
 #	define GPU_SCOPE(cmd, queue, tag) auto COUNTED_VAR_DECLARE(tag) = (queue).CreateGpuScope<SOURCE_LOCATION_DATA(tag)>(cmd)

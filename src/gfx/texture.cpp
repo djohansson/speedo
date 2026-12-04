@@ -77,13 +77,12 @@ namespace detail
 		packedOffset += PackedByteCount(format, desc.LevelExtent(levelIt));
 	}
 
-	// one queue lock at a time: the queue types may alias the same context (see Device::GetQueue)
-	auto graphicsQueueFamilyIndex = device.GetQueue(kQueueTypeGraphics).Read()->GetQueueFamilyIndex();
+	// (the queues lock for their own submits: the upload is recorded from a pool of its own, beside whatever else records)
+	auto graphicsQueueFamilyIndex = device.GetQueue(kQueueTypeGraphics).GetQueueFamilyIndex();
 
 	Texture texture;
 	{
-		auto transfer = device.GetQueue(kQueueTypeTransfer).Write();
-		auto& transferQueue = *transfer;
+		auto& transferQueue = device.GetQueue(kQueueTypeTransfer);
 
 		// a command pool for the upload, handed back once it is submitted
 		auto pool = transferQueue.AcquirePool();

@@ -113,7 +113,16 @@ void Device<kVk>::WaitIdle() const
 {
 	ZoneScopedN("Device::waitIdle");
 
-	VK_CHECK(vkDeviceWaitIdle(myDevice));
+	// each queue's own wait, under its lock (vkDeviceWaitIdle wants every queue the caller's alone, and other threads
+	// submit: the loaders). a queue several queue types have, once
+	std::vector<const Queue<kVk>*> waited;
+	for (const auto& [type, queue] : myQueues)
+	{
+		if (std::ranges::contains(waited, queue.get()))
+			continue;
+		waited.push_back(queue.get());
+		queue->WaitIdle();
+	}
 }
 
 template <>
@@ -159,12 +168,11 @@ void Device<kVk>::InternalCreateQueues()
 		const bool supportsProfiling = type != kQueueTypeTransfer && queueFamilies[family].timestampValidBits > 0;
 		queues.emplace(
 			type,
-			std::make_shared<QueueTimelineContext<kVk>>(std::make_shared<Queue<kVk>>(QueueCreateDesc<kVk>{
-				CreateDeviceObjectCreateDesc(std::format("{} Queue", name)), 0, family, static_cast<uint32_t>(supportsProfiling)})));
+			std::make_shared<Queue<kVk>>(QueueCreateDesc<kVk>{
+				CreateDeviceObjectCreateDesc(std::format("{} Queue", name)), 0, family, static_cast<uint32_t>(supportsProfiling)}));
 	}
 
-	// queue types without a dedicated queue alias another type's. the whole ConcurrentAccess is shared (not just its
-	// queue), so that locking any alias locks the same mutex.
+	// queue types without a dedicated queue have another type's
 
 	// Alias compute to graphics queue if no dedicated compute queue is found.
 	// This is valid as long as the graphics queue family supports compute operations, which is guaranteed by the Vulkan spec.

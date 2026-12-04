@@ -73,9 +73,9 @@ public:
 
 	[[nodiscard]] auto& GetQueues() noexcept { return myQueues; }
 	[[nodiscard]] const auto& GetQueues() const noexcept { return myQueues; }
-	// note: queue types without a dedicated queue alias another type's context (see InternalCreateQueues), so never
-	// hold locks on more than one queue type at once unless you know they are distinct, or it will self-deadlock.
-	[[nodiscard]] QueueTimelineContext<G>& GetQueue(QueueType type) const { return *myQueues.at(type); }
+	// a queue type's queue, any thread's (it locks for itself, see Queue). a type without a dedicated queue has another
+	// type's (see InternalCreateQueues): compare addresses to tell whether two types' queues are apart
+	[[nodiscard]] Queue<G>& GetQueue(QueueType type) const { return *myQueues.at(type); }
 
 	[[nodiscard]] auto& GetPipeline() noexcept { return myPipeline; }
 	[[nodiscard]] const auto& GetPipeline() const noexcept { return myPipeline; }
@@ -99,8 +99,8 @@ private:
 	AllocatorHandle<G> myAllocator{};//NOLINT(google-readability-casting)
 	std::vector<QueueFamilyDesc<G>> myQueueFamilyDescs;
 	std::vector<uint32_t> mySharedQueueFamilies; // see GetSharedQueueFamilies
-	// shared_ptr so that aliased queue types share the same ConcurrentAccess (and thus the same mutex), not just the data
-	core::UnorderedMap<QueueType, std::shared_ptr<QueueTimelineContext<G>>> myQueues;
+	// shared, as a queue type without a dedicated queue has another type's
+	core::UnorderedMap<QueueType, std::shared_ptr<Queue<G>>> myQueues;
 	Pipeline<G> myPipeline;
 };
 

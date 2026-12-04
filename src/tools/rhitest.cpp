@@ -102,8 +102,7 @@ void Submit(rhi::Device<G>& device, Record&& record, rhi::QueueType type = rhi::
 {
 	using namespace rhi;
 
-	auto compute = device.GetQueue(type).Write();
-	auto& queue = *compute;
+	auto& queue = device.GetQueue(type);
 	auto pool = queue.AcquirePool();
 	auto cmd = pool->Begin();
 	std::vector<core::TaskHandle> callbacks;
@@ -331,7 +330,7 @@ bool RunQueues(const char* backend, const std::filesystem::path& shaderDir, rhi:
 
 	auto& pipeline = device.GetPipeline();
 	auto layout = pipeline.CreateLayout("RhiTestQueues", Compile<G>(shaderDir, "rhitestimage.slang", "ComputeRhiTestImage"));
-	auto family = [&device](QueueType type) { return static_cast<uint32_t>(device.GetQueue(type).Read()->GetQueueFamilyIndex()); };
+	auto family = [&device](QueueType type) { return static_cast<uint32_t>(device.GetQueue(type).GetQueueFamilyIndex()); };
 	const auto computeFamily = family(kQueueTypeCompute);
 	const auto graphicsFamily = family(kQueueTypeGraphics);
 

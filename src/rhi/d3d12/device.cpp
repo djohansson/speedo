@@ -352,10 +352,7 @@ void Device<kD3D12>::WaitIdle() const
 	ZoneScopedN("Device::WaitIdle");
 
 	for (const auto& [type, queue] : myQueues)
-	{
-		auto access = queue->Read();
-		access->WaitIdle();
-	}
+		queue->WaitIdle();
 }
 
 template <>
@@ -379,7 +376,7 @@ void Device<kD3D12>::InternalCreateQueues()
 		// the direct queue, which swapchains present from
 		if (type == kQueueTypeGraphics)
 			myAllocator->directQueue = *queue;
-		queues.emplace(type, std::make_shared<QueueTimelineContext<kD3D12>>(std::move(queue)));
+		queues.emplace(type, std::move(queue));
 	}
 }
 

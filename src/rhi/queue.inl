@@ -163,14 +163,16 @@ uint64_t Queue<G>::Submit(QueueDeviceSyncInfo<G>&& syncInfo, std::vector<Command
 		submitInfo.commandBuffers.push_back(command.Release());
 	}
 
-	// the timeline's next value, signaled by the submit: taken and sent together, so that the values are submitted in order
-	const uint64_t value = mySubmittedValue + 1;
+	// the timeline's next value, signaled by the submit: taken and sent together under the lock, so that the values are
+	// submitted in order
+	std::scoped_lock lock(mySubmitMutex);
+	const uint64_t value = mySubmittedValue.load(std::memory_order_relaxed) + 1;
 	submitInfo.signalSemaphores.push_back(myTimeline);
 	submitInfo.signalSemaphoreValues.push_back(value);
 	submitInfo.timelineValue = value;
 	myPendingSubmits.emplace_back(std::move(submitInfo));
 	InternalSubmit();
-	mySubmittedValue = value;
+	mySubmittedValue.store(value, std::memory_order_release);
 
 	return value;
 }
@@ -192,6 +194,7 @@ uint64_t Queue<G>::Submit(QueueDeviceSyncInfo<G>&& syncInfo)
 template <GraphicsApi G>
 QueueHostSyncInfo<G> Queue<G>::Present(QueuePresentInfo<G>&& present, PresentResult* presentResult)
 {
+	std::scoped_lock lock(mySubmitMutex);
 	myPendingPresent |= std::move(present);
 	return InternalPresent(presentResult);
 }
@@ -199,6 +202,8 @@ QueueHostSyncInfo<G> Queue<G>::Present(QueuePresentInfo<G>&& present, PresentRes
 template <GraphicsApi G>
 void Queue<G>::WaitIdle() const
 {
+	// (what other threads submit meanwhile waits for it)
+	std::scoped_lock lock(mySubmitMutex);
 	InternalWaitIdle();
 }
 

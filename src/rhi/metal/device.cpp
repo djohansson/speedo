@@ -386,10 +386,7 @@ void Device<kMetal>::WaitIdle() const
 	ZoneScopedN("Device::WaitIdle");
 
 	for (const auto& [type, queue] : myQueues)
-	{
-		auto access = queue->Read();
-		access->WaitIdle();
-	}
+		queue->WaitIdle();
 }
 
 template <>
@@ -410,11 +407,11 @@ void Device<kMetal>::InternalCreateQueues()
 		const auto [type, name] = kQueueTypes[familyIt];
 		queues.emplace(
 			type,
-			std::make_shared<QueueTimelineContext<kMetal>>(std::make_shared<Queue<kMetal>>(QueueCreateDesc<kMetal>{
+			std::make_shared<Queue<kMetal>>(QueueCreateDesc<kMetal>{
 				CreateDeviceObjectCreateDesc(std::format("{} Queue", name)),
 				0,
 				familyIt,
-				static_cast<uint32_t>(GetQueueFamilies()[familyIt].timestampValidBits > 0)})));
+				static_cast<uint32_t>(GetQueueFamilies()[familyIt].timestampValidBits > 0)}));
 	}
 }
 

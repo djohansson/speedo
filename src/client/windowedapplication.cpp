@@ -105,18 +105,15 @@ bool WindowedApplication::Draw()
 	bool frameReady = !flip || flip->success;
 	uint32_t outputIndex = flip ? flip->newFrameIndex : 0;
 
-	// the timeline callbacks of the transfer queues (e.g. what the loaders' uploads release), unless the transfer queue
-	// type aliases the graphics queues, whose callbacks are run below
-	if (&device.GetQueue(kQueueTypeTransfer) != &device.GetQueue(kQueueTypeGraphics))
-	{
-		auto transfer = device.GetQueue(kQueueTypeTransfer).Read();
-		frameTasks.emplace_back(core::CreateTask([&executor, &queue = *transfer] { queue.SubmitCallbacks(executor); }).handle);
-	}
+	// the timeline callbacks of the transfer queue (e.g. what the loaders' uploads release), unless the transfer queue
+	// type has the graphics queue, whose callbacks are run below
+	if (auto& transferQueue = device.GetQueue(kQueueTypeTransfer); &transferQueue != &device.GetQueue(kQueueTypeGraphics))
+		frameTasks.emplace_back(core::CreateTask([&executor, &queue = transferQueue] { queue.SubmitCallbacks(executor); }).handle);
 
 	if (frameReady)
 	{
-		auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-		auto& graphicsQueue = *graphics;
+		// (no lock for the frame: the queue locks for each submit, and other threads, the loaders, submit to it meanwhile)
+		auto& graphicsQueue = device.GetQueue(kQueueTypeGraphics);
 
 		frameTasks.emplace_back(core::CreateTask([&executor, &queue = graphicsQueue] { queue.SubmitCallbacks(executor); }).handle);
 
@@ -163,26 +160,22 @@ bool WindowedApplication::Draw()
 
 		// the frame's command buffers: the graphics queue's, recorded into by the scenes and the ui (which borrow them),
 		// and the compute queue's, where the device runs one beside it (rhi::DeviceLimits::asyncCompute) and the scenes'
-		// graphs put passes on it (see FrameGraph::Execute). the compute queue's context is locked while the frame records
-		// (another than the graphics queue's: holding both doesn't deadlock), not while it submits and presents (which
-		// may be on the compute queue, see Swapchain::GetPresentQueueType)
+		// graphs put passes on it (see FrameGraph::Execute), from a pool of its own for the frame
+		gfx::CommandPoolLease computePool;
 		std::optional<gfx::FrameQueues> queues;
 		if (myAsyncCompute)
 		{
-			auto compute = device.GetQueue(kQueueTypeCompute).Write();
-			auto& computeQueue = *compute;
+			auto& computeQueue = device.GetQueue(kQueueTypeCompute);
 			if (auto* profiler = computeQueue.GetProfiler())
 				profiler->Collect();
-			// (its pool handed back with the lock: the frame's compute command buffers are submitted as it is recorded)
-			auto computePool = computeQueue.AcquirePool();
+			computePool = computeQueue.AcquirePool();
 			queues.emplace(frame.graphics, InternalFrameWaits(frame), QueueRecorder{.queue = computeQueue, .pool = *computePool});
-			InternalRecord(*queues, frame);
 		}
 		else
 		{
 			queues.emplace(frame.graphics, InternalFrameWaits(frame));
-			InternalRecord(*queues, frame);
 		}
+		InternalRecord(*queues, frame);
 
 		InternalSubmit(*queues, frame);
 
@@ -289,19 +282,8 @@ void WindowedApplication::InternalSubmit(gfx::FrameQueues& queues, FrameContext&
 		presentInfo->waitSemaphores.emplace_back(graphicsDoneSemaphoreHandle);
 
 		PresentResult presentResult = PresentResult::kSuccess;
-		if (swapchain->GetPresentQueueType() != kQueueTypeGraphics)
-		{
-			// one lock at a time: the compute queue's is another context than the graphics queue's here (another
-			// family), so holding both doesn't deadlock (see Device::GetQueue)
-			auto present = device.GetQueue(swapchain->GetPresentQueueType()).Write();
-			auto presented = present->Present(std::move(*presentInfo), &presentResult);
-			std::ranges::move(presented.fences, std::back_inserter(myPresentFences[frameSlot]));
-		}
-		else
-		{
-			auto presented = graphicsQueue.Present(std::move(*presentInfo), &presentResult);
-			std::ranges::move(presented.fences, std::back_inserter(myPresentFences[frameSlot]));
-		}
+		auto presented = device.GetQueue(swapchain->GetPresentQueueType()).Present(std::move(*presentInfo), &presentResult);
+		std::ranges::move(presented.fences, std::back_inserter(myPresentFences[frameSlot]));
 		swapchain->OnPresentResult(presentResult);
 	}
 }
@@ -317,11 +299,11 @@ bool WindowedApplication::InternalPrepare(gfx::Swapchain* swapchain)
 		return false;
 
 	// what the scene makes once its shaders have compiled in the background (see Scene::Prepare: the first launch's take
-	// tens of seconds, during which the frames are the ui alone), outside of the graphics queue's lock (it takes it)
+	// tens of seconds, during which the frames are the ui alone), before the frame (it submits and waits of its own)
 	myScene->Prepare();
 
-	// the file browser's preview, once the ui asks for it: made here, outside of the graphics queue's lock (its scene
-	// takes it), and published to the ui thread. once the window's scene is ready: its shaders, the same, are then
+	// the file browser's preview, once the ui asks for it: made here, before the frame as the scene's is, and published
+	// to the ui thread. once the window's scene is ready: its shaders, the same, are then
 	// cached, rather than compiled twice at once
 	if (!myPreview && myPreviewRequested.load(std::memory_order_relaxed) && myScene->IsReady())
 	{
@@ -351,13 +333,9 @@ bool WindowedApplication::InternalPrepareViewCapture()
 
 	ZoneScopedN("WindowedApplication::InternalPrepareViewCapture");
 
-	// with the graphics queues done with the outputs and the render targets, waited for under their lock (as for a change
-	// of the render size, see InternalPrepareWindow)
-	auto waitIdle = [this]
-	{
-		auto graphics = GetRHI().GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
-		graphics->WaitIdle();
-	};
+	// with the graphics queue done with the outputs and the render targets (as for a change of the render size, see
+	// InternalPrepareWindow)
+	auto waitIdle = [this] { GetRHI().GetPrimaryDevice().GetQueue(kQueueTypeGraphics).WaitIdle(); };
 	// read back: the scene draws into the window's output again, and the capture's image goes
 	if (myViewCapture && myViewCapture->frameCount == 0)
 	{
@@ -410,7 +388,7 @@ void WindowedApplication::InternalUpdate(FrameContext& frame)
 	ZoneScopedN("WindowedApplication::InternalUpdate");
 
 	// the frame's exposure histogram, and instance and joint buffers, now that the frame's previous use of them is done
-	// (see Draw's fences)
+	// (Draw waited for the slot's last frame)
 	myScene->Update(frame.graphics, frame.frameSlot);
 	// the same for the preview, if it is drawn this frame (updates submit command buffers of their own, see
 	// UpdateBufferOnGraphics, ordered before the frame's)
@@ -684,9 +662,9 @@ void WindowedApplication::Shutdown()
 	{
 		settled = true;
 		{
-			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-			auto pool = graphics->AcquirePool();
-			QueueRecorder recorder{.queue = *graphics, .pool = *pool};
+			auto& graphicsQueue = device.GetQueue(kQueueTypeGraphics);
+			auto pool = graphicsQueue.AcquirePool();
+			QueueRecorder recorder{.queue = graphicsQueue, .pool = *pool};
 			DrawCall drawCall;
 			while (rhi.drawCalls.try_dequeue(drawCall))
 			{
@@ -699,23 +677,10 @@ void WindowedApplication::Shutdown()
 		device.WaitIdle();
 
 		// all gpu work has completed, so every pending timeline callback is due (they own per-frame fences/semaphores etc).
-		// queue locks are released before joining, since callbacks may access the queues themselves.
-		// each distinct queue context once, locking one at a time: queue types may alias the same context (and mutex).
-		{
-			constexpr auto kAllTimelineValues = std::numeric_limits<uint64_t>::max();
-
-			std::vector<QueueTimelineContext*> visited;
-			for (auto type : {kQueueTypeGraphics, kQueueTypeCompute, kQueueTypeTransfer})
-			{
-				auto* context = &device.GetQueue(type);
-				if (std::ranges::contains(visited, context))
-					continue;
-				visited.emplace_back(context);
-
-				auto queues = context->Write();
-				queues->SubmitCallbacks(executor, kAllTimelineValues);
-			}
-		}
+		// (a queue several queue types have is visited as often, which finds nothing left the next time)
+		constexpr auto kAllTimelineValues = std::numeric_limits<uint64_t>::max();
+		for (auto type : {kQueueTypeGraphics, kQueueTypeCompute, kQueueTypeTransfer})
+			device.GetQueue(type).SubmitCallbacks(executor, kAllTimelineValues);
 		executor.JoinAll();
 
 		if (rhi.drawCalls.size_approx() != 0)
