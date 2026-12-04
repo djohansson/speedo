@@ -388,8 +388,7 @@ void Device<kMetal>::WaitIdle() const
 	for (const auto& [type, queue] : myQueues)
 	{
 		auto access = queue->Read();
-		for (const auto& [deviceQueue, syncInfo] : access->queues)
-			deviceQueue.WaitIdle();
+		access->queue.WaitIdle();
 	}
 }
 
@@ -413,14 +412,11 @@ void Device<kMetal>::InternalCreateQueues()
 			Semaphore<kMetal>{SemaphoreCreateDesc<kMetal>{
 				CreateDeviceObjectCreateDesc(std::format("{} Queue Timeline Semaphore", name)), SemaphoreType::kTimeline}},
 			uint64_t{},
-			uint32_t{},
-			core::CircularContainer<QueueContext<kMetal>>{}));
+			uint32_t{}));
 		{
 			auto data = context->Write();
-			data->queues = std::vector<QueueContext<kMetal>>(1);
 			data->queueFamilyIndex = familyIt;
-			auto& [queue, syncInfo] = data->queues.FetchAdd();
-			queue = Queue<kMetal>(QueueCreateDesc<kMetal>{
+			data->queue = Queue<kMetal>(QueueCreateDesc<kMetal>{
 				CreateDeviceObjectCreateDesc(std::format("{} Queue 0", name)),
 				0,
 				familyIt,

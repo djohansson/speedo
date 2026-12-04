@@ -16,8 +16,8 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 class FrameQueues final
 {
 public:
-	// graphics: the graphics queue's timeline context, and the queue of it the frame records for. firstWaits: what the
-	// frame's first graphics submission waits for (the frame before's, the swapchain image). compute: the compute queue's
+	// graphics: the graphics queue's timeline context, and its queue. firstWaits: what the
+	// frame's first graphics submission waits for (the swapchain image). compute: the compute queue's
 	// context and queue, or none, where everything is recorded on the graphics queue
 	FrameQueues(
 		QueueTimelineContextData& graphics,

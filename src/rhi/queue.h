@@ -9,7 +9,6 @@
 #include <rhi/types.h>
 
 #include <core/taskexecutor.h>
-#include <core/circularcontainer.h>
 #include <core/concurrentaccess.h>
 #include <core/std_extra.h>
 
@@ -195,16 +194,17 @@ private:
 	static inline std::atomic_uint64_t gSubmitBatchCount = 0; //NOLINT(readability-identifier-naming)
 };
 
-template <GraphicsApi G>
-using QueueContext = std::pair<Queue<G>, QueueHostSyncInfo<G>>;
-
+// a queue type's state: its queue (one: a family's queues ran nothing side by side, each frame's work waiting for the
+// frame before's on the timeline), the timeline its submits signal, and the fences of its submits since they were last
+// waited for
 template <GraphicsApi G>
 struct QueueTimelineContextData
 {
 	Semaphore<G> semaphore;
 	uint64_t timeline = 0ULL;
 	uint32_t queueFamilyIndex = 0UL;
-	core::CircularContainer<QueueContext<G>> queues;
+	Queue<G> queue;
+	QueueHostSyncInfo<G> submits;
 };
 
 template <GraphicsApi G>

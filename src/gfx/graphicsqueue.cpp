@@ -17,7 +17,8 @@ void RetireAfterGraphicsWork(QueueTimelineContextData& graphics, std::shared_ptr
 	if (!resource)
 		return;
 
-	auto& [graphicsQueue, graphicsSubmits] = graphics.queues.Get();
+	auto& graphicsQueue = graphics.queue;
+	auto& graphicsSubmits = graphics.submits;
 
 	std::vector<core::TaskHandle> callbacks;
 	callbacks.emplace_back(core::CreateTask([resource = std::move(resource)] {}).handle);
@@ -59,7 +60,8 @@ void UpdateBufferOnGraphics(
 	if (data.empty())
 		return;
 
-	auto& [graphicsQueue, graphicsSubmits] = graphics.queues.Get();
+	auto& graphicsQueue = graphics.queue;
+	auto& graphicsSubmits = graphics.submits;
 
 	auto cmd = graphicsQueue.GetPool().Begin();
 	{
@@ -81,7 +83,8 @@ void UpdateBufferOnGraphics(
 
 void RecordOnGraphics(QueueTimelineContextData& graphics, core::std_extra::function_ref<void(CommandBufferHandle)> record)
 {
-	auto& [graphicsQueue, graphicsSubmits] = graphics.queues.Get();
+	auto& graphicsQueue = graphics.queue;
+	auto& graphicsSubmits = graphics.submits;
 
 	auto cmd = graphicsQueue.GetPool().Begin();
 	record(cmd);
@@ -100,7 +103,8 @@ void RecordOnGraphics(QueueTimelineContextData& graphics, core::std_extra::funct
 
 void TransitionThenBind(RHI& rhi, QueueTimelineContextData& graphics, const Uploads& uploads, DrawCall bind)
 {
-	auto& [graphicsQueue, graphicsSubmits] = graphics.queues.Get();
+	auto& graphicsQueue = graphics.queue;
+	auto& graphicsSubmits = graphics.submits;
 
 	// what to wait for: all graphics work so far, and the latest upload on each other semaphore. uploads on the graphics
 	// semaphore (the transfer queue type aliases the graphics queue's context) are covered by the first.

@@ -1631,7 +1631,8 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 	std::shared_ptr<Model> model;
 	{
 		auto transfer = device.GetQueue(kQueueTypeTransfer).Write();
-		auto& [transferQueue, transferSubmits] = transfer->queues.Get();
+		auto& transferQueue = transfer->queue;
+		auto& transferSubmits = transfer->submits;
 
 		auto cmd = transferQueue.GetPool().Begin();
 

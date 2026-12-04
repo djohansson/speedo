@@ -52,10 +52,9 @@ void FrameQueues::SplitGraphics(bool waitCompute)
 	auto sync = std::exchange(myGraphicsWaits, {});
 	sync.signalSemaphores.push_back(myGraphics.semaphore);
 	sync.signalSemaphoreValues.push_back(++myGraphics.timeline);
-	auto& [graphicsQueue, graphicsSubmits] = myGraphics.queues.Get();
-	ENSURE(&graphicsQueue == &myGraphicsQueue);
+	ENSURE(&myGraphics.queue == &myGraphicsQueue);
 	myGraphicsQueue.EnqueueSubmit(std::move(sync), std::move(*myGraphicsCmd));
-	graphicsSubmits |= myGraphicsQueue.Submit();
+	myGraphics.submits |= myGraphicsQueue.Submit();
 	myGraphicsCmd = myGraphicsQueue.GetPool().Begin();
 
 	if (waitCompute)
@@ -88,10 +87,9 @@ void FrameQueues::SubmitCompute()
 		.signalSemaphores = {myCompute->semaphore},
 		.signalSemaphoreValues = {++myCompute->timeline},
 	};
-	auto& [computeQueue, computeSubmits] = myCompute->queues.Get();
-	ENSURE(&computeQueue == myComputeQueue);
+	ENSURE(&myCompute->queue == myComputeQueue);
 	myComputeQueue->EnqueueSubmit(std::move(sync), std::move(*myComputeCmd));
-	computeSubmits |= myComputeQueue->Submit();
+	myCompute->submits |= myComputeQueue->Submit();
 	myComputeCmd.reset();
 }
 

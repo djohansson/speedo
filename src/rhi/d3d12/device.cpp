@@ -354,8 +354,7 @@ void Device<kD3D12>::WaitIdle() const
 	for (const auto& [type, queue] : myQueues)
 	{
 		auto access = queue->Read();
-		for (const auto& [deviceQueue, syncInfo] : access->queues)
-			deviceQueue.WaitIdle();
+		access->queue.WaitIdle();
 	}
 }
 
@@ -376,13 +375,11 @@ void Device<kD3D12>::InternalCreateQueues()
 			Semaphore<kD3D12>{SemaphoreCreateDesc<kD3D12>{
 				CreateDeviceObjectCreateDesc(std::format("{} Queue Timeline Semaphore", name)), SemaphoreType::kTimeline}},
 			uint64_t{},
-			uint32_t{},
-			core::CircularContainer<QueueContext<kD3D12>>{}));
+			uint32_t{}));
 		{
 			auto data = context->Write();
-			data->queues = std::vector<QueueContext<kD3D12>>(1);
 			data->queueFamilyIndex = familyIt;
-			auto& [queue, syncInfo] = data->queues.FetchAdd();
+			auto& queue = data->queue;
 			queue = Queue<kD3D12>(QueueCreateDesc<kD3D12>{
 				CreateDeviceObjectCreateDesc(std::format("{} Queue 0", name)),
 				0,

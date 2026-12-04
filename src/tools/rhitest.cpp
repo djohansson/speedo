@@ -103,7 +103,8 @@ void Submit(rhi::Device<G>& device, Record&& record, rhi::QueueType type = rhi::
 	using namespace rhi;
 
 	auto compute = device.GetQueue(type).Write();
-	auto& [queue, submits] = compute->queues.Get();
+	auto& queue = compute->queue;
+	auto& submits = compute->submits;
 	auto cmd = queue.GetPool().Begin();
 	std::vector<core::TaskHandle> callbacks;
 	record(cmd, callbacks);

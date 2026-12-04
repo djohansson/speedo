@@ -146,22 +146,19 @@ void Device<kVk>::InternalCreateQueues()
 		std::make_shared<QueueTimelineContext<kVk>>(std::make_shared<QueueTimelineContextData<kVk>>(
 			Semaphore<kVk>{SemaphoreCreateDesc<kVk>{CreateDeviceObjectCreateDesc(std::format("Graphics Queue Timeline Semaphore")), SemaphoreType::kTimeline}},
 			uint64_t{},
-			uint32_t{},
-			core::CircularContainer<QueueContext<kVk>>{})));
+			uint32_t{})));
 	queues.emplace(
 		kQueueTypeCompute,
 		std::make_shared<QueueTimelineContext<kVk>>(std::make_shared<QueueTimelineContextData<kVk>>(
 			Semaphore<kVk>{SemaphoreCreateDesc<kVk>{CreateDeviceObjectCreateDesc(std::format("Compute Queue Timeline Semaphore")), SemaphoreType::kTimeline}},
 			uint64_t{},
-			uint32_t{},
-			core::CircularContainer<QueueContext<kVk>>{})));
+			uint32_t{})));
 	queues.emplace(
 		kQueueTypeTransfer,
 		std::make_shared<QueueTimelineContext<kVk>>(std::make_shared<QueueTimelineContextData<kVk>>(
 			Semaphore<kVk>{SemaphoreCreateDesc<kVk>{CreateDeviceObjectCreateDesc(std::format("Transfer Queue Timeline Semaphore")), SemaphoreType::kTimeline}},
 			uint64_t{},
-			uint32_t{},
-			core::CircularContainer<QueueContext<kVk>>{})));
+			uint32_t{})));
 
 	auto isDedicatedQueueFamily = [](const QueueFamilyDesc<kVk>& queueFamily, VkQueueFlagBits type)
 	{
@@ -181,68 +178,52 @@ void Device<kVk>::InternalCreateQueues()
 		{
 			const auto& queueFamily = queueFamilies[queueFamilyIt];
 
-			auto queueCount = queueFamily.queueCount;
-
+			// the family's first queue (the device is made with one a family, see the constructor)
 			if (isDedicatedQueueFamily(queueFamily, VK_QUEUE_GRAPHICS_BIT))
 			{
-				graphics->queues = std::vector<QueueContext<kVk>>(queueCount);
 				graphics->queueFamilyIndex = queueFamilyIt;
-				for (unsigned queueIt = 0; queueIt < queueCount; queueIt++)
-				{
-					auto& [queue, syncInfo] = graphics->queues.FetchAdd();
-					queue = Queue<kVk>(
-						QueueCreateDesc<kVk>
-						{
-							CreateDeviceObjectCreateDesc(std::format("Graphics Queue {}", queueIt)),
-							queueIt,
-							queueFamilyIt,
-							static_cast<uint32_t>(queueFamily.timestampValidBits > 0)
-						}
-					);
-				}
+				graphics->queue = Queue<kVk>(
+					QueueCreateDesc<kVk>
+					{
+						CreateDeviceObjectCreateDesc("Graphics Queue"),
+						0,
+						queueFamilyIt,
+						static_cast<uint32_t>(queueFamily.timestampValidBits > 0)
+					}
+				);
 			}
 			else if (isDedicatedQueueFamily(queueFamily, VK_QUEUE_COMPUTE_BIT))
 			{
-				compute->queues = std::vector<QueueContext<kVk>>(queueCount);
 				compute->queueFamilyIndex = queueFamilyIt;
-				for (unsigned queueIt = 0; queueIt < queueCount; queueIt++)
-				{
-					auto& [queue, syncInfo] = compute->queues.FetchAdd();
-					queue = Queue<kVk>(
-						QueueCreateDesc<kVk>
-						{
-							CreateDeviceObjectCreateDesc(std::format("Compute Queue {}", queueIt)),
-							queueIt,
-							queueFamilyIt,
-							static_cast<uint32_t>(queueFamily.timestampValidBits > 0)
-						}
-					);
-				}
+				compute->queue = Queue<kVk>(
+					QueueCreateDesc<kVk>
+					{
+						CreateDeviceObjectCreateDesc("Compute Queue"),
+						0,
+						queueFamilyIt,
+						static_cast<uint32_t>(queueFamily.timestampValidBits > 0)
+					}
+				);
 			}
 			else if (isDedicatedQueueFamily(queueFamily, VK_QUEUE_TRANSFER_BIT))
 			{
-				transfer->queues = std::vector<QueueContext<kVk>>(queueCount);
 				transfer->queueFamilyIndex = queueFamilyIt;
-				for (unsigned queueIt = 0; queueIt < queueCount; queueIt++)
-				{
-					auto& [queue, syncInfo] = transfer->queues.FetchAdd();
-					queue = Queue<kVk>(
-						QueueCreateDesc<kVk>
-						{
-							CreateDeviceObjectCreateDesc(std::format("Transfer Queue {}", queueIt)),
-							queueIt,
-							queueFamilyIt,
-							VK_FALSE, // requires VK_QUEUE_GRAPHICS_BIT or VK_QUEUE_COMPUTE_BIT
-						}
-					);
-				}
+				transfer->queue = Queue<kVk>(
+					QueueCreateDesc<kVk>
+					{
+						CreateDeviceObjectCreateDesc("Transfer Queue"),
+						0,
+						queueFamilyIt,
+						VK_FALSE, // requires VK_QUEUE_GRAPHICS_BIT or VK_QUEUE_COMPUTE_BIT
+					}
+				);
 			}
 		}
 
-		ENSUREF(!graphics->queues.Empty(), "Failed to find a suitable graphics queue!");
+		ENSUREF(graphics->queue.IsValid(), "Failed to find a suitable graphics queue!");
 
-		hasDedicatedCompute = !compute->queues.Empty();
-		hasDedicatedTransfer = !transfer->queues.Empty();
+		hasDedicatedCompute = compute->queue.IsValid();
+		hasDedicatedTransfer = transfer->queue.IsValid();
 		families = {
 			graphics->queueFamilyIndex,
 			hasDedicatedCompute ? compute->queueFamilyIndex : UINT32_MAX,
@@ -310,7 +291,8 @@ Device<kVk>::Device(CreateDescType&& desc, const Instance<kVk>& instance)
 	{
 		auto& queuePriorities = queuePriorityList.emplace_back();
 		const auto& queueFamilyProperty = physicalDeviceInfo.queueFamilyProperties[queueFamilyIt];
-		queuePriorities.resize(queueFamilyProperty.queueCount);
+		// one queue a family: a queue type's work is one queue's (see QueueTimelineContextData)
+		queuePriorities.resize(std::min<uint32_t>(queueFamilyProperty.queueCount, 1));
 		std::ranges::fill(queuePriorities, 1.0F);
 
 		if constexpr (SPEEDO_GRAPHICS_VALIDATION_LEVEL > 0)

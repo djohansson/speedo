@@ -114,19 +114,18 @@ private:
 	struct FrameContext
 	{
 		gfx::QueueTimelineContextData& graphics; // the graphics queues' context, locked for the frame
-		gfx::Queue& graphicsQueue; // the frame's queue of the ring
+		gfx::Queue& graphicsQueue; // its queue
 		gfx::Swapchain* swapchain = nullptr; // none headless
 		uint16_t frameSlot = 0; // the frame's slot of the per frame buffers (see SHADER_TYPES_FRAME_COUNT)
 		uint16_t outputIndex = 0; // the output's image it is drawn into (the swapchain's, or headless the image output's)
 		bool drawPreview = false; // the browser's preview drawn this frame (see SetPreviewVisible)
 		std::vector<core::TaskHandle> callbacks; // run by the frame's submit's timeline once the gpu is done with it
-		uint64_t waitTimelineValue = 0; // the ring's previous queue's last submit's, which the frame's submit waits for
 		gfx::Semaphore acquireSemaphore; // the acquired image's (none headless), which the frame's submit waits for
 	};
 	// the frame's updates of its per frame buffers, before its command buffer is begun: the scene's, and the preview's
 	// where drawn (their updates submit command buffers of their own, ordered before the frame's)
 	void InternalUpdate(FrameContext& frame);
-	// what the frame's first submission waits for: the previous frame's, the acquire (see FrameQueues)
+	// what the frame's first submission waits for: the acquire (see FrameQueues)
 	[[nodiscard]] gfx::QueueDeviceSyncInfo InternalFrameWaits(FrameContext& frame);
 	// the frame recorded onto queues, in order: the preview (its image sampled by the ui), the scene with the ui drawn over
 	// it, then the captures asked for

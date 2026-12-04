@@ -83,7 +83,8 @@ namespace detail
 	Texture texture;
 	{
 		auto transfer = device.GetQueue(kQueueTypeTransfer).Write();
-		auto& [transferQueue, transferSubmits] = transfer->queues.Get();
+		auto& transferQueue = transfer->queue;
+		auto& transferSubmits = transfer->submits;
 
 		auto cmd = transferQueue.GetPool().Begin();
 

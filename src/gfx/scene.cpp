@@ -1459,9 +1459,8 @@ struct Scene::Impl
 		const Buffer& environmentBuffer,
 		float skyAerosols = 1.0F)
 	{
-		auto& [graphicsQueue, graphicsSubmits] = graphics.queues.Get();
 		return myEnvironmentFilter->Record(
-			cmd, myPipeline, environment, environmentBuffer, skyAerosols, graphicsQueue.GetProfiler(), myRenderer ? myRenderer->GetTimingGroup() : 0);
+			cmd, myPipeline, environment, environmentBuffer, skyAerosols, graphics.queue.GetProfiler(), myRenderer ? myRenderer->GetTimingGroup() : 0);
 	}
 
 	// the same in a submit of its own
@@ -2846,7 +2845,8 @@ struct Scene::Impl
 
 		{
 			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-			auto& [graphicsQueue, graphicsSubmits] = graphics->queues.Get();
+			auto& graphicsQueue = graphics->queue;
+			auto& graphicsSubmits = graphics->submits;
 			
 			auto cmd = graphicsQueue.GetPool().Begin();
 
@@ -2962,7 +2962,8 @@ struct Scene::Impl
 		static_assert(kDefaultSamplerId < SHADER_TYPES_GLOBAL_SAMPLER_COUNT);
 		{
 			auto graphics = device.GetQueue(kQueueTypeGraphics).Write();
-			auto& [graphicsQueue, graphicsSubmits] = graphics->queues.Get();
+			auto& graphicsQueue = graphics->queue;
+			auto& graphicsSubmits = graphics->submits;
 			
 			auto cmd = graphicsQueue.GetPool().Begin();
 
@@ -3651,8 +3652,7 @@ struct Scene::Impl
 		myPipelineFutures.clear();
 		{
 			auto graphics = myRHI.GetPrimaryDevice().GetQueue(kQueueTypeGraphics).Write();
-			for (auto& [queue, submits] : graphics->queues)
-				queue.WaitIdle();
+			graphics->queue.WaitIdle();
 		}
 		if (!myPipeline.ReplaceShaders(own))
 			return ApplyResult::kBusy;
@@ -3810,8 +3810,7 @@ struct Scene::Impl
 		if (std::ranges::any_of(myPipelineFutures, [](const auto& future) { return !future.IsReady(); }))
 			return RayQuerySwitchResult::kBusy;
 		myPipelineFutures.clear();
-		for (auto& [queue, submits] : graphics.queues)
-			queue.WaitIdle();
+		graphics.queue.WaitIdle();
 		for (const auto& [name, shaderSet] : sw.layouts)
 		{
 			if (!pipeline.ReplaceLayout(name, *shaderSet))

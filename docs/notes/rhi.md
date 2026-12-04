@@ -61,7 +61,7 @@ A frame's index (`FrameInputs::frameIndex`, `PushConstants::frameIndex`, every p
 
 - The swapchain image index (`Swapchain::Flip`) is the output index (`FrameInputs::outputIndex`), used only for what belongs to the image: ComputeMain's and the UI blur's storage views (`gRWTextures` slots below `SHADER_TYPES_OUTPUT_IMAGE_COUNT`), the UI render target and the capture.
 - Reason: fifo hands images out in turn, but mailbox and immediate do not, so a frame still on the gpu read buffers the next frame wrote over.
-- The queue ring's fences cannot stand in for the slot's wait: the ring is as long as the graphics family's queue count.
+- The queue's fences cannot stand in for the slot's wait: they are the frame before's submits', waited for before the queue's command pools are reset.
 - Test state kept from frame to frame under mailbox too, since unthrottled frames reach states fifo's do not.
 
 ## Command buffers: one owner each
