@@ -985,7 +985,8 @@ private:
 	float myGiCacheSigma = 8.0F;
 	// the frames since the cache started over after which it is settled (see GiData::cacheSettled):
 	// SPEEDO_GI_CACHE_SETTLED_FRAMES, by default kGiCacheSettledUpdateCount (when a window of 1024 has them all: a
-	// longer window goes on filling after, its cap rising half a sample an update as its rays come every other frame)
+	// longer window goes on filling after, its cap rising half a sample an update as its rays come every other update);
+	// set, every entry then traces as one with a full mean (GiData::cacheSettled's 2)
 	uint32_t myGiCacheSettledFrameCount = 0;
 	bool myGiCacheEverywhere = false; // SPEEDO_GI_CACHE_EVERYWHERE=1: see GiData::cacheEverywhere
 	uint32_t myGiCacheKeepFrameCount = 1024; // SPEEDO_GI_CACHE_KEEP_FRAMES: see GiData::cacheKeepFrameCount

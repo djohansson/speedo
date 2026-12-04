@@ -1938,8 +1938,9 @@ struct GiData
 	alignas(4) UINT1(cacheRayCount);
 	alignas(4) UINT1(cacheSampleCount);
 	alignas(4) UINT1(cacheReset);
-	// whether its voxels' means have their whole window (SPEEDO_GI_CACHE_SAMPLES) and the light is still: they then trace
-	// a ray every other frame, the same samples over twice the frames (see GiCacheUpdate)
+	// whether the cache is settled (so many updates since it started over, the light still): its voxels then trace a ray
+	// every other update, and less often once their means are full enough, the same samples over more updates (see
+	// GiCachePeriod). 2: every one as if its mean were (SPEEDO_GI_CACHE_SETTLED_FRAMES, to measure it)
 	alignas(4) UINT1(cacheSettled);
 	// whether the voxels take the cache's pooled light alone where there is some, rather than blended with their probes' by its
 	// samples (SPEEDO_GI_CACHE_SHOW=1: to judge it)

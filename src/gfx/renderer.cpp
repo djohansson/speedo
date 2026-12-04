@@ -264,9 +264,10 @@ constexpr uint32_t kGiBounceDelayTracedFrameCount = 4;
 constexpr uint32_t kGiCacheColdFrameCount = 96;
 // the frames after the surface cache starts over during which it traces 4 rays a voxel (see cacheRayCount in InternalPlanGi)
 constexpr uint32_t kGiCacheWarmFrameCount = 256;
-// the updates after the surface cache starts over after which it is settled, its voxels tracing every other frame where
-// nothing moves (see GiData::cacheSettled; SPEEDO_GI_CACHE_SETTLED_FRAMES): twice a window of 1024, which the time limit
-// fills by then (a longer window, the default 4096, goes on filling at the settled rate)
+// the updates after the surface cache starts over after which it is settled, its voxels tracing every other update or
+// less often where nothing moves (see GiData::cacheSettled, GiCachePeriod; SPEEDO_GI_CACHE_SETTLED_FRAMES): twice a
+// window of 1024, which the time limit fills by then (a longer window, the default 4096, goes on filling at the settled
+// rates)
 constexpr uint32_t kGiCacheSettledUpdateCount = 2048;
 // the frames after lights last changed gradually (see Renderer::myGiLightsGradual) for which the surface cache samples
 // as where something moves, so that it follows them: about a second
@@ -6996,8 +6997,11 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		clip.cacheIdleSampleCount =
 			myGiLightsFollowFrames > 0 ? std::min(clip.cacheSampleCount, std::max(myGiLightsFollowSampleCount / 8, 32U)) : clip.cacheSampleCount;
 		clip.cacheReset = clock.updated && clock.cacheReset ? 1U : 0U;
+		// (settled: its entries then trace less often, those with full enough means less still, see GiCachePeriod. with
+		// SPEEDO_GI_CACHE_SETTLED_FRAMES every entry as one with a full mean, to measure in a short run what a cache
+		// long settled costs)
 		uint32_t settledFrameCount = myGiCacheSettledFrameCount > 0 ? myGiCacheSettledFrameCount : kGiCacheSettledUpdateCount;
-		clip.cacheSettled = myGiTimeBased && myGiLightsFollowFrames == 0 && clock.updatesSinceCacheReset >= settledFrameCount ? 1U : 0U;
+		clip.cacheSettled = myGiTimeBased && myGiLightsFollowFrames == 0 && clock.updatesSinceCacheReset >= settledFrameCount ? (myGiCacheSettledFrameCount > 0 ? 2U : 1U) : 0U;
 		clip.cacheShow = myGiCacheShow ? 1U : 0U;
 		clip.lookupLevel = myGiLookupLevel;
 		clip.cacheThin = myGiCacheThin;

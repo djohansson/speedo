@@ -3478,6 +3478,50 @@ static const uint kGiCacheYoungRayCount = 256u;
 // how often a voxel no lookup reads traces a ray (see GiCacheUpdate), and how many frames after a lookup read its block
 // it still counts as read (see ComputeGiResolve)
 static const uint kGiCacheIdleFrameCount = 8u;
+
+// whether an entry holding so many samples (held) may trace every period-th update, which takes least of them: and the
+// frames its light holds still for (the clouds' shadow's, CloudShadowFrames) holding that many at that period, so that
+// the cap they set (GiCacheUpdate) doesn't take it back under least, to trace more often, fill and be cut again
+bool GiCacheThins(uint held, uint least, uint period, float frames)
+{
+	return held >= least && frames >= float(least * period);
+}
+
+// every how many of its clip's updates an entry traces (GiCacheUpdate). one a lookup reads (active) every update, one
+// none reads every kGiCacheIdleFrameCount-th, so that it isn't cold when one does and has light for the rays that meet
+// it out of view. and once the cache is settled (GiData::cacheSettled: the light still, its build up over), where
+// nothing moved in its block lately, less often once its mean is full enough: a read one's every other update, as it
+// was, and every 8th from 4 times kGiCacheSettledCount's samples, which those read all along hold when the cache
+// settles; an unread one's every 64th from kGiCacheFilterCount's, what the filter takes for a whole mean (what reads it
+// is a ray's hit, one of the many a pixel's or an entry's light is the mean of). the mean is then of the same samples
+// over more updates, of a light that doesn't change: tracing less often, it is refined more slowly, and is never the
+// noisier for it. whatever cuts an entry's samples (something moving, the clouds' shadow: its window) or unsettles the
+// cache (the lights followed, a start over) brings its rays back. with the world cache, whose cells go stale by how
+// long ago an entry added to them (kGiWorldStaleNear), as it was: a read one's every other update, an unread one's
+// every 8th.
+// (with a tier between, every 4th from those samples and every 8th from twice them, an entry comes to the 8th 4096
+// updates later: Bistro by day, in the two minutes after its cache settled, was 0.95 ms a frame under what it was,
+// 1.25 without the tier, and 2.5 with every entry taken for a full one)
+// not before the cache is settled, by the samples alone (every other update from kGiCacheSettledCount of them, so on
+// by fours, from the start): the window forgets its first half while the bounce builds up (see cacheSampleCount in
+// Renderer::InternalPlanGi), and an entry tracing less keeps those samples longer. Bistro at night, 1500 frames after
+// its load, was 0.055 stops (blurred over 8 pixels) from the same frames as it was, and 0.112 rather than 0.078 from
+// its 3000th frame's picture, where two runs' 3000th frames are 0.004 apart
+// (frames: CloudShadowFrames at the entry)
+uint GiCachePeriod(GiData gi, uint count, bool active, bool moving, float frames)
+{
+	uint period = active ? 1u : kGiCacheIdleFrameCount;
+	if (gi.cacheSettled == 0u || moving)
+		return period;
+	if (gi.worldOn != 0u)
+		return active ? 2u : period;
+	// (every entry as one with a full mean: SPEEDO_GI_CACHE_SETTLED_FRAMES, to measure a cache long settled)
+	uint held = gi.cacheSettled == 2u ? 0xFFFFu : count;
+	if (!active)
+		return GiCacheThins(held, uint(kGiCacheFilterCount), 8u * period, frames) ? 8u * period : period;
+	return GiCacheThins(held, 4u * kGiCacheSettledCount, 8u, frames) ? 8u : 2u;
+}
+
 // an entry's samples of the emitters' light (see GiCacheUpdate): one every so many of its rays, of so many candidates
 static const uint kGiCacheEmitterRayCount = 8u;
 static const uint kGiCacheEmitterCandidateCount = 2u;
@@ -3982,16 +4026,16 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 	bool moving = movedStamp != 0u && gi.frameStamp - movedStamp < kGiCacheMovedFrameCount;
 	uint cap = min(active ? gi.cacheSampleCount : gi.cacheIdleSampleCount, 0xFFFFu);
 	// where the clouds' shadow changes as the wind takes it over the voxel, no more samples than the frames it changes
-	// in hold (CloudShadowFrames; a settled entry's rays are every other frame's, an idle one's every
-	// kGiCacheIdleFrameCount-th's), at least a settled entry's (kGiCacheSettledCount): an entry under a shadow's edge
+	// in hold (CloudShadowFrames; an entry's rays are every so many updates', GiCachePeriod, which the frames have a
+	// say in too), at least a settled entry's (kGiCacheSettledCount): an entry under a shadow's edge
 	// follows it, the others keep their window. down to 32 samples, as where something moves, the entries a time
 	// lapse's clouds' edges swept over were as noisy as that for as long as they kept coming: the bounce a few seconds
 	// late is not seen, its noise is
-	{
-		float frames = CloudShadowFrames(gAerialPerspectiveData[gPushConstants.frameIndex][0], center);
-		float rays = active ? (gi.cacheSettled != 0u && !moving ? 0.5 : 1.0) : 1.0 / float(kGiCacheIdleFrameCount);
-		cap = min(cap, uint(max(frames * rays, float(kGiCacheSettledCount))));
-	}
+	float frames = CloudShadowFrames(gAerialPerspectiveData[gPushConstants.frameIndex][0], center);
+	uint period = GiCachePeriod(gi, entry.count, active, moving, frames);
+	// (none where it doesn't change, kCloudShadowStill: that many frames aren't a window at every period)
+	if (frames < kCloudShadowStill)
+		cap = min(cap, uint(max(frames / float(period), float(kGiCacheSettledCount))));
 	if (moving)
 	{
 		// where something moved in the block lately, a window cut as far as the entry's light has changed: by how far its
@@ -4016,27 +4060,21 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 	}
 	entry.count = min(entry.count, cap);
 	int3 world = int3(round(gi.volumeOrigin.xyz / gi.volumeOrigin.w)) + int3(at);
-	// a voxel no lookup reads (its block not active, see ComputeGiResolve) traces a ray every kGiCacheIdleFrameCount
-	// frames (staggered by its place), so that it isn't cold when one does
+	// its rays this update: every period-th (GiCachePeriod: by whether a lookup reads it and how full its mean is),
+	// staggered by its place, a voxel no lookup reads one ray then
 	uint rayCount = gi.cacheRayCount;
 	bool anchoredEntry = surface && GiCacheAnchored(gi);
+	uint turn = uint(world.x) * 73856093u ^ uint(world.y) * 19349663u ^ uint(world.z) * 83492791u;
+	bool traces = (turn + gi.frameStamp) % period == 0u;
 	if (!active)
-	{
-		uint hash = uint(world.x) * 73856093u ^ uint(world.y) * 19349663u ^ uint(world.z) * 83492791u;
-		rayCount = (hash + gi.frameStamp) % kGiCacheIdleFrameCount == 0u ? 1u : 0u;
-	}
-	// and once settled (GiData::cacheSettled), where nothing moves, every other frame (staggered by its place): its mean is
-	// of the same samples, over twice the frames, of a light that doesn't change
-	// an anchored entry new to its clip (fewer rays of its own than kGiCacheYoungRayCount) traces 4 a frame, settled or
-	// not: walking, a voxel of the finest clip is in view within a second of scrolling in, and at a ray every other frame
-	// (the settled rate) it showed the coarser clip's light, wider, for as long as it took to get there
+		rayCount = traces ? 1u : 0u;
+	// an anchored entry new to its clip (fewer rays of its own than kGiCacheYoungRayCount) traces 4 a frame, however full
+	// its mean: walking, a voxel of the finest clip is in view within a second of scrolling in, and at a ray every other
+	// frame (a settled entry's) it showed the coarser clip's light, wider, for as long as it took to get there
 	else if (anchoredEntry && entry.sequence < kGiCacheYoungRayCount)
 		rayCount = max(rayCount, 4u);
-	else if (gi.cacheSettled != 0u && !moving)
-	{
-		uint hash = uint(world.x) * 73856093u ^ uint(world.y) * 19349663u ^ uint(world.z) * 83492791u;
-		rayCount = ((hash + gi.frameStamp) & 1u) == 0u ? rayCount : 0u;
-	}
+	else if (!traces)
+		rayCount = 0u;
 	// the dumped point's voxel's entry (SPEEDO_GI_DUMP, see SHADER_TYPES_GI_DUMP_CACHE_FIRST): its counts, its rays' origin and the clip
 	// they walk, its voxel, the light it holds per face, and the frame's first 8 rays (direction, distance or -1 where it
 	// met nothing, light, whether it met a surface's back): what found the slot behind salle_de_bain's bench lit (see

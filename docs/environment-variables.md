@@ -283,7 +283,7 @@ Variables marked Scene are View settings; the rest is the renderer's tuning ([in
 | `SPEEDO_GI_CACHE_SEEN_SECONDS` | 0 to 60. 1. | How long after last being read a block is still filtered (at least 2 updates). |
 | `SPEEDO_GI_CACHE_FILTER_PASSES` | 1 to 4. 3. | Filter passes along surfaces. |
 | `SPEEDO_GI_CACHE_SIGMA` | 0 or more. 8. | Noise deviations a neighbour may differ by and still be averaged in. |
-| `SPEEDO_GI_CACHE_SETTLED_FRAMES` | Updates. 2048. | After this many updates the cache is settled and voxels trace every other frame. |
+| `SPEEDO_GI_CACHE_SETTLED_FRAMES` | Updates. 2048. | After this many updates the cache is settled and voxels trace every other update, and less often once their means are full enough. Set, every voxel then traces as one with a full mean (every 8th update, an unread one every 64th): a long settled cache's cost in a short run. |
 | `SPEEDO_GI_WORLD` | `1` on. Off. | Scene. World cache ([plan](world-cache-plan.md)), Light Store in the menu: world-anchored multi-resolution cells filled by the surface cache's rays; the clipmap's light where cells don't cover. Shown by the `gi-world` debug view. |
 | `SPEEDO_GI_WORLD_CELLS` | Power of two, 1024 to 16777216. 1048576. | World cache cells (148 bytes each, plus sums slots for a quarter, 112 bytes); least recently used are dropped when full. |
 | `SPEEDO_GI_WORLD_LEVELS` | 1 to 8. 5. | World cache levels, each cell twice the side of the one below. |

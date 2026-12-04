@@ -474,7 +474,7 @@ void ComputeGiWorldFold(uint3 dispatchId: SV_DispatchThreadID)
 // gallery, through the filter's taps (1, 2 and 4 cells apart along the surface, past what is between: a cell's mean
 // 6.8e-5 and 7.9e-5 after a tour of the model and fresh, its filtered light 3.6e-4 and 8.6e-5), a glow along the walls'
 // tops that grew with the places visited before. an entry in use traces a ray every frame or two, and one in a block
-// no lookup reads every 8 (kGiCacheIdleFrameCount), settled half as often
+// no lookup reads every 8 (kGiCacheIdleFrameCount), a settled one in use half as often (GiCachePeriod)
 static const float kGiWorldStaleNear = 64.0;
 static const float kGiWorldStaleReach = 192.0;
 
