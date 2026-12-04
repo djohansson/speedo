@@ -291,8 +291,8 @@ private:
 		bool enabled = true;
 		bool live = true;
 		bool async = false; // asked for the compute queue (see framegraph::Async)
-		// a raster pass over transients: its render target (shared by the passes with the same attachments)
-		std::shared_ptr<RenderImageSet> renderTarget;
+		// a raster pass over transients: its render target, its own (see InternalCreateTransients)
+		std::unique_ptr<RenderImageSet> renderTarget;
 		// how long it took to record, and how often (see TimeRecording)
 		std::chrono::steady_clock::duration recordTime{};
 		uint64_t recordCount = 0;

@@ -644,23 +644,13 @@ void FrameGraph::InternalCreateTransients(Device& device)
 			resource.transientBuffer = std::make_unique<Buffer>(std::move(bufferDescs[index]), myBlocks[resource.block], resource.offset);
 	}
 
-	// the raster passes over transients get a render target each, shared by those with the same attachments
-	for (uint32_t passIt = 0; passIt < myPasses.size(); passIt++)
+	// the raster passes over transients get a render target each, also those with the same attachments: a render target
+	// holds what its pass began it with (the attachments' operations and clear values, the rendering begun), and the
+	// passes record at once
+	for (auto& pass : myPasses)
 	{
-		auto& pass = myPasses[passIt];
 		if (!pass.live || pass.attachments.empty() || myResources[pass.attachments.front().resource].imported)
 			continue;
-
-		auto same = [&pass](const Pass& other)
-		{
-			return other.renderTarget && std::ranges::equal(
-				other.attachments, pass.attachments, [](const Attachment& a, const Attachment& b) { return a.resource == b.resource; });
-		};
-		if (auto it = std::ranges::find_if(std::span(myPasses).first(passIt), same); it != myPasses.begin() + passIt)
-		{
-			pass.renderTarget = it->renderTarget;
-			continue;
-		}
 
 		std::vector<std::shared_ptr<Image>> images;
 		for (const auto& attachment : pass.attachments)
@@ -669,7 +659,7 @@ void FrameGraph::InternalCreateTransients(Device& device)
 			ENSUREF(!resource.imported, "{}: attachments are all transient or all imported", pass.name);
 			images.push_back(resource.transientImage);
 		}
-		pass.renderTarget = std::make_shared<RenderImageSet>(std::move(images));
+		pass.renderTarget = std::make_unique<RenderImageSet>(std::move(images));
 	}
 }
 
