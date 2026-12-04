@@ -332,7 +332,7 @@ Tuning of the emissive surfaces' light (`SPEEDO_EMISSIVE_LIGHTS`), for a model w
 | `SPEEDO_EMITTER_VISIBILITY_FRAME_COUNT` | 1 to 1024. 8 (a quarter for moving models). | While the camera is still, frames a visible point is trusted before retracing. |
 | `SPEEDO_EMITTER_NEW_SAMPLE_COUNT` | 1 to 64. 16. | Samples a newly visible pixel's light is the mean of. |
 | `SPEEDO_EMITTER_NEW_CANDIDATE_COUNT` | 1 to 256. 8. | Emitters each of those samples picks from (fewer is cheaper and noisier). |
-| `SPEEDO_EMITTER_ROULETTE` | 0 or more (on screen brightness). 0.02. | Below it shadow rays trace only by chance; 0 traces all. |
+| `SPEEDO_EMITTER_ROULETTE` | 0 or more (on screen brightness). 0.02. | Below it shadow rays trace only by chance (the fog's below a quarter of it); 0 traces all. |
 | `SPEEDO_EMITTER_CAUSTIC_PHOTON_COUNT` | 0 to 4194240. 262144. | Photons per frame from emitters through solid glass, when caustics are on (`SPEEDO_CAUSTICS`); 0 none. |
 | `SPEEDO_EMITTER_CAUSTIC_FRAME_COUNT` | 1 to 1048576. 4096. | Most frames the emitter caustics are averaged over while still: longer is smoother, slower to follow changes. |
 

@@ -250,6 +250,16 @@ static const uint kFogLightCandidateCount = 16u;
 static const uint kFogEmitterCandidateCount = 4u;
 static const uint kFogEmitterSampleCount = 4u;
 static const float kFogEmitterDenseExtinction = 1.0; // per km: a visibility of 3.9 km
+// and a point's shadow ray is traced by chance where the light it would give unshadowed, as the frame shows it (shown:
+// white's units at the view's exposure, what its slice adds to a pixel), is below this share of EmitterData::roulette
+// (the emitters' own, for a surface's light; 0 traces every ray), in proportion, the light it finds weighed up by as
+// much (Russian roulette). a share: a pixel's ray sums many slices' light, each's noise; and under the near volume's
+// kFogFireflyFloor, which bounds what a frame adds to a cell
+static const float kFogEmitterRouletteShare = 0.25;
+float FogEmitterChance(float shown, float roulette)
+{
+	return roulette > 0.0 ? saturate(shown / (roulette * kFogEmitterRouletteShare)) : 1.0;
+}
 
 // the punctual lights' light at a point in the fog toward the eye (ray: from the eye), per unit of what the fog scatters:
 // each of the point's cluster but the air's own (AerialPerspectiveData::airLight), by its falloff and the fog along the
@@ -315,9 +325,13 @@ float3 FogLightsAt(AerialPerspectiveData data, float3 point, float3 ray, float n
 // each resampled from kFogEmitterCandidateCount of the light tree's candidates there (EmitterCandidates without a normal:
 // the air takes light whichever way, as the voxels' samples do), no nearer than nearest (squared, the scene's units),
 // shadowed by a ray through the BVHs (moving: the moving one's too), by the fog's phase toward the eye
-float3 FogEmittersAt(AerialPerspectiveData data, float3 point, float3 ray, float nearest2, uint sampleCount, bool moving, inout EmitterRandom random)
+// each's ray by chance where its light unshadowed, as the frame shows it (shown: what a unit of the light returned shows
+// as, in white's units at the view's exposure), is below the roulette's share (FogEmitterChance), weighed up by as much
+float3 FogEmittersAt(AerialPerspectiveData data, float3 point, float3 ray, float nearest2, uint sampleCount, bool moving, float shown, float roulette,
+					 inout EmitterRandom random)
 {
 	float3 emittersLight = 0.0;
+	float share = 1.0 / float(max(sampleCount, 1u));
 	for (uint sampleIt = 0; sampleIt < sampleCount; sampleIt++)
 	{
 		EmitterReservoir reservoir = EmitterCandidates(point, float3(0.0), kFogEmitterCandidateCount, nearest2, random);
@@ -327,10 +341,14 @@ float3 FogEmittersAt(AerialPerspectiveData data, float3 point, float3 ray, float
 		float3 toPoint;
 		float span;
 		float geometry = EmitterGeometry(point, float3(0.0), emitter, nearest2, toPoint, span);
-		if (geometry > 0.0 && ShadowOccluder(point, toPoint, span * 0.999, moving) < 0.0)
-			emittersLight += emitter.emission * (geometry * reservoir.weight * SkyCornetteShanksPhase(dot(ray, toPoint), data.fogScattering.w));
+		if (!(geometry > 0.0))
+			continue;
+		float3 unshadowed = emitter.emission * (geometry * reservoir.weight * share * SkyCornetteShanksPhase(dot(ray, toPoint), data.fogScattering.w));
+		float chance = FogEmitterChance(EmitterLuminance(unshadowed) * shown, roulette);
+		if ((chance >= 1.0 || random.Next() < chance) && ShadowOccluder(point, toPoint, span * 0.999, moving) < 0.0)
+			emittersLight += unshadowed / chance;
 	}
-	return emittersLight / float(max(sampleCount, 1u));
+	return emittersLight;
 }
 
 // how far over the planet's surface (km) the horizon's ray of a cell whose ray meets it passes (see ComputeAerialPerspective's
@@ -369,6 +387,7 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	EmitterRandom lightRandom = EmitterRandomAt(uint2(id.x + id.z * SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, id.y), data.frame);
 	bool emitters = EmittersLight();
 	bool emittersMoving = gEmitterData[frameIndex][0].movingBvh != 0u;
+	float emitterRoulette = gEmitterData[frameIndex][0].roulette;
 	bool skyAir = data.skyAir != 0u;
 	bool skyLighting = data.skyLighting != 0u;
 
@@ -490,7 +509,13 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			float chance = saturate(density);
 			uint draw = ShadowHash(uint2((id.x >> 3u) + (id.y >> 3u) * 64u + id.z * 4096u, slice ^ (data.frame * 0x9e3779b9u)));
 			if (chance >= 1.0 || float(draw >> 8u) * (1.0 / 16777216.0) < chance)
-				emittersLight = FogEmittersAt(data, point, middleRay, nearest * nearest, sampleCount, emittersMoving, lightRandom) / max(chance, 1e-6);
+			{
+				// (what a unit of the points' light shows as: the fog's scattering over the slice, through the air before it)
+				float shown = EmitterLuminance(fogAlbedo) * density * kFogEmitterDenseExtinction * (sliceLength * 1e-3) * EmitterLuminance(transmittance) *
+							  view.exposure / max(chance, 1e-6);
+				emittersLight = FogEmittersAt(data, point, middleRay, nearest * nearest, sampleCount, emittersMoving, shown, emitterRoulette, lightRandom) /
+								max(chance, 1e-6);
+			}
 		}
 		// the slice's own: what it scatters toward its start, and what it lets through
 		float3 sliceLight = 0.0;

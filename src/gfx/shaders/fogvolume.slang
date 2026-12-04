@@ -438,8 +438,18 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 				}
 			}
 			uint candidateCount = kFogBlockCandidateCount / kFogCandidateStride;
-			if (chosen != ~0u && ShadowOccluder(point, chosenToPoint, chosenSpan * 0.999, gEmitterData[frameIndex][0].movingBvh != 0u) < 0.0)
-				emitted = min(data.fogScattering.rgb * (extinction * chosenLight * (total / (float(candidateCount) * chosenTarget * blockChance))), 60000.0);
+			if (chosen != ~0u)
+			{
+				// its ray by chance where the light it would give unshadowed, as the frame shows it (over the slice's length,
+				// times the view's exposure), is below the roulette's share (FogEmitterChance), in proportion, and the light
+				// it finds weighed up by as much (Russian roulette, as ComputeEmitterShade's): where the lamps' light in the
+				// fog doesn't show, by day beside the sun's or far from them at night, its rays were most of the pass
+				float3 unshadowed = data.fogScattering.rgb * (extinction * chosenLight * (total / (float(candidateCount) * chosenTarget * blockChance)));
+				float chance = FogEmitterChance(EmitterLuminance(unshadowed) * (end - start) * view.exposure, gEmitterData[frameIndex][0].roulette);
+				if ((chance >= 1.0 || random.Next() < chance) &&
+					ShadowOccluder(point, chosenToPoint, chosenSpan * 0.999, gEmitterData[frameIndex][0].movingBvh != 0u) < 0.0)
+					emitted = min(unshadowed / chance, 60000.0);
+			}
 		}
 		cell.rgb = min(data.fogScattering.rgb * (extinction * light), 60000.0);
 	}
