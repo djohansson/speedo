@@ -3484,6 +3484,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	count("SPEEDO_EMITTER_CAUSTIC_FRAME_COUNT", myEmitterCausticFrameCount, 1, 1U << 20);
 	const char* collect = std::getenv("SPEEDO_GPU_TIMINGS");
 	myCollectTimings = collect != nullptr && std::string_view(collect) == "1";
+	if (myCollectTimings)
+		myGraph.TimeRecording();
 }
 
 Renderer::~Renderer()
@@ -3716,6 +3718,20 @@ Renderer::~Renderer()
 				passes += (passes.empty() ? "" : ", ") + name;
 			std::println("gpu passes on the compute queue: {}", passes);
 		}
+	}
+	// and what the passes take to record, on the cpu (see FrameGraph::TimeRecording): the longest, and all of them together
+	if (auto times = myGraph.GetRecordTimes(); myCollectTimings && !times.empty())
+	{
+		constexpr size_t kListedCount = 12;
+		double all = 0.0;
+		std::string listed;
+		for (size_t timeIt = 0; timeIt < times.size(); timeIt++)
+		{
+			all += times[timeIt].second;
+			if (timeIt < kListedCount)
+				listed += std::format("{}{} {:.3f}", listed.empty() ? "" : ", ", times[timeIt].first, times[timeIt].second);
+		}
+		std::println("pass recording (mean ms a frame on the cpu): all {} passes {:.3f}; {}", times.size(), all, listed);
 	}
 }
 

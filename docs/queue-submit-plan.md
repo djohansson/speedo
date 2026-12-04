@@ -2,30 +2,43 @@
 
 Recording a frame takes no queue lock, and a submit holds one only for the submit itself, so that loads, async compute and the frame's passes can record at once on the executor's threads and more of the frame can be in flight. The user's call: the renderer is gpu-bound now, but the game world's side will make the cpu's share matter.
 
-## Where it starts
+## Where it started
 
-- A queue type's state is `rhi::QueueTimelineContextData` (its timeline semaphore and counter, its family, a ring of `Queue`s each with the fences of its last submits) behind a `core::ConcurrentAccess`. Everything goes through `Write()`: `Draw()` holds the graphics queue's for the whole frame, recording included, and where the transfer type aliases the graphics queue's context (one family: KosmicKrisp) a load's upload waits for the frame.
-- The command pools are the `Queue`'s, two of them, swapped and reset each frame (`SwapAndResetPool`) once the fences of the queue's last use are waited for. With one queue in the ring (Metal, D3D12, a Vulkan family of one queue) that is the frame before: the cpu waits for the gpu to finish a frame before it records the next (Metal's submits have no fences, so its frames wait only for their slot). With several (a desktop Vulkan family of many) it is the frame that many frames back.
-- The timeline's value is taken by the caller (`++graphics.timeline`) and must be submitted in order; Vulkan wants a `VkQueue` and a `VkCommandPool` used by one thread at a time.
+- A queue type's state was `rhi::QueueTimelineContextData` (its timeline semaphore and counter, its family, a ring of `Queue`s each with the fences of its last submits) behind a `core::ConcurrentAccess`. Everything went through `Write()`: `Draw()` held the graphics queue's for the whole frame, recording included, and where the transfer type aliases the graphics queue (one family: KosmicKrisp) a load's upload waited for the frame.
+- The command pools were the `Queue`'s, two of them, swapped and reset each frame once the fences of the queue's last use were waited for. With one queue in the ring (Metal, D3D12, a Vulkan family of one queue) that was the frame before: the cpu waited for the gpu to finish a frame before it recorded the next (Metal's submits had no fences, so its frames waited only for their slot).
+- The timeline's value was taken by the caller (`++graphics.timeline`) and had to be submitted in order.
 - A frame is recorded by one thread into one graphics command buffer (and one compute one beside it where the device runs async compute), split where a submission must wait for the other queue (`gfx::FrameQueues`).
 
 ## Design
 
-- **One queue per queue type.** The ring goes: each frame's work waits for the frame before's on the timeline whichever `VkQueue` runs it, so the queues of a family ran nothing side by side; what the ring gave a family of many queues, frames recorded while earlier ones run, comes from the pools instead (below), on every backend. `core::CircularContainer` goes with it.
-- **`rhi::Queue` is the queue type's whole state** and locks for itself: its backend queue, its timeline semaphore and the last value submitted, its family. `Device::GetQueue(type)` returns it (aliased types the same object, as now). `Submit(waits, commands, callbacks)` takes the queue's mutex, gives the submission the timeline's next value, submits and returns the value; `GetSubmittedValue()` is the last one, to wait for all the queue's work so far. `Present`, `WaitIdle` and the callbacks' collection lock the same way. No caller holds a queue's lock, so none can hold two.
-- **Command pools are leased from the queue** (`Queue::AcquirePool()`), each one thread's while it holds the lease, any thread's after. A lease given back is reused once the queue's timeline has reached the value submitted last when it was returned, i.e. once the gpu is done with everything recorded from it: no fences, no frame parity. A frame takes a pool for each thread that records it and returns them as it submits; the pools in use follow the frames in flight (their slots, `SHADER_TYPES_FRAME_COUNT`) on every backend.
-- **Recording needs no lock.** What a caller of `Write()` relied on the lock for beside the queue (the draw thread's order of updates and frames) is the draw thread's own: `RHI::drawCalls`, `Scene::Update` and the frame run on it as now.
-- **The frame graph records passes on tasks.** Passes that neither wait for each other nor share a render target's pass are recorded into command buffers of their own, each from a leased pool, on the executor (`ForEach`), and submitted in the graph's order. Their barriers are worked out before (the graph's schedule), so that a pass's recording reads no other's state.
+- **One queue per queue type.** The ring is gone: each frame's work waits for the frame before's on the timeline whichever `VkQueue` runs it, so the queues of a family ran nothing side by side. `core::CircularContainer` went with it.
+- **`rhi::Queue` is the queue type's whole state** and locks for itself: its backend queue, its timeline semaphore and the last value submitted, its family. `Device::GetQueue(type)` returns it (aliased types the same object). `Submit(waits, commands)` takes the queue's mutex, gives the submission the timeline's next value, submits and returns the value; `AfterSubmitted()` is the wait for all the queue's work so far. `Present` and `WaitIdle` lock the same way. No caller holds a queue's lock, so none can hold two.
+- **Command pools are leased from the queue** (`Queue::AcquirePool()`), each one thread's while it holds the lease, any thread's after. A lease given back is reused once the queue's timeline has reached the value submitted last when it was returned: no fences, no frame parity. The pools in use follow the frames in flight (their slots, `SHADER_TYPES_FRAME_COUNT`) on every backend.
+- **Recording needs no lock.** What a caller of `Write()` relied on the lock for beside the queue (the draw thread's order of updates and frames) is the draw thread's own.
+- **The frame graph records its passes on tasks** (stage 4, below).
 
 ## Stages
 
-Each a commit with targeted checks; the tiers and the timings once at the end.
+1. Done. The ring out: one `Queue` per queue type, Vulkan's the family's first queue. `core::CircularContainer` removed.
+2. Done. Pools leased from the queue and reused by the timeline; `Queue::Submit` gives out the timeline's values (the pools' reuse goes by them, so this came with the pools rather than with the lock); submits return no fences.
+3. Done. `Queue` locks for itself; `QueueTimelineContextData` and its `ConcurrentAccess` are gone; `Draw()` holds no queue lock, and the loaders submit between a frame's submits.
+4. The frame graph's passes recorded on tasks, in the steps below.
 
-1. The ring out: one `Queue` and its last submits per queue type, Vulkan's the family's first queue. `core::CircularContainer` removed.
-2. Pools leased from the queue and reused by the timeline; submits return no fences (Vulkan made one a submit); `SwapAndResetPool` and the frame's fence waits go.
-3. `Queue` locks for itself and gives out the timeline's values; `QueueTimelineContextData` and its `ConcurrentAccess` go; `Draw()` holds no queue lock.
-4. The frame graph's passes recorded on tasks, measured first: `Draw`'s cpu time recording and submitting against the gpu's frame.
+## Stage 4: recording on tasks
+
+The passes of a frame are recorded in runs (a run: passes next to each other in the order they record), each run into a command buffer of its own from a pool leased for it, by `TaskExecutor::ForEach` (the draw thread takes runs as the workers do, and runs no other task meanwhile). The command buffers are submitted in the passes' order, so the gpu runs what it ran before: the pictures don't change. A submission (the graph splits the frame's where a queue waits for the other) is recorded and submitted before the next begins.
+
+What stands in the way is what recording reads and writes besides its command buffer, in rhi's objects and in the renderer. Each is a step, sequential recording kept working after each:
+
+1. **The pipeline's bind state per recorder.** `rhi::Pipeline`'s auto api keeps what is bound in the pipeline object (the layout and bind point, the render target, the graphics state they make), which every pass sets and reads. It moves into `rhi::Pipeline::Binding`, a value of the recorder's; the pipeline keeps what is shared and locked already (the layouts, the pipelines' map, the descriptor sets' state, which a binding finds once as it binds a layout). A pass gets its recorder's (`FrameGraph::PassContext::recorder` names it).
+2. **The barriers ahead of the recording.** `Execute` first schedules: each pass's queue and submission, and before it the barrier, the transitions (from and to given) and the hand-offs, with the resources' states and the images' tracked layouts advanced as now. Then it records, each pass from its schedule entry alone. A pass's callback neither reads nor changes a tracked layout (rhi's `Image::Transition` and the render targets' read the image's): what a callback leaves in another layout than it declared (a mip chain's generation) it declares, and its transitions name both layouts.
+3. **Render targets a pass's own**, or the passes sharing one kept in one run (a bound one: the swapchain's frame): a render target holds what its pass began with.
+4. **The passes' callbacks**, audited for what they write outside their command buffer: the renderer's own state per recorder, counted with atomics, or moved before the recording.
+5. **The runs on tasks**, where the device can (`rhi::DeviceLimits::parallelRecording`: not D3D12 until its images' layouts are tracked so, which a Windows machine has to see), `SPEEDO_PARALLEL_RECORDING=0` to compare; checked with the validation layer's thread safety checks and the tsan preset, and the quick tier's pictures against the references.
+
+Measured first, and after: the draw thread's phases and the passes' recording times (`SPEEDO_GPU_TIMINGS=1`).
 
 ## Not in it
 
-Frames whose recordings overlap (frame N+1 begun while N records) need the scene's, the views' and the frame graph's state per slot. Frames overlapping on the gpu need the wait for the frame before dropped where a pass doesn't read it.
+- Frames whose recordings overlap (frame N+1 begun while N records) need the scene's, the views' and the frame graph's state per slot. Frames overlapping on the gpu need the wait for the frame before dropped where a pass doesn't read it.
+- With the pools leased the cpu's only wait for the gpu is its frame slot's, `SHADER_TYPES_FRAME_COUNT` frames back, on every backend: where the gpu holds the frames back, that many frames are queued behind it, and what the camera shows is that much older. A wait that keeps fewer frames ahead is a choice of latency against throughput, to make with the game's input.

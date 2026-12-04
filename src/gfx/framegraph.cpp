@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstdlib>
 #include <format>
+#include <functional>
 #include <numeric>
 #include <ranges>
 #include <string>
@@ -1102,6 +1104,7 @@ void FrameGraph::InternalRecord(CommandBufferHandle cmd, CommandPool* pool, Pass
 	// secondary command buffers can hold no timestamps; KosmicKrisp writes those from a compute encoder, whose samples
 	// read 0, or one from long before, when the encoder also holds dispatches: ComputeMain's, the UI pass's begin)
 	bool inside = !pass.attachments.empty() && pass.contents == SubpassContents::kInline;
+	auto start = myTimesRecording ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
 	auto scope = framegraph::BeginPassScope(inside ? nullptr : profiler, cmd, pass.name, myTimingGroup, PipelineStage::kBottomOfPipe);
 	// for crash reports, what the gpu had begun and not ended: around the pass, outside its render pass (one begun for
 	// secondary command buffers can hold nothing else)
@@ -1109,6 +1112,22 @@ void FrameGraph::InternalRecord(CommandBufferHandle cmd, CommandPool* pool, Pass
 	InternalRecordPass(cmd, pool, pass, queue, inside ? profiler : nullptr);
 	breadcrumb.End();
 	scope.End();
+	if (myTimesRecording)
+	{
+		pass.recordTime += std::chrono::steady_clock::now() - start;
+		pass.recordCount++;
+	}
+}
+
+std::vector<std::pair<std::string, double>> FrameGraph::GetRecordTimes() const
+{
+	std::vector<std::pair<std::string, double>> times;
+	for (const auto& pass : myPasses)
+		if (pass.recordCount > 0)
+			times.emplace_back(
+				pass.name, std::chrono::duration<double, std::milli>(pass.recordTime).count() / static_cast<double>(pass.recordCount));
+	std::ranges::sort(times, std::greater{}, [](const auto& time) { return time.second; });
+	return times;
 }
 
 void FrameGraph::InternalRecordPass(CommandBufferHandle cmd, CommandPool* pool, Pass& pass, QueueIndex queue, GpuProfiler* profiler)

@@ -6,6 +6,7 @@
 #include <core/std_extra.h>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -193,6 +194,10 @@ public:
 
 	// the group the passes' scopes are timed in: how long each took on the gpu is the profiler's TakeTimings of it
 	[[nodiscard]] uint64_t GetTimingGroup() const noexcept { return myTimingGroup; }
+	// how long each pass takes to record, on the cpu (its barriers, its render target and its callback): timed from here
+	// on, and the passes recorded since with their mean a frame that recorded them, in milliseconds, the longest first
+	void TimeRecording() noexcept { myTimesRecording = true; }
+	[[nodiscard]] std::vector<std::pair<std::string, double>> GetRecordTimes() const;
 
 	[[nodiscard]] Image& GetImage(ImageId image) const;
 	// a raster pass's own render target (over transients), by the pass's name, once Compile has made it, its attachments'
@@ -285,6 +290,9 @@ private:
 		bool async = false; // asked for the compute queue (see framegraph::Async)
 		// a raster pass over transients: its render target (shared by the passes with the same attachments)
 		std::shared_ptr<RenderImageSet> renderTarget;
+		// how long it took to record, and how often (see TimeRecording)
+		std::chrono::steady_clock::duration recordTime{};
+		uint64_t recordCount = 0;
 	};
 
 	// the live passes, and the order they record in (see myOrder)
@@ -314,6 +322,7 @@ private:
 	std::vector<Pass> myPasses;
 	std::vector<MemoryBlock> myBlocks;
 	uint64_t myTimingGroup = GpuProfiler::NewGroup();
+	bool myTimesRecording = false; // see TimeRecording
 	rhi::Extent2d myExtent{};
 	rhi::Extent2d myOutputExtent{};
 	bool myCompiled = false;
