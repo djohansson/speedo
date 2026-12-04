@@ -23,6 +23,7 @@ How the renderer draws a frame, in the order a frame uses its parts. A frame gra
   - [Fragment and glossy rays](#fragment-and-glossy-rays)
   - [Hardware or software, switched while running](#hardware-or-software-switched-while-running)
   - [The Ray Tracing window](#the-ray-tracing-window)
+- [Quality](#quality)
 - [Temporal upscaling](#temporal-upscaling)
 - [The physical camera](#the-physical-camera)
 - [Debug views and the Statistics window](#debug-views-and-the-statistics-window)
@@ -150,6 +151,10 @@ View > Rendering Features > Ray Tracing... (`SPEEDO_SHOW_RAY_TRACING=1` opens it
 - **Solid Transmission** (`Settings::solidTransmission`, `SPEEDO_SOLID_TRANSMISSION`): transmissive materials without `KHR_materials_volume` refract as solids, into them and out of them (`TransmissionSolid`), rather than as glTF's infinitely thin walls, which bend nothing.
 - **Caustics** (see above).
 - **Ray Traced Shadows** and **Shadow Rays** (`Settings::tracedShadowsEverywhere`, `SPEEDO_TRACED_SHADOWS=all`): "Where unsure" (default) traces only where Shadow Classify finds the atlas unsure, along the shadows' edges; "Every pixel" traces every pixel for each traced light, for comparisons. Greyed out without the shadows or the traced shadows.
+
+## Quality
+
+View > Quality (`Scene::Settings::quality`, `SPEEDO_QUALITY=low|medium|high|device`, `gfx/quality.h`) is one level that the presets left at their default follow: upscaling (`quality::kLevels`: performance, balanced, quality), the indirect lighting's quality, the fog's and the clouds' (each `0`, or `Upscaling::kByQuality`, for the level's: `quality::PresetOf`, `UpscalingOf`). A preset set on its own wins; choosing a level in the menu sets them all to follow again. The level's own default is the device's (`quality::LevelOf`): low where rays go through the BVHs, high with ray queries. A level chosen in the menu is kept in the user profile (`quality.txt`, `SavedQuality` and `SaveQuality` in `loading.cpp`) and read at startup, before the variables; the presets themselves aren't saved. A new preset with levels of its own takes the same form: 0 for the quality's in `Scene::Settings`, a getter for the one in effect, and the menu's reset.
 
 ## Temporal upscaling
 

@@ -257,7 +257,7 @@ function Start-Scene($Scene, [int] $Slot, [switch] $Timing)
 	if (-not $Timing) { Remove-Item -LiteralPath $capture -ErrorAction SilentlyContinue }
 	$reference = $Scene.Reference
 	$set = [ordered]@{
-		SPEEDO_HEADLESS = '1'; SPEEDO_UI = '0'; SPEEDO_SHADER_RELOAD = '0'; SPEEDO_REPEATABLE = '1'
+		SPEEDO_HEADLESS = '1'; SPEEDO_UI = '0'; SPEEDO_SHADER_RELOAD = '0'; SPEEDO_REPEATABLE = '1'; SPEEDO_QUALITY = 'device'
 		SPEEDO_WINDOW_SIZE = "$($reference.Width)x$($reference.Height)"
 		SPEEDO_AUTOLOAD_MODEL = $Scene.Model; SPEEDO_AUTOLOAD_EXIT = "$Frames"; SPEEDO_CAPTURE = $capture
 		SPEEDO_TIME_FRAME_SECONDS = '0.0166667'

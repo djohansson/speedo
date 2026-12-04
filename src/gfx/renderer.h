@@ -189,7 +189,7 @@ struct FrameInputs
 		environment::kCloudDefaultFormation, environment::kCloudDefaultHeapSize, environment::kCloudDefaultHeapHeight, environment::kCloudDefaultIrregularity};
 	glm::vec4 cloudDetail{
 		environment::kCloudDefaultBillows, environment::kCloudDefaultBillowSize, environment::kCloudDefaultDetail, environment::kCloudDefaultSoftness};
-	uint8_t cloudQuality = environment::kCloudDefaultQuality; // of environment::kCloudQualities
+	uint8_t cloudQuality = 1; // of environment::kCloudQualities
 	bool cloudShadows = false; // whether they shade the air's light (AerialPerspectiveData::cloudShadow)
 	// whether the sky is the environment (its views from the eyes are made then, see ComputeSkyEyeView), and the aerosols
 	// its tables were made for (see environment::SkyAerosols: a change makes the views again)

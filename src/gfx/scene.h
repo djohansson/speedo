@@ -242,8 +242,8 @@ public:
 		std::atomic<uint32_t> giResolution = 0;
 		// the indirect lighting's quality (gi::kQualities; View > Rendering Features > Global Illumination... > Quality,
 		// SPEEDO_GI_QUALITY to start with another): what the resolution, the warm-up's rays and the final gather's stride
-		// are where they are left to it, and the probes' ray budget. 0, the default, for the device's (low through the
-		// BVHs, high with ray queries, gi::QualityOf), else an index of gi::kQualities plus one
+		// are where they are left to it, and the probes' ray budget. 0, the default, for the rendering's quality's
+		// (gi::QualityOf), else an index of gi::kQualities plus one
 		std::atomic<uint8_t> giQuality = 0;
 		// whether the surface cache refines the probes' light (FrameInputs::giSurfaceCache; View > Rendering Features > Global Illumination... > Surface
 		// Cache; on by default, SPEEDO_GI_CACHE=0 to start without it)
@@ -275,9 +275,15 @@ public:
 		// Final Gather Rays, SPEEDO_GI_GATHER_STRIDE)
 		std::atomic<bool> giGather = true;
 		std::atomic<uint32_t> giGatherStride = 0;
-		// temporal upscaling (FrameInputs::upscaling; View > Upscaling, SPEEDO_UPSCALING; performance by default, kDefaultUpscaling): a
-		// change resizes what is sized after the output, before the next frame (see NeedsResize)
-		std::atomic<Upscaling> upscaling = kDefaultUpscaling;
+		// the rendering's quality (quality::kLevels; View > Quality, SPEEDO_QUALITY=low|medium|high): the level the presets
+		// left to it take, each its own of the same name (upscaling, giQuality, fogQuality, cloudQuality). 0, the default,
+		// for the device's (low through the BVHs, high with ray queries, quality::LevelOf; Scene::GetQuality), else an
+		// index of quality::kLevels plus one
+		std::atomic<uint8_t> quality = 0;
+		// temporal upscaling (FrameInputs::upscaling; View > Upscaling, SPEEDO_UPSCALING; by default the quality's,
+		// Upscaling::kByQuality: performance, balanced or quality; Scene::GetUpscaling): a change resizes what is sized
+		// after the output, before the next frame (see NeedsResize)
+		std::atomic<Upscaling> upscaling = Upscaling::kByQuality;
 		// the environment's intensity (radiance scale) and rotation about +y (degrees), and whether it is drawn as the
 		// backdrop (see PushConstants::environmentIntensity)
 		std::atomic<float> environmentIntensity = 1.0F;
@@ -324,8 +330,8 @@ public:
 		std::atomic<float> fogVisibility = environment::kFogDefaultVisibility;
 		std::atomic<float> fogHeight = environment::kFogDefaultHeight;
 		// how finely its near volume is cut (environment::kFogQualities; Fog > Fog Quality, SPEEDO_FOG_QUALITY to start
-		// with another): 0, the default, for the device's (low through the BVHs, high with ray queries,
-		// environment::FogQualityOf), else an index of environment::kFogQualities plus one
+		// with another): 0, the default, for the rendering's quality's (environment::FogQualityOf), else an index of
+		// environment::kFogQualities plus one
 		std::atomic<uint8_t> fogQuality = 0;
 		// and what it scatters of what it takes, its colour, per channel 0 to 1 (Fog Colour, SPEEDO_FOG_COLOR=r,g,b), and its
 		// phase's asymmetry (Fog Anisotropy, SPEEDO_FOG_ANISOTROPY; see environment::kFogDefaultAnisotropy)
@@ -362,8 +368,9 @@ public:
 		std::atomic<float> cloudBillowSize = environment::kCloudDefaultBillowSize;
 		std::atomic<float> cloudDetail = environment::kCloudDefaultDetail;
 		std::atomic<float> cloudSoftness = environment::kCloudDefaultSoftness;
-		// and how finely they are marched: an index of environment::kCloudQualities
-		std::atomic<uint8_t> cloudQuality = environment::kCloudDefaultQuality;
+		// and how finely they are marched (Cloud Quality, SPEEDO_CLOUD_QUALITY): 0, the default, for the rendering's
+		// quality's (environment::CloudQualityOf), else an index of environment::kCloudQualities plus one
+		std::atomic<uint8_t> cloudQuality = 0;
 		// and whether they shade the sun's (or the moon's) light on the scene and in the fog and the air under them (Cloud
 		// Shadows, SPEEDO_CLOUD_SHADOWS=0 off)
 		std::atomic<bool> cloudShadows = true;
@@ -615,8 +622,16 @@ public:
 	// the glossy reflections' stride in effect (Settings::reflectionStride, or the device's where that is 0: 1 with ray
 	// queries, 4 through the BVHs)
 	[[nodiscard]] uint32_t GetReflectionStride() const noexcept;
-	// the indirect lighting's quality in effect (Settings::giQuality, or the device's where that is 0: low through the
-	// BVHs, high with ray queries), and with it the settings in effect that are left to it where they are 0: its
+	// the rendering's quality in effect, an index of quality::kLevels (Settings::quality, or the device's where that is
+	// 0: low through the BVHs, high with ray queries), and what the presets left to it are with it: the upscaling
+	// (Settings::upscaling), and the fog's and the clouds' qualities, indices of environment::kFogQualities and
+	// kCloudQualities (Settings::fogQuality, cloudQuality)
+	[[nodiscard]] uint8_t GetQuality() const noexcept;
+	[[nodiscard]] Upscaling GetUpscaling() const noexcept;
+	[[nodiscard]] uint8_t GetFogQuality() const noexcept;
+	[[nodiscard]] uint8_t GetCloudQuality() const noexcept;
+	// the indirect lighting's quality in effect (Settings::giQuality, or the rendering's quality's where that is 0), and
+	// with it the settings in effect that are left to it where they are 0: its
 	// resolution (Settings::giResolution), its warm-up's rays (giCacheWarmRayCount) and the final gather's stride
 	// (giGatherStride)
 	[[nodiscard]] const gi::Quality& GetGiQuality() const noexcept;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gfx/imageimport.h>
+#include <gfx/quality.h>
 #include <gfx/shaders/capi.h>
 
 #include <glm/vec3.hpp>
@@ -135,7 +136,7 @@ constexpr float kCloudDefaultBillowSize = 1.5F;
 constexpr float kCloudDefaultDetail = 0.6F;
 constexpr float kCloudDefaultSoftness = 0.4F;
 // how finely the clouds are marched (Scene::Settings::cloudQuality; Clouds > Cloud Quality, SPEEDO_CLOUD_QUALITY=low|
-// medium|high|ultra): a march's steps as a share of the distance from the eye (stepRate) and no shorter than nearStep
+// medium|high|ultra; by default the rendering's quality's, CloudQualityOf): a march's steps as a share of the distance from the eye (stepRate) and no shorter than nearStep
 // (km), the steps a ray takes at most, and how many are lit together (see clouds.slang's CloudMarch). finer steps and
 // more of them for less grain and banding in thin and far clouds and fine shapes, at their cost
 struct CloudQuality
@@ -152,10 +153,15 @@ constexpr std::array<CloudQuality, 4> kCloudQualities{{
 	{.name = "high", .stepRate = 0.0025F, .nearStep = 0.006F, .stepCount = 288, .litStepCount = 3},
 	{.name = "ultra", .stepRate = 0.0015F, .nearStep = 0.004F, .stepCount = 448, .litStepCount = 2},
 }};
-constexpr uint8_t kCloudDefaultQuality = 1;
+// the quality in effect for a setting (0: the rendering's quality's, level, see quality::LevelOf, whose levels are the
+// first three; else an index of kCloudQualities plus one), as an index of kCloudQualities
+[[nodiscard]] constexpr uint8_t CloudQualityOf(uint8_t setting, uint8_t level)
+{
+	return quality::PresetOf(setting, level, kCloudQualities.size());
+}
 
 // how finely the fog's near volume is cut (Scene::Settings::fogQuality; Fog > Fog Quality, SPEEDO_FOG_QUALITY=low|
-// medium|high): its cells across a view and its slices to the view's reach (AerialPerspectiveData::fogVolumeSize, see
+// medium|high; by default the rendering's quality's, FogQualityOf): its cells across a view and its slices to the view's reach (AerialPerspectiveData::fogVolumeSize, see
 // ComputeFogScattering, which lights every cell every frame: the pass's time goes by their count). finer cells for
 // sharper shafts and tighter halos about the lamps, at their cost. high is the images' size
 // (SHADER_TYPES_FOG_VOLUME_WIDTH, _HEIGHT, _SLICE_COUNT)
@@ -171,13 +177,11 @@ constexpr std::array<FogQuality, 3> kFogQualities{{
 	{.name = "medium", .width = 200, .height = 112, .sliceCount = 96},
 	{.name = "high", .width = SHADER_TYPES_FOG_VOLUME_WIDTH, .height = SHADER_TYPES_FOG_VOLUME_HEIGHT, .sliceCount = SHADER_TYPES_FOG_VOLUME_SLICE_COUNT},
 }};
-// the quality in effect for a setting (0: the device's, low where the rays go through the BVHs, as the indirect
-// lighting's, gi::QualityOf, high with ray queries; else an index of kFogQualities plus one), as an index of kFogQualities
-[[nodiscard]] constexpr uint8_t FogQualityOf(uint8_t setting, bool rayQueries)
+// the quality in effect for a setting (0: the rendering's quality's, level, see quality::LevelOf; else an index of
+// kFogQualities plus one), as an index of kFogQualities
+[[nodiscard]] constexpr uint8_t FogQualityOf(uint8_t setting, uint8_t level)
 {
-	if (setting == 0)
-		return rayQueries ? 2 : 0;
-	return static_cast<uint8_t>((setting < kFogQualities.size() ? setting : kFogQualities.size()) - 1);
+	return quality::PresetOf(setting, level, kFogQualities.size());
 }
 
 // how much of the light around the fog that it scatters toward the eye comes from behind it within 60 degrees (see

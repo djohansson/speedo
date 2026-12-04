@@ -18,11 +18,10 @@ enum class Upscaling : uint8_t
 	kQuality,
 	kBalanced,
 	kPerformance,
+	// (a setting's alone, Scene::Settings::upscaling: the rendering's quality's, see quality::UpscalingOf)
+	kByQuality,
 };
 inline constexpr std::array kUpscalings{Upscaling::kOff, Upscaling::kNative, Upscaling::kQuality, Upscaling::kBalanced, Upscaling::kPerformance};
-// the default (the user's call: balanced once FSR 3.1 was ported, performance since 2026-12-03)
-inline constexpr Upscaling kDefaultUpscaling = Upscaling::kPerformance;
-
 // the share of the output's size each way a frame is rendered at
 [[nodiscard]] constexpr float RenderScale(Upscaling upscaling) noexcept
 {
@@ -32,7 +31,8 @@ inline constexpr Upscaling kDefaultUpscaling = Upscaling::kPerformance;
 	case Upscaling::kBalanced: return 0.67F;
 	case Upscaling::kPerformance: return 0.5F;
 	case Upscaling::kOff:
-	case Upscaling::kNative: break;
+	case Upscaling::kNative:
+	case Upscaling::kByQuality: break;
 	}
 	return 1.0F;
 }
@@ -47,6 +47,7 @@ inline constexpr Upscaling kDefaultUpscaling = Upscaling::kPerformance;
 	case Upscaling::kQuality: return "quality";
 	case Upscaling::kBalanced: return "balanced";
 	case Upscaling::kPerformance: return "performance";
+	case Upscaling::kByQuality: break;
 	}
 	return "off";
 }

@@ -172,7 +172,8 @@ Each split screen view has a camera of its own. These variables, and the exposur
 | `SPEEDO_ISO` | 50 to 409600. 100. | Scene. ISO in manual; with a lens, grain. |
 | `SPEEDO_EXPOSURE` | EV stops. 0. | Scene. Exposure compensation. |
 | `SPEEDO_TONEMAPPER` | `pbr-neutral`, `aces`, `agx`, `reinhard`, `linear`. `pbr-neutral`. | Scene. The tonemapping curve. |
-| `SPEEDO_UPSCALING` | `off`, `native`, `quality`, `balanced`, `performance`. `performance`. | Scene. Temporal upscaling: native is antialiasing alone; the others render at 77%, 67%, 50% each way. |
+| `SPEEDO_QUALITY` | `low`, `medium`, `high`, or `device` for the device's. The level saved in the user profile (`quality.txt`), else the device's: low through BVHs, high with ray queries. | Scene (written where set). The level the presets left at their default follow: upscaling, the indirect lighting's, the fog's and the clouds' qualities. The test scripts set `device`, so that a saved level changes no picture of theirs. |
+| `SPEEDO_UPSCALING` | `off`, `native`, `quality`, `balanced`, `performance`. The quality's: `performance`, `balanced`, `quality`. | Scene (written where set). Temporal upscaling: native is antialiasing alone; the others render at 77%, 67%, 50% each way. |
 | `SPEEDO_EXPOSURE_LOG` | Exactly `1` on. Off. | Diagnostic. Prints auto exposure metering (every frame for the first 120, then every 30th). |
 
 ## The environment, sky and time
@@ -199,7 +200,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FOG_HEIGHT` | m, 1 to 5000. 200. | Scene. Height at which fog is about a third as dense as at the ground. |
 | `SPEEDO_FOG_COLOR` | `r,g,b`, each 0 to 1, or one value for a grey. 1. | Scene. What the fog scatters of the light it takes, per channel: darker for smoke, tinted for coloured haze. Its visibility stays the same. |
 | `SPEEDO_FOG_ANISOTROPY` | 0 to 0.95. 0.6. | Scene. How much more the fog scatters forward than sideways: 0 alike every way, 0.6 haze, 0.9 droplets. |
-| `SPEEDO_FOG_QUALITY` | `low`, `medium`, `high`. Device's: low through BVHs, high with ray queries. | Scene (written where set). How finely a thick fog's near volume is cut: 160x90 cells across a view and 64 slices, 200x112 and 96, 240x135 and 128. Finer for sharper shafts and tighter halos about the lamps; the Fog Scattering pass's time goes by the cells' count. |
+| `SPEEDO_FOG_QUALITY` | `low`, `medium`, `high`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). How finely a thick fog's near volume is cut: 160x90 cells across a view and 64 slices, 200x112 and 96, 240x135 and 128. Finer for sharper shafts and tighter halos about the lamps; the Fog Scattering pass's time goes by the cells' count. |
 | `SPEEDO_FOG_BANKS` | `1` on. Off. | Scene. A second layer of fog, low and dense, in banks and wisps drifting with the wind. With the fog on. |
 | `SPEEDO_FOG_BANK_VISIBILITY` | km, 0.01 to 1000. 0.1. | Scene. Visibility within a bank at the ground. |
 | `SPEEDO_FOG_BANK_HEIGHT` | m, 1 to 5000. 10. | Scene. Height at which the banks are about a third as dense as at the ground. |
@@ -223,7 +224,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_CLOUD_DETAIL` | 0 to 1. 0.6. | Scene. How much the fine noise erodes the clouds' surfaces. |
 | `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.4. | Scene. How gradually a cloud's edge fades in. |
 | `SPEEDO_CLOUD_SHADOWS` | `0` off. On. | Scene. The clouds shade the sun's (or the moon's) light on the scene and in the fog and the air under them. |
-| `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. `medium`. | Scene. How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
+| `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
 
 ## Lighting, shadows and ray tracing
 
@@ -256,7 +257,7 @@ Variables marked Scene are View settings; the rest is the renderer's tuning ([in
 | Variable | Values (default) | What it does |
 |---|---|---|
 | `SPEEDO_GI` | `0` off. On. | Scene (always written). Indirect lighting: irradiance probes over a voxel clipmap. |
-| `SPEEDO_GI_QUALITY` | `low`, `medium`, `high`. Device's: low through BVHs, high with ray queries. | Scene (written where set). Sets the resolution (96, 128, 128), the warm-up rays (1, 4, 4), the final gather's stride (4, 4, 2) and the probes' ray budget (250000, 500000, 500000), each where its own variable isn't set. |
+| `SPEEDO_GI_QUALITY` | `low`, `medium`, `high`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). Sets the resolution (96, 128, 128), the warm-up rays (1, 4, 4), the final gather's stride (4, 4, 2) and the probes' ray budget (250000, 500000, 500000), each where its own variable isn't set. |
 | `SPEEDO_GI_RESOLUTION` | Voxels on the longest axis, 8 to 512. The quality's. | Scene (written where set). Last clip's resolution; finer clips follow. Finer costs steeply. |
 | `SPEEDO_GI_TRACE` | `voxels`, else triangles. Triangles. | Scene. What rays meet: triangles via BVHs (where present) or voxels. Near field needs triangles. |
 | `SPEEDO_GI_CLIP_COUNT` | 1 to 4. 3. | Clipmap levels: the last covers the scene, each finer has half-size voxels and follows the eye. |

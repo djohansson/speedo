@@ -701,6 +701,16 @@ struct Scene::Impl
 	// the shaders' variant in use: the device's ray queries' (HARDWARE_RAY_QUERY) or the BVHs' (see
 	// Scene::Settings::hardwareRayQueries), chosen as the scene is made and switched while it runs (InternalFollowRayQueries)
 	std::atomic_bool myHardwareRayQueries = false;
+	// the rendering's quality in effect (Settings::quality, the device's where it is 0: quality::LevelOf), and the
+	// upscaling with it (Settings::upscaling, the quality's where it is left to it)
+	[[nodiscard]] uint8_t QualityInEffect() const noexcept
+	{
+		return quality::LevelOf(mySettings.quality.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed));
+	}
+	[[nodiscard]] Upscaling UpscalingInEffect() const noexcept
+	{
+		return quality::UpscalingOf(mySettings.upscaling.load(std::memory_order_relaxed), QualityInEffect());
+	}
 	// a switch of it under way (draw thread): the other variant's layouts compiling (future), then compiled; and whether
 	// it waits for the model to load again with its structures, which switches the layouts with it as it installs (else
 	// Prepare switches them alone: no model, or one without structures)
@@ -2836,7 +2846,7 @@ struct Scene::Impl
 
 		// the render target, the transparency's lists and the transmission texture: the renderer's frame graph's, at the
 		// render size (a share of the output's with temporal upscaling)
-		myUpscaling = mySettings.upscaling.load(std::memory_order_relaxed);
+		myUpscaling = UpscalingInEffect();
 		myRenderer->Resize(device, pipeline, RenderExtent(), extent);
 		myTransientMemory = myRenderer->GetGraph().GetTransientMemorySize();
 		myUnaliasedTransientMemory = myRenderer->GetGraph().GetUnaliasedTransientMemorySize();
@@ -4280,7 +4290,8 @@ struct Scene::Impl
 			}
 		}
 		// the indirect lighting's quality in effect, and its settings': the quality's where they are 0 (Settings::giQuality)
-		const auto& giQuality = gi::QualityOf(mySettings.giQuality.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed));
+		uint8_t qualityLevel = QualityInEffect();
+		const auto& giQuality = gi::QualityOf(mySettings.giQuality.load(std::memory_order_relaxed), qualityLevel);
 		uint32_t giResolution = mySettings.giResolution.load(std::memory_order_relaxed);
 		uint32_t giCacheWarmRayCount = mySettings.giCacheWarmRayCount.load(std::memory_order_relaxed);
 		myRenderer->Record(
@@ -4343,8 +4354,7 @@ struct Scene::Impl
 				.airLightIndex = airLightIndex,
 				.fogVisibility = fogOn ? mySettings.fogVisibility.load(std::memory_order_relaxed) : 0.0F,
 				.fogHeight = mySettings.fogHeight.load(std::memory_order_relaxed),
-				.fogQuality = environment::FogQualityOf(
-					mySettings.fogQuality.load(std::memory_order_relaxed), myHardwareRayQueries.load(std::memory_order_relaxed)),
+				.fogQuality = environment::FogQualityOf(mySettings.fogQuality.load(std::memory_order_relaxed), qualityLevel),
 				.fogAlbedo = glm::vec3(
 					mySettings.fogAlbedo[0].load(std::memory_order_relaxed), mySettings.fogAlbedo[1].load(std::memory_order_relaxed),
 					mySettings.fogAlbedo[2].load(std::memory_order_relaxed)),
@@ -4371,7 +4381,7 @@ struct Scene::Impl
 						mySettings.cloudBillowSize.load(std::memory_order_relaxed),
 						mySettings.cloudDetail.load(std::memory_order_relaxed),
 						mySettings.cloudSoftness.load(std::memory_order_relaxed)),
-				.cloudQuality = mySettings.cloudQuality.load(std::memory_order_relaxed),
+				.cloudQuality = environment::CloudQualityOf(mySettings.cloudQuality.load(std::memory_order_relaxed), qualityLevel),
 				.cloudShadows = mySettings.cloudShadows.load(std::memory_order_relaxed),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
@@ -4541,7 +4551,7 @@ void Scene::EndViewCapture()
 
 bool Scene::NeedsResize() const noexcept
 {
-	return IsReady() && myImpl->mySettings.upscaling.load(std::memory_order_relaxed) != myImpl->myUpscaling;
+	return IsReady() && myImpl->UpscalingInEffect() != myImpl->myUpscaling;
 }
 
 void Scene::Update(QueueRecorder& graphics, uint32_t frameIndex)
@@ -4573,7 +4583,27 @@ std::optional<std::string> Scene::LoadModelAgain(std::atomic_uint8_t& progress, 
 }
 const gi::Quality& Scene::GetGiQuality() const noexcept
 {
-	return gi::QualityOf(myImpl->mySettings.giQuality.load(std::memory_order_relaxed), HasRayQueries());
+	return gi::QualityOf(myImpl->mySettings.giQuality.load(std::memory_order_relaxed), GetQuality());
+}
+
+uint8_t Scene::GetQuality() const noexcept
+{
+	return myImpl->QualityInEffect();
+}
+
+Upscaling Scene::GetUpscaling() const noexcept
+{
+	return myImpl->UpscalingInEffect();
+}
+
+uint8_t Scene::GetFogQuality() const noexcept
+{
+	return environment::FogQualityOf(myImpl->mySettings.fogQuality.load(std::memory_order_relaxed), GetQuality());
+}
+
+uint8_t Scene::GetCloudQuality() const noexcept
+{
+	return environment::CloudQualityOf(myImpl->mySettings.cloudQuality.load(std::memory_order_relaxed), GetQuality());
 }
 
 uint32_t Scene::GetGiResolution() const noexcept

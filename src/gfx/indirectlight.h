@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gfx/bounds.h>
+#include <gfx/quality.h>
 #include <gfx/shaders/capi.h>
 
 #include <glm/glm.hpp>
@@ -89,13 +90,11 @@ inline constexpr std::array<Quality, 3> kQualities{{
 	{.name = "medium", .resolution = 128, .cacheWarmRayCount = 4, .gatherStride = 4, .rayBudget = 500000},
 	{.name = "high", .resolution = 128, .cacheWarmRayCount = 4, .gatherStride = 2, .rayBudget = 500000},
 }};
-// the quality in effect for a setting (0: the device's, low where the rays go through the BVHs, whose rays cost several
-// times a ray query's, high with ray queries; else an index of kQualities plus one)
-[[nodiscard]] constexpr const Quality& QualityOf(uint8_t setting, bool rayQueries)
+// the quality in effect for a setting (0: the rendering's quality's, level, see quality::LevelOf; else an index of
+// kQualities plus one)
+[[nodiscard]] constexpr const Quality& QualityOf(uint8_t setting, uint8_t level)
 {
-	if (setting == 0)
-		return rayQueries ? kQualities[2] : kQualities[0];
-	return kQualities[std::min<size_t>(setting, kQualities.size()) - 1];
+	return kQualities[quality::PresetOf(setting, level, kQualities.size())];
 }
 
 // a level's voxels per axis, of a volume of size voxels: rounded up, so that it covers all of it (as GiLevelVoxels)

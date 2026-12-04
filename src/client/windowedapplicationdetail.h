@@ -334,6 +334,11 @@ void RememberUnit(std::string_view filePath, std::optional<float> metersPerUnit)
 // the unit chosen for the model about to be installed (the file browser's Units as it opens, SPEEDO_UNITS at startup, a
 // pasted pose's): set and remembered for its file as it installs; none, automatic, forgets the file's then. ui thread
 void ChooseSceneUnit(std::optional<float> metersPerUnit);
+// the rendering's quality the user chose (View > Quality: gfx::Scene::Settings::quality's, 0 for the device's), kept by
+// its name in the user profile's quality.txt and taken at startup where SPEEDO_QUALITY names none: 0 where none was
+// chosen, the device's then. ui thread
+[[nodiscard]] uint8_t SavedQuality();
+void SaveQuality(uint8_t quality);
 
 // the files opened last (File > Open Recent), newest first, at most kRecentFileCount of them: read from the user profile
 // (recent.txt) when first asked for, and written back whenever they change. ui thread

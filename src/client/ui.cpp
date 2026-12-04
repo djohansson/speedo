@@ -496,7 +496,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	// (and where the lookups take its light from: SPEEDO_GI_WORLD=1, the world cache's cells; the clipmap's voxels else)
 	apply(settings.giWorldGrid, kDefaults.giWorldGrid, "SPEEDO_GI_WORLD", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
 	// (and its quality, SPEEDO_GI_QUALITY=low|medium|high, see gfx::gi::kQualities: the resolution, the warm-up's rays
-	// and the final gather's stride where they aren't set, and the probes' ray budget; unset, the device's)
+	// and the final gather's stride where they aren't set, and the probes' ray budget; unset, the rendering's quality's)
 	apply(
 		settings.giQuality,
 		kDefaults.giQuality,
@@ -553,7 +553,24 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			return std::optional<uint32_t>(
 				std::clamp<uint32_t>(static_cast<uint32_t>(std::strtoul(value, nullptr, 10)), gfx::gi::kMinResolution, gfx::gi::kMaxResolution));
 		});
-	// temporal upscaling (SPEEDO_UPSCALING=off|native|quality|balanced|performance, see gfx::Upscaling)
+	// the rendering's quality (SPEEDO_QUALITY=low|medium|high, see gfx::quality::kLevels; device for the device's, whatever
+	// the user profile has saved: what a test's runs take), which the presets left to it take: the upscaling's, the
+	// indirect lighting's, the fog's and the clouds'
+	apply(
+		settings.quality,
+		kDefaults.quality,
+		"SPEEDO_QUALITY",
+		[](const char* value) -> std::optional<uint8_t>
+		{
+			if (std::string_view(value) == "device")
+				return uint8_t{0};
+			for (size_t levelIt = 0; levelIt < gfx::quality::kLevels.size(); levelIt++)
+				if (gfx::quality::kLevels[levelIt].name == value)
+					return static_cast<uint8_t>(levelIt + 1);
+			std::println(stderr, "SPEEDO_QUALITY={} not understood (low, medium, high or device)", value);
+			return std::nullopt;
+		});
+	// temporal upscaling (SPEEDO_UPSCALING=off|native|quality|balanced|performance, see gfx::Upscaling; unset, the quality's)
 	apply(settings.upscaling, kDefaults.upscaling, "SPEEDO_UPSCALING", [](const char* value) { return gfx::ParseUpscaling(value); });
 	// the debug view (SPEEDO_DEBUG_VIEW: a key of kDebugViews, or its number; anything else isn't understood, where a
 	// misspelt key used to show the lit image without a word)
@@ -626,7 +643,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.fogVisibility, kDefaults.fogVisibility, "SPEEDO_FOG_VISIBILITY", number(kMinFogVisibility, kMaxFogVisibility));
 	apply(settings.fogHeight, kDefaults.fogHeight, "SPEEDO_FOG_HEIGHT", number(kMinFogHeight, kMaxFogHeight));
 	// and how finely its near volume is cut (SPEEDO_FOG_QUALITY=low|medium|high, see gfx::environment::kFogQualities;
-	// unset, the device's)
+	// unset, the rendering's quality's)
 	apply(
 		settings.fogQuality,
 		kDefaults.fogQuality,
@@ -696,7 +713,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.cloudSoftness, kDefaults.cloudSoftness, "SPEEDO_CLOUD_SOFTNESS", number(kMinCloudSoftness, kMaxCloudSoftness));
 	// their shadows (SPEEDO_CLOUD_SHADOWS=0 off)
 	apply(settings.cloudShadows, kDefaults.cloudShadows, "SPEEDO_CLOUD_SHADOWS", unless("0"));
-	// and how finely they are marched (SPEEDO_CLOUD_QUALITY=low|medium|high|ultra, see gfx::environment::kCloudQualities)
+	// and how finely they are marched (SPEEDO_CLOUD_QUALITY=low|medium|high|ultra, see gfx::environment::kCloudQualities;
+	// unset, the rendering's quality's)
 	apply(
 		settings.cloudQuality,
 		kDefaults.cloudQuality,
@@ -705,7 +723,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		{
 			for (size_t qualityIt = 0; qualityIt < gfx::environment::kCloudQualities.size(); qualityIt++)
 				if (gfx::environment::kCloudQualities[qualityIt].name == value)
-					return static_cast<uint8_t>(qualityIt);
+					return static_cast<uint8_t>(qualityIt + 1);
 			std::println(stderr, "SPEEDO_CLOUD_QUALITY={} not understood (low, medium, high or ultra)", value);
 			return std::nullopt;
 		});
@@ -1303,7 +1321,7 @@ void WindowedApplication::InternalCopyScene()
 			text += std::format(" SPEEDO_FOG_VISIBILITY={:.4g}", static_cast<double>(visibility));
 		if (float height = settings.fogHeight.load(std::memory_order_relaxed); height != gfx::environment::kFogDefaultHeight)
 			text += std::format(" SPEEDO_FOG_HEIGHT={:.4g}", static_cast<double>(height));
-		// (its quality's default goes by the device, 0 for it: written where it was set)
+		// (its quality's default is the rendering's quality's, 0 for it: written where it was set)
 		if (auto quality = settings.fogQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::environment::kFogQualities.size())
 			text += std::format(" SPEEDO_FOG_QUALITY={}", gfx::environment::kFogQualities[quality - 1].name);
 		std::array<float, 3> albedo{};
@@ -1357,9 +1375,8 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_CLOUD_SOFTNESS", settings.cloudSoftness.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultSoftness);
 		if (!settings.cloudShadows.load(std::memory_order_relaxed))
 			text += " SPEEDO_CLOUD_SHADOWS=0";
-		if (auto quality = settings.cloudQuality.load(std::memory_order_relaxed);
-			quality != gfx::environment::kCloudDefaultQuality && quality < gfx::environment::kCloudQualities.size())
-			text += std::format(" SPEEDO_CLOUD_QUALITY={}", gfx::environment::kCloudQualities[quality].name);
+		if (auto quality = settings.cloudQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::environment::kCloudQualities.size())
+			text += std::format(" SPEEDO_CLOUD_QUALITY={}", gfx::environment::kCloudQualities[quality - 1].name);
 	}
 	// the scene's unit (View > Units): by name where it is one of the units', else the custom meters per unit
 	if (float metersPerUnit = settings.metersPerUnit.load(std::memory_order_relaxed); metersPerUnit != 1.0F)
@@ -1502,8 +1519,8 @@ void WindowedApplication::InternalCopyScene()
 		text += " SPEEDO_GI_CACHE=0";
 	if (settings.giWorldGrid.load(std::memory_order_relaxed))
 		text += " SPEEDO_GI_WORLD=1";
-	// (its quality's default goes by the device, 0 for it, and the warm-up's rays, the final gather's stride and the
-	// resolution by the quality, 0 for it: written where they were set)
+	// (its quality's default is the rendering's quality's, 0 for it, and the warm-up's rays, the final gather's stride
+	// and the resolution go by it, 0 for it: written where they were set)
 	if (auto quality = settings.giQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::gi::kQualities.size())
 		text += std::format(" SPEEDO_GI_QUALITY={}", gfx::gi::kQualities[quality - 1].name);
 	if (uint32_t rays = settings.giCacheWarmRayCount.load(std::memory_order_relaxed); rays != 0)
@@ -1522,7 +1539,11 @@ void WindowedApplication::InternalCopyScene()
 		text += " SPEEDO_GI_GATHER=0";
 	if (uint32_t stride = settings.giGatherStride.load(std::memory_order_relaxed); stride != 0)
 		text += std::format(" SPEEDO_GI_GATHER_STRIDE={}", stride);
-	if (auto upscaling = settings.upscaling.load(std::memory_order_relaxed); upscaling != gfx::kDefaultUpscaling)
+	// (the rendering's quality's default goes by the device, 0 for it, and the upscaling's by the quality: written where
+	// they were set)
+	if (auto quality = settings.quality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::quality::kLevels.size())
+		text += std::format(" SPEEDO_QUALITY={}", gfx::quality::kLevels[quality - 1].name);
+	if (auto upscaling = settings.upscaling.load(std::memory_order_relaxed); upscaling != gfx::Upscaling::kByQuality)
 		text += std::format(" SPEEDO_UPSCALING={}", gfx::UpscalingName(upscaling));
 	if (auto resolution = settings.giResolution.load(std::memory_order_relaxed); resolution != 0)
 		text += std::format(" SPEEDO_GI_RESOLUTION={}", resolution);
@@ -2749,18 +2770,18 @@ void WindowedApplication::PrepareDraw()
 				SetItemTooltip(
 					"How much more the fog scatters forward than sideways: 0 every way alike (thin mist lit around), 0.6 haze (the "
 					"default), 0.9 droplets alone (a bright halo around a light behind it). Drag, or double-click to type.");
-				// how finely its near volume is cut (Scene::Settings::fogQuality; 0 the device's; SPEEDO_FOG_QUALITY)
+				// how finely its near volume is cut (Scene::Settings::fogQuality; 0 the rendering's quality's; SPEEDO_FOG_QUALITY)
 				{
 					static constexpr std::array<const char*, 3> kNames{"Low", "Medium", "High"};
 					static_assert(kNames.size() == gfx::environment::kFogQualities.size());
 					auto setting = settings.fogQuality.load(std::memory_order_relaxed);
-					auto inEffect = gfx::environment::FogQualityOf(setting, App().GetScene().HasRayQueries());
+					auto inEffect = App().GetScene().GetFogQuality();
 					auto preview = std::format("{}{}", kNames[inEffect], setting == 0 ? " (default)" : "");
 					if (BeginCombo("Fog Quality", preview.c_str()))
 					{
-						if (Selectable("The device's default", setting == 0))
+						if (Selectable("The quality's default", setting == 0))
 							settings.fogQuality.store(0, std::memory_order_relaxed);
-						SetItemTooltip("High with hardware ray queries, Low with software ray tracing.");
+						SetItemTooltip("What View > Quality is set to.");
 						for (size_t qualityIt = 0; qualityIt < kNames.size(); qualityIt++)
 						{
 							const auto& quality = gfx::environment::kFogQualities[qualityIt];
@@ -2853,12 +2874,23 @@ void WindowedApplication::PrepareDraw()
 					settings.clouds.store(clouds, std::memory_order_relaxed);
 				SetItemTooltip("A layer of clouds over the scene, lit by the sun and the sky, drifting with the wind aloft. With the physical sky.");
 				BeginDisabled(!clouds);
-				// how finely they are marched (Scene::Settings::cloudQuality)
+				// how finely they are marched (Scene::Settings::cloudQuality; 0 the rendering's quality's; SPEEDO_CLOUD_QUALITY)
 				{
 					static constexpr std::array<const char*, 4> kNames{"Low", "Medium", "High", "Ultra"};
-					int quality = std::clamp(static_cast<int>(settings.cloudQuality.load(std::memory_order_relaxed)), 0, static_cast<int>(kNames.size()) - 1);
-					if (Combo("Cloud Quality", &quality, kNames.data(), static_cast<int>(kNames.size())))
-						settings.cloudQuality.store(static_cast<uint8_t>(quality), std::memory_order_relaxed);
+					static_assert(kNames.size() == gfx::environment::kCloudQualities.size());
+					auto setting = settings.cloudQuality.load(std::memory_order_relaxed);
+					auto inEffect = App().GetScene().GetCloudQuality();
+					auto preview = std::format("{}{}", kNames[inEffect], setting == 0 ? " (default)" : "");
+					if (BeginCombo("Cloud Quality", preview.c_str()))
+					{
+						if (Selectable("The quality's default", setting == 0))
+							settings.cloudQuality.store(0, std::memory_order_relaxed);
+						SetItemTooltip("What View > Quality is set to.");
+						for (size_t qualityIt = 0; qualityIt < kNames.size(); qualityIt++)
+							if (Selectable(kNames[qualityIt], setting == qualityIt + 1))
+								settings.cloudQuality.store(static_cast<uint8_t>(qualityIt + 1), std::memory_order_relaxed);
+						EndCombo();
+					}
 					SetItemTooltip(
 						"How finely the clouds are marched: higher shows the fine detail farther away and in finer shapes (small "
 						"billows), with less grain, and costs more (the Clouds pass's time).");
@@ -3284,7 +3316,7 @@ void WindowedApplication::PrepareDraw()
 			// its options, greyed out while it is off
 			BeginDisabled(!indirectLighting);
 			{
-				// its quality (see Scene::Settings::giQuality; 0 the device's; SPEEDO_GI_QUALITY): what the options below
+				// its quality (see Scene::Settings::giQuality; 0 the rendering's quality's; SPEEDO_GI_QUALITY): what the options below
 				// that are left at their default are
 				static constexpr std::array kQualityLabels{
 					std::pair{"Low", "A coarser resolution, fewer rays and a rougher start while the light settles: for software ray tracing."},
@@ -3296,9 +3328,9 @@ void WindowedApplication::PrepareDraw()
 				auto preview = std::format("{}{}", kQualityLabels[std::min(inEffect, kQualityLabels.size() - 1)].first, setting == 0 ? " (default)" : "");
 				if (BeginCombo("Quality", preview.c_str()))
 				{
-					if (Selectable("The device's default", setting == 0))
+					if (Selectable("The quality's default", setting == 0))
 						App().GetScene().GetSettings().giQuality.store(0, std::memory_order_relaxed);
-					SetItemTooltip("High with hardware ray queries, Low with software ray tracing.");
+					SetItemTooltip("What View > Quality is set to.");
 					for (size_t qualityIt = 0; qualityIt < kQualityLabels.size(); qualityIt++)
 					{
 						if (Selectable(kQualityLabels[qualityIt].first, setting == qualityIt + 1))
@@ -3808,6 +3840,8 @@ void WindowedApplication::PrepareDraw()
 				App().GetScene().GetSettings().debugView.store(SHADER_TYPES_DEBUG_VIEW_GI_FIRST + index - 1, std::memory_order_relaxed);
 		// (what the model's conditions set kept, to put back as another model is opened: see UndoModelConditions)
 		ui::ConditionsRecord autoRecord{.conditions = autoConditions ? &*autoConditions : nullptr, .toDefaults = true};
+		// (the quality the user chose last, View > Quality, where SPEEDO_QUALITY names none)
+		App().GetScene().GetSettings().quality.store(SavedQuality(), std::memory_order_relaxed);
 		ui::ApplyPoseSettings(App().GetScene().GetSettings(), autoLookup, false, &autoRecord);
 		gAutoLens = ui::ApplyCameraVariables([](const char* name) -> const char* { return std::getenv(name); }, false);
 		// the unit SPEEDO_UNITS or SPEEDO_METERS_PER_UNIT names is the autoloaded model's (see ChooseSceneUnit: set and
@@ -4841,6 +4875,50 @@ void WindowedApplication::PrepareDraw()
 			{
 				// the rendering's features, each switched on or off (some in windows of their own with their options: the
 				// global illumination's, the ray tracing's), the user's ask (2026-11-18), out of View itself
+				// the rendering's quality (Scene::Settings::quality; SPEEDO_QUALITY), over the presets: choosing a level leaves
+				// them all to it again (the upscaling's, the indirect lighting's, the fog's and the clouds': the user's ask,
+				// 2026-12-04) and keeps it in the user profile for the next start (SaveQuality); none chosen, the device's
+				if (ui::BeginMenu("Quality"))
+				{
+					static constexpr std::array kLevelItems{
+						std::pair{"Low", "The fastest: upscaled from half size, coarser indirect lighting, fog and clouds."},
+						std::pair{"Medium", "Upscaled from 67% size, the full indirect lighting, finer fog and clouds."},
+						std::pair{"High", "Upscaled from 77% size, the indirect lighting's final gather from every 2nd pixel, the finest fog."}};
+					static_assert(kLevelItems.size() == gfx::quality::kLevels.size());
+					auto& sceneSettings = App().GetScene().GetSettings();
+					auto setting = sceneSettings.quality.load(std::memory_order_relaxed);
+					auto choose = [&sceneSettings](uint8_t quality)
+					{
+						sceneSettings.quality.store(quality, std::memory_order_relaxed);
+						sceneSettings.upscaling.store(gfx::Upscaling::kByQuality, std::memory_order_relaxed);
+						sceneSettings.giQuality.store(0, std::memory_order_relaxed);
+						sceneSettings.fogQuality.store(0, std::memory_order_relaxed);
+						sceneSettings.cloudQuality.store(0, std::memory_order_relaxed);
+						SaveQuality(quality);
+					};
+					for (size_t levelIt = 0; levelIt < kLevelItems.size(); levelIt++)
+					{
+						if (MenuItem(kLevelItems[levelIt].first, nullptr, setting == levelIt + 1))
+							choose(static_cast<uint8_t>(levelIt + 1));
+						SetItemTooltip("%s", kLevelItems[levelIt].second);
+					}
+					auto device = gfx::quality::LevelOf(0, App().GetScene().HasRayQueries());
+					if (MenuItem(std::format("This Device's Default: {}", kLevelItems[device].first).c_str(), nullptr, setting == 0))
+						choose(0);
+					SetItemTooltip("High with hardware ray queries, Low with software ray tracing.");
+					// (a preset set on its own since: said, so that the level's check mark isn't taken for all of them)
+					bool custom = sceneSettings.upscaling.load(std::memory_order_relaxed) != gfx::Upscaling::kByQuality ||
+								  sceneSettings.giQuality.load(std::memory_order_relaxed) != 0 || sceneSettings.fogQuality.load(std::memory_order_relaxed) != 0 ||
+								  sceneSettings.cloudQuality.load(std::memory_order_relaxed) != 0;
+					if (custom)
+					{
+						Separator();
+						TextDisabled("Some presets are set on their own.");
+						SetItemTooltip("Upscaling, the Global Illumination's Quality, Fog Quality or Cloud Quality: choosing a level here sets them all again.");
+					}
+					ImGui::EndMenu();
+				}
+				SetItemTooltip("One level for the presets: Upscaling, and the Global Illumination's, the fog's and the clouds' quality.");
 				bool indirectLighting = App().GetScene().GetSettings().indirectLighting.load(std::memory_order_relaxed);
 				if (ui::BeginMenu("Rendering Features"))
 				{
@@ -4895,13 +4973,23 @@ void WindowedApplication::PrepareDraw()
 				if (ui::BeginMenu("Upscaling"))
 				{
 					// temporal upscaling (FSR 3.1's, see upscale.slang): the render size a share of the output's, reconstructed at it over frames
+					// (Scene::Settings::upscaling: the rendering's quality's unless set, Upscaling::kByQuality)
+					static constexpr std::array kUpscalingItems{
+						std::tuple{"Off", gfx::Upscaling::kOff, "Rendered at full size, without antialiasing."},
+						std::tuple{"Native", gfx::Upscaling::kNative, "Rendered at full size, antialiased by FSR 3.1."},
+						std::tuple{"Quality (77%)", gfx::Upscaling::kQuality, "Rendered at 77% size and upscaled by FSR 3.1."},
+						std::tuple{"Balanced (67%)", gfx::Upscaling::kBalanced, "Rendered at 67% size and upscaled by FSR 3.1."},
+						std::tuple{"Performance (50%)", gfx::Upscaling::kPerformance, "Rendered at half size and upscaled by FSR 3.1: the fastest."}};
 					auto current = App().GetScene().GetSettings().upscaling.load(std::memory_order_relaxed);
-					for (auto [label, upscaling, tooltip] : std::array{
-							 std::tuple{"Off", gfx::Upscaling::kOff, "Rendered at full size, without antialiasing."},
-							 std::tuple{"Native", gfx::Upscaling::kNative, "Rendered at full size, antialiased by FSR 3.1."},
-							 std::tuple{"Quality (77%)", gfx::Upscaling::kQuality, "Rendered at 77% size and upscaled by FSR 3.1."},
-							 std::tuple{"Balanced (67%)", gfx::Upscaling::kBalanced, "Rendered at 67% size and upscaled by FSR 3.1."},
-							 std::tuple{"Performance (50%)", gfx::Upscaling::kPerformance, "Rendered at half size and upscaled by FSR 3.1: the fastest (the default)."}})
+					auto inEffect = App().GetScene().GetUpscaling();
+					const char* inEffectLabel = "";
+					for (auto [label, upscaling, tooltip] : kUpscalingItems)
+						if (upscaling == inEffect)
+							inEffectLabel = label;
+					if (MenuItem(std::format("The Quality's Default: {}", inEffectLabel).c_str(), nullptr, current == gfx::Upscaling::kByQuality))
+						App().GetScene().GetSettings().upscaling.store(gfx::Upscaling::kByQuality, std::memory_order_relaxed);
+					SetItemTooltip("What View > Quality is set to: Performance at Low, Balanced at Medium, Quality at High.");
+					for (auto [label, upscaling, tooltip] : kUpscalingItems)
 					{
 						if (MenuItem(label, nullptr, current == upscaling))
 							App().GetScene().GetSettings().upscaling.store(upscaling, std::memory_order_relaxed);

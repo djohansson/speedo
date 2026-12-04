@@ -420,6 +420,8 @@ if ($Client)
 		New-Item -ItemType Directory -Force -Path $Captures | Out-Null
 		$pinned = [ordered]@{
 			SPEEDO_REPEATABLE = '1'; SPEEDO_UI = '0'; SPEEDO_WINDOW_SIZE = $CaptureSize
+			# (the device's quality, whatever View > Quality last saved in the user folder)
+			SPEEDO_QUALITY = 'device'
 			SPEEDO_AUTO_EXPOSURE = '0'; SPEEDO_EXPOSURE = '0'; SPEEDO_TIME_FRAME_SECONDS = '0.0166667'
 			# (the animations paused half a second in: playing, from a restart at the count's start and a fixed step a
 			# frame, CesiumMan's walk was at another place in its stride now and then, a difference in every A/B run)

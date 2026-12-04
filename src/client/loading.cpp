@@ -7,6 +7,7 @@
 #include <core/zip.h>
 
 #include <gfx/environment.h>
+#include <gfx/quality.h>
 
 #include <algorithm>
 #include <cmath>
@@ -487,6 +488,34 @@ void RememberUnit(std::string_view filePath, std::optional<float> metersPerUnit)
 	else if (gRememberedUnits.erase(std::string(filePath)) == 0)
 		return;
 	WriteRememberedUnits();
+}
+
+[[nodiscard]] static std::filesystem::path SavedQualityPath()
+{
+	return std::get<std::filesystem::path>(core::Application::Get()->GetEnv().variables["UserProfilePath"]) / "quality.txt";
+}
+
+uint8_t SavedQuality()
+{
+	auto mapped = core::file::Map(SavedQualityPath());
+	if (!mapped || mapped->size() == 0) // none chosen
+		return 0;
+	std::string_view name(reinterpret_cast<const char*>(mapped->data()), mapped->size());
+	while (!name.empty() && (name.back() == '\n' || name.back() == '\r' || name.back() == ' '))
+		name.remove_suffix(1);
+	for (size_t levelIt = 0; levelIt < gfx::quality::kLevels.size(); levelIt++)
+		if (gfx::quality::kLevels[levelIt].name == name)
+			return static_cast<uint8_t>(levelIt + 1);
+	return 0;
+}
+
+void SaveQuality(uint8_t quality)
+{
+	// (the device's by a name no level has: a file there is none of stays that way)
+	std::string text = std::format("{}\n", quality != 0 && quality <= gfx::quality::kLevels.size() ? gfx::quality::kLevels[quality - 1].name : "device");
+	auto path = SavedQualityPath();
+	if (auto written = core::file::Write(path, std::as_bytes(std::span(text))); !written)
+		std::println(stderr, "Failed to write {}: {}", path.string(), written.error().message());
 }
 
 void ClearRecentFiles()

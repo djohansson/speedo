@@ -188,6 +188,7 @@ $pinned = [ordered]@{
 	SPEEDO_REPEATABLE = '1'
 	SPEEDO_HEADLESS = '1'
 	SPEEDO_UI = '0'
+	SPEEDO_QUALITY = 'device' # (whatever View > Quality last saved in the user folder)
 	SPEEDO_WINDOW_SIZE = $Size
 	SPEEDO_AUTO_EXPOSURE = '0'
 	SPEEDO_EXPOSURE = '0'
