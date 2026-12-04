@@ -37,8 +37,8 @@ public:
 	// are left) taking the indices in turn, and returns once all are done. body runs on any thread, concurrently with itself;
 	// to stop early, it can skip the indices left. it may be called from within a task: the caller takes indices as the
 	// workers do, then waits for the ones the workers are running, and never runs another task from the ready queue, since
-	// the caller may hold what that task needs: the draw thread holds the graphics queue's lock for its frame, and a texture
-	// load its ForEach took while waiting (Model::Animate placing what moves) asked for that lock and waited on itself
+	// the caller may hold what that task needs: a draw's ForEach (Model::Animate placing what moves) that took a texture
+	// load while waiting had it ask for a lock the draw held, and wait on itself
 	template <typename Fn>
 	void ForEach(size_t count, Fn&& body);
 

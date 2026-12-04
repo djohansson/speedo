@@ -1130,7 +1130,7 @@ struct Scene::Impl
 		buffer->Flush(0, bytes.size());
 		buffer->Unmap();
 
-		myPipeline.SetDescriptorData("gMaterialData", BufferBinding{.buffer = *buffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
+		myPipeline.SetDescriptorData(myPipeline.GetLayoutHandle("Main"), "gMaterialData", BufferBinding{.buffer = *buffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
 		RetireAfterGraphicsWork(graphics, std::exchange(myMaterials, buffer));
 		myMaterialCapacity = capacity;
 	}
@@ -1432,8 +1432,6 @@ struct Scene::Impl
 		RetireAfterGraphicsWork(graphics, std::move(used));
 		myEnvironmentLights = SkyLights(sky);
 		RememberSkyDrawn(sky);
-		// the frame binds what it draws with: the main layout, as before
-		myPipeline.BindLayoutAuto(myPipeline.GetLayoutHandle("Main"), PipelineBindPoint::kGraphics);
 	}
 
 	// what the sky was drawn for (see UpdateSky)
@@ -1874,12 +1872,12 @@ struct Scene::Impl
 	}
 
 
-	// binds what the device's ray queries trace (gBvhScene, a top level structure per frame index). the main layout bound
+	// binds what the device's ray queries trace (gBvhScene, a top level structure per frame index) in the main layout
 	void BindAccelerationStructures(const AccelerationStructures& structures)
 	{
 		for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 			myPipeline.SetDescriptorData(
-				"gBvhScene",
+				myPipeline.GetLayoutHandle("Main"), "gBvhScene",
 				static_cast<::AccelerationStructureHandle<kGraphicsApi>>(structures.GetTopLevel(frameIt)),
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
@@ -1978,7 +1976,7 @@ struct Scene::Impl
 			auto& pipeline = myPipeline;
 			const auto& blackView = *myBlackTextureView;
 
-			pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kGraphics);
+			const auto mainLayout = pipeline.GetLayoutHandle("Main");
 
 			// each texture once, in the slots from kModelTextureFirstSlot. the previous model's slots go back to black.
 			std::vector<std::pair<std::shared_ptr<Image>, std::shared_ptr<ImageView>>> modelTextures;
@@ -1996,7 +1994,7 @@ struct Scene::Impl
 
 				auto slot = static_cast<uint32_t>(kModelTextureFirstSlot + modelTextures.size());
 				pipeline.SetDescriptorData(
-					"gTextures",
+					mainLayout, "gTextures",
 					ImageBinding{.sampler = {}, .imageView = *view, .layout = image->GetDesc().layout},
 					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					slot);
@@ -2258,7 +2256,7 @@ struct Scene::Impl
 			for (size_t slotIt = 0; slotIt < kModelSamplerSlots.size(); slotIt++)
 				if (slotIt < samplerDescs.size() || slotIt < myModelSamplerCount)
 					pipeline.SetDescriptorData(
-						"gSamplers",
+						mainLayout, "gSamplers",
 						ImageBinding{.sampler = slotIt < samplerDescs.size() ? (*samplers)[slotIt] : defaultSampler},
 						SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
 						kModelSamplerSlots[slotIt]);
@@ -2270,7 +2268,7 @@ struct Scene::Impl
 
 			for (size_t slotIt = modelTextures.size(); slotIt < myModelTextures.size(); slotIt++)
 				pipeline.SetDescriptorData(
-					"gTextures",
+					mainLayout, "gTextures",
 					ImageBinding{.sampler = {}, .imageView = blackView, .layout = ImageLayout::kShaderReadOnly},
 					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					kModelTextureFirstSlot + slotIt);
@@ -2292,36 +2290,36 @@ struct Scene::Impl
 			ApplyPointerValues(rhi, graphics, *model);
 
 			pipeline.SetDescriptorData(
-				"gVertexBuffer",
+				mainLayout, "gVertexBuffer",
 				BufferBinding{.buffer = model->GetVertexBuffer(), .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
-				"gIndexBuffer", BufferBinding{.buffer = model->GetIndexBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				mainLayout, "gIndexBuffer", BufferBinding{.buffer = model->GetIndexBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			const auto& defaultBvh = *myDefaultBvh;
 			pipeline.SetDescriptorData(
-				"gBvhNodes",
+				mainLayout, "gBvhNodes",
 				BufferBinding{.buffer = model->GetBvhNodeBuffer() != nullptr ? *model->GetBvhNodeBuffer() : defaultBvh, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
-				"gBvhTriangles",
+				mainLayout, "gBvhTriangles",
 				BufferBinding{.buffer = model->GetBvhTriangleBuffer() != nullptr ? *model->GetBvhTriangleBuffer() : defaultBvh, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
-				"gEmitters",
+				mainLayout, "gEmitters",
 				BufferBinding{.buffer = model->GetEmitterBuffer() != nullptr ? *model->GetEmitterBuffer() : defaultBvh, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
-				"gEmitterTree",
+				mainLayout, "gEmitterTree",
 				BufferBinding{.buffer = model->GetEmitterTreeBuffer() != nullptr ? *model->GetEmitterTreeBuffer() : defaultBvh, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
-				"gSkinVertices",
+				mainLayout, "gSkinVertices",
 				BufferBinding{
 					.buffer = model->GetSkinBuffer() != nullptr ? *model->GetSkinBuffer() : *myDefaultSkinVertices,
 					.offset = 0,},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
-				"gMorphDeltas",
+				mainLayout, "gMorphDeltas",
 				BufferBinding{
 					.buffer = model->GetMorphDeltaBuffer() != nullptr ? *model->GetMorphDeltaBuffer()
 																	  : *myDefaultMorphDeltas,
@@ -2330,12 +2328,12 @@ struct Scene::Impl
 			for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 			{
 				pipeline.SetDescriptorData(
-					"gModelInstances",
+					mainLayout, "gModelInstances",
 					BufferBinding{.buffer = model->GetInstanceBuffer(frameIt), .offset = 0},
 					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 				pipeline.SetDescriptorData(
-					"gJointMatrices",
+					mainLayout, "gJointMatrices",
 					BufferBinding{
 						.buffer = model->GetJointBuffer(frameIt) != nullptr ? *model->GetJointBuffer(frameIt)
 																			: *myDefaultJoints,
@@ -2343,7 +2341,7 @@ struct Scene::Impl
 					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 				pipeline.SetDescriptorData(
-					"gMorphWeights",
+					mainLayout, "gMorphWeights",
 					BufferBinding{
 						.buffer = model->GetMorphWeightBuffer(frameIt) != nullptr ? *model->GetMorphWeightBuffer(frameIt)
 																				  : *myDefaultMorphWeights,
@@ -2354,7 +2352,7 @@ struct Scene::Impl
 						 std::pair{"gBvhMovingNodes", model->GetMovingBvhNodeBuffer(frameIt)},
 						 std::pair{"gBvhMovingTriangles", model->GetMovingBvhTriangleBuffer(frameIt)}})
 					pipeline.SetDescriptorData(
-						binding,
+						mainLayout, binding,
 						BufferBinding{.buffer = buffer != nullptr ? *buffer : *myDefaultBvh, .offset = 0},
 						SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 						frameIt);
@@ -2462,9 +2460,9 @@ struct Scene::Impl
 			auto& device = rhi.GetPrimaryDevice();
 			auto& pipeline = myPipeline;
 
-			pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kGraphics);
+			const auto mainLayout = pipeline.GetLayoutHandle("Main");
 			pipeline.SetDescriptorData(
-				"gTextures",
+				mainLayout, "gTextures",
 				ImageBinding{.sampler = {}, .imageView = *imageView, .layout = image->GetDesc().layout},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				kMaterialTextureId);
@@ -2746,14 +2744,14 @@ struct Scene::Impl
 				RememberSkyDrawn(sky);
 				mySkyInstalled.store(environment->sky, std::memory_order_relaxed);
 
-				pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kGraphics);
+				const auto mainLayout = pipeline.GetLayoutHandle("Main");
 				pipeline.SetDescriptorData(
-					"gTextures",
+					mainLayout, "gTextures",
 					ImageBinding{.sampler = {}, .imageView = *view, .layout = image->GetDesc().layout},
 					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					SHADER_TYPES_ENVIRONMENT_TEXTURE);
 				pipeline.SetDescriptorData(
-					"gTextures",
+					mainLayout, "gTextures",
 					ImageBinding{.sampler = {}, .imageView = *sheenView, .layout = sheenImage->GetDesc().layout},
 					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 					SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE);
@@ -2861,9 +2859,9 @@ struct Scene::Impl
 		// Draw only writes the current output image's element of these arrays, but a dirty set is updated as a whole:
 		// after a resize the other images' elements would still reference the destroyed views. so write all of them up
 		// front, with the layouts Draw uses (so Draw's own writes are skipped as unchanged).
-		pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kCompute);
+		const auto mainLayout = pipeline.GetLayoutHandle("Main");
 		pipeline.SetDescriptorData(
-			"gExposureHistogram",
+			mainLayout, "gExposureHistogram",
 			BufferBinding{.buffer = *myExposureHistogram, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		// every output slot: past the image count (fewer images than before) the first image's, never read, rather than
@@ -2872,7 +2870,7 @@ struct Scene::Impl
 		// one, or lost the device)
 		for (unsigned imageIt = 0; imageIt < SHADER_TYPES_OUTPUT_IMAGE_COUNT; imageIt++)
 			pipeline.SetDescriptorData(
-				"gRWTextures",
+				mainLayout, "gRWTextures",
 				ImageBinding{
 					.sampler={},
 					.imageView=Output().GetImageView(imageIt < imageCount ? imageIt : 0),
@@ -3322,8 +3320,7 @@ struct Scene::Impl
 		auto& pipeline = myPipeline;
 		auto& executor = core::Application::Get()->GetExecutor();
 
-		// the graphics pipelines first (the compute layout is bound last, as InternalFinishInitialization left it): those
-		// this run's passes asked for (a shader reload's), else those the last run's did, in chains of their own (a
+		// the graphics pipelines first: those this run's passes asked for (a shader reload's), else those the last run's did, in chains of their own (a
 		// quarter of the executor's threads, beside the compute pipelines' half below), so that they compile alongside
 		// rather than once the scene is ready. the passes find them made, or being made, when they ask
 		if (!myGraphicsPipelinesPath.empty() && myRenderer)
@@ -3345,16 +3342,17 @@ struct Scene::Impl
 		}
 
 		std::vector<core::TaskCreateInfo<void>> tasks;
-		pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Environment"), PipelineBindPoint::kCompute);
+		// (a binding of its own: the frames' are their recorders')
+		PipelineBinding binding(pipeline);
+		binding.BindLayoutAuto(pipeline.GetLayoutHandle("Environment"), PipelineBindPoint::kCompute);
 		std::vector<ComputePipelineVariant> environment;
-		for (uint32_t entryPointIt = 0; entryPointIt < pipeline.GetComputeEntryPointCount(); entryPointIt++)
+		for (uint32_t entryPointIt = 0; entryPointIt < binding.GetComputeEntryPointCount(); entryPointIt++)
 			environment.push_back(ComputePipelineVariant{.entryPoint = static_cast<uint16_t>(entryPointIt)});
-		std::ranges::move(pipeline.RequestComputePipelines(environment), std::back_inserter(tasks));
-		// the main layout bound last, as InternalFinishInitialization left it
-		pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kCompute);
+		std::ranges::move(binding.RequestComputePipelines(environment), std::back_inserter(tasks));
+		binding.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kCompute);
 		std::ranges::move(
-			pipeline.RequestComputePipelines(
-				Renderer::ComputePipelineVariants(pipeline.GetComputeEntryPointCount(), pipeline.GetDevice().GetLimits().specializationConstants)),
+			binding.RequestComputePipelines(
+				Renderer::ComputePipelineVariants(binding.GetComputeEntryPointCount(), pipeline.GetDevice().GetLimits().specializationConstants)),
 			std::back_inserter(tasks));
 
 		std::vector<core::TaskHandle> handles;
@@ -3811,7 +3809,7 @@ struct Scene::Impl
 		myHardwareRayQueries.store(hardware, std::memory_order_release);
 		if (hardware)
 		{
-			pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kGraphics);
+			const auto mainLayout = pipeline.GetLayoutHandle("Main");
 			if (!myDefaultAccelerationStructures)
 			{
 				myDefaultAccelerationStructures = std::make_unique<AccelerationStructures>(device, "Default", AccelerationStructures::Inputs{});
@@ -3823,9 +3821,9 @@ struct Scene::Impl
 				myRayQueryWatch = std::make_unique<RayQueryWatch>(device);
 			if (myRayQueryWatch)
 			{
-				pipeline.SetDescriptorData("gRayQueryWatch", BufferBinding{.buffer = myRayQueryWatch->GetBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+				pipeline.SetDescriptorData(mainLayout, "gRayQueryWatch", BufferBinding{.buffer = myRayQueryWatch->GetBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 				pipeline.SetDescriptorData(
-					"gRayQueryReplay", BufferBinding{.buffer = myRayQueryWatch->GetReplayBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+					mainLayout, "gRayQueryReplay", BufferBinding{.buffer = myRayQueryWatch->GetReplayBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 			}
 		}
 		InternalRequestPipelines();
@@ -3913,7 +3911,7 @@ struct Scene::Impl
 			.prepareUi = target.prepareUi,
 			.drawUi = target.drawUi,
 			.executor = target.executor};
-		myLoadingFrame = {.inputs = &inputs, .pipeline = &myPipeline};
+		myLoadingFrame = {.inputs = &inputs};
 		auto extent = myOutput.GetExtent();
 		(void)myLoadingGraph->Compile(myRHI.GetPrimaryDevice(), extent, extent);
 		myLoadingGraph->Bind(myLoadingOutput, myOutput.GetTarget(target.outputIndex), 0);
@@ -3935,48 +3933,46 @@ struct Scene::Impl
 		myShaderLayoutResources["VertexZPrepass"] = ShaderLoader::SerializedResources(zPrepassSet);
 		auto zPrepassLayout = pipeline.CreateLayout("VertexZPrepass", zPrepassSet);
 
-		pipeline.BindLayoutAuto(zPrepassLayout, PipelineBindPoint::kGraphics);
-
 		for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 		{
 			pipeline.SetDescriptorData(
-				"gModelInstances",
+				zPrepassLayout, "gModelInstances",
 				BufferBinding{.buffer = *myModelInstances, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
-				"gJointMatrices",
+				zPrepassLayout, "gJointMatrices",
 				BufferBinding{.buffer = *myDefaultJoints, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
-				"gMorphWeights",
+				zPrepassLayout, "gMorphWeights",
 				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
 				pipeline.SetDescriptorData(
-					binding,
+					zPrepassLayout, binding,
 					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
 					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 		}
 		pipeline.SetDescriptorData(
-			"gSkinVertices",
+			zPrepassLayout, "gSkinVertices",
 			BufferBinding{.buffer = *myDefaultSkinVertices, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		pipeline.SetDescriptorData(
-			"gMorphDeltas",
+			zPrepassLayout, "gMorphDeltas",
 			BufferBinding{.buffer = *myDefaultMorphDeltas, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree"})
 			pipeline.SetDescriptorData(
-				binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				zPrepassLayout, binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 
 		for (uint8_t i = 0; i < SHADER_TYPES_FRAME_COUNT; i++)
 		{
 			pipeline.SetDescriptorData(
-				"gViewData",
+				zPrepassLayout, "gViewData",
 				BufferBinding{.buffer = myViews.GetBuffer(i), .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW,
 				i);
@@ -3991,10 +3987,7 @@ struct Scene::Impl
 		// (the environment filter loads its own: the same configuration, a cache hit)
 		myShaderLayoutResources["Environment"] = ShaderLoader::SerializedResources(shaderLoader.Load(compiles.environment.file, compiles.environment.config));
 
-		pipeline.BindLayoutAuto(mainLayout, PipelineBindPoint::kGraphics);
-
 		myEnvironmentFilter = std::make_unique<EnvironmentFilter>(device, pipeline, shaderLoader, compiles.environment.file);
-		pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kGraphics);
 		// the sky's view of itself, which the backdrop samples where the sky is the environment (see SkyRadiance), and its
 		// other tables, which the aerial perspective is made from (see ComputeAerialPerspective)
 		for (auto [view, slot] : std::array{
@@ -4003,18 +3996,18 @@ struct Scene::Impl
 				 std::pair{&myEnvironmentFilter->GetSkyMultipleScattering(), SHADER_TYPES_SKY_MULTIPLE_SCATTERING_TEXTURE},
 				 std::pair{&myEnvironmentFilter->GetSkyMoonView(), SHADER_TYPES_SKY_MOON_VIEW_TEXTURE}})
 			pipeline.SetDescriptorData(
-				"gTextures",
+				mainLayout, "gTextures",
 				ImageBinding{.sampler = {}, .imageView = *view, .layout = ImageLayout::kShaderReadOnly}, // (as the filter leaves them)
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 				slot);
 
 		pipeline.SetDescriptorData(
-			"gMaterialData",
+			mainLayout, "gMaterialData",
 			BufferBinding{.buffer = *myMaterials, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
 
 		pipeline.SetDescriptorData(
-			"gLights",
+			mainLayout, "gLights",
 			BufferBinding{.buffer = *myLights, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		if (myDefaultAccelerationStructures)
@@ -4023,79 +4016,79 @@ struct Scene::Impl
 		{
 			myRayQueryWatch = std::make_unique<RayQueryWatch>(device);
 			pipeline.SetDescriptorData(
-				"gRayQueryWatch", BufferBinding{.buffer = myRayQueryWatch->GetBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+				mainLayout, "gRayQueryWatch", BufferBinding{.buffer = myRayQueryWatch->GetBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 			pipeline.SetDescriptorData(
-				"gRayQueryReplay", BufferBinding{.buffer = myRayQueryWatch->GetReplayBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+				mainLayout, "gRayQueryReplay", BufferBinding{.buffer = myRayQueryWatch->GetReplayBuffer(), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		}
 
 		pipeline.SetDescriptorData(
-			"gEnvironment",
+			mainLayout, "gEnvironment",
 			BufferBinding{.buffer = *myEnvironment, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 		pipeline.SetDescriptorData(
-			"gTextures",
+			mainLayout, "gTextures",
 			ImageBinding{.sampler = {}, .imageView = *myBlackTextureView, .layout = ImageLayout::kShaderReadOnly},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_TEXTURE);
 		pipeline.SetDescriptorData(
-			"gTextures",
+			mainLayout, "gTextures",
 			ImageBinding{.sampler = {}, .imageView = *myBlackTextureView, .layout = ImageLayout::kShaderReadOnly},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE);
 		pipeline.SetDescriptorData(
-			"gTextures",
+			mainLayout, "gTextures",
 			ImageBinding{.sampler = {}, .imageView = *myEnvironmentBrdfView, .layout = ImageLayout::kShaderReadOnly},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE);
 
 		pipeline.SetDescriptorData(
-			"gTextureViews",
+			mainLayout, "gTextureViews",
 			BufferBinding{.buffer = *myTextureViews, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
 
 		for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 		{
 			pipeline.SetDescriptorData(
-				"gModelInstances",
+				mainLayout, "gModelInstances",
 				BufferBinding{.buffer = *myModelInstances, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
-				"gJointMatrices",
+				mainLayout, "gJointMatrices",
 				BufferBinding{.buffer = *myDefaultJoints, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			pipeline.SetDescriptorData(
-				"gMorphWeights",
+				mainLayout, "gMorphWeights",
 				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
 			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
 				pipeline.SetDescriptorData(
-					binding,
+					mainLayout, binding,
 					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
 					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 					frameIt);
 		}
 		pipeline.SetDescriptorData(
-			"gSkinVertices",
+			mainLayout, "gSkinVertices",
 			BufferBinding{.buffer = *myDefaultSkinVertices, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		pipeline.SetDescriptorData(
-			"gMorphDeltas",
+			mainLayout, "gMorphDeltas",
 			BufferBinding{.buffer = *myDefaultMorphDeltas, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree"})
 			pipeline.SetDescriptorData(
-				binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+				mainLayout, binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 
 		pipeline.SetDescriptorData(
-			"gSamplers",
+			mainLayout, "gSamplers",
 			ImageBinding{.sampler = (*mySamplers)[0]},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
 			kDefaultSamplerId);
 		pipeline.SetDescriptorData(
-			"gSamplers",
+			mainLayout, "gSamplers",
 			ImageBinding{.sampler = (*mySamplers)[1]},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS,
 			SHADER_TYPES_CLAMP_SAMPLER);
@@ -4103,13 +4096,11 @@ struct Scene::Impl
 		for (uint8_t i = 0; i < SHADER_TYPES_FRAME_COUNT; i++)
 		{
 			pipeline.SetDescriptorData(
-				"gViewData",
+				mainLayout, "gViewData",
 				BufferBinding{.buffer = myViews.GetBuffer(i), .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW,
 				i);
 		}
-
-		pipeline.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kCompute);
 
 		myRenderer = std::make_unique<Renderer>(device, myOutput);
 		CreateOutputDependentObjects(rhi);

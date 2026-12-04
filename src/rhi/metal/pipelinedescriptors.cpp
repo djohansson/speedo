@@ -89,11 +89,9 @@ static void EncodeDescriptorSet(
 } // namespace pipeline
 
 template <>
-void Pipeline<kMetal>::InternalPrepareDescriptorSets()
+void Pipeline<kMetal>::InternalPrepareDescriptorSets(const PipelineLayout<kMetal>& layout)
 {
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
-	const auto& layout = *layoutIt;
+	const auto bindPoint = InternalBindPoint(layout);
 
 	for (const auto& [set, setLayout] : layout.GetDescriptorSetLayouts())
 	{
@@ -104,7 +102,7 @@ void Pipeline<kMetal>::InternalPrepareDescriptorSets()
 		const bool push = (setLayout.GetDesc().flags & metal::kDescriptorSetLayoutPush) != 0U;
 		auto [insertIt, insertResult] = myDescriptorMap.emplace(
 			setLayoutHandle,
-			std::make_tuple(
+			std::make_unique<DescriptorSetState<kMetal>>(
 				core::UpgradableSharedMutex{},
 				DescriptorSetStatus::kReady,
 				BindingsMap<kMetal>{},
@@ -113,13 +111,13 @@ void Pipeline<kMetal>::InternalPrepareDescriptorSets()
 					GetDevice().CreateDeviceObjectCreateDesc("DescriptorUpdateTemplate"),
 					push ? metal::DescriptorUpdateTemplateType::kPushDescriptors : metal::DescriptorUpdateTemplateType::kDescriptorSet,
 					setLayoutHandle,
-					myBindPoint,
+					bindPoint,
 					static_cast<PipelineLayoutHandle<kMetal>>(layout),
 					set,
 				}},
 				push ? std::nullopt : std::make_optional(DescriptorSetArrayList<kMetal>{})));
 		ENSURE(insertResult);
-		auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = insertIt->second;
+		auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = *insertIt->second;
 
 		if (setOptionalArrayList)
 			setOptionalArrayList->emplace_front(

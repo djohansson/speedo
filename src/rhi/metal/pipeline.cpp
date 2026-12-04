@@ -22,7 +22,7 @@ IMPLEMENT_OBJECT_GETINSTANCE(Pipeline<kMetal>);
 IMPLEMENT_DEVICEOBJECT_GETDEVICE(Pipeline<kMetal>);
 
 template <>
-uint64_t Pipeline<kMetal>::InternalCalculateHashKey(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant) const
+uint64_t Pipeline<kMetal>::Binding::InternalCalculateHashKey(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant) const
 {
 	ZoneScopedN("Pipeline::InternalCalculateHashKey");
 
@@ -34,9 +34,7 @@ uint64_t Pipeline<kMetal>::InternalCalculateHashKey(GraphicsPipelineVariant vari
 	result = XXH3_64bits_update(gThreadXxhState.get(), &myBindPoint, sizeof(myBindPoint));
 	ENSURE(result != XXH_ERROR);
 
-	auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
-	auto* layoutHandle = static_cast<PipelineLayoutHandle<kMetal>>(*layoutIt);
+	auto* layoutHandle = static_cast<PipelineLayoutHandle<kMetal>>(InternalLayout());
 	result = XXH3_64bits_update(gThreadXxhState.get(), &layoutHandle, sizeof(layoutHandle));
 	ENSURE(result != XXH_ERROR);
 
@@ -58,13 +56,13 @@ uint64_t Pipeline<kMetal>::InternalCalculateHashKey(GraphicsPipelineVariant vari
 }
 
 template <>
-void Pipeline<kMetal>::InternalResetGraphicsState()
+void Pipeline<kMetal>::Binding::InternalResetGraphicsState()
 {
 	myGraphicsState = {};
 }
 
 template <>
-void Pipeline<kMetal>::InternalResetComputeState()
+void Pipeline<kMetal>::Binding::InternalResetComputeState()
 {}
 
 // a copy of the graphics state and the name, what a pipeline is made from on any thread
@@ -76,9 +74,9 @@ struct Pipeline<kMetal>::GraphicsSnapshot
 };
 
 template <>
-std::shared_ptr<const Pipeline<kMetal>::GraphicsSnapshot> Pipeline<kMetal>::InternalSnapshotGraphicsState() const
+std::shared_ptr<const Pipeline<kMetal>::GraphicsSnapshot> Pipeline<kMetal>::Binding::InternalSnapshotGraphicsState() const
 {
-	return std::make_shared<const GraphicsSnapshot>(GraphicsSnapshot{.state = myGraphicsState, .name = GetName()});
+	return std::make_shared<const GraphicsSnapshot>(GraphicsSnapshot{.state = myGraphicsState, .name = myPipeline->GetName()});
 }
 
 namespace pipeline
@@ -279,15 +277,14 @@ void Pipeline<kMetal>::BindPipeline(CommandBufferHandle<kMetal> cmd, PipelineBin
 }
 
 template <>
-void Pipeline<kMetal>::PushConstants(CommandBufferHandle<kMetal> cmd, std::span<const std::byte> data, uint32_t offset) const
+void Pipeline<kMetal>::Binding::PushConstants(CommandBufferHandle<kMetal> cmd, std::span<const std::byte> data, uint32_t offset) const
 {
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
+	const auto& layout = InternalLayout();
 
 	const auto size = static_cast<uint32_t>(data.size());
 	ENSUREF(
 		std::ranges::any_of(
-			layoutIt->GetPushConstantRanges(),
+			layout.GetPushConstantRanges(),
 			[offset, size](const auto& range) { return range.offset < offset + size && offset < range.offset + range.size; }),
 		"No push constant range in the current layout covers the pushed data.");
 
@@ -296,7 +293,7 @@ void Pipeline<kMetal>::PushConstants(CommandBufferHandle<kMetal> cmd, std::span<
 	// 16 at most), where Vulkan's push constants take fewer bytes than the range (rhitest's draw pushes 36 of 48: Metal's
 	// debug layer stopped the draw)
 	constexpr uint32_t kStructAlignment = 16;
-	cmd->pushConstantSlot = static_cast<PipelineLayoutHandle<kMetal>>(*layoutIt)->pushConstantSlot;
+	cmd->pushConstantSlot = static_cast<PipelineLayoutHandle<kMetal>>(layout)->pushConstantSlot;
 	const size_t padded = (static_cast<size_t>(offset + size) + kStructAlignment - 1) & ~size_t{kStructAlignment - 1};
 	if (cmd->pushConstants.size() < padded)
 		cmd->pushConstants.resize(padded);
@@ -304,12 +301,9 @@ void Pipeline<kMetal>::PushConstants(CommandBufferHandle<kMetal> cmd, std::span<
 }
 
 template <>
-void Pipeline<kMetal>::BindLayoutAuto(PipelineLayoutHandle<kMetal> layoutHandle, PipelineBindPoint bindPoint)
+void Pipeline<kMetal>::Binding::InternalSetStages()
 {
-	myBindPoint = bindPoint;
-	myCurrentLayoutIt = myPipelineLayouts.find(layoutHandle);
-	ENSURE(myCurrentLayoutIt != myPipelineLayouts.end());
-	const auto& shaderModules = myCurrentLayoutIt->GetShaderModules();
+	const auto& shaderModules = InternalLayout().GetShaderModules();
 
 	ENSURE(!shaderModules.empty());
 
@@ -341,12 +335,10 @@ void Pipeline<kMetal>::BindLayoutAuto(PipelineLayoutHandle<kMetal> layoutHandle,
 		ENSUREF(!myComputeState.shaderStages.empty(), "the layout has no compute entry point");
 		break;
 	}
-
-	InternalPrepareDescriptorSets();
 }
 
 template <>
-void Pipeline<kMetal>::SetRenderTarget(IRenderTarget<kMetal>& renderTarget)
+void Pipeline<kMetal>::Binding::SetRenderTarget(IRenderTarget<kMetal>& renderTarget)
 {
 	myGraphicsState.rendering = renderTarget.GetPipelineRenderingCreateInfo();
 	myGraphicsState.extent = renderTarget.GetExtent();
@@ -355,10 +347,7 @@ void Pipeline<kMetal>::SetRenderTarget(IRenderTarget<kMetal>& renderTarget)
 template <>
 Pipeline<kMetal>::Pipeline(CreateDescType&& desc)
 	: DeviceObject(std::forward<CreateDescType>(desc))
-{
-	InternalResetGraphicsState();
-	InternalResetComputeState();
-}
+{}
 
 // (Swap and the moves are every backend's, in pipeline.inl)
 

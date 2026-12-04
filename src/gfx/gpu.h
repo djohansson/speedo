@@ -42,6 +42,7 @@ using QueueRecorder = rhi::QueueRecorder<kGraphicsApi>;
 using CommandPool = rhi::CommandPool<kGraphicsApi>;
 using CommandPoolLease = rhi::CommandPoolLease<kGraphicsApi>;
 using Pipeline = rhi::Pipeline<kGraphicsApi>;
+using PipelineBinding = rhi::PipelineBinding<kGraphicsApi>;
 using RenderImageSet = rhi::RenderImageSet<kGraphicsApi>;
 using SamplerVector = rhi::SamplerVector<kGraphicsApi>;
 using SamplerVectorCreateDesc = rhi::SamplerVectorCreateDesc<kGraphicsApi>;

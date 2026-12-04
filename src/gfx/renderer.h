@@ -400,12 +400,11 @@ private:
 
 	// records a list's draws for the views (each in its viewport); prepass: the main list's opaque draws as the pre-pass's
 	// (myPrepassList, the same runs and culled commands)
-	void InternalDrawViews(
-		FrameGraph::PassContext& context, Pipeline& pipeline, const FrameInputs& inputs, ListId list, bool late = false, bool prepass = false);
+	void InternalDrawViews(FrameGraph::PassContext& context, const FrameInputs& inputs, ListId list, bool late = false, bool prepass = false);
 	// RequestDrawListPipelines for a pass (its context's), noting what it asked for (see GetRequestedGraphicsPipelines)
 	[[nodiscard]] uint32_t InternalRequestDrawListPipelines(
 		const FrameGraph::PassContext& context,
-		Pipeline& pipeline,
+		PipelineBinding& binding,
 		const DrawList& list,
 		std::span<const rhi::GraphicsPipelineVariant> variants,
 		core::TaskExecutor* executor,
@@ -1299,6 +1298,10 @@ private:
 
 	// what Record's passes (and the output's) read of the frame they record
 	RecordingFrame myFrame;
+	// what each of the graph's recorders has bound of the frame's pipeline (see rhi::Pipeline::Binding): a pass's callback
+	// binds and draws through its recorder's (FrameGraph::PassContext::recorder), so that passes record side by side
+	std::vector<PipelineBinding> myBindings;
+	[[nodiscard]] PipelineBinding& InternalBinding(const FrameGraph::PassContext& context) noexcept { return myBindings[context.recorder]; }
 	uint32_t myOitNodeCapacity = 0;
 
 	// the passes' gpu timings, for the ui (see GetPassTimings), and with SPEEDO_GPU_TIMINGS=1 every frame's, whose medians

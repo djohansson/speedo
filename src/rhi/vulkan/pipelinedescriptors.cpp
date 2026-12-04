@@ -8,11 +8,10 @@ namespace rhi
 
 // the pipeline's descriptor sets: their state per layout, updated (or pushed) when their data changed, and bound
 template <>
-void Pipeline<kVk>::InternalPrepareDescriptorSets()
+void Pipeline<kVk>::InternalPrepareDescriptorSets(const PipelineLayout<kVk>& layout)
 {
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
-	const auto& layout = *layoutIt;
+	// (a push template is of a bind point: the layout's, see InternalBindPoint)
+	const auto bindPoint = InternalBindPoint(layout);
 
 	for (const auto& [set, setLayout] : layout.GetDescriptorSetLayouts())
 	{
@@ -22,7 +21,7 @@ void Pipeline<kVk>::InternalPrepareDescriptorSets()
 		{
 			auto insertResultPair = myDescriptorMap.emplace(
 				setLayoutHandle,
-				std::make_tuple(
+				std::make_unique<DescriptorSetState<kVk>>(
 					core::UpgradableSharedMutex{},
 					DescriptorSetStatus::kReady,
 					BindingsMap<kVk>{},
@@ -34,7 +33,7 @@ void Pipeline<kVk>::InternalPrepareDescriptorSets()
 								? VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_PUSH_DESCRIPTORS_KHR
 								: VK_DESCRIPTOR_UPDATE_TEMPLATE_TYPE_DESCRIPTOR_SET,
 							static_cast<VkDescriptorSetLayout>(setLayout),
-							myBindPoint,
+							bindPoint,
 							static_cast<VkPipelineLayout>(layout),
 							set,}},
 					((setLayout.GetDesc().flags &
@@ -45,7 +44,7 @@ void Pipeline<kVk>::InternalPrepareDescriptorSets()
 			ENSURE(insertResult);
 			ENSURE(insertIt != myDescriptorMap.end());
 			auto& [bindingIndex, bindingTuple] = *insertIt;
-			auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = bindingTuple;
+			auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = *bindingTuple;
 
 			if (setOptionalArrayList)
 			{

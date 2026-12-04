@@ -23,7 +23,9 @@ inline void NoUiDraw(CommandBufferHandle /*cmd*/, IRenderTarget& /*target*/) noe
 struct RecordingFrame
 {
 	const FrameInputs* inputs = nullptr;
-	Pipeline* pipeline = nullptr;
+	// the renderer's layouts of the frame's pipeline (see Scene::Prepare), which its passes bind
+	PipelineLayoutHandle mainLayout{};
+	PipelineLayoutHandle flareLayout{};
 };
 
 // where a scene's frames go (see Renderer): ComputeMain writes each into the output's target as a storage image (by

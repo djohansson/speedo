@@ -138,6 +138,7 @@ void RunConfig(const char* backend, const std::filesystem::path& shaderDir, rhi:
 	using Clock = std::chrono::steady_clock;
 
 	auto& pipeline = device.GetPipeline();
+	rhi::PipelineBinding<G> binding(pipeline);
 	gfx::ShaderLoader::SlangConfiguration slang{
 		.sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
 		.entryPoints =
@@ -198,24 +199,24 @@ void RunConfig(const char* backend, const std::filesystem::path& shaderDir, rhi:
 	// the kernels' resources, with the queries' answers or the validation's as their output
 	auto bind = [&](CommandBuffer<G>& cmd, Buffer<G>& outputBuffer)
 	{
-		pipeline.BindLayoutAuto(layout, PipelineBindPoint::kCompute);
-		pipeline.SetDescriptorData("gGrid", BufferBinding<G>{.buffer = grid}, kSet);
-		pipeline.SetDescriptorData("gGridGradient", BufferBinding<G>{.buffer = gridGradient}, kSet);
-		pipeline.SetDescriptorData("gGridMoments", BufferBinding<G>{.buffer = gridMoments}, kSet);
-		pipeline.SetDescriptorData("gWeights", BufferBinding<G>{.buffer = weights}, kSet);
-		pipeline.SetDescriptorData("gWeightMoments", BufferBinding<G>{.buffer = weightMoments}, kSet);
-		pipeline.SetDescriptorData("gWeightPartials", BufferBinding<G>{.buffer = weightPartials}, kSet);
-		pipeline.SetDescriptorData("gActivations", BufferBinding<G>{.buffer = activations}, kSet);
-		pipeline.SetDescriptorData("gDeltas", BufferBinding<G>{.buffer = deltas}, kSet);
-		pipeline.SetDescriptorData("gOutput", BufferBinding<G>{.buffer = outputBuffer}, kSet);
-		pipeline.SetDescriptorData("gMeans", BufferBinding<G>{.buffer = means}, kSet);
-		pipeline.BindDescriptorSetAuto(cmd, kSet);
+		binding.BindLayoutAuto(layout, PipelineBindPoint::kCompute);
+		pipeline.SetDescriptorData(layout, "gGrid", BufferBinding<G>{.buffer = grid}, kSet);
+		pipeline.SetDescriptorData(layout, "gGridGradient", BufferBinding<G>{.buffer = gridGradient}, kSet);
+		pipeline.SetDescriptorData(layout, "gGridMoments", BufferBinding<G>{.buffer = gridMoments}, kSet);
+		pipeline.SetDescriptorData(layout, "gWeights", BufferBinding<G>{.buffer = weights}, kSet);
+		pipeline.SetDescriptorData(layout, "gWeightMoments", BufferBinding<G>{.buffer = weightMoments}, kSet);
+		pipeline.SetDescriptorData(layout, "gWeightPartials", BufferBinding<G>{.buffer = weightPartials}, kSet);
+		pipeline.SetDescriptorData(layout, "gActivations", BufferBinding<G>{.buffer = activations}, kSet);
+		pipeline.SetDescriptorData(layout, "gDeltas", BufferBinding<G>{.buffer = deltas}, kSet);
+		pipeline.SetDescriptorData(layout, "gOutput", BufferBinding<G>{.buffer = outputBuffer}, kSet);
+		pipeline.SetDescriptorData(layout, "gMeans", BufferBinding<G>{.buffer = means}, kSet);
+		binding.BindDescriptorSetAuto(cmd, kSet);
 	};
 	auto dispatch = [&](CommandBuffer<G>& cmd, ComputePipelineVariant kernel, const Constants& constants, uint32_t width, uint32_t height = 1)
 	{
-		pipeline.BindPipelineAuto(cmd, kernel);
-		pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
-		CommandEncoder<G>(cmd).DispatchThreads(pipeline.GetComputeLaunchParameters(kernel), width, height);
+		binding.BindPipelineAuto(cmd, kernel);
+		binding.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+		CommandEncoder<G>(cmd).DispatchThreads(binding.GetComputeLaunchParameters(kernel), width, height);
 	};
 	// what a pass wrote, before the next reads it
 	auto barrier = [](CommandBuffer<G>& cmd)

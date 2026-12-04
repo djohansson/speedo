@@ -80,29 +80,73 @@ PipelineLayout<G>& PipelineLayout<G>::operator=(PipelineLayout&& other) noexcept
 	return *this;
 }
 
-// the pipelines' map, their requests and binds, the compute layouts' launch parameters and the layouts by name: the same
-// for every backend, which creates the pipelines (InternalCreateGraphicsPipeline, InternalCreateComputePipeline) and binds
-// them (BindPipeline)
+// what a recording has bound (Pipeline::Binding): the pipelines' requests and binds and the compute layouts' launch
+// parameters, the same for every backend, which makes the state the pipelines are created from (InternalSetStages,
+// SetRenderTarget, InternalCalculateHashKey, InternalSnapshotGraphicsState)
 
 template <GraphicsApi G>
-PipelineHandle<G> Pipeline<G>::InternalGetPipeline(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant)
+Pipeline<G>::Binding::Binding(Pipeline& pipeline)
+	: myPipeline(&pipeline)
+{
+	InternalResetGraphicsState();
+	InternalResetComputeState();
+}
+
+template <GraphicsApi G>
+void Pipeline<G>::Binding::BindLayoutAuto(PipelineLayoutHandle<G> layout, PipelineBindPoint bindPoint)
+{
+	const auto generation = myPipeline->myLayoutGeneration->load(std::memory_order_acquire);
+	myBindPoint = bindPoint;
+	if (myLayout != layout || myGeneration != generation)
+	{
+		const auto& found = myPipeline->InternalLayout(layout);
+		myLayout = layout;
+		myGeneration = generation;
+		myBoundLayout = &found;
+		mySets.clear();
+		for (const auto& [set, setLayout] : found.GetDescriptorSetLayouts())
+			mySets.emplace_back(set, &myPipeline->InternalDescriptorSetState(setLayout));
+	}
+	// the layout's stages at the bind point, unless they are its already: a pass binds its layout each time it records,
+	// and the renderer's has scores of compute entry points
+	auto& stagesOf = bindPoint == PipelineBindPoint::kGraphics ? myGraphicsStagesOf : myComputeStagesOf;
+	if (stagesOf.layout != layout || stagesOf.generation != generation)
+	{
+		InternalSetStages();
+		stagesOf = {.layout = layout, .generation = generation};
+	}
+}
+
+template <GraphicsApi G>
+const PipelineLayout<G>& Pipeline<G>::Binding::InternalLayout() const
+{
+	ENSUREF(myBoundLayout != nullptr, "no layout is bound");
+	ENSUREF(
+		myGeneration == myPipeline->myLayoutGeneration->load(std::memory_order_acquire),
+		"the pipeline's layouts changed since the binding bound its layout: bind it again");
+	return *myBoundLayout;
+}
+
+template <GraphicsApi G>
+PipelineHandle<G> Pipeline<G>::Binding::InternalGetPipeline(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant)
 {
 	ZoneScopedN("Pipeline::InternalGetPipeline");
 
+	auto& pipeline = *myPipeline;
 	auto key = InternalCalculateHashKey(variant, computeVariant);
-	auto& sync = *myPipelineMapSync;
+	auto& sync = *pipeline.myPipelineMapSync;
 	std::unique_lock lock(sync.mutex);
-	auto [it, inserted] = myPipelineMap.try_emplace(key, PipelineHandle<G>{});
+	auto [it, inserted] = pipeline.myPipelineMap.try_emplace(key, PipelineHandle<G>{});
 	if (!inserted)
 	{
-		// created, or being created (here, or by a job from RequestGraphicsPipeline): wait for it
+		// created, or being created (here, by another binding, or by a job from RequestGraphicsPipeline): wait for it
 		if (it->second == nullptr)
 		{
 			ZoneScopedN("Pipeline::InternalGetPipeline::wait");
 			CrashBusy busy; // another thread compiles it (see CrashBusy)
-			sync.created.wait(lock, [this, key] { return myPipelineMap.at(key) != nullptr; });
+			sync.created.wait(lock, [&pipeline, key] { return pipeline.myPipelineMap.at(key) != nullptr; });
 		}
-		return myPipelineMap.at(key);
+		return pipeline.myPipelineMap.at(key);
 	}
 
 	// create it, without holding the lock (others asking for it wait above)
@@ -114,20 +158,17 @@ PipelineHandle<G> Pipeline<G>::InternalGetPipeline(GraphicsPipelineVariant varia
 		switch (myBindPoint)
 		{
 		case PipelineBindPoint::kGraphics:
-			handle = InternalCreateGraphicsPipeline(key, variant, *InternalSnapshotGraphicsState());
+			handle = pipeline.InternalCreateGraphicsPipeline(key, variant, *InternalSnapshotGraphicsState());
 			break;
 		case PipelineBindPoint::kCompute:
-		{
-			const auto layoutIt = InternalGetLayout();
-			ENSURE(layoutIt != myPipelineLayouts.end());
 			ENSUREF(
 				computeVariant.entryPoint < myComputeState.shaderStages.size(),
 				"the layout has no compute entry point {} (it has {})",
 				computeVariant.entryPoint,
 				myComputeState.shaderStages.size());
-			handle = InternalCreateComputePipeline(key, computeVariant, myComputeState.shaderStages[computeVariant.entryPoint], *layoutIt);
+			handle = pipeline.InternalCreateComputePipeline(
+				key, computeVariant, myComputeState.shaderStages[computeVariant.entryPoint], InternalLayout());
 			break;
-		}
 		default:
 			ASSERTF(false, "Not implemented");
 		}
@@ -137,50 +178,53 @@ PipelineHandle<G> Pipeline<G>::InternalGetPipeline(GraphicsPipelineVariant varia
 	// draw thread binds, not in the background jobs of RequestGraphicsPipeline, whose progress isn't the draw thread's)
 	CrashHeartbeat();
 	lock.lock();
-	myPipelineMap.at(key) = handle;
+	pipeline.myPipelineMap.at(key) = handle;
 	sync.created.notify_all();
 	return handle;
 }
 
 template <GraphicsApi G>
-typename Pipeline<G>::GraphicsPipelineRequest Pipeline<G>::RequestGraphicsPipeline(GraphicsPipelineVariant variant)
+typename Pipeline<G>::GraphicsPipelineRequest Pipeline<G>::Binding::RequestGraphicsPipeline(GraphicsPipelineVariant variant)
 {
 	ZoneScopedN("Pipeline::RequestGraphicsPipeline");
 
 	ENSURE(myBindPoint == PipelineBindPoint::kGraphics);
+	auto* pipeline = myPipeline;
 	auto key = InternalCalculateHashKey(variant);
-	auto& sync = *myPipelineMapSync;
+	auto& sync = *pipeline->myPipelineMapSync;
 	{
 		std::unique_lock lock(sync.mutex);
-		auto [it, inserted] = myPipelineMap.try_emplace(key, PipelineHandle<G>{});
+		auto [it, inserted] = pipeline->myPipelineMap.try_emplace(key, PipelineHandle<G>{});
 		if (!inserted)
 			return {.handle = it->second};
-		if (std::ranges::find(myGraphicsSpecializations, variant.specialization) == myGraphicsSpecializations.end())
-			myGraphicsSpecializations.push_back(variant.specialization);
+		auto& specializations = pipeline->myGraphicsSpecializations;
+		if (std::ranges::find(specializations, variant.specialization) == specializations.end())
+			specializations.push_back(variant.specialization);
 	}
 
 	// the first ask: a task creating it from the state as it is now
 	return {
 		.handle = {},
 		.create = core::CreateTask(
-			[this, key, variant, snapshot = InternalSnapshotGraphicsState()]
+			[pipeline, key, variant, snapshot = InternalSnapshotGraphicsState()]
 			{
-				auto handle = InternalCreateGraphicsPipeline(key, variant, *snapshot);
-				auto& sync = *myPipelineMapSync;
+				auto handle = pipeline->InternalCreateGraphicsPipeline(key, variant, *snapshot);
+				auto& sync = *pipeline->myPipelineMapSync;
 				std::unique_lock lock(sync.mutex);
-				myPipelineMap.at(key) = handle;
+				pipeline->myPipelineMap.at(key) = handle;
 				sync.created.notify_all();
 			}).handle};
 }
 
 template <GraphicsApi G>
-std::optional<GraphicsPipelineVariant> Pipeline<G>::FindGraphicsPipelineStandIn(GraphicsPipelineVariant variant)
+std::optional<GraphicsPipelineVariant> Pipeline<G>::Binding::FindGraphicsPipelineStandIn(GraphicsPipelineVariant variant)
 {
 	ENSURE(myBindPoint == PipelineBindPoint::kGraphics);
+	auto& pipeline = *myPipeline;
 	std::vector<uint16_t> specializations;
 	{
-		std::unique_lock lock(myPipelineMapSync->mutex);
-		specializations = myGraphicsSpecializations;
+		std::unique_lock lock(pipeline.myPipelineMapSync->mutex);
+		specializations = pipeline.myGraphicsSpecializations;
 	}
 	// the generic one too, whether or not it was asked for by name
 	if (std::ranges::find(specializations, uint16_t{0}) == specializations.end())
@@ -198,8 +242,8 @@ std::optional<GraphicsPipelineVariant> Pipeline<G>::FindGraphicsPipelineStandIn(
 		auto candidate = variant;
 		candidate.specialization = *it;
 		auto key = InternalCalculateHashKey(candidate);
-		std::unique_lock lock(myPipelineMapSync->mutex);
-		if (auto found = myPipelineMap.find(key); found != myPipelineMap.end() && found->second != nullptr)
+		std::unique_lock lock(pipeline.myPipelineMapSync->mutex);
+		if (auto found = pipeline.myPipelineMap.find(key); found != pipeline.myPipelineMap.end() && found->second != nullptr)
 		{
 			best = candidate;
 			bestMissing = missing;
@@ -209,17 +253,16 @@ std::optional<GraphicsPipelineVariant> Pipeline<G>::FindGraphicsPipelineStandIn(
 }
 
 template <GraphicsApi G>
-std::vector<core::TaskCreateInfo<void>> Pipeline<G>::RequestComputePipelines(std::span<const ComputePipelineVariant> variants)
+std::vector<core::TaskCreateInfo<void>> Pipeline<G>::Binding::RequestComputePipelines(std::span<const ComputePipelineVariant> variants)
 {
 	ZoneScopedN("Pipeline::RequestComputePipelines");
 
 	ENSURE(myBindPoint == PipelineBindPoint::kCompute);
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
-	PipelineLayoutHandle<G> layout = *layoutIt;
+	auto* pipeline = myPipeline;
+	PipelineLayoutHandle<G> layout = InternalLayout();
 
 	std::vector<core::TaskCreateInfo<void>> tasks;
-	auto& sync = *myPipelineMapSync;
+	auto& sync = *pipeline->myPipelineMapSync;
 	for (const auto& variant : variants)
 	{
 		ENSUREF(
@@ -230,17 +273,17 @@ std::vector<core::TaskCreateInfo<void>> Pipeline<G>::RequestComputePipelines(std
 		auto key = InternalCalculateHashKey({}, variant);
 		{
 			std::unique_lock lock(sync.mutex);
-			if (auto [it, inserted] = myPipelineMap.try_emplace(key, PipelineHandle<G>{}); !inserted)
+			if (auto [it, inserted] = pipeline->myPipelineMap.try_emplace(key, PipelineHandle<G>{}); !inserted)
 				continue; // created, or being created
 		}
 		// its entry point's stage as it is now (the module and name are the layout's, which outlives the task)
 		tasks.push_back(core::CreateTask(
-			[this, key, variant, stage = myComputeState.shaderStages[variant.entryPoint], layout]
+			[pipeline, key, variant, stage = myComputeState.shaderStages[variant.entryPoint], layout]
 			{
-				auto handle = InternalCreateComputePipeline(key, variant, stage, layout);
-				auto& sync = *myPipelineMapSync;
+				auto handle = pipeline->InternalCreateComputePipeline(key, variant, stage, layout);
+				auto& sync = *pipeline->myPipelineMapSync;
 				std::unique_lock lock(sync.mutex);
-				myPipelineMap.at(key) = handle;
+				pipeline->myPipelineMap.at(key) = handle;
 				sync.created.notify_all();
 			}));
 	}
@@ -248,48 +291,111 @@ std::vector<core::TaskCreateInfo<void>> Pipeline<G>::RequestComputePipelines(std
 }
 
 template <GraphicsApi G>
-uint32_t Pipeline<G>::GetComputeEntryPointCount() const noexcept
+uint32_t Pipeline<G>::Binding::GetComputeEntryPointCount() const noexcept
 {
 	return static_cast<uint32_t>(myComputeState.shaderStages.size());
 }
 
 template <GraphicsApi G>
-PipelineHandle<G> Pipeline<G>::BindPipelineAuto(CommandBufferHandle<G> cmd, GraphicsPipelineVariant variant)
+PipelineHandle<G> Pipeline<G>::Binding::BindPipelineAuto(CommandBufferHandle<G> cmd, GraphicsPipelineVariant variant)
 {
 	auto handle = InternalGetPipeline(variant);
 
-	BindPipeline(cmd, myBindPoint, handle);
+	myPipeline->BindPipeline(cmd, myBindPoint, handle);
 
 	return handle;
 }
 
 template <GraphicsApi G>
-PipelineHandle<G> Pipeline<G>::BindPipelineAuto(CommandBufferHandle<G> cmd, ComputePipelineVariant variant)
+PipelineHandle<G> Pipeline<G>::Binding::BindPipelineAuto(CommandBufferHandle<G> cmd, ComputePipelineVariant variant)
 {
 	ENSURE(myBindPoint == PipelineBindPoint::kCompute);
 	auto handle = InternalGetPipeline({}, variant);
 
-	BindPipeline(cmd, myBindPoint, handle);
+	myPipeline->BindPipeline(cmd, myBindPoint, handle);
 
 	return handle;
 }
 
 template <GraphicsApi G>
-const ComputeLaunchParameters& Pipeline<G>::GetComputeLaunchParameters(ComputePipelineVariant variant) const
+const ComputeLaunchParameters& Pipeline<G>::Binding::GetComputeLaunchParameters(ComputePipelineVariant variant) const
 {
 	ENSURE(myBindPoint == PipelineBindPoint::kCompute && variant.entryPoint < myComputeState.launchParameters.size());
 	return myComputeState.launchParameters[variant.entryPoint];
 }
 
 template <GraphicsApi G>
-PipelineLayoutHandle<G> Pipeline<G>::GetLayout() const noexcept
+void Pipeline<G>::Binding::BindDescriptorSetAuto(CommandBufferHandle<G> cmd, uint32_t set, std::optional<uint32_t> bufferOffset)
 {
-	const auto layoutIt = InternalGetLayout();
+	ZoneScopedN("Pipeline::BindDescriptorSetAuto");
 
-	if (layoutIt == myPipelineLayouts.end())
-		return {};
+	ENSUREF(
+		myGeneration == myPipeline->myLayoutGeneration->load(std::memory_order_acquire),
+		"the pipeline's layouts changed since the binding bound its layout: bind it again");
+	auto setIt = std::ranges::find(mySets, set, [](const auto& entry) { return entry.first; });
+	ENSUREF(setIt != mySets.end(), "the bound layout has no set {}", set);
+	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = *setIt->second;
 
-	return static_cast<PipelineLayoutHandle<G>>(*layoutIt);
+	if (setOptionalArrayList)
+	{
+		mutex.lock_upgrade();
+
+		auto dirtyState = DescriptorSetStatus::kDirty;
+		if (std::atomic_ref(setState).compare_exchange_weak(dirtyState, DescriptorSetStatus::kReady, std::memory_order_acq_rel))
+		{
+			mutex.unlock_upgrade_and_lock();
+
+			myPipeline->InternalUpdateDescriptorSet(
+				InternalLayout().GetDescriptorSetLayout(set), bindingsData, setTemplate, setOptionalArrayList.value());
+
+			mutex.unlock_and_lock_shared();
+		}
+		else [[likely]]
+		{
+			mutex.unlock_upgrade_and_lock_shared();
+		}
+
+		auto& setArrayList = setOptionalArrayList.value();
+		ENSURE(!setArrayList.empty());
+		auto& [setArray, setIndex] = setArrayList.front();
+		auto handle = setArray[setIndex];
+
+		myPipeline->BindDescriptorSet(cmd, handle, myBindPoint, myLayout, set, bufferOffset);
+	}
+	else // push descriptors (core in vulkan 1.4; the Metal backend's are a dispatch's own argument buffer)
+	{
+		mutex.lock_shared();
+
+		InternalPushDescriptorSet(cmd, myLayout, bindingsData, setTemplate);
+	}
+
+	mutex.unlock_shared();
+}
+
+// the pipeline's layouts, by handle and by name, and their sets' states
+
+template <GraphicsApi G>
+const PipelineLayout<G>& Pipeline<G>::InternalLayout(PipelineLayoutHandle<G> layout) const
+{
+	auto layoutIt = myPipelineLayouts.find(layout);
+	ENSUREF(layoutIt != myPipelineLayouts.end(), "not a layout of the pipeline's (one replaced? see ReplaceLayout)");
+	return *layoutIt;
+}
+
+template <GraphicsApi G>
+PipelineBindPoint Pipeline<G>::InternalBindPoint(const PipelineLayout<G>& layout)
+{
+	bool graphics = std::ranges::any_of(
+		layout.GetShaderModules(), [](const auto& shader) { return Any(std::get<1>(shader.GetEntryPoint()) & ShaderStage::kAllGraphics); });
+	return graphics ? PipelineBindPoint::kGraphics : PipelineBindPoint::kCompute;
+}
+
+template <GraphicsApi G>
+DescriptorSetState<G>& Pipeline<G>::InternalDescriptorSetState(const DescriptorSetLayout<G>& setLayout)
+{
+	auto stateIt = myDescriptorMap.find(static_cast<DescriptorSetLayoutHandle<G>>(setLayout));
+	ENSUREF(stateIt != myDescriptorMap.end(), "not a set layout of one of the pipeline's layouts");
+	return *stateIt->second;
 }
 
 template <GraphicsApi G>
@@ -306,9 +412,11 @@ PipelineLayoutHandle<G> Pipeline<G>::CreateLayout(std::string_view name, const S
 			pushDescriptorSets));
 
 	auto handle = static_cast<PipelineLayoutHandle<G>>(*layoutIt);
+	InternalPrepareDescriptorSets(*layoutIt);
 	myLayoutNames.emplace(std::string(name), handle);
 	InternalNoteLayoutShaders(name, shaderSet);
 	InternalUpdateCacheVersion();
+	myLayoutGeneration->fetch_add(1, std::memory_order_acq_rel);
 	return handle;
 }
 
@@ -366,9 +474,8 @@ bool Pipeline<G>::ReplaceShaders(std::span<const std::pair<std::string, ShaderSe
 		InternalNoteLayoutShaders(name, shaderSet);
 	}
 	InternalUpdateCacheVersion();
-	// (the bound layout's stages name its modules: bound again, to the new ones)
-	if (auto bound = GetLayout())
-		BindLayoutAuto(bound, myBindPoint);
+	// (a binding's stages name the old modules: its next bind of the layout makes them again)
+	myLayoutGeneration->fetch_add(1, std::memory_order_acq_rel);
 	return true;
 }
 
@@ -382,17 +489,11 @@ bool Pipeline<G>::ReplaceLayout(std::string_view name, const ShaderSet& shaderSe
 		InternalDestroyPipelines();
 	}
 	auto oldHandle = GetLayoutHandle(name);
-	auto bound = GetLayout();
-	auto bindPoint = myBindPoint;
 	auto [newLayoutIt, inserted] = myPipelineLayouts.emplace(
 		PipelineLayout<G>(PipelineLayoutCreateDesc<G>{SuperType::CreateDeviceObjectCreateDesc(name)}, shaderSet, pushDescriptorSets));
 	ENSURE(inserted);
 	auto newHandle = static_cast<PipelineLayoutHandle<G>>(*newLayoutIt);
-	// (bound, the new layout's sets have their state: see InternalPrepareDescriptorSets; at a bind point it has entry points
-	// for, the graphics one where it has any: a vertex layout bound for compute has none to bind)
-	bool graphics = std::ranges::any_of(
-		newLayoutIt->GetShaderModules(), [](const auto& shader) { return Any(std::get<1>(shader.GetEntryPoint()) & ShaderStage::kAllGraphics); });
-	BindLayoutAuto(newHandle, graphics ? PipelineBindPoint::kGraphics : PipelineBindPoint::kCompute);
+	InternalPrepareDescriptorSets(*newLayoutIt);
 
 	auto oldLayoutIt = myPipelineLayouts.find(oldHandle);
 	ENSURE(oldLayoutIt != myPipelineLayouts.end());
@@ -400,14 +501,13 @@ bool Pipeline<G>::ReplaceLayout(std::string_view name, const ShaderSet& shaderSe
 	for (const auto& [set, oldSetLayout] : oldLayoutIt->GetDescriptorSetLayouts())
 	{
 		auto oldStateIt = myDescriptorMap.find(static_cast<DescriptorSetLayoutHandle<G>>(oldSetLayout));
-		if (oldStateIt == myDescriptorMap.end())
-			continue; // (never bound: nothing set)
+		ENSURE(oldStateIt != myDescriptorMap.end());
 		auto newSetIt = newSetLayouts.find(set);
 		if (newSetIt != newSetLayouts.end())
 		{
 			const auto& newSetLayout = newSetIt->second;
 			const auto& newBindings = newSetLayout.GetShaderVariableBindings();
-			const auto& [oldMutex, oldStatus, oldBindingsMap, oldBindingsData, oldTemplate, oldArrays] = oldStateIt->second;
+			const auto& [oldMutex, oldStatus, oldBindingsMap, oldBindingsData, oldTemplate, oldArrays] = *oldStateIt->second;
 			// each shader variable's values set into the old set, by its binding in the new one (sorted by it, as the
 			// state's offsets go)
 			std::flat_map<uint32_t, std::pair<BindingValue<G>, BindingsData<G>>> carried;
@@ -425,8 +525,7 @@ bool Pipeline<G>::ReplaceLayout(std::string_view name, const ShaderSet& shaderSe
 				auto first = oldBindingsData.begin() + offset;
 				carried.emplace(newIndex, std::make_pair(BindingValue<G>{0U, count, type, ranges}, BindingsData<G>(first, first + count)));
 			}
-			auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] =
-				myDescriptorMap.at(static_cast<DescriptorSetLayoutHandle<G>>(newSetLayout));
+			auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = InternalDescriptorSetState(newSetLayout);
 			auto lock = std::lock_guard(mutex);
 			ENSURE(bindingsMap.empty());
 			for (auto&& [index, entry] : carried)
@@ -447,10 +546,10 @@ bool Pipeline<G>::ReplaceLayout(std::string_view name, const ShaderSet& shaderSe
 	}
 	myPipelineLayouts.erase(oldLayoutIt);
 	myLayoutNames[std::string(name)] = newHandle;
-	if (bound)
-		BindLayoutAuto(bound == oldHandle ? newHandle : bound, bindPoint);
 	InternalNoteLayoutShaders(name, shaderSet);
 	InternalUpdateCacheVersion();
+	// (a binding's layout may be the one gone, its sets' states with it: its next bind finds what there is)
+	myLayoutGeneration->fetch_add(1, std::memory_order_acq_rel);
 	return true;
 }
 
@@ -476,14 +575,9 @@ void Pipeline<G>::Swap(Pipeline& rhs) noexcept
 	std::swap(myBinaryStore, rhs.myBinaryStore);
 	std::swap(myLayoutShaderHashes, rhs.myLayoutShaderHashes);
 	std::swap(myCacheVersion, rhs.myCacheVersion);
-	std::swap(myBindPoint, rhs.myBindPoint);
-	std::swap(myRenderTarget, rhs.myRenderTarget);
 	std::swap(myPipelineLayouts, rhs.myPipelineLayouts);
 	std::swap(myLayoutNames, rhs.myLayoutNames);
-	std::swap(myCurrentLayoutIt, rhs.myCurrentLayoutIt);
-	std::swap(myGraphicsState, rhs.myGraphicsState);
-	std::swap(myComputeState, rhs.myComputeState);
-	std::swap(myRayTracingState, rhs.myRayTracingState);
+	std::swap(myLayoutGeneration, rhs.myLayoutGeneration);
 }
 
 template <GraphicsApi G>
@@ -507,71 +601,23 @@ void Pipeline<G>::InvalidateDescriptorSets()
 {
 	for (auto& [setLayout, state] : myDescriptorMap)
 	{
-		auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = state;
+		auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = *state;
 		auto lock = std::lock_guard(mutex);
 		std::atomic_ref(setState).store(DescriptorSetStatus::kDirty, std::memory_order_release);
 	}
 }
 
 template <GraphicsApi G>
-std::shared_ptr<void> Pipeline<G>::TakeDescriptorSets(uint32_t set)
+std::shared_ptr<void> Pipeline<G>::TakeDescriptorSets(PipelineLayoutHandle<G> layout, uint32_t set)
 {
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
-	const auto& setLayout = layoutIt->GetDescriptorSetLayout(set);
-	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = myDescriptorMap.at(setLayout);
+	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] =
+		InternalDescriptorSetState(InternalLayout(layout).GetDescriptorSetLayout(set));
 	auto lock = std::lock_guard(mutex);
 	if (!setOptionalArrayList || setOptionalArrayList->empty())
 		return {};
 	auto taken = std::make_shared<DescriptorSetArrayList<G>>(std::exchange(*setOptionalArrayList, {}));
 	std::atomic_ref(setState).store(DescriptorSetStatus::kDirty, std::memory_order_release);
 	return taken;
-}
-
-template <GraphicsApi G>
-void Pipeline<G>::BindDescriptorSetAuto(CommandBufferHandle<G> cmd, uint32_t set, std::optional<uint32_t> bufferOffset)
-{
-	ZoneScopedN("Pipeline::BindDescriptorSetAuto");
-
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
-	const auto& layout = *layoutIt;
-	const auto& setLayout = layout.GetDescriptorSetLayout(set);
-	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = myDescriptorMap.at(setLayout);
-
-	if (setOptionalArrayList)
-	{
-		mutex.lock_upgrade();
-
-		auto dirtyState = DescriptorSetStatus::kDirty;
-		if (std::atomic_ref(setState).compare_exchange_weak(dirtyState, DescriptorSetStatus::kReady, std::memory_order_acq_rel))
-		{
-			mutex.unlock_upgrade_and_lock();
-
-			InternalUpdateDescriptorSet(setLayout, bindingsData, setTemplate, setOptionalArrayList.value());
-
-			mutex.unlock_and_lock_shared();
-		}
-		else [[likely]]
-		{
-			mutex.unlock_upgrade_and_lock_shared();
-		}
-
-		auto& setArrayList = setOptionalArrayList.value();
-		ENSURE(!setArrayList.empty());
-		auto& [setArray, setIndex] = setArrayList.front();
-		auto handle = setArray[setIndex];
-
-		BindDescriptorSet(cmd, handle, myBindPoint, static_cast<PipelineLayoutHandle<G>>(layout), set, bufferOffset);
-	}
-	else // push descriptors (core in vulkan 1.4; the Metal backend's are a dispatch's own argument buffer)
-	{
-		mutex.lock_shared();
-
-		InternalPushDescriptorSet(cmd, static_cast<PipelineLayoutHandle<G>>(layout), bindingsData, setTemplate);
-	}
-
-	mutex.unlock_shared();
 }
 
 namespace pipeline
@@ -623,8 +669,7 @@ void Pipeline<G>::SetDescriptorData(
 {
 	const auto& [binding, descriptorType, descriptorCount] =
 		layout.GetShaderVariableBinding(shaderVariableNameHash);
-	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] =
-		myDescriptorMap.at(layout);
+	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = InternalDescriptorSetState(layout);
 
 	auto lock = std::lock_guard(mutex);
 
@@ -674,13 +719,11 @@ void Pipeline<G>::SetDescriptorData(
 template <GraphicsApi G>
 template <typename T>
 void Pipeline<G>::SetDescriptorData(
-	std::string_view shaderVariableName, T&& data, uint32_t set)
+	PipelineLayoutHandle<G> layout, std::string_view shaderVariableName, T&& data, uint32_t set)
 {
-	auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
 	SetDescriptorData(
 		XXH3_64bits(shaderVariableName.data(), shaderVariableName.size()),
-		layoutIt->GetDescriptorSetLayout(set),
+		InternalLayout(layout).GetDescriptorSetLayout(set),
 		pipeline::ToBindingValue(std::forward<T>(data)));
 }
 
@@ -693,8 +736,7 @@ void Pipeline<G>::SetDescriptorData(
 {
 	const auto& [binding, descriptorType, descriptorCount] =
 		layout.GetShaderVariableBinding(shaderVariableNameHash);
-	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] =
-		myDescriptorMap.at(layout);
+	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = InternalDescriptorSetState(layout);
 
 	ENSURE(data.size() <= descriptorCount);
 
@@ -773,13 +815,11 @@ void Pipeline<G>::SetDescriptorData(
 template <GraphicsApi G>
 template <typename T>
 void Pipeline<G>::SetDescriptorData(
-	std::string_view shaderVariableName, const std::vector<T>& data, uint32_t set)
+	PipelineLayoutHandle<G> layout, std::string_view shaderVariableName, const std::vector<T>& data, uint32_t set)
 {
-	auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
 	SetDescriptorData(
 		XXH3_64bits(shaderVariableName.data(), shaderVariableName.size()),
-		layoutIt->GetDescriptorSetLayout(set),
+		InternalLayout(layout).GetDescriptorSetLayout(set),
 		pipeline::ToBindingValues(data));
 }
 
@@ -793,8 +833,7 @@ void Pipeline<G>::SetDescriptorData(
 {
 	const auto& [binding, descriptorType, descriptorCount] =
 		layout.GetShaderVariableBinding(shaderVariableNameHash);
-	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] =
-		myDescriptorMap.at(layout);
+	auto& [mutex, setState, bindingsMap, bindingsData, setTemplate, setOptionalArrayList] = InternalDescriptorSetState(layout);
 
 	auto lock = std::lock_guard(mutex);
 
@@ -883,13 +922,11 @@ void Pipeline<G>::SetDescriptorData(
 template <GraphicsApi G>
 template <typename T>
 void Pipeline<G>::SetDescriptorData(
-	std::string_view shaderVariableName, T&& data, uint32_t set, uint32_t index)
+	PipelineLayoutHandle<G> layout, std::string_view shaderVariableName, T&& data, uint32_t set, uint32_t index)
 {
-	auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
 	SetDescriptorData(
 		XXH3_64bits(shaderVariableName.data(), shaderVariableName.size()),
-		layoutIt->GetDescriptorSetLayout(set),
+		InternalLayout(layout).GetDescriptorSetLayout(set),
 		pipeline::ToBindingValue(std::forward<T>(data)),
 		index);
 }

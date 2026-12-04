@@ -29,7 +29,7 @@ IMPLEMENT_OBJECT_GETINSTANCE(Pipeline<kD3D12>);
 IMPLEMENT_DEVICEOBJECT_GETDEVICE(Pipeline<kD3D12>);
 
 template <>
-uint64_t Pipeline<kD3D12>::InternalCalculateHashKey(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant) const
+uint64_t Pipeline<kD3D12>::Binding::InternalCalculateHashKey(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant) const
 {
 	ZoneScopedN("Pipeline::InternalCalculateHashKey");
 
@@ -41,9 +41,7 @@ uint64_t Pipeline<kD3D12>::InternalCalculateHashKey(GraphicsPipelineVariant vari
 	result = XXH3_64bits_update(gThreadXxhState.get(), &myBindPoint, sizeof(myBindPoint));
 	ENSURE(result != XXH_ERROR);
 
-	auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
-	auto* layoutHandle = static_cast<PipelineLayoutHandle<kD3D12>>(*layoutIt);
+	auto* layoutHandle = static_cast<PipelineLayoutHandle<kD3D12>>(InternalLayout());
 	result = XXH3_64bits_update(gThreadXxhState.get(), &layoutHandle, sizeof(layoutHandle));
 	ENSURE(result != XXH_ERROR);
 
@@ -65,13 +63,13 @@ uint64_t Pipeline<kD3D12>::InternalCalculateHashKey(GraphicsPipelineVariant vari
 }
 
 template <>
-void Pipeline<kD3D12>::InternalResetGraphicsState()
+void Pipeline<kD3D12>::Binding::InternalResetGraphicsState()
 {
 	myGraphicsState = {};
 }
 
 template <>
-void Pipeline<kD3D12>::InternalResetComputeState()
+void Pipeline<kD3D12>::Binding::InternalResetComputeState()
 {}
 
 // a copy of the graphics state, the bound layout and the name, what a pipeline is made from on any thread (as Vulkan's
@@ -88,12 +86,10 @@ struct Pipeline<kD3D12>::GraphicsSnapshot
 };
 
 template <>
-std::shared_ptr<const Pipeline<kD3D12>::GraphicsSnapshot> Pipeline<kD3D12>::InternalSnapshotGraphicsState() const
+std::shared_ptr<const Pipeline<kD3D12>::GraphicsSnapshot> Pipeline<kD3D12>::Binding::InternalSnapshotGraphicsState() const
 {
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
-	return std::make_shared<const GraphicsSnapshot>(
-		GraphicsSnapshot{.state = myGraphicsState, .layout = static_cast<PipelineLayoutHandle<kD3D12>>(*layoutIt), .name = GetName()});
+	return std::make_shared<const GraphicsSnapshot>(GraphicsSnapshot{
+		.state = myGraphicsState, .layout = static_cast<PipelineLayoutHandle<kD3D12>>(InternalLayout()), .name = myPipeline->GetName()});
 }
 
 namespace pipeline
@@ -495,33 +491,29 @@ void Pipeline<kD3D12>::BindPipeline(CommandBufferHandle<kD3D12> cmd, PipelineBin
 }
 
 template <>
-void Pipeline<kD3D12>::PushConstants(CommandBufferHandle<kD3D12> cmd, std::span<const std::byte> data, uint32_t offset) const
+void Pipeline<kD3D12>::Binding::PushConstants(CommandBufferHandle<kD3D12> cmd, std::span<const std::byte> data, uint32_t offset) const
 {
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
+	const auto& boundLayout = InternalLayout();
 
 	const auto size = static_cast<uint32_t>(data.size());
 	ENSUREF(
 		std::ranges::any_of(
-			layoutIt->GetPushConstantRanges(),
+			boundLayout.GetPushConstantRanges(),
 			[offset, size](const auto& range) { return range.offset < offset + size && offset < range.offset + range.size; }),
 		"No push constant range in the current layout covers the pushed data.");
 	ENSUREF(offset % 4 == 0, "push constants at offset {}: root constants are 32 bit values", offset);
 
 	// set as root constants at the next dispatch or draw (the root signature's whole range: what wasn't pushed is zero)
-	const auto* layout = static_cast<PipelineLayoutHandle<kD3D12>>(*layoutIt);
+	const auto* layout = static_cast<PipelineLayoutHandle<kD3D12>>(boundLayout);
 	if (cmd->pushConstants.size() < layout->pushConstantCount)
 		cmd->pushConstants.resize(layout->pushConstantCount);
 	std::memcpy(reinterpret_cast<std::byte*>(cmd->pushConstants.data()) + offset, data.data(), size);
 }
 
 template <>
-void Pipeline<kD3D12>::BindLayoutAuto(PipelineLayoutHandle<kD3D12> layoutHandle, PipelineBindPoint bindPoint)
+void Pipeline<kD3D12>::Binding::InternalSetStages()
 {
-	myBindPoint = bindPoint;
-	myCurrentLayoutIt = myPipelineLayouts.find(layoutHandle);
-	ENSURE(myCurrentLayoutIt != myPipelineLayouts.end());
-	const auto& shaderModules = myCurrentLayoutIt->GetShaderModules();
+	const auto& shaderModules = InternalLayout().GetShaderModules();
 
 	ENSURE(!shaderModules.empty());
 
@@ -553,12 +545,10 @@ void Pipeline<kD3D12>::BindLayoutAuto(PipelineLayoutHandle<kD3D12> layoutHandle,
 		ENSUREF(!myComputeState.shaderStages.empty(), "the layout has no compute entry point");
 		break;
 	}
-
-	InternalPrepareDescriptorSets();
 }
 
 template <>
-void Pipeline<kD3D12>::SetRenderTarget(IRenderTarget<kD3D12>& renderTarget)
+void Pipeline<kD3D12>::Binding::SetRenderTarget(IRenderTarget<kD3D12>& renderTarget)
 {
 	myGraphicsState.rendering = renderTarget.GetPipelineRenderingCreateInfo();
 	myGraphicsState.extent = renderTarget.GetExtent();
@@ -569,8 +559,6 @@ Pipeline<kD3D12>::Pipeline(CreateDescType&& desc)
 	: DeviceObject(std::forward<CreateDescType>(desc))
 {
 	myCache = d3d12::pipelinecache::Open(GetDesc().device, d3d12::pipelinecache::PathOf(GetDesc().cachePath));
-	InternalResetGraphicsState();
-	InternalResetComputeState();
 }
 
 // (Swap and the moves are every backend's, in pipeline.inl)

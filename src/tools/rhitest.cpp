@@ -123,6 +123,7 @@ bool RunBuffers(const char* backend, const std::filesystem::path& shaderDir, rhi
 	using namespace rhi;
 
 	auto& pipeline = device.GetPipeline();
+	rhi::PipelineBinding<G> binding(pipeline);
 	auto shaders = Compile<G>(shaderDir, "rhitest.slang", "ComputeRhiTest");
 	struct Dispatch
 	{
@@ -153,13 +154,13 @@ bool RunBuffers(const char* backend, const std::filesystem::path& shaderDir, rhi
 			CommandEncoder<G> encoder(cmd);
 			for (auto& dispatch : dispatches)
 			{
-				pipeline.BindLayoutAuto(dispatch.layout, PipelineBindPoint::kCompute);
-				pipeline.SetDescriptorData("gOutput", BufferBinding<G>{.buffer = dispatch.output, .offset = 0}, kSet);
-				pipeline.BindDescriptorSetAuto(cmd, kSet);
-				pipeline.BindPipelineAuto(cmd, kKernel);
+				binding.BindLayoutAuto(dispatch.layout, PipelineBindPoint::kCompute);
+				pipeline.SetDescriptorData(dispatch.layout, "gOutput", BufferBinding<G>{.buffer = dispatch.output, .offset = 0}, kSet);
+				binding.BindDescriptorSetAuto(cmd, kSet);
+				binding.BindPipelineAuto(cmd, kKernel);
 				RhiTestConstants constants{.offset = dispatch.offset, .count = kCount};
-				pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
-				encoder.DispatchThreads(pipeline.GetComputeLaunchParameters(kKernel), kCount);
+				binding.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+				encoder.DispatchThreads(binding.GetComputeLaunchParameters(kKernel), kCount);
 			}
 			encoder.Barrier(PipelineStage::kComputeShader, Access::kShaderWrite, PipelineStage::kHost, Access::kHostRead);
 		});
@@ -263,6 +264,7 @@ bool RunImages(const char* backend, const std::filesystem::path& shaderDir, rhi:
 	using namespace rhi;
 
 	auto& pipeline = device.GetPipeline();
+	rhi::PipelineBinding<G> binding(pipeline);
 	auto layout = pipeline.CreateLayout("RhiTestImage", Compile<G>(shaderDir, "rhitestimage.slang", "ComputeRhiTestImage"));
 
 	const auto texels = TestTexels();
@@ -294,16 +296,16 @@ bool RunImages(const char* backend, const std::filesystem::path& shaderDir, rhi:
 			CommandEncoder<G> encoder(cmd);
 			source->Transition(cmd, ImageLayout::kShaderReadOnly);
 			target.Transition(cmd, ImageLayout::kGeneral);
-			pipeline.BindLayoutAuto(layout, PipelineBindPoint::kCompute);
-			pipeline.SetDescriptorData("gSource", ImageBinding<G>{.imageView = *sourceView, .layout = ImageLayout::kShaderReadOnly}, kSet);
-			pipeline.SetDescriptorData("gSampler", ImageBinding<G>{.sampler = samplers[0]}, kSet);
-			pipeline.SetDescriptorData("gTarget", ImageBinding<G>{.imageView = targetView, .layout = ImageLayout::kGeneral}, kSet);
-			pipeline.SetDescriptorData("gSampled", BufferBinding<G>{.buffer = sampled}, kSet);
-			pipeline.BindDescriptorSetAuto(cmd, kSet);
-			pipeline.BindPipelineAuto(cmd, kKernel);
+			binding.BindLayoutAuto(layout, PipelineBindPoint::kCompute);
+			pipeline.SetDescriptorData(layout, "gSource", ImageBinding<G>{.imageView = *sourceView, .layout = ImageLayout::kShaderReadOnly}, kSet);
+			pipeline.SetDescriptorData(layout, "gSampler", ImageBinding<G>{.sampler = samplers[0]}, kSet);
+			pipeline.SetDescriptorData(layout, "gTarget", ImageBinding<G>{.imageView = targetView, .layout = ImageLayout::kGeneral}, kSet);
+			pipeline.SetDescriptorData(layout, "gSampled", BufferBinding<G>{.buffer = sampled}, kSet);
+			binding.BindDescriptorSetAuto(cmd, kSet);
+			binding.BindPipelineAuto(cmd, kKernel);
 			RhiTestImageConstants constants{.width = kImageSize, .height = kImageSize};
-			pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
-			encoder.DispatchThreads(pipeline.GetComputeLaunchParameters(kKernel), kImageSize, kImageSize);
+			binding.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+			encoder.DispatchThreads(binding.GetComputeLaunchParameters(kKernel), kImageSize, kImageSize);
 			target.Transition(cmd, ImageLayout::kTransferSource);
 			encoder.CopyImageToBuffer(target, readback);
 			encoder.Barrier(
@@ -329,6 +331,7 @@ bool RunQueues(const char* backend, const std::filesystem::path& shaderDir, rhi:
 	using namespace rhi;
 
 	auto& pipeline = device.GetPipeline();
+	rhi::PipelineBinding<G> binding(pipeline);
 	auto layout = pipeline.CreateLayout("RhiTestQueues", Compile<G>(shaderDir, "rhitestimage.slang", "ComputeRhiTestImage"));
 	auto family = [&device](QueueType type) { return static_cast<uint32_t>(device.GetQueue(type).GetQueueFamilyIndex()); };
 	const auto computeFamily = family(kQueueTypeCompute);
@@ -351,16 +354,16 @@ bool RunQueues(const char* backend, const std::filesystem::path& shaderDir, rhi:
 	// the image kernel from one view (in layout) into another (in the general layout)
 	auto dispatch = [&](CommandBuffer<G>& cmd, const ImageView<G>& from, ImageLayout fromLayout, const ImageView<G>& to)
 	{
-		pipeline.BindLayoutAuto(layout, PipelineBindPoint::kCompute);
-		pipeline.SetDescriptorData("gSource", ImageBinding<G>{.imageView = from, .layout = fromLayout}, kSet);
-		pipeline.SetDescriptorData("gSampler", ImageBinding<G>{.sampler = samplers[0]}, kSet);
-		pipeline.SetDescriptorData("gTarget", ImageBinding<G>{.imageView = to, .layout = ImageLayout::kGeneral}, kSet);
-		pipeline.SetDescriptorData("gSampled", BufferBinding<G>{.buffer = sampled}, kSet);
-		pipeline.BindDescriptorSetAuto(cmd, kSet);
-		pipeline.BindPipelineAuto(cmd, kKernel);
+		binding.BindLayoutAuto(layout, PipelineBindPoint::kCompute);
+		pipeline.SetDescriptorData(layout, "gSource", ImageBinding<G>{.imageView = from, .layout = fromLayout}, kSet);
+		pipeline.SetDescriptorData(layout, "gSampler", ImageBinding<G>{.sampler = samplers[0]}, kSet);
+		pipeline.SetDescriptorData(layout, "gTarget", ImageBinding<G>{.imageView = to, .layout = ImageLayout::kGeneral}, kSet);
+		pipeline.SetDescriptorData(layout, "gSampled", BufferBinding<G>{.buffer = sampled}, kSet);
+		binding.BindDescriptorSetAuto(cmd, kSet);
+		binding.BindPipelineAuto(cmd, kKernel);
 		RhiTestImageConstants constants{.width = kImageSize, .height = kImageSize};
-		pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
-		CommandEncoder<G>(cmd).DispatchThreads(pipeline.GetComputeLaunchParameters(kKernel), kImageSize, kImageSize);
+		binding.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+		CommandEncoder<G>(cmd).DispatchThreads(binding.GetComputeLaunchParameters(kKernel), kImageSize, kImageSize);
 	};
 
 	// the compute queue: the source uploaded, the first image written from it, and released to the graphics queue
@@ -479,6 +482,7 @@ std::vector<EnvironmentOutput> RunEnvironment(const std::filesystem::path& shade
 	constexpr uint32_t kTexelByteCount = 8; // RGBA16F
 
 	auto& pipeline = device.GetPipeline();
+	rhi::PipelineBinding<G> binding(pipeline);
 	const auto gfxShaderDir = shaderDir.parent_path() / "gfx" / "shaders";
 	gfx::ShaderLoader::SlangConfiguration config{
 		.sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
@@ -580,23 +584,23 @@ std::vector<EnvironmentOutput> RunEnvironment(const std::filesystem::path& shade
 			for (auto& output : tables)
 				output.image.Transition(cmd, ImageLayout::kGeneral, ImageAspect::kColor);
 			auto general = [](const ImageView<G>& view) { return ImageBinding<G>{.imageView = view, .layout = ImageLayout::kGeneral}; };
-			pipeline.BindLayoutAuto(layout, PipelineBindPoint::kCompute);
-			pipeline.SetDescriptorData("gSampler", ImageBinding<G>{.sampler = sampler[0]}, kSet);
-			pipeline.SetDescriptorData("gEnvironment", BufferBinding<G>{.buffer = environment}, kSet);
-			pipeline.SetDescriptorData("gSkyTransmittance", general(transmittance.view), kSet);
-			pipeline.SetDescriptorData("gSkyMultipleScattering", general(multipleScattering.view), kSet);
-			pipeline.SetDescriptorData("gSkyView", general(sunView.view), kSet);
-			pipeline.SetDescriptorData("gSkyMoonView", general(moonView.view), kSet);
-			pipeline.SetDescriptorData("gInput", general(panorama.view), kSet);
-			pipeline.SetDescriptorData("gSource", general(panorama.view), kSet);
+			binding.BindLayoutAuto(layout, PipelineBindPoint::kCompute);
+			pipeline.SetDescriptorData(layout, "gSampler", ImageBinding<G>{.sampler = sampler[0]}, kSet);
+			pipeline.SetDescriptorData(layout, "gEnvironment", BufferBinding<G>{.buffer = environment}, kSet);
+			pipeline.SetDescriptorData(layout, "gSkyTransmittance", general(transmittance.view), kSet);
+			pipeline.SetDescriptorData(layout, "gSkyMultipleScattering", general(multipleScattering.view), kSet);
+			pipeline.SetDescriptorData(layout, "gSkyView", general(sunView.view), kSet);
+			pipeline.SetDescriptorData(layout, "gSkyMoonView", general(moonView.view), kSet);
+			pipeline.SetDescriptorData(layout, "gInput", general(panorama.view), kSet);
+			pipeline.SetDescriptorData(layout, "gSource", general(panorama.view), kSet);
 			auto dispatch = [&](ComputePipelineVariant kernel, Table& output, uint32_t light)
 			{
-				pipeline.SetDescriptorData("gOutput", general(output.view), kSet);
-				pipeline.BindDescriptorSetAuto(cmd, kSet);
-				pipeline.BindPipelineAuto(cmd, kernel);
+				pipeline.SetDescriptorData(layout, "gOutput", general(output.view), kSet);
+				binding.BindDescriptorSetAuto(cmd, kSet);
+				binding.BindPipelineAuto(cmd, kernel);
 				EnvironmentFilterConstants constants{.roughness = 0.0F, .sourceLevelCount = 1, .light = light};
-				pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
-				encoder.DispatchThreads(pipeline.GetComputeLaunchParameters(kernel), output.width, output.height);
+				binding.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+				encoder.DispatchThreads(binding.GetComputeLaunchParameters(kernel), output.width, output.height);
 				encoder.Barrier(PipelineStage::kComputeShader, Access::kShaderWrite, PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite);
 			};
 			dispatch(kSkyTransmittance, transmittance, 0);
@@ -682,6 +686,7 @@ DrawPixels RunDraw(const std::filesystem::path& shaderDir, rhi::Device<G>& devic
 	static_assert(sizeof(RhiTestDrawConstants) == 48);
 
 	auto& pipeline = device.GetPipeline();
+	rhi::PipelineBinding<G> binding(pipeline);
 	auto drawLayout = [&](const char* name, const char* vertexEntryPoint)
 	{
 		gfx::ShaderLoader::SlangConfiguration config{
@@ -764,8 +769,8 @@ DrawPixels RunDraw(const std::filesystem::path& shaderDir, rhi::Device<G>& devic
 		[&](CommandBuffer<G>& cmd, std::vector<core::TaskHandle>& /*callbacks*/)
 		{
 			CommandEncoder<G> encoder(cmd);
-			pipeline.BindLayoutAuto(layout, PipelineBindPoint::kGraphics);
-			pipeline.SetRenderTarget(target);
+			binding.BindLayoutAuto(layout, PipelineBindPoint::kGraphics);
+			binding.SetRenderTarget(target);
 			// the attachments in their layouts before the pass (a dynamic rendering pass doesn't transition them)
 			target.Transition(cmd, ImageLayout::kColorAttachment, ImageAspect::kColor, 0);
 			target.Transition(cmd, ImageLayout::kDepthStencilAttachment, ImageAspect::kDepth, 1);
@@ -775,10 +780,10 @@ DrawPixels RunDraw(const std::filesystem::path& shaderDir, rhi::Device<G>& devic
 			encoder.SetCullMode(CullMode::kNone);
 			encoder.SetFrontFace(FrontFace::kCounterClockwise);
 			encoder.SetStencilReference(0);
-			pipeline.BindPipelineAuto(cmd, GraphicsPipelineVariant{.blend = {BlendMode::kOpaque}});
+			binding.BindPipelineAuto(cmd, GraphicsPipelineVariant{.blend = {BlendMode::kOpaque}});
 			auto draw = [&](const RhiTestDrawConstants& constants)
 			{
-				pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+				binding.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
 				encoder.Draw(3);
 			};
 			// the big one, one behind it (nearer is greater: depth reversed) and one in front of it, overlapping it
@@ -792,10 +797,10 @@ DrawPixels RunDraw(const std::filesystem::path& shaderDir, rhi::Device<G>& devic
 			draw({.color = {1.0F, 1.0F, 0.0F, 1.0F}, .offset = {0.75F, 0.75F}, .scale = {-0.2F, 0.2F}, .depth = 0.9F});
 			// an indirect draw of two commands, each its record by its first instance, in the lower left
 			encoder.SetCullMode(CullMode::kNone);
-			pipeline.BindLayoutAuto(indirectLayout, PipelineBindPoint::kGraphics);
-			pipeline.SetDescriptorData("gDraws", BufferBinding<G>{.buffer = recordBuffer}, kSet);
-			pipeline.BindDescriptorSetAuto(cmd, kSet);
-			pipeline.BindPipelineAuto(cmd, GraphicsPipelineVariant{.blend = {BlendMode::kOpaque}});
+			binding.BindLayoutAuto(indirectLayout, PipelineBindPoint::kGraphics);
+			pipeline.SetDescriptorData(indirectLayout, "gDraws", BufferBinding<G>{.buffer = recordBuffer}, kSet);
+			binding.BindDescriptorSetAuto(cmd, kSet);
+			binding.BindPipelineAuto(cmd, GraphicsPipelineVariant{.blend = {BlendMode::kOpaque}});
 			encoder.BindIndexBuffer(indexBuffer, 0, IndexType::kUint32);
 			encoder.DrawIndexedIndirect(commandBuffer, 0, static_cast<uint32_t>(commands.size()), sizeof(commands[0]));
 			target.End(cmd);

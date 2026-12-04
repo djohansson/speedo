@@ -100,7 +100,7 @@ IMPLEMENT_OBJECT_GETINSTANCE(Pipeline<kVk>);
 IMPLEMENT_DEVICEOBJECT_GETDEVICE(Pipeline<kVk>);
 
 template <>
-uint64_t Pipeline<kVk>::InternalCalculateHashKey(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant) const
+uint64_t Pipeline<kVk>::Binding::InternalCalculateHashKey(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant) const
 {
 	ZoneScopedN("Pipeline::InternalCalculateHashKey");
 
@@ -113,11 +113,8 @@ uint64_t Pipeline<kVk>::InternalCalculateHashKey(GraphicsPipelineVariant variant
 	result = XXH3_64bits_update(gThreadXxhState.get(), &myBindPoint, sizeof(myBindPoint));
 	ENSURE(result != XXH_ERROR);
 
-	auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
-	auto* layoutHandle = static_cast<PipelineLayoutHandle<kVk>>(*layoutIt);
+	auto* layoutHandle = static_cast<PipelineLayoutHandle<kVk>>(InternalLayout());
 	result = XXH3_64bits_update(gThreadXxhState.get(), &layoutHandle, sizeof(layoutHandle));
-	//result = XXH3_64bits_update(gThreadXxhState.get(), &(*layoutIt), sizeof(*layoutIt));
 	ENSURE(result != XXH_ERROR);
 
 	if (myBindPoint == PipelineBindPoint::kGraphics)
@@ -160,7 +157,7 @@ uint64_t Pipeline<kVk>::InternalCalculateHashKey(GraphicsPipelineVariant variant
 }
 
 template <>
-void Pipeline<kVk>::InternalResetGraphicsState()
+void Pipeline<kVk>::Binding::InternalResetGraphicsState()
 {
 	myGraphicsState.shaderStages.clear();
 	myGraphicsState.shaderStageFlags = {};
@@ -276,7 +273,7 @@ void Pipeline<kVk>::InternalResetGraphicsState()
 }
 
 template <>
-void Pipeline<kVk>::InternalResetComputeState()
+void Pipeline<kVk>::Binding::InternalResetComputeState()
 {
 	//myComputeState....
 }
@@ -314,12 +311,10 @@ struct Pipeline<kVk>::GraphicsSnapshot
 };
 
 template <>
-std::shared_ptr<const Pipeline<kVk>::GraphicsSnapshot> Pipeline<kVk>::InternalSnapshotGraphicsState() const
+std::shared_ptr<const Pipeline<kVk>::GraphicsSnapshot> Pipeline<kVk>::Binding::InternalSnapshotGraphicsState() const
 {
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
 	return std::make_shared<const GraphicsSnapshot>(
-		myGraphicsState, static_cast<PipelineLayoutHandle<kVk>>(*layoutIt), std::get<0>(myRenderTarget), GetName());
+		myGraphicsState, static_cast<PipelineLayoutHandle<kVk>>(InternalLayout()), std::get<0>(myRenderTarget), myPipeline->GetName());
 }
 
 template <>
@@ -514,31 +509,26 @@ void Pipeline<kVk>::BindPipeline(
 }
 
 template <>
-void Pipeline<kVk>::PushConstants(CommandBufferHandle<kVk> cmd, std::span<const std::byte> data, uint32_t offset) const
+void Pipeline<kVk>::Binding::PushConstants(CommandBufferHandle<kVk> cmd, std::span<const std::byte> data, uint32_t offset) const
 {
-	const auto layoutIt = InternalGetLayout();
-	ENSURE(layoutIt != myPipelineLayouts.end());
+	const auto& layout = InternalLayout();
 
 	// vkCmdPushConstants requires the stage flags of every range that overlaps the pushed bytes, and only those
 	const auto size = static_cast<uint32_t>(data.size());
 	VkShaderStageFlags stageFlags = 0;
-	for (const auto& range : layoutIt->GetPushConstantRanges())
+	for (const auto& range : layout.GetPushConstantRanges())
 		if (range.offset < offset + size && offset < range.offset + range.size)
 			stageFlags |= range.stageFlags;
 
 	ENSUREF(stageFlags != 0, "No push constant range in the current layout covers the pushed data.");
 
-	vkCmdPushConstants(cmd, *layoutIt, stageFlags, offset, size, data.data());
+	vkCmdPushConstants(cmd, layout, stageFlags, offset, size, data.data());
 }
 
 template <>
-void Pipeline<kVk>::BindLayoutAuto(PipelineLayoutHandle<kVk> layoutHandle, PipelineBindPoint bindPoint)
+void Pipeline<kVk>::Binding::InternalSetStages()
 {
-	myBindPoint = bindPoint;
-	myCurrentLayoutIt = myPipelineLayouts.find(layoutHandle);
-	ENSURE(myCurrentLayoutIt != myPipelineLayouts.end());
-	const auto& layout = *myCurrentLayoutIt;
-	const auto& shaderModules = layout.GetShaderModules();
+	const auto& shaderModules = InternalLayout().GetShaderModules();
 
 	ENSURE(!shaderModules.empty());
 
@@ -589,12 +579,10 @@ void Pipeline<kVk>::BindLayoutAuto(PipelineLayoutHandle<kVk> layoutHandle, Pipel
 		ENSUREF(!myComputeState.shaderStages.empty(), "the layout has no compute entry point");
 		break;
 	};
-
-	InternalPrepareDescriptorSets();
 }
 
 template <>
-void Pipeline<kVk>::SetRenderTarget(IRenderTarget<kVk>& renderTarget)
+void Pipeline<kVk>::Binding::SetRenderTarget(IRenderTarget<kVk>& renderTarget)
 {
 	auto extent = renderTarget.GetExtent();
 
@@ -653,9 +641,6 @@ Pipeline<kVk>::Pipeline(CreateDescType&& desc)
 			  ? VK_NULL_HANDLE
 			  : pipeline::LoadPipelineCache({}, GetDevice(), GetInstance()))
 {
-	InternalResetGraphicsState();
-	InternalResetComputeState();
-
 	if (myCache != VK_NULL_HANDLE)
 	{
 		Track(GetDevice(), VK_OBJECT_TYPE_PIPELINE_CACHE, myCache, std::format("{} PipelineCache", GetName()));

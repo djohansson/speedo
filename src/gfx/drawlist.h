@@ -204,10 +204,10 @@ private:
 // DrawRecord by its first instance (an indirect draw's commands from stream). binds
 // the pipeline variants it needs (the first draw's whatever the caller bound, and the last one's stays bound). a specialized variant (see
 // GraphicsPipelineVariant::specialization) is only drawn with once its pipeline exists: until then the generic one
-// draws, and the task creating it (see Pipeline::RequestGraphicsPipeline) runs on executor, the first time it is asked for
+// draws, and the task creating it (see PipelineBinding::RequestGraphicsPipeline) runs on executor, the first time it is asked for
 void RecordDrawList(
 	CommandBufferHandle cmd,
-	Pipeline& pipeline,
+	PipelineBinding& binding,
 	const DrawList& list,
 	PushConstants pushConstants,
 	uint16_t viewIndex,
@@ -233,7 +233,7 @@ struct CulledDraws
 // does. both record only the items include takes (a run by its first item), if given
 void RecordCulledDrawList(
 	CommandBufferHandle cmd,
-	Pipeline& pipeline,
+	PipelineBinding& binding,
 	const DrawList& list,
 	PushConstants pushConstants,
 	uint16_t viewIndex,
@@ -241,11 +241,11 @@ void RecordCulledDrawList(
 	core::TaskExecutor* executor = nullptr,
 	std::optional<core::std_extra::function_ref<bool(const DrawItem& item)>> include = std::nullopt);
 
-// asks for the graphics pipelines recording a list binds, for the pipeline's bound layout and render target, without
-// waiting (see Pipeline::RequestGraphicsPipeline): the caller's own variants and those of the items include takes (a run
+// asks for the graphics pipelines recording a list binds, for the binding's layout and render target, without
+// waiting (see PipelineBinding::RequestGraphicsPipeline): the caller's own variants and those of the items include takes (a run
 // by its first item, where planned), each as it is, specialized or not. those never asked for are created on executor;
 // returns how many are missing, which is those that don't exist yet and that nothing else can draw in the place of
-// meanwhile (Pipeline::FindGraphicsPipelineStandIn: a specialized one's generic one, or the one drawn with before a
+// meanwhile (PipelineBinding::FindGraphicsPipelineStandIn: a specialized one's generic one, or the one drawn with before a
 // setting changed what it is specialized without). a pass records the list only once none is missing, so the draw
 // thread never waits for the driver's compile (a cold first launch's generic main pass pipeline took 16.5 s on
 // KosmicKrisp, the window frozen meanwhile). the generic ones are not asked for beside the specialized: at a cold start
@@ -258,13 +258,13 @@ void RecordCulledDrawList(
 // none where the list has no such item. for a pass to bind ahead of its views' state without asking for a pipeline none
 // of its draws use
 [[nodiscard]] std::optional<rhi::GraphicsPipelineVariant> FirstDrawVariant(
-	Pipeline& pipeline,
+	PipelineBinding& binding,
 	const DrawList& list,
 	core::TaskExecutor* executor,
 	std::optional<core::std_extra::function_ref<bool(const DrawItem& item)>> include = std::nullopt);
 
 [[nodiscard]] uint32_t RequestDrawListPipelines(
-	Pipeline& pipeline,
+	PipelineBinding& binding,
 	const DrawList& list,
 	std::span<const rhi::GraphicsPipelineVariant> variants,
 	core::TaskExecutor* executor,

@@ -65,6 +65,7 @@ ShaderLoader::SlangConfiguration EnvironmentFilter::ShaderConfiguration()
 }
 
 EnvironmentFilter::EnvironmentFilter(Device& device, Pipeline& pipeline, ShaderLoader& loader, const std::filesystem::path& source)
+	: myBinding(pipeline)
 {
 	ZoneScopedN("EnvironmentFilter::EnvironmentFilter");
 
@@ -131,6 +132,8 @@ std::shared_ptr<void> EnvironmentFilter::Record(
 	{ return profiler != nullptr && timingGroup != 0 ? profiler->Begin(cmd, name, kLocation, timingGroup) : GpuProfiler::Scope{}; };
 	auto wholeScope = scope("Environment Filter");
 
+	ENSURE(&pipeline == &myBinding.GetPipeline());
+	auto& binding = myBinding;
 	auto& device = pipeline.GetDevice();
 	CommandEncoder encoder(cmd);
 
@@ -174,14 +177,14 @@ std::shared_ptr<void> EnvironmentFilter::Record(
 	// the irradiance is written into gEnvironment, which InstallEnvironment wrote the rest of just before
 	encoder.Barrier(PipelineStage::kTransfer, Access::kTransferWrite, PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite);
 
-	pipeline.BindLayoutAuto(myLayout, PipelineBindPoint::kCompute);
-	pipeline.SetDescriptorData("gSampler", ImageBinding{.sampler = (*mySampler)[0]}, kSet);
-	pipeline.SetDescriptorData("gEnvironment", BufferBinding{.buffer = environmentBuffer, .offset = 0}, kSet);
+	binding.BindLayoutAuto(myLayout, PipelineBindPoint::kCompute);
+	pipeline.SetDescriptorData(myLayout, "gSampler", ImageBinding{.sampler = (*mySampler)[0]}, kSet);
+	pipeline.SetDescriptorData(myLayout, "gEnvironment", BufferBinding{.buffer = environmentBuffer, .offset = 0}, kSet);
 	auto sampled = [](const Texture& texture) { return ImageBinding{.sampler = {}, .imageView = *texture.view, .layout = ImageLayout::kGeneral}; };
-	pipeline.SetDescriptorData("gSkyTransmittance", sampled(mySkyTransmittance), kSet);
-	pipeline.SetDescriptorData("gSkyMultipleScattering", sampled(mySkyMultipleScattering), kSet);
-	pipeline.SetDescriptorData("gSkyView", sampled(mySkyView), kSet);
-	pipeline.SetDescriptorData("gSkyMoonView", sampled(mySkyMoonView), kSet);
+	pipeline.SetDescriptorData(myLayout, "gSkyTransmittance", sampled(mySkyTransmittance), kSet);
+	pipeline.SetDescriptorData(myLayout, "gSkyMultipleScattering", sampled(mySkyMultipleScattering), kSet);
+	pipeline.SetDescriptorData(myLayout, "gSkyView", sampled(mySkyView), kSet);
+	pipeline.SetDescriptorData(myLayout, "gSkyMoonView", sampled(mySkyMoonView), kSet);
 
 	auto general = [](const ImageView& view) { return ImageBinding{.sampler = {}, .imageView = view, .layout = ImageLayout::kGeneral}; };
 	// one kernel over an output level: what it reads (by texel), the roughness it is for, and the light (the sky's views);
@@ -197,13 +200,13 @@ std::shared_ptr<void> EnvironmentFilter::Record(
 						bool readNext = true)
 	{
 		if (input != nullptr)
-			pipeline.SetDescriptorData("gInput", general(*input), kSet);
-		pipeline.SetDescriptorData("gOutput", general(output), kSet);
-		pipeline.BindDescriptorSetAuto(cmd, kSet);
-		pipeline.BindPipelineAuto(cmd, kernel);
+			pipeline.SetDescriptorData(myLayout, "gInput", general(*input), kSet);
+		pipeline.SetDescriptorData(myLayout, "gOutput", general(output), kSet);
+		binding.BindDescriptorSetAuto(cmd, kSet);
+		binding.BindPipelineAuto(cmd, kernel);
 		EnvironmentFilterConstants constants{.roughness = roughness, .sourceLevelCount = sourceLevelCount, .light = light};
-		pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
-		encoder.DispatchThreads(pipeline.GetComputeLaunchParameters(kernel), extent.width, extent.height);
+		binding.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+		encoder.DispatchThreads(binding.GetComputeLaunchParameters(kernel), extent.width, extent.height);
 		if (readNext)
 			encoder.Barrier(PipelineStage::kComputeShader, Access::kShaderWrite, PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite);
 	};
@@ -216,8 +219,8 @@ std::shared_ptr<void> EnvironmentFilter::Record(
 	// previous run's views (another panorama's) are destroyed by now. the sky's first kernel reads no input, and gSource
 	// is only set for the levels below, so they still named the previous run's (a validation error, loading a panorama
 	// and then the sky into one scene, as the file browser's preview does)
-	pipeline.SetDescriptorData("gInput", general(*sourceMips[0]), kSet);
-	pipeline.SetDescriptorData("gSource", ImageBinding{.sampler = {}, .imageView = *environment.sourceView, .layout = ImageLayout::kGeneral}, kSet);
+	pipeline.SetDescriptorData(myLayout, "gInput", general(*sourceMips[0]), kSet);
+	pipeline.SetDescriptorData(myLayout, "gSource", ImageBinding{.sampler = {}, .imageView = *environment.sourceView, .layout = ImageLayout::kGeneral}, kSet);
 	if (environment.lighting)
 	{
 		dispatch(kCopy, environment.lighting.view.get(), *sourceMips[0], extentOf(source, 0), 0.0F);
@@ -244,7 +247,7 @@ std::shared_ptr<void> EnvironmentFilter::Record(
 
 	// the levels: level 0 the panorama as it is (a file's original, dominant lights included; the sky without its sun,
 	// which the shader draws), then the filtered ones, sampling the whole pyramid
-	pipeline.SetDescriptorData("gSource", ImageBinding{.sampler = {}, .imageView = *environment.sourceView, .layout = ImageLayout::kGeneral}, kSet);
+	pipeline.SetDescriptorData(myLayout, "gSource", ImageBinding{.sampler = {}, .imageView = *environment.sourceView, .layout = ImageLayout::kGeneral}, kSet);
 	auto levelCount = levels.GetDesc().levelCount;
 	auto roughnessOf = [](uint32_t level, uint32_t count) { return static_cast<float>(level) / static_cast<float>(count - 1); };
 	// the levels, the sheen levels and the irradiance's partials each read the pyramid alone (a file's original for level
@@ -277,12 +280,12 @@ std::shared_ptr<void> EnvironmentFilter::Record(
 		*myIrradiancePartials.view,
 		Extent2d{.width = kIrradianceCoefficientCount, .height = irradianceExtent.height},
 		0.0F);
-	pipeline.SetDescriptorData("gInput", sampled(myIrradiancePartials), kSet);
-	pipeline.SetDescriptorData("gOutput", general(*sourceMips[0]), kSet); // unused, but bound
-	pipeline.BindDescriptorSetAuto(cmd, kSet);
-	pipeline.BindPipelineAuto(cmd, kIrradiance);
+	pipeline.SetDescriptorData(myLayout, "gInput", sampled(myIrradiancePartials), kSet);
+	pipeline.SetDescriptorData(myLayout, "gOutput", general(*sourceMips[0]), kSet); // unused, but bound
+	binding.BindDescriptorSetAuto(cmd, kSet);
+	binding.BindPipelineAuto(cmd, kIrradiance);
 	EnvironmentFilterConstants constants{.sourceLevelCount = sourceLevelCount};
-	pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+	binding.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
 	encoder.Dispatch(1, 1, 1);
 
 	// for the frames that sample the levels and read the irradiance
@@ -307,7 +310,7 @@ std::shared_ptr<void> EnvironmentFilter::Record(
 		views->push_back(std::move(view));
 	// (the descriptors are pushed, see the constructor: none taken from the pool to hand back, TakeDescriptorSets gives
 	// nothing for a pushed set)
-	return std::make_shared<std::pair<decltype(views), std::shared_ptr<void>>>(views, pipeline.TakeDescriptorSets(kSet));
+	return std::make_shared<std::pair<decltype(views), std::shared_ptr<void>>>(views, pipeline.TakeDescriptorSets(myLayout, kSet));
 }
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE

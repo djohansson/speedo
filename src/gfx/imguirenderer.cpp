@@ -152,6 +152,8 @@ struct ImGuiRenderer::State
 {
 	Device& device;
 	Pipeline pipeline;
+	// what Draw binds of it (the ui's pass records alone)
+	PipelineBinding binding{pipeline};
 	PipelineLayoutHandle layout{};
 	std::vector<std::byte> layoutResources; // as loaded (see ReplaceShaders)
 	SamplerVector sampler;
@@ -342,8 +344,7 @@ ImGuiRenderer::ImGuiRenderer(Device& device)
 	auto shaderSet = loader.Load(layout.file, layout.config);
 	state.layoutResources = ShaderLoader::SerializedResources(shaderSet);
 	state.layout = state.pipeline.CreateLayout("ImGui", std::move(shaderSet));
-	state.pipeline.BindLayoutAuto(state.layout, PipelineBindPoint::kGraphics);
-	state.pipeline.SetDescriptorData("gImGuiSampler", ImageBinding{.sampler = state.sampler[0]}, kSet);
+	state.pipeline.SetDescriptorData(state.layout, "gImGuiSampler", ImageBinding{.sampler = state.sampler[0]}, kSet);
 
 	// the default, white, in slot 0: bound and uploaded by the first PrepareFrame
 	state.defaultTexture = CreateTexture(device, 1, 1, TextureId(0, 0), "ImGui Default Texture");
@@ -419,7 +420,6 @@ void ImGuiRenderer::PrepareFrame(
 	auto& state = *myState;
 	auto& pipeline = state.pipeline;
 	CommandEncoder encoder(cmd);
-	pipeline.BindLayoutAuto(state.layout, PipelineBindPoint::kGraphics);
 
 	ENSUREF(frameIndex < SHADER_TYPES_FRAME_COUNT, "frame slot {} of {}", frameIndex, SHADER_TYPES_FRAME_COUNT);
 
@@ -427,7 +427,7 @@ void ImGuiRenderer::PrepareFrame(
 	auto bind = [&pipeline, &state](ImTextureID id, ImageViewHandle view)
 	{
 		pipeline.SetDescriptorData(
-			"gImGuiTextures", ImageBinding{.sampler = {}, .imageView = view, .layout = ImageLayout::kShaderReadOnly}, kSet, SlotOf(id));
+			state.layout, "gImGuiTextures", ImageBinding{.sampler = {}, .imageView = view, .layout = ImageLayout::kShaderReadOnly}, kSet, SlotOf(id));
 		state.boundGenerations[SlotOf(id)] = GenerationOf(id);
 		state.descriptorsChanged = true;
 	};
@@ -473,7 +473,7 @@ void ImGuiRenderer::PrepareFrame(
 			ENSURE(state.boundGenerations[SlotOf(release.id)] == GenerationOf(release.id));
 			// bound to the default's view, and held by none: a draw naming it fails (see Draw)
 			pipeline.SetDescriptorData(
-				"gImGuiTextures",
+				state.layout, "gImGuiTextures",
 				ImageBinding{.sampler = {}, .imageView = state.defaultTexture->view, .layout = ImageLayout::kShaderReadOnly},
 				kSet,
 				SlotOf(release.id));
@@ -526,7 +526,7 @@ void ImGuiRenderer::PrepareFrame(
 		};
 		if (grow(frame.vertices, vertexByteCount, BufferUsage::kStorage, "Vertices"))
 		{
-			pipeline.SetDescriptorData("gImGuiVertices", BufferBinding{.buffer = frame.vertices, .offset = 0}, kSet, frameIndex);
+			pipeline.SetDescriptorData(state.layout, "gImGuiVertices", BufferBinding{.buffer = frame.vertices, .offset = 0}, kSet, frameIndex);
 			state.descriptorsChanged = true;
 		}
 		grow(frame.indices, indexByteCount, BufferUsage::kIndex, "Indices");
@@ -554,7 +554,7 @@ void ImGuiRenderer::PrepareFrame(
 	// far go once this submission completes (the frames before drew with them, this one binds a new one)
 	std::shared_ptr<void> sets;
 	if (std::exchange(state.descriptorsChanged, false))
-		sets = pipeline.TakeDescriptorSets(kSet);
+		sets = pipeline.TakeDescriptorSets(state.layout, kSet);
 
 	if (stagingBuffers.empty() && textures.empty() && retiredBuffers.empty() && !sets)
 		return;
@@ -601,7 +601,7 @@ void ImGuiRenderer::Draw(CommandBufferHandle cmd, const ImDrawData& drawData, ui
 	if (framebufferWidth <= 0 || framebufferHeight <= 0 || drawData.TotalVtxCount == 0)
 		return;
 
-	auto& pipeline = state.pipeline;
+	auto& binding = state.binding;
 	auto& frame = state.frames[frameIndex];
 	CommandEncoder encoder(cmd);
 
@@ -614,10 +614,10 @@ void ImGuiRenderer::Draw(CommandBufferHandle cmd, const ImDrawData& drawData, ui
 	bool pushed = false; // the constants, since the render state was set up or a callback ran
 	auto setup = [&]
 	{
-		pipeline.SetRenderTarget(target);
-		pipeline.BindLayoutAuto(state.layout, PipelineBindPoint::kGraphics);
-		pipeline.BindDescriptorSetAuto(cmd, kSet);
-		pipeline.BindPipelineAuto(cmd, GraphicsPipelineVariant{.blend = {BlendMode::kAlpha}});
+		binding.SetRenderTarget(target);
+		binding.BindLayoutAuto(state.layout, PipelineBindPoint::kGraphics);
+		binding.BindDescriptorSetAuto(cmd, kSet);
+		binding.BindPipelineAuto(cmd, GraphicsPipelineVariant{.blend = {BlendMode::kAlpha}});
 		// every dynamic state rhi's graphics pipelines have
 		encoder.SetViewport(Viewport{.width = static_cast<float>(framebufferWidth), .height = static_cast<float>(framebufferHeight)});
 		encoder.SetCullMode(CullMode::kNone);
@@ -690,7 +690,7 @@ void ImGuiRenderer::Draw(CommandBufferHandle cmd, const ImDrawData& drawData, ui
 			{
 				constants.texture = slot;
 				constants.vertexBase = firstVertex;
-				pipeline.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
+				binding.PushConstants(cmd, std::as_bytes(std::span(&constants, 1)));
 				pushed = true;
 			}
 

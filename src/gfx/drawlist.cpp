@@ -312,9 +312,9 @@ namespace drawlist
 class DrawState final
 {
 public:
-	DrawState(CommandBufferHandle cmd, Pipeline& pipeline, PushConstants pushConstants, core::TaskExecutor* executor)
+	DrawState(CommandBufferHandle cmd, PipelineBinding& binding, PushConstants pushConstants, core::TaskExecutor* executor)
 		: myCmd(cmd)
-		, myPipeline(pipeline)
+		, myBinding(binding)
 		, myPushConstants(pushConstants)
 		, myExecutor(executor)
 	{}
@@ -330,14 +330,14 @@ public:
 		if (myVariant.specialization != 0 && myExecutor != nullptr)
 		{
 			// its creation takes tens of milliseconds
-			auto request = myPipeline.RequestGraphicsPipeline(myVariant);
+			auto request = myBinding.RequestGraphicsPipeline(myVariant);
 			if (request.handle == nullptr)
 			{
 				if (request.create)
 					myExecutor->Submit({&request.create, 1});
 				// (another that exists meanwhile, the generic one first: see RequestDrawListPipelines, which a pass that
 				// records has asked: there is one. else the generic one, made here)
-				auto standIn = myPipeline.FindGraphicsPipelineStandIn(myVariant);
+				auto standIn = myBinding.FindGraphicsPipelineStandIn(myVariant);
 				myVariant.specialization = standIn ? standIn->specialization : uint16_t{0};
 			}
 		}
@@ -351,7 +351,7 @@ public:
 		if (myBound != myVariant)
 		{
 			myBound = myVariant;
-			myPipeline.BindPipelineAuto(myCmd, myVariant);
+			myBinding.BindPipelineAuto(myCmd, myVariant);
 			// push constants outlive a pipeline bind with the same layout, as here, but variants switch rarely enough (the
 			// draws are sorted by them) not to rely on it
 			myPushed = false;
@@ -380,12 +380,12 @@ public:
 	{
 		if (std::exchange(myPushed, true))
 			return;
-		myPipeline.PushConstants(myCmd, std::as_bytes(std::span(&myPushConstants, 1)));
+		myBinding.PushConstants(myCmd, std::as_bytes(std::span(&myPushConstants, 1)));
 	}
 
 private:
 	CommandBufferHandle myCmd;
-	Pipeline& myPipeline;
+	PipelineBinding& myBinding;
 	PushConstants myPushConstants;
 	core::TaskExecutor* myExecutor = nullptr;
 	// what the caller bound isn't assumed (the pre-pass binds another default than the main pass): the first draw binds
@@ -403,7 +403,7 @@ private:
 
 void RecordDrawList(
 	CommandBufferHandle cmd,
-	Pipeline& pipeline,
+	PipelineBinding& binding,
 	const DrawList& list,
 	PushConstants pushConstants,
 	uint16_t viewIndex,
@@ -416,7 +416,7 @@ void RecordDrawList(
 
 	CommandEncoder encoder(cmd);
 	pushConstants.viewId = viewIndex;
-	drawlist::DrawState state(cmd, pipeline, pushConstants, executor);
+	drawlist::DrawState state(cmd, binding, pushConstants, executor);
 	// indirect: the run of draws since the state last changed, one indirect draw of their consecutive commands
 	const Buffer* runBuffer = nullptr;
 	uint32_t runFirst = 0;
@@ -468,7 +468,7 @@ void RecordDrawList(
 }
 
 std::optional<GraphicsPipelineVariant> FirstDrawVariant(
-	Pipeline& pipeline,
+	PipelineBinding& binding,
 	const DrawList& list,
 	core::TaskExecutor* executor,
 	std::optional<core::std_extra::function_ref<bool(const DrawItem& item)>> include)
@@ -494,18 +494,18 @@ std::optional<GraphicsPipelineVariant> FirstDrawVariant(
 	// (as DrawState::Changes binds it)
 	auto variant = first->variant;
 	if (variant.specialization != 0 && executor != nullptr)
-		if (auto request = pipeline.RequestGraphicsPipeline(variant); request.handle == nullptr)
+		if (auto request = binding.RequestGraphicsPipeline(variant); request.handle == nullptr)
 		{
 			if (request.create)
 				executor->Submit({&request.create, 1});
-			auto standIn = pipeline.FindGraphicsPipelineStandIn(variant);
+			auto standIn = binding.FindGraphicsPipelineStandIn(variant);
 			variant.specialization = standIn ? standIn->specialization : uint16_t{0};
 		}
 	return variant;
 }
 
 uint32_t RequestDrawListPipelines(
-	Pipeline& pipeline,
+	PipelineBinding& binding,
 	const DrawList& list,
 	std::span<const GraphicsPipelineVariant> variants,
 	core::TaskExecutor* executor,
@@ -540,13 +540,13 @@ uint32_t RequestDrawListPipelines(
 	std::vector<core::TaskHandle> creates;
 	for (const auto& variant : needed)
 	{
-		auto request = pipeline.RequestGraphicsPipeline(variant);
+		auto request = binding.RequestGraphicsPipeline(variant);
 		if (request.handle != nullptr)
 			continue;
 		if (request.create)
 			creates.push_back(request.create);
-		// (missing only where nothing can draw in its place meanwhile: see Pipeline::FindGraphicsPipelineStandIn)
-		if (!pipeline.FindGraphicsPipelineStandIn(variant))
+		// (missing only where nothing can draw in its place meanwhile: see PipelineBinding::FindGraphicsPipelineStandIn)
+		if (!binding.FindGraphicsPipelineStandIn(variant))
 			missingCount++;
 		else if (standInCount != nullptr)
 			++*standInCount;
@@ -560,7 +560,7 @@ uint32_t RequestDrawListPipelines(
 
 void RecordCulledDrawList(
 	CommandBufferHandle cmd,
-	Pipeline& pipeline,
+	PipelineBinding& binding,
 	const DrawList& list,
 	PushConstants pushConstants,
 	uint16_t viewIndex,
@@ -574,7 +574,7 @@ void RecordCulledDrawList(
 
 	CommandEncoder encoder(cmd);
 	pushConstants.viewId = viewIndex;
-	drawlist::DrawState state(cmd, pipeline, pushConstants, executor);
+	drawlist::DrawState state(cmd, binding, pushConstants, executor);
 	for (uint32_t runIt = 0; runIt < list.runs.size(); runIt++)
 	{
 		const auto& run = list.runs[runIt];

@@ -54,6 +54,8 @@ public:
 
 private:
 	PipelineLayoutHandle myLayout{};
+	// what Record binds of the pipeline (it records alone: the scene's, between frames)
+	PipelineBinding myBinding;
 	std::unique_ptr<SamplerVector> mySampler; // linear, around in u, clamped in v (as the cpu pyramid samples)
 	// the sky's tables (see sky.h), storage images always in the general layout, and whether the first two are made, for
 	// how much of the aerosols (see EnvironmentData::skyAtmosphere)

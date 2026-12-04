@@ -9,6 +9,7 @@
 #include <rhi/shader.h>
 #include <rhi/types.h>
 
+#include <atomic>
 #include <condition_variable>
 #include <functional>
 #include <memory>
@@ -157,7 +158,7 @@ class Pipeline final : public DeviceObject<Pipeline<G>>
 
 	using DescriptorMapType = core::UnorderedMap<
 		DescriptorSetLayoutHandle<G>, // todo: monitor mem usage, and find good strategy for recycling memory and to what level we should cache this data after being consumed.
-		DescriptorSetState<G>>;
+		std::unique_ptr<DescriptorSetState<G>>>; // each its own allocation: it stays where it is whatever the map does (see Binding)
 
 public:
 	using SuperType = DeviceObject<Pipeline<G>>;
@@ -175,16 +176,11 @@ public:
 
 	[[nodiscard]] auto GetCache() const noexcept { return myCache; }
 	[[nodiscard]] auto GetDescriptorPool() const noexcept { return myDescriptorPool; }
-	[[nodiscard]] auto GetBindPoint() const noexcept { return myBindPoint; }
-	[[nodiscard]] PipelineLayoutHandle<G> GetLayout() const noexcept;
-
-	// pushes data at offset into the current layout, with the stage flags of the push constant ranges it overlaps
-	void PushConstants(CommandBufferHandle<G> cmd, std::span<const std::byte> data, uint32_t offset = 0) const;
 
 	// creates a layout of the pipeline's own, by name (a pipeline's descriptor sets and layouts are its own: another
 	// pipeline has its own of the same name). GetLayoutHandle finds it by that name. pushDescriptorSets: the sets whose
-	// descriptors are pushed into the command buffer at each bind (BindDescriptorSetAuto) rather than written into a
-	// set from the pool: for a set whose bindings change at every dispatch (the environment filter's), which took a
+	// descriptors are pushed into the command buffer at each bind (Binding::BindDescriptorSetAuto) rather than written
+	// into a set from the pool: for a set whose bindings change at every dispatch (the environment filter's), which took a
 	// set from the pool each; such a set's bindings are all written at each push (none partially bound), and at most
 	// the device's push descriptor limit (32 at least)
 	[[maybe_unused]] PipelineLayoutHandle<G> CreateLayout(
@@ -193,15 +189,16 @@ public:
 	// a shader reload: each named layout's shader modules made again from its set (see PipelineLayout::ReplaceShaders: its
 	// resources the layout's own, so that nothing bound changes), and every pipeline destroyed, to be made again from them
 	// as they are asked for (the pipeline cache gives back what didn't change). the gpu idle; false, and nothing done, while
-	// a pipeline is being made (a request's task: try again once it has run). the bound layout bound again
+	// a pipeline is being made (a request's task: try again once it has run). a binding binds its layout again after it
+	// (see Binding)
 	[[nodiscard]] bool ReplaceShaders(std::span<const std::pair<std::string, ShaderSet>> layouts);
 	// a named layout made again from a set whose resources differ (ReplaceShaders' can't: the bindings or push constants
 	// changed), under the same name, so that GetLayoutHandle finds the new one: what was set into each of the old one's
 	// sets carried into the new one's binding of the same shader variable, where it has one of the same descriptor type
 	// and at least as many descriptors (what has none there is dropped; what the new one has more stays unset, for the
 	// caller to set), and the old layout and its sets' state destroyed. every pipeline destroyed, to be made again as they
-	// are asked for; the bound layout bound again (the new one where it was the old). the gpu idle; false, and nothing
-	// done, while a pipeline is being made
+	// are asked for. the gpu idle; false, and nothing done, while a pipeline is being made. the old layout's handle names
+	// nothing after it: a binding binds the new one
 	[[nodiscard]] bool ReplaceLayout(std::string_view name, const ShaderSet& shaderSet, std::span<const uint32_t> pushDescriptorSets = {});
 
 	// "manual" api
@@ -219,54 +216,23 @@ public:
 		uint32_t set,
 		std::optional<uint32_t> bufferOffset = std::nullopt) const;
 
-	// "auto" api
+	// "auto" api: what a recording binds and draws or dispatches with goes through a Binding of its own (below); the
+	// descriptor sets' values are the pipeline's, set here by layout and read by every binding of the layout
 
-	// a graphics pipeline is created per variant (topology and blending, cached): it is a parameter rather than state,
-	// since the draw threads share the pipeline object
-	[[maybe_unused]] PipelineHandle<G> BindPipelineAuto(CommandBufferHandle<G> cmd, GraphicsPipelineVariant variant = {}); // todo: make implicit and call internally whenever relevant state changes
-	// a compute pipeline is created per variant (the layout's compute entry point, cached), as a graphics one is
-	[[maybe_unused]] PipelineHandle<G> BindPipelineAuto(CommandBufferHandle<G> cmd, ComputePipelineVariant variant);
-
-	// a graphics pipeline for the bound layout and render target, as BindPipelineAuto would create it, without waiting
-	// for it: its handle if it exists; else none, and the first time it is asked for, a task that creates it from a copy
-	// of the current state, for the caller to submit (it runs on any thread: until it has, BindPipelineAuto for the
-	// variant waits for it)
+	// a graphics pipeline for a binding's layout and render target, as Binding::BindPipelineAuto would create it, without
+	// waiting for it (see Binding::RequestGraphicsPipeline)
 	struct GraphicsPipelineRequest
 	{
 		PipelineHandle<G> handle{};
 		core::TaskHandle create{};
 	};
-	[[nodiscard]] GraphicsPipelineRequest RequestGraphicsPipeline(GraphicsPipelineVariant variant);
-	// a variant that exists to draw with while this one is being made, for the bound layout and render target: the same
-	// but for its specialization, the one that leaves out least of what this one has (the generic one, of specialization
-	// 0, leaves out nothing), the latest asked for among equals; none if no other exists. what it draws is what its own
-	// specialization says, not this one's: for the frames until this one is there
-	[[nodiscard]] std::optional<GraphicsPipelineVariant> FindGraphicsPipelineStandIn(GraphicsPipelineVariant variant);
-	// compute pipelines for the bound compute layout, as BindPipelineAuto would create them, without waiting: for each
-	// variant not created (nor being created), a task that creates it from the layout and its entry point as they are
-	// now, for the caller to submit (any thread, several at once: until one has run, BindPipelineAuto for its variant
-	// waits for it). made ahead of their first dispatch, all at once: pipelines created and dispatched at once through
-	// Metal 4's queue restarted the gpu (FB25381275, see docs/notes/indirect-lighting.md)
-	[[nodiscard]] std::vector<core::TaskCreateInfo<void>> RequestComputePipelines(std::span<const ComputePipelineVariant> variants);
-	// how many compute entry points the bound compute layout has (ComputePipelineVariant::entryPoint below it)
-	[[nodiscard]] uint32_t GetComputeEntryPointCount() const noexcept;
-	// the thread group size (from the shader's reflection) of one of the bound compute layout's entry points, to dispatch
-	// it by threads (see CommandEncoder::DispatchThreads)
-	[[nodiscard]] const ComputeLaunchParameters& GetComputeLaunchParameters(ComputePipelineVariant variant = {}) const;
-
-	void BindLayoutAuto(PipelineLayoutHandle<G> layout, PipelineBindPoint bindPoint);
-
-	void BindDescriptorSetAuto(
-		CommandBufferHandle<G> cmd,
-		uint32_t set,
-		std::optional<uint32_t> bufferOffset = std::nullopt);
 
 	template <typename T>
 	void SetDescriptorData(
 		uint64_t shaderVariableNameHash, const DescriptorSetLayout<G>& layout, T&& data);
 
 	template <typename T>
-	void SetDescriptorData(std::string_view shaderVariableName, T&& data, uint32_t set);
+	void SetDescriptorData(PipelineLayoutHandle<G> layout, std::string_view shaderVariableName, T&& data, uint32_t set);
 
 	template <typename T>
 	void SetDescriptorData(
@@ -276,7 +242,7 @@ public:
 
 	template <typename T>
 	void SetDescriptorData(
-		std::string_view shaderVariableName, const std::vector<T>& data, uint32_t set);
+		PipelineLayoutHandle<G> layout, std::string_view shaderVariableName, const std::vector<T>& data, uint32_t set);
 
 	template <typename T>
 	void SetDescriptorData(
@@ -287,12 +253,11 @@ public:
 
 	template <typename T>
 	void SetDescriptorData(
+		PipelineLayoutHandle<G> layout,
 		std::string_view shaderVariableName,
 		T&& data,
 		uint32_t set,
-		uint32_t index);	
-
-	void SetRenderTarget(IRenderTarget<G>& renderTarget);
+		uint32_t index);
 
 	// writes every descriptor set afresh at its next bind, from the values set, whether or not they changed since: call
 	// after destroying and recreating what is bound (with the gpu idle). SetDescriptorData skips a value equal to the one
@@ -302,28 +267,41 @@ public:
 	// the presentation test)
 	void InvalidateDescriptorSets();
 
-	// hands over the descriptor sets the bound layout's set has taken so far (a bind of changed values takes a new one from
+	// hands over the descriptor sets a layout's set has taken so far (a bind of changed values takes a new one from
 	// the pool, which never has it back), to destroy once the gpu is done with the commands that bound them; its next bind
 	// takes a fresh one, of the values set. for a layout whose bindings change at every dispatch: the environment filter's,
 	// whose sky is drawn again every frame while the time of day advances fast (20 sets a frame, the pool's storage images
 	// gone within minutes). empty where the set has taken none
-	[[nodiscard]] std::shared_ptr<void> TakeDescriptorSets(uint32_t set);
-	//
+	[[nodiscard]] std::shared_ptr<void> TakeDescriptorSets(PipelineLayoutHandle<G> layout, uint32_t set);
 
-	// "auto" api end	
+	// what a recording has bound of the pipeline: a layout at a bind point, the render target it draws into, and the
+	// graphics and compute state they make, which the pipelines it binds are made from. a value of the recorder's (a
+	// thread's while it records with it: a frame graph's passes get their recorder's), so that several record with the
+	// pipeline at once; what they share is the pipeline's, which locks for it (the pipelines made, the descriptor sets)
+	class Binding;
+
+	// "auto" api end
 
 private:
 	// todo: create maps with sensible hash keys for each structure that goes into vkCreateGraphicsPipelines()
 	//       combine them to get a compisite hash for the actual pipeline object (Merkle tree)
 	//       might need more fine grained control here...
 	void InternalResetDescriptorPool();
-	void InternalResetGraphicsState();
-	void InternalResetComputeState();
 	// destroys every pipeline made (none being made: see ReplaceShaders), and empties the map. the destructor's too
 	void InternalDestroyPipelines();
 	//
 
-	void InternalPrepareDescriptorSets();
+	using GraphicsState = PipelineGraphicsState<G>;
+
+	// a layout of the pipeline's, by its handle
+	[[nodiscard]] const PipelineLayout<G>& InternalLayout(PipelineLayoutHandle<G> layout) const;
+	// the bind point a layout's push descriptors are pushed at (see InternalPrepareDescriptorSets): the graphics one where
+	// it has graphics entry points, else the compute one
+	[[nodiscard]] static PipelineBindPoint InternalBindPoint(const PipelineLayout<G>& layout);
+	// a layout's sets' states made, as the layout is (CreateLayout, ReplaceLayout)
+	void InternalPrepareDescriptorSets(const PipelineLayout<G>& layout);
+	// a set's state: it stays where it is until its layout goes (ReplaceLayout)
+	[[nodiscard]] DescriptorSetState<G>& InternalDescriptorSetState(const DescriptorSetLayout<G>& setLayout);
 
 	void InternalUpdateDescriptorSet(
 		const DescriptorSetLayout<G>& BindLayoutAuto,
@@ -339,20 +317,18 @@ private:
 		const BindingsMap<G>& bindingsMap,
 		DescriptorUpdateTemplate<G>& setTemplate);
 
-	[[nodiscard]] uint64_t InternalCalculateHashKey(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant = {}) const;
 	// the graphics state a pipeline is created from, copied (see the backend)
 	struct GraphicsSnapshot;
-	[[nodiscard]] std::shared_ptr<const GraphicsSnapshot> InternalSnapshotGraphicsState() const;
 	[[nodiscard]] PipelineHandle<G> InternalCreateGraphicsPipeline(
 		uint64_t hashKey, GraphicsPipelineVariant variant, const GraphicsSnapshot& snapshot) const;
-	// from the layout and entry point given (copied when it was asked for: the bound ones may change meanwhile)
+	// from the layout and entry point given (copied when it was asked for: a binding's may change meanwhile)
 	[[nodiscard]] PipelineHandle<G> InternalCreateComputePipeline(
 		uint64_t hashKey, ComputePipelineVariant variant, const PipelineShaderStageCreateInfo<G>& stage, PipelineLayoutHandle<G> layout);
-	[[nodiscard]] PipelineHandle<G> InternalGetPipeline(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant = {});
-	[[nodiscard]] auto InternalGetLayout() const noexcept { return myCurrentLayoutIt; }
 
+	// the sets' states, by their set's layout: made with their pipeline layout and gone with it (CreateLayout,
+	// ReplaceLayout), so the map itself is only read while anything records; each state locks for itself
 	DescriptorMapType myDescriptorMap;
-	
+
 	// todo: should be handled differently to cater for multithread and explicit binds.
 	DescriptorPoolHandle<G> myDescriptorPool{};
 	// guards myDescriptorPool (see DescriptorSetArrayCreateDesc::poolMutex): the draw thread allocates sets from it while
@@ -396,29 +372,116 @@ private:
 		return myCache;
 	}
 
-	// auto api shared state
-	PipelineBindPoint myBindPoint{};
-	RenderTargetPassHandle<G> myRenderTarget;
+	// the pipeline's layouts, by handle and by name; and how often they changed (a layout made, its shaders or itself
+	// replaced), which tells a binding that what it keeps of its layout is of before (see Binding)
 	PipelineLayoutSetType myPipelineLayouts;
 	core::UnorderedMap<std::string, PipelineLayoutHandle<G>> myLayoutNames;
-	typename PipelineLayoutSetType::iterator myCurrentLayoutIt{};
-	// end auto api shared state
+	std::unique_ptr<std::atomic_uint64_t> myLayoutGeneration = std::make_unique<std::atomic_uint64_t>(1);
+};
 
-	using GraphicsState = PipelineGraphicsState<G>;
+template <GraphicsApi G>
+class Pipeline<G>::Binding final
+{
+public:
+	explicit Binding(Pipeline& pipeline);
+	Binding(Binding&&) noexcept = default;
+	Binding& operator=(Binding&&) noexcept = default;
+	Binding(const Binding&) = delete;
+	Binding& operator=(const Binding&) = delete;
+	~Binding() = default;
+
+	[[nodiscard]] Pipeline& GetPipeline() const noexcept { return *myPipeline; }
+	[[nodiscard]] auto GetBindPoint() const noexcept { return myBindPoint; }
+	// the layout bound, or none
+	[[nodiscard]] PipelineLayoutHandle<G> GetLayout() const noexcept { return myLayout; }
+
+	// binds a layout of the pipeline's at a bind point: what the calls below go by. bound again after the layout's
+	// shaders were replaced, or the layout was (Pipeline::ReplaceShaders, ReplaceLayout: a pass binds its layout each
+	// time it records)
+	void BindLayoutAuto(PipelineLayoutHandle<G> layout, PipelineBindPoint bindPoint);
+	// the render target the graphics pipelines bound are made for
+	void SetRenderTarget(IRenderTarget<G>& renderTarget);
+
+	// pushes data at offset into the bound layout, with the stage flags of the push constant ranges it overlaps
+	void PushConstants(CommandBufferHandle<G> cmd, std::span<const std::byte> data, uint32_t offset = 0) const;
+
+	// a graphics pipeline is created per variant (topology and blending, cached): it is a parameter rather than state
+	[[maybe_unused]] PipelineHandle<G> BindPipelineAuto(CommandBufferHandle<G> cmd, GraphicsPipelineVariant variant = {}); // todo: make implicit and call internally whenever relevant state changes
+	// a compute pipeline is created per variant (the layout's compute entry point, cached), as a graphics one is
+	[[maybe_unused]] PipelineHandle<G> BindPipelineAuto(CommandBufferHandle<G> cmd, ComputePipelineVariant variant);
+
+	// a graphics pipeline for the bound layout and render target, as BindPipelineAuto would create it, without waiting
+	// for it: its handle if it exists; else none, and the first time it is asked for, a task that creates it from a copy
+	// of the binding's state as it is, for the caller to submit (it runs on any thread: until it has, BindPipelineAuto for
+	// the variant waits for it)
+	[[nodiscard]] GraphicsPipelineRequest RequestGraphicsPipeline(GraphicsPipelineVariant variant);
+	// a variant that exists to draw with while this one is being made, for the bound layout and render target: the same
+	// but for its specialization, the one that leaves out least of what this one has (the generic one, of specialization
+	// 0, leaves out nothing), the latest asked for among equals; none if no other exists. what it draws is what its own
+	// specialization says, not this one's: for the frames until this one is there
+	[[nodiscard]] std::optional<GraphicsPipelineVariant> FindGraphicsPipelineStandIn(GraphicsPipelineVariant variant);
+	// compute pipelines for the bound compute layout, as BindPipelineAuto would create them, without waiting: for each
+	// variant not created (nor being created), a task that creates it from the layout and its entry point as they are
+	// now, for the caller to submit (any thread, several at once: until one has run, BindPipelineAuto for its variant
+	// waits for it). made ahead of their first dispatch, all at once: pipelines created and dispatched at once through
+	// Metal 4's queue restarted the gpu (FB25381275, see docs/notes/indirect-lighting.md)
+	[[nodiscard]] std::vector<core::TaskCreateInfo<void>> RequestComputePipelines(std::span<const ComputePipelineVariant> variants);
+	// how many compute entry points the bound compute layout has (ComputePipelineVariant::entryPoint below it)
+	[[nodiscard]] uint32_t GetComputeEntryPointCount() const noexcept;
+	// the thread group size (from the shader's reflection) of one of the bound compute layout's entry points, to dispatch
+	// it by threads (see CommandEncoder::DispatchThreads)
+	[[nodiscard]] const ComputeLaunchParameters& GetComputeLaunchParameters(ComputePipelineVariant variant = {}) const;
+
+	// binds one of the bound layout's sets, of the values set into it (Pipeline::SetDescriptorData): written into a set
+	// from the pool first where they changed since its last bind, by whichever binding binds it first
+	void BindDescriptorSetAuto(
+		CommandBufferHandle<G> cmd,
+		uint32_t set,
+		std::optional<uint32_t> bufferOffset = std::nullopt);
+
+private:
+	// (each backend's)
+	void InternalResetGraphicsState();
+	void InternalResetComputeState();
+	// the bound layout's stages at the bind point, into the graphics or the compute state
+	void InternalSetStages();
+	[[nodiscard]] uint64_t InternalCalculateHashKey(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant = {}) const;
+	[[nodiscard]] std::shared_ptr<const GraphicsSnapshot> InternalSnapshotGraphicsState() const;
+
+	[[nodiscard]] PipelineHandle<G> InternalGetPipeline(GraphicsPipelineVariant variant, ComputePipelineVariant computeVariant = {});
+	// the bound layout (one is, and the pipeline's layouts are as they were when it was bound)
+	[[nodiscard]] const PipelineLayout<G>& InternalLayout() const;
+
+	Pipeline* myPipeline = nullptr;
+	PipelineBindPoint myBindPoint{};
+	PipelineLayoutHandle<G> myLayout{};
+	// the pipeline's layouts' generation as the layout was bound; the layout itself (where the pipeline keeps it until
+	// its layouts change, which the generation tells), and its sets' states, by set
+	uint64_t myGeneration = 0;
+	const PipelineLayout<G>* myBoundLayout = nullptr;
+	std::vector<std::pair<uint32_t, DescriptorSetState<G>*>> mySets;
+	RenderTargetPassHandle<G> myRenderTarget;
+
 	GraphicsState myGraphicsState{};
-
 	struct ComputeState
 	{
 		// per compute entry point of the bound layout, in its order (see ComputePipelineVariant)
 		std::vector<PipelineShaderStageCreateInfo<G>> shaderStages;
 		std::vector<ComputeLaunchParameters> launchParameters;
 	} myComputeState{};
-
-	struct RayTracingState
+	// the layout the graphics state's stages are of, and the compute state's, with the generation they were made at:
+	// kept while the binding goes between the two bind points and back
+	struct StagesOf
 	{
-		// todo:
-	} myRayTracingState{};
+		PipelineLayoutHandle<G> layout{};
+		uint64_t generation = 0;
+	};
+	StagesOf myGraphicsStagesOf;
+	StagesOf myComputeStagesOf;
 };
+
+template <GraphicsApi G>
+using PipelineBinding = typename Pipeline<G>::Binding;
 
 } // namespace rhi
 

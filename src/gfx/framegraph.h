@@ -118,6 +118,9 @@ public:
 		const RenderTargetBeginInfo* beginInfo = nullptr;
 		// the pass's name (as AddPass was given it)
 		std::string_view pass;
+		// which of the graph's recorders records the pass: what a callback keeps while it records (what it has bound) is
+		// per recorder, a pass's callback its recorder's alone while it runs
+		uint32_t recorder = 0;
 	};
 	using ExecuteFunction = core::std_extra::move_only_function<void(PassContext& context)>;
 	// records around a pass: calls record (the pass's barriers, render target and execute callback) in between
