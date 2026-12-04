@@ -403,7 +403,7 @@ private:
 		rhi::BufferUsage usage = rhi::BufferUsage::kStorage | rhi::BufferUsage::kTransferDestination); // the GI Clear pass fills them
 
 	// records a list's draws for the views (each in its viewport); prepass: the main list's opaque draws as the pre-pass's
-	// (myPrepassList, the same runs and culled commands)
+	// (myPrepassList, the same runs and culled commands), or the transmissive phase's as its own (myTransmissivePrepassList)
 	void InternalDrawViews(FrameGraph::PassContext& context, const FrameInputs& inputs, ListId list, bool late = false, bool prepass = false);
 	// RequestDrawListPipelines for a pass (its context's), noting what it asked for (see GetRequestedGraphicsPipelines)
 	[[nodiscard]] uint32_t InternalRequestDrawListPipelines(
@@ -581,6 +581,7 @@ private:
 	FrameGraph::BufferId myExposureHistogram;
 	FrameGraph::PassId myTransmissionPass;
 	FrameGraph::PassId myTransmissionMipsPass;
+	FrameGraph::PassId myTransmissivePrepass;
 	FrameGraph::PassId myTransmissivePhase;
 	// the rough glass's light (SHADER_TYPES_GLASS_LIGHT_TEXTURE: the transmissive phase's second color attachment) and
 	// its history, kept from frame to frame (the Glass History pass's copy of it); whether the history holds the last
@@ -1340,6 +1341,8 @@ private:
 	// the main list's opaque draws as the pre-pass draws them (kPrepassFragmentShader; the blended ones left as they are,
 	// for InternalDrawViews to skip): its items, runs and records, so the main list's culled commands draw it
 	DrawList myPrepassList;
+	// and the transmissive phase's transmissive draws as its pre-pass draws them (kShadowFragmentShader: depth alone), likewise
+	DrawList myTransmissivePrepassList;
 	DrawList myScatterBackDrawList;
 	DrawList myScatterDrawList;
 };

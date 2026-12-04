@@ -475,7 +475,12 @@ float TransmissiveMotionReactivity(VertexOutput input)
 	return saturate(length(moved) / kTransmissiveReactiveMotionPixels);
 }
 
+// the main pass's fragment, of either phase: at the depth its phase's pre-pass wrote (DepthTest::kEqual), which is tested
+// first (early fragment tests): a fragment that may cut itself out is otherwise shaded before its depth test, whether or
+// not it writes depth, and so was every one the scene hides, its rays traced. what it draws with writes no depth, then:
+// the test coming first, a cut out fragment would write its own
 [shader("fragment")]
+[earlydepthstencil]
 FragmentOutput FragmentMain(VertexOutput input, bool isFrontFace : SV_IsFrontFace)
 {
 	FragmentOutput output;

@@ -2684,6 +2684,21 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassBuilder& builder) { builder.Use(myTransmission, ResourceUse::TransferDestination()); },
 		[this](FrameGraph::PassContext& context)
 		{ context.graph.GetImage(myTransmission).GenerateMips(context.cmd, ImageLayout::kTransferDestination); });
+	// the transmissive phase's pre-pass: its transmissive draws' depth over the opaque scene's, which the phase then
+	// shades at (DepthTest::kEqual, tested first: see FragmentMain), the nearest of them at each pixel once. writing
+	// their depth as they were shaded, they were run before their depth test, as a fragment that may cut itself out
+	// is: every one the opaque scene hides was shaded too, its rays traced, and then dropped (Bistro's windows on the
+	// far sides of its buildings, most of the phase's time)
+	myTransmissivePrepass = myGraph.AddPass(
+		"Transmissive Prepass",
+		[this, useCulled](FrameGraph::PassBuilder& builder)
+		{
+			useCulled(builder);
+			builder.DepthAttachment(myDepth, LoadOp::kLoad);
+			builder.Contents(SubpassContents::kSecondaryCommandBuffers);
+		},
+		[this](FrameGraph::PassContext& context)
+		{ InternalDrawViews(context, *myFrame.inputs, ListId::kMainTransmissive, false, true); });
 	myTransmissivePhase = mainPass(MainPassPhase::kTransmissive);
 	// the rough glass's light the transmissive phase wrote, kept for the next frame's fragments to average theirs with
 	// (see ComputeGlassHistory)
@@ -4850,10 +4865,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 				  frame.specialization ? std::optional<core::std_extra::function_ref<uint16_t(size_t)>>(shadingSpecialization) : std::nullopt)
 			: DrawList{};
 	// the first phase's opaque draws shade what the pre-pass drew (the blended ones depth test as before, and the
-	// transmissive phase's draws aren't in the pre-pass: the opaque scene behind them must be drawn)
-	for (auto& item : myDrawLists[std::to_underlying(MainPassPhase::kOpaque)].items)
-		if (item.variant.fragmentShader == 0)
-			item.variant.depthTest = DepthTest::kEqual;
+	// transmissive phase's draws aren't in the pre-pass: the opaque scene behind them must be drawn), and the
+	// transmissive phase's what its own drew (the Transmissive Prepass pass)
+	for (auto& list : myDrawLists)
+		for (auto& item : list.items)
+			if (item.variant.fragmentShader == 0)
+				item.variant.depthTest = DepthTest::kEqual;
 	// the shadows: planned for the frame, and written for the shader to read once the frame's previous use of its
 	// buffers is done (the caller waited for it)
 	ENSURE(frame.lights.size() <= SHADER_TYPES_LIGHT_COUNT); // see Scene::UpdateLights
@@ -5469,6 +5486,11 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		for (auto& item : myPrepassList.items)
 			if (item.variant.fragmentShader == 0)
 				item.variant = {.topology = item.variant.topology, .blend = kPrepassBlend, .fragmentShader = kPrepassFragmentShader};
+		// the transmissive phase's pre-pass's: its list's, its transmissive draws as depth alone, cut out as the shadows'
+		myTransmissivePrepassList = myDrawLists[std::to_underlying(MainPassPhase::kTransmissive)];
+		for (auto& item : myTransmissivePrepassList.items)
+			if (item.variant.fragmentShader == 0)
+				item.variant = {.topology = item.variant.topology, .blend = kOpaqueBlend, .fragmentShader = kShadowFragmentShader};
 		// the shadow transmittance's: the transmissive phase's draws, with their records now
 		if (!myShadowTransmittanceList.Empty())
 			myShadowTransmittanceList =
@@ -5539,6 +5561,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 
 	myGraph.SetEnabled(myTransmissionPass, myTwoPhases);
 	myGraph.SetEnabled(myTransmissionMipsPass, myTwoPhases);
+	myGraph.SetEnabled(myTransmissivePrepass, myTwoPhases);
 	myGraph.SetEnabled(myTransmissivePhase, myTwoPhases);
 	myGraph.SetEnabled(myGlassHistoryPass, myTwoPhases);
 
@@ -7142,7 +7165,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 
 void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameInputs& inputs, ListId listId, bool late, bool prepass)
 {
-	const auto& list = prepass ? myPrepassList : InternalList(listId);
+	const auto& list = !prepass ? InternalList(listId) : (listId == ListId::kMainTransmissive ? myTransmissivePrepassList : myPrepassList);
 	auto& graphicsQueue = *inputs.graphicsQueue;
 	auto& binding = InternalBinding(context);
 	auto& device = binding.GetPipeline().GetDevice();
@@ -7155,8 +7178,8 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 
 	ZoneScopedN("Renderer::drawViews");
 
-	// the pre-pass skips the blended draws (the main list's, left as they are in myPrepassList)
-	auto prepassed = [](const DrawItem& item) { return item.variant.fragmentShader == kPrepassFragmentShader; };
+	// a pre-pass skips the blended draws (its phase's list's, left as they are in its own)
+	auto prepassed = [](const DrawItem& item) { return item.variant.fragmentShader != kTransparentFragmentShader; };
 	// and the main pass, where the visibility buffer's shading shades its opaque triangles, the rest
 	auto unshaded = [](const DrawItem& item) { return renderer::VisibilityUnshaded(item); };
 	std::optional<core::std_extra::function_ref<bool(const DrawItem&)>> include;
