@@ -73,7 +73,7 @@ Prepass (and Prepass Late) draws the main list's opaque draws first: depth and g
 
 The transmissive phase has a pre-pass of its own, Transmissive Prepass: its transmissive draws' depth over the opaque scene's, cut out as the shadows' (`FragmentShadow`), which Main Transmissive shades at likewise, the nearest of them at each pixel once.
 
-`FragmentMain` tests depth before it shades (early fragment tests). A fragment shader that may discard is otherwise run before its depth test, whether or not its pipeline writes depth: every fragment the scene hides was shaded and its rays traced, then dropped. So what draws with it writes no depth, both phases being at their pre-pass's: with the test first, a cut-out fragment would write its own.
+`FragmentMain` tests depth before it shades (early fragment tests). A fragment shader that may discard is otherwise run before its depth test, whether or not its pipeline writes depth: every fragment the scene hides was shaded and its rays traced, then dropped. So what draws with it writes no depth, both phases being at their pre-pass's: with the test first, a cut-out fragment would write its own. A helper invocation (`FragmentHelper`: a pixel run beside its 2x2 block's others for their derivatives alone, uncovered or failing its depth test) skips the fragment's rays, whose light goes nowhere.
 
 ## The visibility buffer
 

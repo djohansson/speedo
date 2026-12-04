@@ -23,6 +23,22 @@ void CutOutFragment()
 	}
 }
 
+// whether the fragment is a helper invocation: a pixel its triangle doesn't cover, or whose depth test failed, run beside
+// its 2x2 block's others for their derivatives alone (the texture lookups' levels), whose color goes nowhere. the rays it
+// would trace are skipped (see ShadeFragment): Bistro's windows, panes a few pixels wide between their bars, traced a
+// good part of their rays for the pixels of the bars
+bool FragmentHelper()
+{
+	__stage_switch
+	{
+	case fragment:
+		return IsHelperLane();
+	default:
+		return false;
+	}
+	return false; // (SPIR-V's code generation asks for it past the switch)
+}
+
 // a fragment's color and alpha, lit and with emissive added. for the scatter pass (scatterPass): the light entering a
 // scattering material (ScatterLight), and its material + 1 in alpha
 float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = false)
@@ -323,7 +339,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	float4 traced[kTracedFragmentRayCount];
 	for (uint rayIt = 0; rayIt < kTracedFragmentRayCount; rayIt++)
 		traced[rayIt] = 0.0;
-	if (!TracedGlossyHere() && (TracedReflectionsOn() || TracedRefractionsOn()))
+	if (!TracedGlossyHere() && (TracedReflectionsOn() || TracedRefractionsOn()) && !FragmentHelper())
 	{
 		float3 directions[kTracedFragmentRayCount];
 		for (uint rayIt = 0; rayIt < kTracedFragmentRayCount; rayIt++)
