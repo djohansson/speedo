@@ -625,11 +625,11 @@ std::vector<Camera> Views::Upload(
 	}
 
 	// the jitter's point this frame: Halton's in bases 2 and 3 (from its second point: the first, 0, is a corner of the pixel), over
-	// more points the fewer pixels a frame renders (8 at the output's size), so that each output pixel's samples cover it
+	// more points the fewer pixels a frame renders (8 at the output's size, 72 at a third of it each way, the least), so that each output pixel's samples cover it
 	glm::vec2 offset{0.0F};
 	if (jitter)
 	{
-		auto pointCount = std::clamp(static_cast<uint32_t>(std::lround(8.0F / (viewportScale.x * viewportScale.y))), 8U, 64U);
+		auto pointCount = std::clamp(static_cast<uint32_t>(std::lround(8.0F / (viewportScale.x * viewportScale.y))), 8U, 72U);
 		auto index = (myJitterFrame++ % pointCount) + 1;
 		offset = glm::vec2(views::Halton(index, 2) - 0.5F, views::Halton(index, 3) - 0.5F);
 	}

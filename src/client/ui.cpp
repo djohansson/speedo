@@ -9,6 +9,7 @@
 #include <gfx/graphicsapi.h>
 #include <gfx/lens.h>
 #include <gfx/lightgizmos.h>
+#include <gfx/quality.h>
 #include <gfx/units.h>
 
 #include <version.h>
@@ -4979,14 +4980,17 @@ void WindowedApplication::PrepareDraw()
 						std::tuple{"Native", gfx::Upscaling::kNative, "Rendered at full size, antialiased by FSR 3.1."},
 						std::tuple{"Quality (77%)", gfx::Upscaling::kQuality, "Rendered at 77% size and upscaled by FSR 3.1."},
 						std::tuple{"Balanced (67%)", gfx::Upscaling::kBalanced, "Rendered at 67% size and upscaled by FSR 3.1."},
-						std::tuple{"Performance (50%)", gfx::Upscaling::kPerformance, "Rendered at half size and upscaled by FSR 3.1: the fastest."}};
+						std::tuple{"Performance (50%)", gfx::Upscaling::kPerformance, "Rendered at half size and upscaled by FSR 3.1."},
+						std::tuple{"Ultra Performance (33%)", gfx::Upscaling::kUltraPerformance,
+								   "Rendered at a third of the size and upscaled by FSR 3.1: the fastest, and the softest."}};
 					auto current = App().GetScene().GetSettings().upscaling.load(std::memory_order_relaxed);
-					auto inEffect = App().GetScene().GetUpscaling();
-					const char* inEffectLabel = "";
+					// (the quality's own, whatever is set here)
+					auto byQuality = gfx::quality::UpscalingOf(gfx::Upscaling::kByQuality, App().GetScene().GetQuality());
+					const char* byQualityLabel = "";
 					for (auto [label, upscaling, tooltip] : kUpscalingItems)
-						if (upscaling == inEffect)
-							inEffectLabel = label;
-					if (MenuItem(std::format("The Quality's Default: {}", inEffectLabel).c_str(), nullptr, current == gfx::Upscaling::kByQuality))
+						if (upscaling == byQuality)
+							byQualityLabel = label;
+					if (MenuItem(std::format("The Quality's Default: {}", byQualityLabel).c_str(), nullptr, current == gfx::Upscaling::kByQuality))
 						App().GetScene().GetSettings().upscaling.store(gfx::Upscaling::kByQuality, std::memory_order_relaxed);
 					SetItemTooltip("What View > Quality is set to: Performance at Low, Balanced at Medium, Quality at High.");
 					for (auto [label, upscaling, tooltip] : kUpscalingItems)

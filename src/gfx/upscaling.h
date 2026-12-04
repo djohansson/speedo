@@ -18,10 +18,12 @@ enum class Upscaling : uint8_t
 	kQuality,
 	kBalanced,
 	kPerformance,
+	kUltraPerformance,
 	// (a setting's alone, Scene::Settings::upscaling: the rendering's quality's, see quality::UpscalingOf)
 	kByQuality,
 };
-inline constexpr std::array kUpscalings{Upscaling::kOff, Upscaling::kNative, Upscaling::kQuality, Upscaling::kBalanced, Upscaling::kPerformance};
+inline constexpr std::array kUpscalings{
+	Upscaling::kOff, Upscaling::kNative, Upscaling::kQuality, Upscaling::kBalanced, Upscaling::kPerformance, Upscaling::kUltraPerformance};
 // the share of the output's size each way a frame is rendered at
 [[nodiscard]] constexpr float RenderScale(Upscaling upscaling) noexcept
 {
@@ -30,6 +32,7 @@ inline constexpr std::array kUpscalings{Upscaling::kOff, Upscaling::kNative, Ups
 	case Upscaling::kQuality: return 0.77F;
 	case Upscaling::kBalanced: return 0.67F;
 	case Upscaling::kPerformance: return 0.5F;
+	case Upscaling::kUltraPerformance: return 1.0F / 3.0F;
 	case Upscaling::kOff:
 	case Upscaling::kNative:
 	case Upscaling::kByQuality: break;
@@ -47,6 +50,7 @@ inline constexpr std::array kUpscalings{Upscaling::kOff, Upscaling::kNative, Ups
 	case Upscaling::kQuality: return "quality";
 	case Upscaling::kBalanced: return "balanced";
 	case Upscaling::kPerformance: return "performance";
+	case Upscaling::kUltraPerformance: return "ultra-performance";
 	case Upscaling::kByQuality: break;
 	}
 	return "off";

@@ -138,7 +138,7 @@ float2 UpscaleDownscaleFactor()
 float UpscaleJitterSequenceLength()
 {
 	float2 scale = UpscaleDownscaleFactor();
-	return clamp(round(8.0 / (scale.x * scale.y)), 8.0, 64.0);
+	return clamp(round(8.0 / (scale.x * scale.y)), 8.0, 72.0); // (72: a third of the size each way, the least)
 }
 
 // the view's jitter this frame and the last, in the render target's pixels (FSR's Jitter() and PreviousFrameJitter()): a

@@ -173,7 +173,7 @@ Each split screen view has a camera of its own. These variables, and the exposur
 | `SPEEDO_EXPOSURE` | EV stops. 0. | Scene. Exposure compensation. |
 | `SPEEDO_TONEMAPPER` | `pbr-neutral`, `aces`, `agx`, `reinhard`, `linear`. `pbr-neutral`. | Scene. The tonemapping curve. |
 | `SPEEDO_QUALITY` | `low`, `medium`, `high`, or `device` for the device's. The level saved in the user profile (`quality.txt`), else the device's: low through BVHs, high with ray queries. | Scene (written where set). The level the presets left at their default follow: upscaling, the indirect lighting's, the fog's and the clouds' qualities. The test scripts set `device`, so that a saved level changes no picture of theirs. |
-| `SPEEDO_UPSCALING` | `off`, `native`, `quality`, `balanced`, `performance`. The quality's: `performance`, `balanced`, `quality`. | Scene (written where set). Temporal upscaling: native is antialiasing alone; the others render at 77%, 67%, 50% each way. |
+| `SPEEDO_UPSCALING` | `off`, `native`, `quality`, `balanced`, `performance`, `ultra-performance`. The quality's: `performance`, `balanced`, `quality`. | Scene (written where set). Temporal upscaling: native is antialiasing alone; the others render at 77%, 67%, 50% and 33% each way. |
 | `SPEEDO_EXPOSURE_LOG` | Exactly `1` on. Off. | Diagnostic. Prints auto exposure metering (every frame for the first 120, then every 30th). |
 
 ## The environment, sky and time
