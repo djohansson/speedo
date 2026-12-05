@@ -185,6 +185,9 @@ struct FrameInputs
 	float cloudThickness = environment::kCloudDefaultThickness;
 	float cloudVisibility = environment::kCloudDefaultVisibility;
 	glm::dvec3 cloudDrift{0.0}; // (doubles: a frame's drift is the difference of two, and a time lapse takes them far)
+	// another number whenever the environment's buffer or textures were written (an environment installed, the sky's
+	// fields or tables made again): what is made from them and kept (the clouds in the environment) is made again then
+	uint32_t environmentVersion = 0;
 	glm::vec4 cloudShape{
 		environment::kCloudDefaultFormation, environment::kCloudDefaultHeapSize, environment::kCloudDefaultHeapHeight, environment::kCloudDefaultIrregularity};
 	glm::vec4 cloudDetail{
@@ -1160,6 +1163,12 @@ private:
 	glm::vec3 myCloudShadowLight{0.0F, 1.0F, 0.0F};
 	glm::dvec2 myCloudShadowEye{0.0}; // the first view's eye in the clouds' frame the frame before (km across the ground)
 	uint32_t myCloudShadowBand = 0; // the texels either side of a level's seam made this frame (ComputeCloudShadowSeam)
+	// the frames in a row whose turns' texels were made for the light as it is (as many as a round of turns once every
+	// texel is), the last of them (AerialPerspectiveData::frame), and whether this frame's turn is made: not once every
+	// texel holds what a turn would make again (see Record's clouds)
+	uint32_t myCloudShadowLightFrameCount = 0;
+	uint32_t myCloudShadowTurnFrame = 0;
+	bool myCloudShadowTurns = true;
 	// how fast the shadow changes near the eye: the mean change a frame of what the layer lets through of the air's light
 	// over the ground about the eye, as the kernel counted it a few frames ago (see ComputeCloudShadow's count,
 	// SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW); 0 without the shadow
@@ -1180,6 +1189,16 @@ private:
 	FrameGraph::PassId myCloudEnvironmentMipsPass;
 	FrameGraph::PassId myCloudIrradiancePass;
 	bool myCloudEnvironmentMade = false;
+	// what the map's texels were last made from (the frame's AerialPerspectiveData without its frame numbers, the first
+	// view's eye, the environment's intensity and version), the frames in a row whose turns' texels were made from the
+	// same (as many as a round of turns once every texel is), and the last of them: the map rests then (see Record's
+	// clouds)
+	AerialPerspectiveData myCloudEnvironmentData{};
+	glm::vec3 myCloudEnvironmentEye{0.0F};
+	float myCloudEnvironmentIntensity = 0.0F;
+	uint32_t myCloudEnvironmentVersion = 0;
+	uint32_t myCloudEnvironmentSameFrameCount = 0;
+	uint32_t myCloudEnvironmentTurnFrame = 0;
 	uint32_t myCloudEnvironmentSide = 1; // the texels each way of the blocks a texel of which is made this frame
 	// the sky's view of itself from each split view's eye (gTextures' SHADER_TYPES_SKY_EYE_VIEW_TEXTURE, see
 	// ComputeSkyEyeView): the views' tables stacked along y, each made again when its eye's altitude, the sun or the air

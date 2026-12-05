@@ -649,6 +649,9 @@ struct Scene::Impl
 	// SHADER_TYPES_ENVIRONMENT_TEXTURE (and for sheen, SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE), null until one is
 	// installed. its name, for the menu
 	std::shared_ptr<Buffer> myEnvironment;
+	// counts what is written to it and to the environment's textures (the buffer made, an environment installed, the
+	// sky's fields or its tables made again): FrameInputs::environmentVersion
+	std::atomic<uint32_t> myEnvironmentVersion{0};
 	std::shared_ptr<Image> myEnvironmentImage;
 	std::shared_ptr<ImageView> myEnvironmentView;
 	std::shared_ptr<Image> myEnvironmentSheenImage;
@@ -1437,6 +1440,7 @@ struct Scene::Impl
 		std::span fields(first, offsetof(EnvironmentData, skyNight) + sizeof(data.skyNight) - offsetof(EnvironmentData, skySun));
 		mySkySunUploaded = sky.sun;
 		mySkyMoonUploaded = sky.moon.direction;
+		myEnvironmentVersion.fetch_add(1, std::memory_order_relaxed);
 		// the fields and the redraw in one command buffer (a submit each cost a time lapse of 600x about half a millisecond
 		// a frame on KosmicKrisp); the sky's lights move with the tables (every kSkyRedrawAngle, not with the fields): a
 		// change of the lights redraws the sun's shadow cascades and relights the static voxels, which a 0.05 degree step
@@ -2764,6 +2768,7 @@ struct Scene::Impl
 				if (environment->sky)
 					FillSkyData(data, sky);
 				// the irradiance is the filter's to write, after the rest
+				myEnvironmentVersion.fetch_add(1, std::memory_order_relaxed);
 				UpdateBufferOnGraphics(graphics, environmentBuffer, 0, std::as_bytes(std::span(&data, 1)));
 
 				// prefiltered on the gpu, before the frames that sample it (the same queue); what the filter reads (the source,
@@ -3089,6 +3094,7 @@ struct Scene::Impl
 				cmd,
 				environmentTransfersDone);
 			myEnvironment = environmentBuffer;
+			myEnvironmentVersion.fetch_add(1, std::memory_order_relaxed);
 			timelineCallbacks.emplace_back(environmentTransfersDone.handle);
 
 			// counted into by ComputeMain, read by UpdateAutoExposure
@@ -4392,6 +4398,7 @@ struct Scene::Impl
 				.cloudThickness = mySettings.cloudThickness.load(std::memory_order_relaxed),
 				.cloudVisibility = mySettings.cloudVisibility.load(std::memory_order_relaxed),
 				.cloudDrift = myCloudDrift,
+				.environmentVersion = myEnvironmentVersion.load(std::memory_order_relaxed),
 				.cloudShape =
 					glm::vec4(
 						mySettings.cloudFormation.load(std::memory_order_relaxed),

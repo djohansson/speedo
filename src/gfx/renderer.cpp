@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <numeric>
 #include <optional>
 #include <print>
@@ -1578,9 +1579,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
-			// (a texel of each block in turn, or all of them, the levels side by side: see ComputeCloudShadow)
+			// (a texel of each block in turn, or all of them, the levels side by side: see ComputeCloudShadow; none while
+			// the turns rest, myCloudShadowTurns)
 			uint32_t size = myCloudShadowAll ? SHADER_TYPES_CLOUD_SHADOW_SIZE : SHADER_TYPES_CLOUD_SHADOW_SIZE / SHADER_TYPES_CLOUD_SHADOW_TURN;
-			kernel(context, ComputePipelineVariant{.entryPoint = kCloudShadowEntryPoint}, size * SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT, size);
+			if (myCloudShadowTurns)
+				kernel(context, ComputePipelineVariant{.entryPoint = kCloudShadowEntryPoint}, size * SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT, size);
 			// (and the texels that entered each level at its seams: a band either side of each, per level and axis; see
 			// ComputeCloudShadowSeam)
 			if (myCloudShadowBand != 0)
@@ -5140,7 +5143,24 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			// (the levels' middle in the clouds' frame as the shaders have it, the world's less the wrapped place)
 			glm::dvec2 middle = eye + glm::dvec2(frame.cloudDrift.x, frame.cloudDrift.z) - place;
 			std::copy_n(glm::value_ptr(glm::vec4(glm::vec2(middle), 0.0F, 0.0F)), 4, data.cloudShadowMiddle);
-			myGraph.SetEnabled(myCloudShadowPass, cloudShadow);
+			// the turns rest once every texel is the light's as it is, while the clouds stand still (the scene's time,
+			// SPEEDO_TIME_SPEED: by default): a turn then makes again exactly what its texels hold (the kernel's steps
+			// are the texel's own, the map is in the clouds' frame). every texel is the light's when all were made in
+			// one frame, or when a round of turns has gone by since it last turned, in frames one after another (the
+			// turns go by the frame's number). the seams' texels are made as before where the eye moves, and the pass
+			// is left out of a frame with neither. with wind the turns go on: their kernel counts the shadow's change
+			// about the eye besides (myCloudShadowRate)
+			constexpr uint32_t kTurnFrameCount = SHADER_TYPES_CLOUD_SHADOW_TURN * SHADER_TYPES_CLOUD_SHADOW_TURN;
+			bool sameLight = whole && light == myCloudShadowLight && data.frame == myCloudShadowTurnFrame + 1;
+			myCloudShadowTurns = !(sameLight && myCloudSpeed <= 0.0F && myCloudShadowLightFrameCount >= kTurnFrameCount);
+			if (!cloudShadow)
+				myCloudShadowLightFrameCount = 0;
+			else if (!whole)
+				myCloudShadowLightFrameCount = kTurnFrameCount;
+			else if (myCloudShadowTurns)
+				myCloudShadowLightFrameCount = sameLight ? std::min(myCloudShadowLightFrameCount + 1, kTurnFrameCount) : 1;
+			myCloudShadowTurnFrame = data.frame;
+			myGraph.SetEnabled(myCloudShadowPass, cloudShadow && (myCloudShadowTurns || myCloudShadowBand != 0));
 			// (the wind changes the shadow on the scene as fast as it goes: none without either)
 			if (!cloudShadow || myCloudSpeed <= 0.0F)
 				myCloudShadowRate = 0.0F;
@@ -5164,8 +5184,36 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			while (myCloudEnvironmentSide > 1 && (!made || frames < static_cast<double>(myCloudEnvironmentSide * myCloudEnvironmentSide)))
 				myCloudEnvironmentSide /= 2;
 			std::copy_n(glm::value_ptr(glm::vec4(made ? 1.0F : 0.0F, static_cast<float>(myCloudEnvironmentSide), 0.0F, 0.0F)), 4, data.cloudEnvironment);
+			// the map rests, with its mips and its irradiance, once every texel is made from what it would be made from
+			// again, while the clouds stand still: a texel is its direction's ray from the eye with steps of its own, the
+			// same every time, through the clouds as set and placed, lit by the frame's sky. what it is made from: the
+			// frame's data here (its frame numbers aside), the first view's eye, the environment's intensity and what the
+			// scene wrote of the environment (FrameInputs::environmentVersion); the sky's view from the eye not made
+			// again this frame. every texel is made from it when all were in one frame, or a round of turns has gone by
+			// in frames one after another since any of it changed (the frame it changes not counted: the version is
+			// the scene's count, taken when the frame's inputs were, not when its commands ran)
+			constexpr uint32_t kTurnFrameCount = SHADER_TYPES_CLOUD_ENVIRONMENT_TURN * SHADER_TYPES_CLOUD_ENVIRONMENT_TURN;
+			AerialPerspectiveData inputs = data;
+			inputs.frame = 0;
+			inputs.historySlot = 0;
+			glm::vec3 eye = frame.cameras.empty() ? glm::vec3(0.0F) : glm::vec3(glm::inverse(frame.cameras[0].view)[3]);
+			bool same = made && data.skyEyeViewRedraw == 0 && std::memcmp(&inputs, &myCloudEnvironmentData, sizeof(inputs)) == 0 && eye == myCloudEnvironmentEye &&
+						frame.pushConstants.environmentIntensity == myCloudEnvironmentIntensity && frame.environmentVersion == myCloudEnvironmentVersion &&
+						data.frame == myCloudEnvironmentTurnFrame + 1;
+			bool rests = same && myCloudSpeed <= 0.0F && myCloudEnvironmentSameFrameCount >= kTurnFrameCount;
+			if (!clouds)
+				myCloudEnvironmentSameFrameCount = 0;
+			else if (myCloudEnvironmentSide == 1 && data.skyEyeViewRedraw == 0)
+				myCloudEnvironmentSameFrameCount = kTurnFrameCount;
+			else if (!rests)
+				myCloudEnvironmentSameFrameCount = same && myCloudEnvironmentSide == SHADER_TYPES_CLOUD_ENVIRONMENT_TURN ? std::min(myCloudEnvironmentSameFrameCount + 1, kTurnFrameCount) : 0;
+			myCloudEnvironmentData = inputs;
+			myCloudEnvironmentEye = eye;
+			myCloudEnvironmentIntensity = frame.pushConstants.environmentIntensity;
+			myCloudEnvironmentVersion = frame.environmentVersion;
+			myCloudEnvironmentTurnFrame = data.frame;
 			for (auto pass : {myCloudEnvironmentPass, myCloudEnvironmentMipsPass, myCloudIrradiancePass})
-				myGraph.SetEnabled(pass, clouds);
+				myGraph.SetEnabled(pass, clouds && !rests);
 			myCloudEnvironmentMade = clouds;
 		}
 		myCloudSettings = cloudSettings;
