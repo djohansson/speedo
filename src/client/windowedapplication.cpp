@@ -534,8 +534,10 @@ WindowedApplication::WindowedApplication(
 		  .maxSwapchainImageCount = SHADER_TYPES_OUTPUT_IMAGE_COUNT,
 		  // (see client::Create)
 		  .driverCachePath = std::get<std::filesystem::path>(GetEnv().variables["DriverCachePath"]).string(),
-		  // the compute queue beside the graphics queue where passes go on it
-		  .asyncCompute = gfx::framegraph::AsyncWanted()})))
+		  // the compute queue beside the graphics queue where passes go on it: by default where the gpu gains from it,
+		  // whatever the gpu where SPEEDO_ASYNC_COMPUTE names them
+		  .asyncCompute = gfx::framegraph::AsyncWanted(),
+		  .asyncComputeAlways = gfx::framegraph::AsyncNamed()})))
 {
 	using namespace windowedapplication;
 

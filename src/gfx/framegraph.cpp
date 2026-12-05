@@ -950,9 +950,12 @@ bool ParallelRecording()
 
 bool AsyncWanted()
 {
-	if (std::getenv("SPEEDO_ASYNC_COMPUTE") != nullptr)
-		return !NamedPasses("SPEEDO_ASYNC_COMPUTE").empty();
-	return kGraphicsApi == kMetal;
+	return std::getenv("SPEEDO_ASYNC_COMPUTE") == nullptr || AsyncNamed();
+}
+
+bool AsyncNamed()
+{
+	return std::getenv("SPEEDO_ASYNC_COMPUTE") != nullptr && !NamedPasses("SPEEDO_ASYNC_COMPUTE").empty();
 }
 
 } // namespace framegraph

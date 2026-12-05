@@ -9,6 +9,7 @@
 #include <uuid.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -20,12 +21,26 @@ namespace rhi
 template <GraphicsApi G>
 class Device;
 
+// the PCI vendor ids of the gpus' makers rhi tells apart
+constexpr uint32_t kVendorIdAmd = 0x1002;
+constexpr uint32_t kVendorIdApple = 0x106B;
+
+// whether a vendor's gpus gain from the compute queue's work running beside the graphics queue's, so that a device runs
+// it by default (RHIInitializationData::asyncCompute): Apple's (measured on Metal, docs/backends-plan.md, "Async
+// compute") and AMD's (the user's call: not measured, no AMD gpu at hand). NVIDIA's and the others' run a frame on one
+// queue unless asked (asyncComputeAlways): on NVIDIA's every set cost on D3D12 and gained nothing on Vulkan but one
+[[nodiscard]] constexpr bool AsyncComputeGains(uint32_t vendorId) noexcept
+{
+	return vendorId == kVendorIdApple || vendorId == kVendorIdAmd;
+}
+
 template <GraphicsApi G>
 struct DeviceCreateDesc final : ObjectCreateDesc<G>
 {
 	//uint64_t vendorAndDeviceId = 0ULL; // deviceID & (vendorID << 32)
 	PhysicalDeviceHandle<G> physicalDevice{};
-	// whether it runs its compute queue beside the graphics queue (RHIInitializationData::asyncCompute)
+	// whether it runs its compute queue beside the graphics queue (RHIInitializationData::asyncCompute, where the gpu
+	// gains from it or asyncComputeAlways says so: decided by the backend, which knows its vendor)
 	bool asyncCompute = false;
 };
 

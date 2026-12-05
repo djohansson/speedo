@@ -39,8 +39,9 @@ RHIRegistration<kVk>::~RHIRegistration()
 }
 
 
-// the devices that can draw (and present to surface, unless it is null: headless), running async compute or not
-std::vector<Device<kVk>> DetectAndCreateDevices(Instance<kVk>& instance, SurfaceHandle<kVk> surface, bool asyncCompute)
+// the devices that can draw (and present to surface, unless it is null: headless), running async compute where asked
+// for and the gpu gains from it, or always (see RHIInitializationData::asyncCompute)
+std::vector<Device<kVk>> DetectAndCreateDevices(Instance<kVk>& instance, SurfaceHandle<kVk> surface, bool asyncCompute, bool asyncComputeAlways)
 {
 	const auto& physicalDevices = instance.GetPhysicalDevices();
 
@@ -120,6 +121,7 @@ std::vector<Device<kVk>> DetectAndCreateDevices(Instance<kVk>& instance, Surface
 	// queues and pipeline for nothing. RenderDoc refuses a second logical device (a discrete gpu and an integrated one
 	// that can both present: "RenderDoc does not support multiple simultaneous logical devices")
 	const auto& [physicalDeviceIt, queueFamilyIt] = graphicsDeviceCandidates.front();
+	const auto vendorId = instance.GetPhysicalDeviceInfo(physicalDevices[physicalDeviceIt]).deviceProperties.properties.vendorID;
 	std::vector<Device<kVk>> devices;
 	devices.emplace_back(
 		DeviceCreateDesc<kVk>{
@@ -128,7 +130,7 @@ std::vector<Device<kVk>> DetectAndCreateDevices(Instance<kVk>& instance, Surface
 				.instance = instance,
 				.name = std::format("Device {}", physicalDeviceIt),},
 			physicalDevices[physicalDeviceIt],
-			asyncCompute,
+			asyncCompute && (asyncComputeAlways || AsyncComputeGains(vendorId)),
 		},
 		instance);
 
@@ -270,7 +272,7 @@ RHI<kVk>::RHI(RHIInitializationData&& initData, SurfaceHandle<kVk> surface)
 		if (initData.window != 0)
 			surface = CreateSurface(instance, &instance.GetHostAllocationCallbacks(), initData.window);
 
-		auto devices = DetectAndCreateDevices(instance, surface, initData.asyncCompute);
+		auto devices = DetectAndCreateDevices(instance, surface, initData.asyncCompute, initData.asyncComputeAlways);
 		core::RunTiming("rhi: the devices made");
 		return devices;
 	}(myInstance),}

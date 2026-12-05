@@ -491,10 +491,13 @@ namespace framegraph
 // unless SPEEDO_PARALLEL_RECORDING is 0, to compare with the calling thread recording them one after the other
 [[nodiscard]] bool ParallelRecording();
 // whether passes go on the compute queue, which the device is made to run beside the graphics queue for (rhi's
-// RHIInitializationData::asyncCompute): those SPEEDO_ASYNC_COMPUTE names, where set; else the builders' asks where the
-// overlap gains (Metal: the GI pass's and the traced shadows' chain's; D3D12's and Vulkan's gained nothing measured, see
-// docs/backends-plan.md, "Async compute")
+// RHIInitializationData::asyncCompute): those SPEEDO_ASYNC_COMPUTE names, where set; else the builders' asks (the GI
+// pass's and the traced shadows' chain's), which the device runs where its gpu gains from the overlap (rhi's
+// AsyncComputeGains: Apple's and AMD's; see docs/backends-plan.md, "Async compute")
 [[nodiscard]] bool AsyncWanted();
+// whether SPEEDO_ASYNC_COMPUTE names passes, which the device then runs on the compute queue whatever its gpu (rhi's
+// RHIInitializationData::asyncComputeAlways), to measure which overlap the graphics queue's work
+[[nodiscard]] bool AsyncNamed();
 
 } // namespace framegraph
 

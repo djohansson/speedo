@@ -35,8 +35,11 @@ struct RHIInitializationData
 	// Vulkan, see rhi::vk's Instance), shared by the processes that should share compiles; empty: the driver's default
 	std::string driverCachePath;
 	// whether the primary device runs its compute queue beside the graphics queue (DeviceLimits::asyncCompute, where it
-	// has one apart): Vulkan shares its resources between its queue families only then
+	// has one apart), where its gpu gains from it (AsyncComputeGains) or asyncComputeAlways says so: Vulkan shares its
+	// resources between its queue families only then
 	bool asyncCompute = false;
+	// with asyncCompute, on any gpu, also where it doesn't gain (to measure)
+	bool asyncComputeAlways = false;
 };
 
 template <GraphicsApi G>
