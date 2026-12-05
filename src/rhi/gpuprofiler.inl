@@ -153,17 +153,24 @@ void GpuProfiler<G>::Collect()
 		myPool.Read(0, std::span(times.data() + firstCount, count - firstCount));
 
 	// those the gpu is done with: up to the first it isn't, and not past a scope whose end isn't (an open one's, or one
-	// recorded later into a command buffer still running), so that a scope's two are collected together
+	// recorded later into a command buffer still running), so that a scope's two are collected together. the scopes of
+	// command buffers recorded at once lie across each other in the ring (one's end past another's begin, neither inside
+	// the other), so a cut before one scope can leave an earlier one's end out as well: cut until none is
 	uint64_t done = 0;
 	while (done < count && times[done])
 		done++;
-	for (uint64_t queryIt = 0; queryIt < done; queryIt++)
+	for (bool cut = true; cut;)
 	{
-		const auto& query = myQueries[(myTail + queryIt) % size];
-		if (query.group != 0 && (query.end == 0 || query.end >= myTail + done))
+		cut = false;
+		for (uint64_t queryIt = 0; queryIt < done; queryIt++)
 		{
-			done = queryIt;
-			break;
+			const auto& query = myQueries[(myTail + queryIt) % size];
+			if (query.group != 0 && (query.end == 0 || query.end >= myTail + done))
+			{
+				done = queryIt;
+				cut = true;
+				break;
+			}
 		}
 	}
 	if (done == 0)
