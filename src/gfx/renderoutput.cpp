@@ -54,10 +54,15 @@ void SwapchainOutput::Prepare(CommandBufferHandle /*cmd*/)
 
 std::vector<FrameGraph::PassId> SwapchainOutput::AddFinalPasses(FrameGraph& graph, FrameGraph::ImageId output, const RecordingFrame& frame)
 {
-	// the ui: its texture uploads, then its draws over the frame, which is then presented
+	// the ui: its texture uploads, then its draws over the frame, which is then presented. the uploads recorded with the
+	// draws, one after the other (see FrameGraph::PassBuilder::Serial): they share the interface's renderer's state
 	graph.AddPass(
 		"UI Uploads",
-		[](FrameGraph::PassBuilder& builder) { builder.SideEffects(); },
+		[](FrameGraph::PassBuilder& builder)
+		{
+			builder.SideEffects();
+			builder.Serial();
+		},
 		[&frame](FrameGraph::PassContext& context)
 		{
 			frame.inputs->prepareUi(context.cmd);
@@ -141,7 +146,11 @@ std::vector<FrameGraph::PassId> ImageOutput::AddFinalPasses(FrameGraph& graph, F
 	{
 		graph.AddPass(
 			"UI Uploads",
-			[](FrameGraph::PassBuilder& builder) { builder.SideEffects(); },
+			[](FrameGraph::PassBuilder& builder)
+			{
+				builder.SideEffects();
+				builder.Serial();
+			},
 			[&frame](FrameGraph::PassContext& context)
 			{
 				frame.inputs->prepareUi(context.cmd);

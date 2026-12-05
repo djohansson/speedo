@@ -129,7 +129,7 @@ private:
 	// the frame recorded onto queues, in order: the preview (its image sampled by the ui), the scene with the ui drawn over
 	// it, then the captures asked for
 	void InternalRecord(gfx::FrameQueues& queues, FrameContext& frame);
-	// the frame's last command buffer submitted, after what it waits for (see FrameQueues::TakeGraphics), and the image
+	// the frame's last graphics submission sent, after what it waits for (see FrameQueues::TakeGraphics), and the image
 	// presented (by the queue the swapchain says): what the present waits on and its fences kept by the frame's slot
 	// (InternalRetirePresents)
 	void InternalSubmit(gfx::FrameQueues& queues, FrameContext& frame);

@@ -4784,10 +4784,9 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myFrame.flareLayout = pipeline.GetLayoutHandle("Flare");
 	// a binding of the pipeline per recorder of the graph's (see FrameGraph::PassContext::recorder)
 	if (myBindings.empty() || &myBindings.front().GetPipeline() != &pipeline)
-	{
 		myBindings.clear();
+	for (auto recorderCount = myGraph.GetRecorderCount(frame.executor); myBindings.size() < recorderCount;)
 		myBindings.emplace_back(pipeline);
-	}
 	myFrameStatisticsThisFrame = FrameStatistics{
 		.culling = frame.culling,
 		.gpuCulling = myGpuCulling,
@@ -5746,8 +5745,10 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myMissingGraphicsPipelineCountThisFrame.store(0, std::memory_order_relaxed);
 	// (the compute queue's passes on the graphics queue while the BVHs' traversals, of much local memory, run where the
 	// device can't run that beside the other queue's work: DeviceLimits::asyncLargeLocalMemory)
-	myGraph.Execute(queues, inputs.graphicsQueue->GetProfiler(), computeProfiler, myAsyncLargeLocalMemory || inputs.hardwareRayQueries);
-	// (in the graphics command buffer the graph left open: it may have split them, see FrameQueues)
+	// on the executor's threads too, the passes recording at once (see FrameGraph::Execute)
+	myGraph.Execute(
+		queues, inputs.graphicsQueue->GetProfiler(), computeProfiler, myAsyncLargeLocalMemory || inputs.hardwareRayQueries, inputs.executor);
+	// (in the graphics queue's open command buffer, after the graph's: see FrameQueues)
 	frameScope.End(queues.Graphics());
 	myDrawStream->End();
 	myDrawStream = nullptr;

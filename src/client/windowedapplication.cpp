@@ -255,9 +255,9 @@ void WindowedApplication::InternalSubmit(gfx::FrameQueues& queues, FrameContext&
 	auto frameSlot = frame.frameSlot;
 	auto outputIndex = frame.outputIndex;
 
-	// the frame's last graphics command buffer, waiting for what the frame's first waits for (InternalFrameWaits) if
-	// it is the only one, or for the compute queue's work (see FrameQueues)
-	auto [cmd, frameSync] = queues.TakeGraphics();
+	// the frame's last graphics submission's command buffers, waiting for what the frame's first waits for
+	// (InternalFrameWaits) if it is the only one, or for the compute queue's work (see FrameQueues)
+	auto [commands, frameSync] = queues.TakeGraphics();
 
 	// what the present needs (none headless): the acquired image, and a semaphore the frame signals for the present
 	auto presentInfo = swapchain != nullptr ? std::optional(swapchain->PreparePresent()) : std::nullopt;
@@ -287,7 +287,7 @@ void WindowedApplication::InternalSubmit(gfx::FrameQueues& queues, FrameContext&
 	}
 	frameSync.callbacks = std::move(frame.callbacks);
 	// (the value the slot's next frame waits for: see Draw)
-	myFrameSlotTimelines[frameSlot] = graphicsQueue.Submit(std::move(frameSync), std::move(cmd));
+	myFrameSlotTimelines[frameSlot] = graphicsQueue.Submit(std::move(frameSync), std::move(commands));
 
 	// from the queue the swapchain says (Swapchain::GetPresentQueueType: a dedicated compute queue where its family can
 	// present, its images shared by both families, else the graphics queue)

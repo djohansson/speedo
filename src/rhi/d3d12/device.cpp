@@ -311,7 +311,9 @@ DeviceLimits Device<kD3D12>::GetLimits() const
 		.asyncCompute = GetDesc().asyncCompute,
 		.generalLayoutShared = false,
 		// (measured on NVIDIA's driver alone: a hang costs more than the overlap gains, see docs/notes/rhi.md, "Queues")
-		.asyncLargeLocalMemory = false};
+		.asyncLargeLocalMemory = false,
+		// (an image's layout is tracked as the lists record: see d3d12::TransitionImage)
+		.parallelRecording = false};
 }
 
 template <>

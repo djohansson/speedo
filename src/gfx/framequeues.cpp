@@ -10,42 +10,78 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 
 using namespace rhi;
 
+CommandBufferHandle FrameQueues::Submission::Open(CommandPool& pool)
+{
+	if (!open)
+	{
+		commands.push_back(pool.Begin());
+		open = true;
+	}
+	return commands.back();
+}
+
+void FrameQueues::Submission::Append(CommandBuffer&& appended)
+{
+	if (open)
+	{
+		commands.back().End();
+		open = false;
+	}
+	commands.push_back(std::move(appended));
+}
+
+std::vector<CommandBuffer> FrameQueues::Submission::Take()
+{
+	open = false;
+	return std::exchange(commands, {});
+}
+
 FrameQueues::FrameQueues(QueueRecorder graphics, QueueDeviceSyncInfo&& firstWaits, std::optional<QueueRecorder> compute)
 	: myGraphics(graphics)
-	, myGraphicsCmd(graphics.pool.Begin())
 	, myGraphicsWaits(std::move(firstWaits))
 	, myCompute(compute)
 {}
 
 FrameQueues::~FrameQueues()
 {
-	// the caller took the last graphics command buffer (TakeGraphics), and the graph submitted its compute ones
-	ENSUREF(!myComputeCmd, "a frame's compute command buffer wasn't submitted");
+	// the caller took the last graphics submission (TakeGraphics), and the graph submitted its compute ones
+	ENSUREF(!myComputeBegun, "a frame's compute submission wasn't submitted");
 }
 
-CommandBufferHandle FrameQueues::Graphics() const
+CommandBufferHandle FrameQueues::Graphics()
 {
-	ENSUREF(myGraphicsCmd, "the frame's graphics command buffer was taken");
-	return *myGraphicsCmd;
+	ENSUREF(!myGraphicsTaken, "the frame's graphics command buffers were taken");
+	return myGraphicsSubmission.Open(myGraphics.pool);
 }
 
-CommandBufferHandle FrameQueues::Compute() const
+CommandBufferHandle FrameQueues::Compute()
 {
-	ENSUREF(myComputeCmd, "no compute command buffer is open (FrameQueues::BeginCompute)");
-	return *myComputeCmd;
+	ENSUREF(myComputeBegun, "no compute submission is begun (FrameQueues::BeginCompute)");
+	return myComputeSubmission.Open(myCompute->pool);
+}
+
+void FrameQueues::AppendGraphics(CommandBuffer&& commands)
+{
+	ENSUREF(!myGraphicsTaken, "the frame's graphics command buffers were taken");
+	myGraphicsSubmission.Append(std::move(commands));
+}
+
+void FrameQueues::AppendCompute(CommandBuffer&& commands)
+{
+	ENSUREF(myComputeBegun, "no compute submission is begun (FrameQueues::BeginCompute)");
+	myComputeSubmission.Append(std::move(commands));
 }
 
 void FrameQueues::SplitGraphics(bool waitCompute)
 {
 	ZoneScopedN("FrameQueues::SplitGraphics");
 
-	ENSUREF(myGraphicsCmd, "the frame's graphics command buffer was taken");
-	myGraphics.queue.Submit(std::exchange(myGraphicsWaits, {}), std::move(*myGraphicsCmd));
-	myGraphicsCmd = myGraphics.pool.Begin();
+	ENSUREF(!myGraphicsTaken, "the frame's graphics command buffers were taken");
+	myGraphics.queue.Submit(std::exchange(myGraphicsWaits, {}), myGraphicsSubmission.Take());
 
 	if (waitCompute)
 	{
-		// (what is submitted: not the open compute command buffer, if any)
+		// (what is submitted: not the compute submission begun, if any)
 		ENSUREF(myCompute, "the frame has no compute queue apart");
 		myGraphicsWaits = myCompute->queue.AfterSubmitted();
 	}
@@ -54,8 +90,8 @@ void FrameQueues::SplitGraphics(bool waitCompute)
 void FrameQueues::BeginCompute()
 {
 	ENSUREF(myCompute, "the frame has no compute queue apart");
-	ENSUREF(!myComputeCmd, "a compute command buffer is open already");
-	myComputeCmd = myCompute->pool.Begin();
+	ENSUREF(!myComputeBegun, "a compute submission is begun already");
+	myComputeBegun = true;
 	myComputeWaits = myGraphics.queue.AfterSubmitted();
 }
 
@@ -63,18 +99,17 @@ void FrameQueues::SubmitCompute()
 {
 	ZoneScopedN("FrameQueues::SubmitCompute");
 
-	ENSUREF(myComputeCmd, "no compute command buffer is open (FrameQueues::BeginCompute)");
-	myCompute->queue.Submit(std::exchange(myComputeWaits, {}), std::move(*myComputeCmd));
-	myComputeCmd.reset();
+	ENSUREF(myComputeBegun, "no compute submission is begun (FrameQueues::BeginCompute)");
+	myCompute->queue.Submit(std::exchange(myComputeWaits, {}), myComputeSubmission.Take());
+	myComputeBegun = false;
 }
 
-std::pair<CommandBuffer, QueueDeviceSyncInfo> FrameQueues::TakeGraphics()
+std::pair<std::vector<CommandBuffer>, QueueDeviceSyncInfo> FrameQueues::TakeGraphics()
 {
-	ENSUREF(myGraphicsCmd, "the frame's graphics command buffer was taken");
-	ENSUREF(!myComputeCmd, "a frame's compute command buffer wasn't submitted");
-	auto cmd = std::move(*myGraphicsCmd);
-	myGraphicsCmd.reset();
-	return {std::move(cmd), std::exchange(myGraphicsWaits, {})};
+	ENSUREF(!myGraphicsTaken, "the frame's graphics command buffers were taken");
+	ENSUREF(!myComputeBegun, "a frame's compute submission wasn't submitted");
+	myGraphicsTaken = true;
+	return {myGraphicsSubmission.Take(), std::exchange(myGraphicsWaits, {})};
 }
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE

@@ -2,6 +2,7 @@
 
 #include <core/assert.h>
 #include <core/profiling.h>
+#include <core/taskexecutor.h>
 
 #include <algorithm>
 #include <bit>
@@ -120,6 +121,11 @@ void FrameGraph::PassBuilder::SideEffects()
 void FrameGraph::PassBuilder::AsyncCompute()
 {
 	myGraph.myPasses[myPass].async = true;
+}
+
+void FrameGraph::PassBuilder::Serial()
+{
+	myGraph.myPasses[myPass].serial = true;
 }
 
 FrameGraph::~FrameGraph()
@@ -671,6 +677,7 @@ bool FrameGraph::Compile(Device& device, Extent2d extent, Extent2d outputExtent)
 	{
 		myImageLayouts = device.GetLimits().imageLayouts;
 		myGeneralLayoutShared = device.GetLimits().generalLayoutShared;
+		myParallelRecording = device.GetLimits().parallelRecording && framegraph::ParallelRecording();
 		InternalCull();
 		InternalSchedule(device.GetLimits().asyncCompute && &device.GetQueue(kQueueTypeCompute) != &device.GetQueue(kQueueTypeGraphics));
 		myCompiled = true;
@@ -918,6 +925,16 @@ bool Async(std::string_view name, bool asked)
 	return kSet ? std::ranges::contains(kAsync, name) : asked;
 }
 
+bool ParallelRecording()
+{
+	static const bool kOn = []
+	{
+		const char* value = std::getenv("SPEEDO_PARALLEL_RECORDING");
+		return value == nullptr || std::string_view(value) != "0";
+	}();
+	return kOn;
+}
+
 bool AsyncWanted()
 {
 	if (std::getenv("SPEEDO_ASYNC_COMPUTE") != nullptr)
@@ -946,11 +963,17 @@ void FrameGraph::Execute(CommandBufferHandle cmd, GpuProfiler* profiler)
 	for (const auto& step : mySteps)
 	{
 		ENSURE(step.kind == Step::Kind::kRecord);
-		InternalRecord(step, cmd, nullptr, profiler);
+		InternalRecord(step, cmd, nullptr, profiler, 0);
 	}
 }
 
-void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, GpuProfiler* computeProfiler, bool compute)
+uint32_t FrameGraph::GetRecorderCount(const core::TaskExecutor* executor) const noexcept
+{
+	return myParallelRecording && executor != nullptr ? executor->GetThreadCount() + 1 : 1;
+}
+
+void FrameGraph::Execute(
+	FrameQueues& queues, GpuProfiler* graphicsProfiler, GpuProfiler* computeProfiler, bool compute, core::TaskExecutor* executor)
 {
 	ZoneScopedN("FrameGraph::Execute");
 
@@ -973,16 +996,38 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 
 	InternalPlan(queues.HasCompute(), compute);
 
-	// the steps recorded in their order, each queue's into its open command buffer
-	for (const auto& step : mySteps)
+	// the runs, recorded before any of them is handed to the queues, where the passes record at once (see Run)
+	bool runs = GetRecorderCount(executor) > 1;
+	if (runs)
 	{
+		InternalPlanRuns();
+		InternalRecordRuns(queues, graphicsProfiler, computeProfiler, *executor);
+	}
+
+	// the steps in their order: each queue's recorded into its open command buffer; or, of a run, the run's command buffer
+	// (and the pool it is of) handed to the queue where the run's first step is
+	for (uint32_t stepIt = 0; stepIt < mySteps.size(); stepIt++)
+	{
+		const auto& step = mySteps[stepIt];
 		switch (step.kind)
 		{
 		case Step::Kind::kRecord:
-			if (step.queue == kComputeQueue)
-				InternalRecord(step, queues.Compute(), queues.GetComputePool(), computeProfiler);
+			if (runs)
+			{
+				auto& run = myRuns[myStepRuns[stepIt]];
+				if (!run.commands.IsValid())
+					break; // (handed over at an earlier step of it)
+				if (run.pool)
+					queues.Keep(std::move(run.pool));
+				if (step.queue == kComputeQueue)
+					queues.AppendCompute(std::move(run.commands));
+				else
+					queues.AppendGraphics(std::move(run.commands));
+			}
+			else if (step.queue == kComputeQueue)
+				InternalRecord(step, queues.Compute(), queues.GetComputePool(), computeProfiler, 0);
 			else
-				InternalRecord(step, queues.Graphics(), &queues.GetGraphicsPool(), graphicsProfiler);
+				InternalRecord(step, queues.Graphics(), &queues.GetGraphicsPool(), graphicsProfiler, 0);
 			break;
 		case Step::Kind::kSplitGraphics:
 			queues.SplitGraphics(false);
@@ -998,6 +1043,125 @@ void FrameGraph::Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler, Gpu
 			break;
 		}
 	}
+}
+
+void FrameGraph::InternalPlanRuns()
+{
+	ZoneScopedN("FrameGraph::InternalPlanRuns");
+
+	myRuns.clear();
+	myStepRuns.assign(mySteps.size(), UINT32_MAX);
+
+	// each queue's run that the next of its steps may join, if any
+	std::array<uint32_t, kQueueCount> open{UINT32_MAX, UINT32_MAX};
+	for (uint32_t stepIt = 0; stepIt < mySteps.size(); stepIt++)
+	{
+		const auto& step = mySteps[stepIt];
+		switch (step.kind)
+		{
+		case Step::Kind::kRecord:
+			break;
+		case Step::Kind::kSplitGraphics:
+		case Step::Kind::kSplitGraphicsWaitCompute:
+			open[kGraphicsQueue] = UINT32_MAX;
+			continue;
+		case Step::Kind::kSubmitCompute:
+			open[kComputeQueue] = UINT32_MAX;
+			continue;
+		case Step::Kind::kBeginCompute:
+			continue;
+		}
+
+		// (what a queue records between passes goes with the run before it, or begins one)
+		const auto* pass = step.pass != UINT32_MAX ? &myPasses[step.pass] : nullptr;
+		bool serial = pass != nullptr && InternalSerial(*pass);
+		bool alone = pass != nullptr && !serial && !pass->attachments.empty();
+		auto& runIt = open[step.queue];
+		if (runIt != UINT32_MAX && pass != nullptr)
+			if (const auto& run = myRuns[runIt]; run.serial != serial || run.alone || alone || (!serial && run.passCount == kRunPassCount))
+				runIt = UINT32_MAX;
+		if (runIt == UINT32_MAX)
+		{
+			runIt = static_cast<uint32_t>(myRuns.size());
+			auto& run = myRuns.emplace_back();
+			run.queue = step.queue;
+			run.serial = serial;
+			run.alone = alone;
+		}
+		myRuns[runIt].stepCount++;
+		myRuns[runIt].passCount += pass != nullptr ? 1 : 0;
+		myStepRuns[stepIt] = runIt;
+	}
+
+	// the runs' steps, each run's together
+	uint32_t stepCount = 0;
+	for (auto& run : myRuns)
+	{
+		run.firstStep = stepCount;
+		stepCount += std::exchange(run.stepCount, 0);
+	}
+	myRunSteps.resize(stepCount);
+	for (uint32_t stepIt = 0; stepIt < mySteps.size(); stepIt++)
+		if (auto runIt = myStepRuns[stepIt]; runIt != UINT32_MAX)
+			myRunSteps[myRuns[runIt].firstStep + myRuns[runIt].stepCount++] = stepIt;
+}
+
+void FrameGraph::InternalRecordRuns(
+	FrameQueues& queues, GpuProfiler* graphicsProfiler, GpuProfiler* computeProfiler, core::TaskExecutor& executor)
+{
+	ZoneScopedN("FrameGraph::InternalRecordRuns");
+
+	auto record = [&](const Run& run, CommandBufferHandle cmd, CommandPool& pool, uint32_t recorder)
+	{
+		auto* profiler = run.queue == kComputeQueue ? computeProfiler : graphicsProfiler;
+		for (auto stepIt : std::span(myRunSteps).subspan(run.firstStep, run.stepCount))
+			InternalRecord(mySteps[stepIt], cmd, &pool, profiler, recorder);
+	};
+
+	// the runs whose passes record apart, at once on the executor's threads and this one: each into a command buffer of
+	// a pool leased for it (a pool is one thread's at a time), by a recorder that is its thread's while it records
+	myParallelRuns.clear();
+	for (uint32_t runIt = 0; runIt < myRuns.size(); runIt++)
+		if (!myRuns[runIt].serial)
+			myParallelRuns.push_back(runIt);
+	myFreeRecorders.resize(GetRecorderCount(&executor));
+	std::iota(myFreeRecorders.rbegin(), myFreeRecorders.rend(), 0U);
+	executor.ForEach(
+		myParallelRuns.size(),
+		[&](size_t index)
+		{
+			auto& run = myRuns[myParallelRuns[index]];
+			uint32_t recorder = 0;
+			{
+				std::scoped_lock lock(myRecorderMutex);
+				ENSUREF(!myFreeRecorders.empty(), "more threads record the frame's passes than the executor has, and the caller");
+				recorder = myFreeRecorders.back();
+				myFreeRecorders.pop_back();
+			}
+			run.pool = (run.queue == kComputeQueue ? *queues.GetComputeQueue() : queues.GetGraphicsQueue()).AcquirePool();
+			run.commands = run.pool->Begin();
+			record(run, run.commands, *run.pool, recorder);
+			run.commands.End();
+			std::scoped_lock lock(myRecorderMutex);
+			myFreeRecorders.push_back(recorder);
+		});
+
+	// the serial ones on this thread, in their order, into command buffers of the frame's own pools (none records now:
+	// any recorder is free)
+	for (auto& run : myRuns)
+	{
+		if (!run.serial)
+			continue;
+		auto& pool = run.queue == kComputeQueue ? *queues.GetComputePool() : queues.GetGraphicsPool();
+		run.commands = pool.Begin();
+		record(run, run.commands, pool, 0);
+		run.commands.End();
+	}
+}
+
+bool FrameGraph::InternalSerial(const Pass& pass) noexcept
+{
+	return pass.serial || (!pass.attachments.empty() && !pass.renderTarget);
 }
 
 void FrameGraph::InternalPlan(bool hasCompute, bool compute)
@@ -1187,7 +1351,7 @@ void FrameGraph::InternalPlan(bool hasCompute, bool compute)
 		splitGraphics(true);
 }
 
-void FrameGraph::InternalRecord(const Step& step, CommandBufferHandle cmd, CommandPool* pool, GpuProfiler* profiler)
+void FrameGraph::InternalRecord(const Step& step, CommandBufferHandle cmd, CommandPool* pool, GpuProfiler* profiler, uint32_t recorder)
 {
 	if (step.pass == UINT32_MAX)
 	{
@@ -1209,7 +1373,7 @@ void FrameGraph::InternalRecord(const Step& step, CommandBufferHandle cmd, Comma
 	// for crash reports, what the gpu had begun and not ended: around the pass, outside its render pass (one begun for
 	// secondary command buffers can hold nothing else)
 	CrashBreadcrumb breadcrumb(cmd, pass.name);
-	InternalRecordPass(step, cmd, pool, pass, inside ? profiler : nullptr);
+	InternalRecordPass(step, cmd, pool, pass, inside ? profiler : nullptr, recorder);
 	breadcrumb.End();
 	scope.End();
 	if (myTimesRecording)
@@ -1230,11 +1394,12 @@ std::vector<std::pair<std::string, double>> FrameGraph::GetRecordTimes() const
 	return times;
 }
 
-void FrameGraph::InternalRecordPass(const Step& step, CommandBufferHandle cmd, CommandPool* pool, Pass& pass, GpuProfiler* profiler)
+void FrameGraph::InternalRecordPass(
+	const Step& step, CommandBufferHandle cmd, CommandPool* pool, Pass& pass, GpuProfiler* profiler, uint32_t recorder)
 {
 	InternalRecordBarriers(step, cmd);
 
-	PassContext context{.graph = *this, .cmd = cmd, .pool = pool, .pass = pass.name};
+	PassContext context{.graph = *this, .cmd = cmd, .pool = pool, .pass = pass.name, .recorder = recorder};
 	if (pass.attachments.empty())
 	{
 		pass.execute(context);

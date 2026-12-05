@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string_view>
 #include <string>
@@ -33,6 +34,16 @@
 // share no general layout an image in it is handed off between them (see Resource::generalHolder).
 // where a pass runs on the compute queue the graph reorders the passes (see myOrder): a pass's commands record later than
 // those of a pass added after it only where neither uses what the other writes, nor has side effects.
+//
+// given an executor, Execute records the passes on its threads too (see Run): a pass's callback then runs on any
+// thread, beside other passes' callbacks, and writes nothing but its command buffer, what is its recorder's
+// (PassContext::recorder) and what locks for itself; a pass that can't asks to be recorded with its like, one after
+// the other on the calling thread (PassBuilder::Serial). the commands run in the order they would have been recorded in.
+namespace core
+{
+class TaskExecutor;
+} // namespace core
+
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
 
@@ -151,6 +162,10 @@ public:
 		// graphics stages) whose work overlaps the graphics passes that don't use its output (see myOrder).
 		// the default set, which SPEEDO_ASYNC_COMPUTE replaces where set (see framegraph::Async)
 		void AsyncCompute();
+		// records the pass on the thread that calls Execute, one after the other with the others asked so, in their order
+		// (see Run): for a pass whose callback shares what it writes with another's (the interface's uploads and its
+		// draws). the passes over a bound render target are recorded so without asking: they share it
+		void Serial();
 
 	private:
 		friend class FrameGraph;
@@ -192,8 +207,19 @@ public:
 	void Execute(CommandBufferHandle cmd, GpuProfiler* profiler = nullptr);
 	// the same onto the frame's queues: the passes asked for the compute queue (SPEEDO_ASYNC_COMPUTE, see
 	// framegraph::Async) on it where the frame has one apart and compute allows it this frame, timed by computeProfiler,
-	// the others on the graphics queue. the frame's graphics work after the graph waits for its compute work
-	void Execute(FrameQueues& queues, GpuProfiler* graphicsProfiler = nullptr, GpuProfiler* computeProfiler = nullptr, bool compute = true);
+	// the others on the graphics queue. the frame's graphics work after the graph waits for its compute work.
+	// executor: the passes are recorded on its threads and the calling one at once, where the device's command buffers
+	// can be (rhi::DeviceLimits::parallelRecording) and SPEEDO_PARALLEL_RECORDING isn't 0, into command buffers of
+	// their own that the queues get in the passes' order (see Run); else by the calling thread, one after the other
+	void Execute(
+		FrameQueues& queues,
+		GpuProfiler* graphicsProfiler = nullptr,
+		GpuProfiler* computeProfiler = nullptr,
+		bool compute = true,
+		core::TaskExecutor* executor = nullptr);
+	// how many recorders Execute records with at most, given executor (PassContext::recorder is below it): one for
+	// each thread that may record at once. once compiled
+	[[nodiscard]] uint32_t GetRecorderCount(const core::TaskExecutor* executor) const noexcept;
 
 	// the group the passes' scopes are timed in: how long each took on the gpu is the profiler's TakeTimings of it
 	[[nodiscard]] uint64_t GetTimingGroup() const noexcept { return myTimingGroup; }
@@ -291,6 +317,7 @@ private:
 		bool enabled = true;
 		bool live = true;
 		bool async = false; // asked for the compute queue (see framegraph::Async)
+		bool serial = false; // asked to be recorded on the calling thread (see PassBuilder::Serial)
 		// a raster pass over transients: its render target, its own (see InternalCreateTransients)
 		std::unique_ptr<RenderImageSet> renderTarget;
 		// how long it took to record, and how often (see TimeRecording)
@@ -361,10 +388,40 @@ private:
 	// records a step's barrier, transitions and hand-offs
 	void InternalRecordBarriers(const Step& step, CommandBufferHandle cmd) const;
 	// records a step (kRecord): its pass (if any) in profiler's scope (if any) named after it, inside its render target
-	// or around it
-	void InternalRecord(const Step& step, CommandBufferHandle cmd, CommandPool* pool, GpuProfiler* profiler);
+	// or around it. recorder: which of the graph's recorders the calling thread records with. any thread, beside other
+	// steps' (not a serial pass's, see Run)
+	void InternalRecord(const Step& step, CommandBufferHandle cmd, CommandPool* pool, GpuProfiler* profiler, uint32_t recorder);
 	// its barriers, and the callback (in its render target, if it has one: profiler's scope, if any, inside it)
-	void InternalRecordPass(const Step& step, CommandBufferHandle cmd, CommandPool* pool, Pass& pass, GpuProfiler* profiler);
+	void InternalRecordPass(
+		const Step& step, CommandBufferHandle cmd, CommandPool* pool, Pass& pass, GpuProfiler* profiler, uint32_t recorder);
+
+	// where the passes record at once (see Execute), the steps that record are split into runs: a queue's steps next to
+	// each other in one of its submissions, recorded together into a command buffer of the run's own, which the queue
+	// gets where the run's first step is. so the commands run in the steps' order whichever run was recorded first, and
+	// the runs record on any thread, several at once (TaskExecutor::ForEach: the calling thread takes runs as the others
+	// do). a run is a few passes that record fast (kRunPassCount at most: compute passes, a bind and a dispatch each), or
+	// one raster pass alone (its draws are what takes time to record). the serial passes' runs (PassBuilder::Serial, and
+	// the passes over a bound render target) are recorded by the calling thread, in their order, after the others are
+	// done: what their callbacks share needs no lock
+	static constexpr uint32_t kRunPassCount = 8;
+	struct Run
+	{
+		QueueIndex queue = kGraphicsQueue;
+		bool serial = false;
+		bool alone = false; // a raster pass's, which no other pass joins
+		uint32_t passCount = 0;
+		uint32_t firstStep = 0; // of myRunSteps
+		uint32_t stepCount = 0;
+		// recorded: its command buffer, and the pool leased for it (none for a serial run's, of the frame's own pool)
+		CommandBuffer commands;
+		CommandPoolLease pool;
+	};
+	[[nodiscard]] static bool InternalSerial(const Pass& pass) noexcept;
+	// splits the frame's steps into runs
+	void InternalPlanRuns();
+	// records the runs, each into its command buffer
+	void InternalRecordRuns(
+		FrameQueues& queues, GpuProfiler* graphicsProfiler, GpuProfiler* computeProfiler, core::TaskExecutor& executor);
 	[[nodiscard]] rhi::ImageLayout InternalLayout(const Resource& resource) const;
 	// whether the graphics queue must move an image before a compute queue pass uses it as use says (see Execute): it is in
 	// a layout the compute queue can't take or leave (an attachment's, present), or in the graphics queue's own general
@@ -403,6 +460,18 @@ private:
 	std::vector<Step> mySteps;
 	std::vector<Transition> myPlannedTransitions;
 	std::vector<HandOff> myPlannedHandOffs;
+	// the device's command buffers can be recorded at once, in another order than they run in
+	// (rhi::DeviceLimits::parallelRecording), and SPEEDO_PARALLEL_RECORDING isn't 0
+	bool myParallelRecording = false;
+	// the frame's runs (see Run): each step's (of mySteps: none for one that doesn't record), each run's steps (in
+	// myRunSteps, the run's together), and those that record at once
+	std::vector<Run> myRuns;
+	std::vector<uint32_t> myStepRuns;
+	std::vector<uint32_t> myRunSteps;
+	std::vector<uint32_t> myParallelRuns;
+	// the recorders no thread records with (see PassContext::recorder), while the runs record
+	std::mutex myRecorderMutex;
+	std::vector<uint32_t> myFreeRecorders;
 	uint64_t myTransientMemorySize = 0;
 	uint64_t myUnaliasedTransientMemorySize = 0;
 };
@@ -418,6 +487,9 @@ namespace framegraph
 // stages): as its builder asked (PassBuilder::AsyncCompute), unless SPEEDO_ASYNC_COMPUTE is set, which names the passes
 // that do (none if empty), to measure which overlap the graphics queue's work
 [[nodiscard]] bool Async(std::string_view name, bool asked);
+// whether the passes are recorded on an executor's threads at once where the device can (see FrameGraph::Execute):
+// unless SPEEDO_PARALLEL_RECORDING is 0, to compare with the calling thread recording them one after the other
+[[nodiscard]] bool ParallelRecording();
 // whether passes go on the compute queue, which the device is made to run beside the graphics queue for (rhi's
 // RHIInitializationData::asyncCompute): those SPEEDO_ASYNC_COMPUTE names, where set; else the builders' asks where the
 // overlap gains (Metal: the GI pass's; D3D12's and Vulkan's gained nothing measured, see docs/backends-plan.md, "Async
