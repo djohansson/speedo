@@ -17,3 +17,10 @@ race:glsl_types.c
 race:ralloc.c
 race:llvm::
 race:u_queue.c
+# Metal's commit feedback (rhi/metal/queue.cpp: queue::NewFeedback's handler and a present's): what a handler captured,
+# moved into its block by the thread that commits, and its completions' flags, made by that thread, are read and set by
+# Metal's thread once the commit's command buffers are done. What orders the two is the commit, inside Metal, which
+# isn't instrumented: tsan sees the block's copy and its call and nothing between them. The handlers touch nothing else
+# of ours (they store the completions' atomics, release the present's command buffer, or end the process)
+race:NewFeedback
+race:addFeedbackHandler
