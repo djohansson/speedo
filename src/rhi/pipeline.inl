@@ -338,21 +338,32 @@ void Pipeline<G>::Binding::BindDescriptorSetAuto(CommandBufferHandle<G> cmd, uin
 
 	if (setOptionalArrayList)
 	{
-		mutex.lock_upgrade();
-
-		auto dirtyState = DescriptorSetStatus::kDirty;
-		if (std::atomic_ref(setState).compare_exchange_weak(dirtyState, DescriptorSetStatus::kReady, std::memory_order_acq_rel))
+		// a set whose values didn't change since its last bind (nearly every bind's: they are set before a frame records)
+		// is bound under its shared lock alone. an upgrade lock is one thread's at a time and holds new readers back,
+		// which the recorders binding the same sets at once all waited for
+		if (std::atomic_ref(setState).load(std::memory_order_acquire) != DescriptorSetStatus::kDirty) [[likely]]
 		{
-			mutex.unlock_upgrade_and_lock();
-
-			myPipeline->InternalUpdateDescriptorSet(
-				InternalLayout().GetDescriptorSetLayout(set), bindingsData, setTemplate, setOptionalArrayList.value());
-
-			mutex.unlock_and_lock_shared();
+			mutex.lock_shared();
 		}
-		else [[likely]]
+		else
 		{
-			mutex.unlock_upgrade_and_lock_shared();
+			mutex.lock_upgrade();
+
+			auto dirtyState = DescriptorSetStatus::kDirty;
+			if (std::atomic_ref(setState).compare_exchange_strong(dirtyState, DescriptorSetStatus::kReady, std::memory_order_acq_rel))
+			{
+				mutex.unlock_upgrade_and_lock();
+
+				myPipeline->InternalUpdateDescriptorSet(
+					InternalLayout().GetDescriptorSetLayout(set), bindingsData, setTemplate, setOptionalArrayList.value());
+
+				mutex.unlock_and_lock_shared();
+			}
+			else
+			{
+				// (another binding wrote it meanwhile)
+				mutex.unlock_upgrade_and_lock_shared();
+			}
 		}
 
 		auto& setArrayList = setOptionalArrayList.value();
