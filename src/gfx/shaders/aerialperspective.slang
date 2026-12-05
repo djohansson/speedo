@@ -577,15 +577,24 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			float4 stored = float4(sliceLight / sliceLength, 0.0);
 			if (viewHeld)
 			{
-				float3 point = eye + ray * (middle / metersPerUnit);
+				// (the slice's place in the history is half a slice before its end, which is where its texel's middle is: slice
+				// n's is the history's texel n - 1. taken at the middle of its length, a little short of that by the slices'
+				// growing, and read half a texel nearer the eye than that, a still view's slice took half of its history
+				// from the slice before it every frame: at historyBlend what the slices held lagged what they are lit by along
+				// the ray, 0.19 of it a slice, and past the fog's near volume's reach, where the fog starts here, the first
+				// slices of it held a fifth, a third, half of its light: a settled view's far fog darker than a view's new to
+				// it, and than the backdrop's, with the clouds past it dark shapes against the fog that hides them)
+				float3 point = eye + ray * (AerialPerspectiveDistance(float(slice) - 0.5) / metersPerUnit);
 				float4 clip = mul(view.previousViewProjection, float4(point, 1.0));
 				if (clip.w > 0.0)
 				{
 					float2 uv = clip.xy / clip.w * 0.5 + 0.5;
 					float previousSlice = AerialPerspectiveSlice(length(point - view.previousEyePosition.xyz) * metersPerUnit);
-					if (all(uv >= 0.0) && all(uv <= 1.0) && previousSlice >= 1.0 && previousSlice <= float(SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT))
+					if (all(uv >= 0.0) && all(uv <= 1.0) && previousSlice <= float(SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT))
 					{
-						float3 uvw = float3(uv, (float(historyFirst) + previousSlice - 1.0 + 0.5) / historyDepth);
+						// (within the view's texels' middles: the views' histories are stacked)
+						float along = clamp(previousSlice, 0.5, float(SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT) - 0.5);
+						float3 uvw = float3(uv, (float(historyFirst) + along) / historyDepth);
 						stored = lerp(stored, history.SampleLevel(linear, uvw, 0.0), data.historyBlend);
 					}
 				}
