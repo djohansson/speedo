@@ -12,7 +12,8 @@ the sets. A run of 300 frames first, not counted, warms the scene's caches and p
 
 The sets (-Sets names them; without it, all):
 
-  default        the renderer's (the variable unset: the GI pass on Metal, none on D3D12 and Vulkan)
+  default        the renderer's (the variable unset: the GI pass and the traced shadows' chain on Metal, none on D3D12
+                 and Vulkan)
   none           nothing on the compute queue
   gi             the GI pass
   gi+sky         and the aerial perspective and the clouds

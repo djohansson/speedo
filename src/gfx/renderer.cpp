@@ -1775,8 +1775,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassBuilder& builder)
 		{
 			// on the compute queue where the device runs one apart: its work overlaps the graphics queue's passes up to the
-			// first that uses what it wrote (docs/backends-plan.md, "Async compute": the classroom and Sponza a frame 0.6 ms
-			// shorter on Metal; the chains after it on the compute queue as well gave less)
+			// first that uses what it wrote. with it the traced shadows' chain (Shadow Classify to Shadow Denoise Y): what
+			// gains is the two queues' work in balance, and of the sets measured on Metal this one gave the shortest frame
+			// where the frame is long; more chains beside them gave it back (docs/backends-plan.md, "Async compute")
 			builder.AsyncCompute();
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -1951,6 +1952,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Shadow Classify",
 		[this](FrameGraph::PassBuilder& builder)
 		{
+			builder.AsyncCompute(); // the traced shadows' chain, beside the GI pass (see there)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -1968,6 +1970,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Shadow Trace",
 		[this](FrameGraph::PassBuilder& builder)
 		{
+			builder.AsyncCompute(); // (see Shadow Classify)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -1985,6 +1988,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Shadow Denoise X",
 		[this](FrameGraph::PassBuilder& builder)
 		{
+			builder.AsyncCompute(); // (see Shadow Classify)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -1997,6 +2001,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Shadow Denoise Y",
 		[this](FrameGraph::PassBuilder& builder)
 		{
+			builder.AsyncCompute(); // (see Shadow Classify)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowRows, ResourceUse::Sampled(PipelineStage::kComputeShader));

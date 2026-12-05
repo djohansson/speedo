@@ -492,8 +492,8 @@ namespace framegraph
 [[nodiscard]] bool ParallelRecording();
 // whether passes go on the compute queue, which the device is made to run beside the graphics queue for (rhi's
 // RHIInitializationData::asyncCompute): those SPEEDO_ASYNC_COMPUTE names, where set; else the builders' asks where the
-// overlap gains (Metal: the GI pass's; D3D12's and Vulkan's gained nothing measured, see docs/backends-plan.md, "Async
-// compute")
+// overlap gains (Metal: the GI pass's and the traced shadows' chain's; D3D12's and Vulkan's gained nothing measured, see
+// docs/backends-plan.md, "Async compute")
 [[nodiscard]] bool AsyncWanted();
 
 } // namespace framegraph
