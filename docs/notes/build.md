@@ -43,7 +43,7 @@ A bootstrap script, `setup_osx.sh`, `setup_linux.sh` or `setup_windows.bat` (run
 
 Then configure and build a preset, `cmake --preset <name> && cmake --build build/<name>` (below), and run the client from the repository root. The programs and their options: README.md.
 
-Scripts are PowerShell under `scripts/`: the setup helpers (`env.ps1`, `platform.ps1`, `platforms/`), the caches and large files (`binarycache.ps1`, `seed-binary-cache.ps1`, `prune-binary-cache.ps1`, `prune-shader-cache.ps1`, `lfs-b2.ps1`, `lfs-prefetch.ps1`), packaging (`package.ps1`, `release.ps1`, `release-package.ps1`, `version.ps1`, `fetch-warp.ps1`) and the test and measurement scripts (`fetch-test-assets.ps1`, `assettest.ps1`, `quickcompare.ps1`, `visualtest.ps1`, `researchcompare.ps1`, `shadercheck.ps1`, `perfbaseline.ps1`, `update-gltf-manifest.ps1`, and `gpu.ps1`, the gpu lock they take), described in docs/notes/assets.md, docs/visual-testing-plan.md and the plans.
+Scripts are PowerShell under `scripts/`: the setup helpers (`env.ps1`, `platform.ps1`, `platforms/`), the caches and large files (`binarycache.ps1`, `seed-binary-cache.ps1`, `prune-binary-cache.ps1`, `prune-shader-cache.ps1`, `lfs-b2.ps1`, `lfs-prefetch.ps1`), packaging (`package.ps1`, `release.ps1`, `release-package.ps1`, `version.ps1`, `fetch-warp.ps1`) and the test and measurement scripts (`fetch-test-assets.ps1`, `assettest.ps1`, `quickcompare.ps1`, `visualtest.ps1`, `researchcompare.ps1`, `shadercheck.ps1`, `perfbaseline.ps1`, `asynccompute.ps1`, `update-gltf-manifest.ps1`, and `gpu.ps1`, the gpu lock they take), described in docs/notes/assets.md, docs/visual-testing-plan.md and the plans.
 
 ### Presets: always configure via `cmake --preset <name>`, never a hand-reconstructed command
 
