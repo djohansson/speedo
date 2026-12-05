@@ -577,6 +577,7 @@ void Pipeline<kD3D12>::InternalDestroyPipelines()
 		delete handle;
 	}
 	myPipelineMap.clear();
+	myPipelineMapSync->requested.clear();
 }
 
 // (the library is made again from what a run used once it is over its size, see pipelinecache::Close: no file per version)

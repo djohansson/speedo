@@ -341,11 +341,15 @@ private:
 	// myPipelineMapSync's mutex): a handful, the candidates to stand in for one being made (FindGraphicsPipelineStandIn)
 	std::vector<uint16_t> myGraphicsSpecializations;
 	// guards myPipelineMap: draw threads and creation jobs (see RequestGraphicsPipeline) use it. created signals a handle
-	// stored
+	// stored. requested: the keys whose creation is a task's that hasn't begun it. whoever comes first takes the key out
+	// and creates the pipeline: the task, or a binding that needs it now, so that a thread recording a frame waits only
+	// for a creation that is under way, never for a task that waits for a thread (every one of the executor's may be
+	// recording, see gfx's FrameGraph::Execute)
 	struct PipelineMapSync
 	{
 		std::mutex mutex;
 		std::condition_variable created;
+		core::UnorderedSet<uint64_t, core::IdentityHash<uint64_t>> requested;
 	};
 	std::unique_ptr<PipelineMapSync> myPipelineMapSync = std::make_unique<PipelineMapSync>();
 	PipelineCacheHandle<G> myCache{};

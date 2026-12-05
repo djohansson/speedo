@@ -683,6 +683,7 @@ void Pipeline<kVk>::InternalDestroyPipelines()
 			&GetInstance().GetHostAllocationCallbacks());
 	}
 	myPipelineMap.clear();
+	myPipelineMapSync->requested.clear();
 }
 
 // the cache's data to its version's file (see rhi/vulkan/pipelinecache.h), where it has a version and holds anything: a

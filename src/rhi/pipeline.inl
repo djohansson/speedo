@@ -137,9 +137,10 @@ PipelineHandle<G> Pipeline<G>::Binding::InternalGetPipeline(GraphicsPipelineVari
 	auto& sync = *pipeline.myPipelineMapSync;
 	std::unique_lock lock(sync.mutex);
 	auto [it, inserted] = pipeline.myPipelineMap.try_emplace(key, PipelineHandle<G>{});
-	if (!inserted)
+	// (requested, its task not begun: this binding creates it, below, and the task finds it taken; see PipelineMapSync)
+	if (!inserted && (it->second != nullptr || sync.requested.erase(key) == 0))
 	{
-		// created, or being created (here, by another binding, or by a job from RequestGraphicsPipeline): wait for it
+		// created, or being created (by another binding, or by a task that began): wait for it
 		if (it->second == nullptr)
 		{
 			ZoneScopedN("Pipeline::InternalGetPipeline::wait");
@@ -197,20 +198,25 @@ typename Pipeline<G>::GraphicsPipelineRequest Pipeline<G>::Binding::RequestGraph
 		auto [it, inserted] = pipeline->myPipelineMap.try_emplace(key, PipelineHandle<G>{});
 		if (!inserted)
 			return {.handle = it->second};
+		sync.requested.insert(key);
 		auto& specializations = pipeline->myGraphicsSpecializations;
 		if (std::ranges::find(specializations, variant.specialization) == specializations.end())
 			specializations.push_back(variant.specialization);
 	}
 
-	// the first ask: a task creating it from the state as it is now
+	// the first ask: a task creating it from the state as it is now, unless a binding that needed it came first
 	return {
 		.handle = {},
 		.create = core::CreateTask(
 			[pipeline, key, variant, snapshot = InternalSnapshotGraphicsState()]
 			{
-				auto handle = pipeline->InternalCreateGraphicsPipeline(key, variant, *snapshot);
 				auto& sync = *pipeline->myPipelineMapSync;
 				std::unique_lock lock(sync.mutex);
+				if (sync.requested.erase(key) == 0)
+					return;
+				lock.unlock();
+				auto handle = pipeline->InternalCreateGraphicsPipeline(key, variant, *snapshot);
+				lock.lock();
 				pipeline->myPipelineMap.at(key) = handle;
 				sync.created.notify_all();
 			}).handle};
@@ -275,14 +281,20 @@ std::vector<core::TaskCreateInfo<void>> Pipeline<G>::Binding::RequestComputePipe
 			std::unique_lock lock(sync.mutex);
 			if (auto [it, inserted] = pipeline->myPipelineMap.try_emplace(key, PipelineHandle<G>{}); !inserted)
 				continue; // created, or being created
+			sync.requested.insert(key);
 		}
-		// its entry point's stage as it is now (the module and name are the layout's, which outlives the task)
+		// its entry point's stage as it is now (the module and name are the layout's, which outlives the task), unless a
+		// binding that needed it came first
 		tasks.push_back(core::CreateTask(
 			[pipeline, key, variant, stage = myComputeState.shaderStages[variant.entryPoint], layout]
 			{
-				auto handle = pipeline->InternalCreateComputePipeline(key, variant, stage, layout);
 				auto& sync = *pipeline->myPipelineMapSync;
 				std::unique_lock lock(sync.mutex);
+				if (sync.requested.erase(key) == 0)
+					return;
+				lock.unlock();
+				auto handle = pipeline->InternalCreateComputePipeline(key, variant, stage, layout);
+				lock.lock();
 				pipeline->myPipelineMap.at(key) = handle;
 				sync.created.notify_all();
 			}));
