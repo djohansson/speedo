@@ -155,15 +155,33 @@ float AerialPerspectiveLightShadow(uint lightIndex, LightData light, float3 posi
 }
 
 // the light around a point in the air (rgb: its radiance's mean over the sphere, which the air scatters toward the eye by
-// its isotropic share, as the multiple scattering's light), from the indirect lighting's probes rather than the open sky's:
-// what a roofed corridor's air has is the dim light within it, and what its sunlit floor throws back. the 8 probes around
-// it in each clip that holds it (blended as GiSampleAt blends them, by GiClipWeight), trilinear, each the mean of its
-// faces (irradiance over pi along the axes: the mean radiance, for light from all around), those that traced and aren't
-// inside something alone (the volumes are only resolved near surfaces: the lookups are at them; the probes, within their
-// cell of one); a: how much of the point the probes hold (0 outside the clips, and where none of them traced: open air,
-// far from any surface, which the sky's light then takes)
+// its isotropic share, as the multiple scattering's light), from the indirect lighting rather than the open sky's: what a
+// roofed corridor's air has is the dim light within it, and what its sunlit floor throws back. in each clip that holds it
+// (blended as GiSampleAt blends them, by GiClipWeight), the 8 probes of the point's voxel's cell, trilinear, each the mean
+// of its faces (irradiance over pi along the axes: the mean radiance, for light from all around), those that traced and
+// aren't inside something, by which of them the voxel sees (gGiVisibility, what the resolve made of it: a ray from each to
+// the voxel, the triangles' rays). blended whatever was between them and the point, a corridor's air took the courtyard's
+// light through its wall where the coarser clips' probes, meters apart, light it: its fog glowed from a few arches on.
+// - a voxel whose probes are traced (near a surface): those it sees, blended by the logarithm of their light (below, where
+//   it is done, why); the hidden ones' shares go to the least of the seen ones' light, and a voxel that sees none takes
+//   the least of the hidden ones', as the resolve has it (a pocket no probe sees into is a shadowed one)
+// - a voxel in open air, of a block that isn't near any surface (kGiVisibilityOpen): every probe counts as seen
+// - any other (near a surface and not traced yet, behind a side that is never drawn, in a block that spans two of the
+//   probes' cells): none counts as seen, and the voxel takes the least of their light. with every probe counted as seen
+//   there, those outside a wall lit the air at its foot
+// - where the rays walk the voxels no visibility is traced: the voxels' resolved light around the point (GiSampleClipAt),
+//   the mean of its faces, by its weight against kAirSeenWeight, less what hasn't settled (GiYoung), and every probe as
+//   seen for the rest. not the resolved light where the probes are traced: the resolve weighs a voxel's probes by how
+//   they face the surface beside it, the lookups it is made for, and a voxel in mid air has the light of a probe that
+//   faces it well, wherever that one is (a spot at the end of Sponza's corridor in a thick fog, seen along it)
+// a: how much of the point they hold (0 outside the clips, and where no probe traced, which the sky's light then takes)
 float4 AerialPerspectiveAmbient(float3 position)
 {
+	// (the voxels' weight from which their resolved light is taken whole: a probe straight ahead of a voxel's open side
+	// weighs its trilinear share, one beside it a sixteenth of that, a hidden one a thousandth)
+	const float kAirSeenWeight = 0.1;
+	// (the least a seen probe's light counts as, of the most of those seen: a black one doesn't make the mean black)
+	const float kAirLeastShare = 1e-3;
 	uint frameIndex = gPushConstants.frameIndex;
 	if (gGi[frameIndex][0].enabled == 0 || (gGi[frameIndex][0].probes & 0xFFu) == 0u)
 		return 0.0;
@@ -173,39 +191,102 @@ float4 AerialPerspectiveAmbient(float3 position)
 	float remaining = 1.0;
 	for (uint clipIt = 0; clipIt < clipCount && remaining > 0.0; clipIt++)
 	{
-		float weight = GiClipWeight(GiClipViewAt(clipIt), position);
+		GiClipView view = GiClipViewAt(clipIt);
+		float weight = GiClipWeight(view, position);
 		if (weight <= 0.0)
 			continue;
+		float take = remaining * weight;
+		float3 coordinate = (position - view.volumeOrigin.xyz) / view.volumeOrigin.w;
 		GiData gi = GiClip(clipIt);
+		// which of its probes the point's voxel sees (2 bits each, see kGiVisible), where the resolve traced them: its block's
+		// cell's (the cells' boundaries are on the blocks'), clamped to the lattice, as ComputeGiResolve has them
+		uint3 voxel = uint3(clamp(int3(floor(coordinate)), int3(0), int3(view.volumeSize.xyz) - 1));
+		uint visibility = gGiVisibility[gi.visibilityFirst + GiVoxelIndex(voxel, view.volumeSize.xyz)];
+		bool traced = (visibility & kGiVisibilityValid) != 0u;
+		// (where the rays walk the voxels no visibility is traced)
+		bool walked = !GiTracesBvh(gi);
+		// every probe counts as seen: in open air, far from any surface (kGiVisibilityOpen), and where none is traced
+		bool open = walked || (visibility & kGiVisibilityOpen) != 0u;
+		float seen = 0.0;
+		if (walked)
+		{
+			GiSample resolved = GiSampleClipAt(view, coordinate);
+			seen = resolved.valid ? saturate(resolved.last.w / kAirSeenWeight) * (1.0 - GiYoung(resolved.last.z)) : 0.0;
+			float3 faces = float3(
+				resolved.r.x + resolved.r.y + resolved.r.z + resolved.r.w + resolved.z.x + resolved.z.y,
+				resolved.g.x + resolved.g.y + resolved.g.z + resolved.g.w + resolved.z.z + resolved.z.w,
+				resolved.b.x + resolved.b.y + resolved.b.z + resolved.b.w + resolved.last.x + resolved.last.y);
+			light += take * seen * max(faces, 0.0) / 6.0;
+			held += take * seen;
+			remaining -= take * seen;
+		}
+		if (seen >= 1.0)
+			continue;
+		float rest = take * (1.0 - seen);
 		float3 fraction;
-		int3 base = GiProbeBase(gi, position, fraction);
-		float3 sum = 0.0;
+		int3 base = GiProbeBase(gi, gi.volumeOrigin.xyz + (float3((voxel / 4u) * 4u) + 0.5) * gi.volumeOrigin.w, fraction);
+		fraction = saturate((position - GiProbeLatticePosition(gi, uint3(max(base, int3(0))))) / gi.probeOrigin.w);
+		float3 seenLights[8];
+		float seenShares[8];
+		uint seenCount = 0u;
 		float sumWeight = 0.0;
+		float3 mostSeen = 0.0;
+		float3 leastSeen = 1e30;
+		float3 leastHidden = 1e30;
+		float hiddenWeight = 0.0;
+		bool hidden = false;
 		for (uint cornerIt = 0; cornerIt < 8; cornerIt++)
 		{
 			int3 offset = int3(cornerIt & 1, (cornerIt >> 1) & 1, cornerIt >> 2);
-			int3 probe = base + offset;
-			if (!GiInside(probe, gi.probeSize.xyz))
-				continue;
-			uint first = (gi.probeFirst + GiProbeIndex(uint3(probe), gi.probeSize)) * SHADER_TYPES_GI_IRRADIANCE_COUNT;
+			uint3 probe = uint3(clamp(base + offset, int3(0), int3(gi.probeSize.xyz) - 1));
+			uint first = (gi.probeFirst + GiProbeIndex(probe, gi.probeSize)) * SHADER_TYPES_GI_IRRADIANCE_COUNT;
 			float4 face0 = gGiIrradiance[first];
 			float4 face5 = gGiIrradiance[first + 5];
-			if (face0.w <= 0.0 || face5.w > kGiInsideShare)
-				continue; // traced nothing (see ComputeGiProbeUpdate), or inside something
-			float3 weights = select(offset != 0, fraction, 1.0 - fraction);
-			float corner = weights.x * weights.y * weights.z;
+			// (a voxel near a surface whose probes aren't traced, not yet or a side never drawn: none counts as seen)
+			uint state = traced ? (visibility >> (cornerIt * 2u)) & 3u : (open ? kGiVisible : kGiHidden);
+			if (face0.w <= 0.0 || face5.w > kGiInsideShare || state == kGiBehind)
+				continue; // traced nothing (see ComputeGiProbeUpdate), inside something, or behind a surface
 			float3 faces = face0.rgb + gGiIrradiance[first + 1].rgb + gGiIrradiance[first + 2].rgb + gGiIrradiance[first + 3].rgb +
 						   gGiIrradiance[first + 4].rgb + face5.rgb;
-			sum += corner * max(faces, 0.0) / 6.0;
+			faces = max(faces, 0.0) / 6.0;
+			float3 weights = select(offset != 0, fraction, 1.0 - fraction);
+			float corner = weights.x * weights.y * weights.z;
+			if (state != kGiVisible)
+			{
+				leastHidden = min(leastHidden, faces);
+				hiddenWeight += corner;
+				hidden = true;
+				continue;
+			}
+			leastSeen = min(leastSeen, faces);
+			mostSeen = max(mostSeen, faces);
+			seenLights[seenCount] = faces;
+			seenShares[seenCount] = corner;
+			seenCount++;
 			sumWeight += corner;
 		}
-		// a clip whose probes there traced nothing leaves the point to the coarser ones
-		if (sumWeight <= 1e-3)
+		// the seen ones' light blended by its logarithm (their geometric mean by their shares; no light less than
+		// kAirLeastShare of the most of them), and the hidden probes' share at the least of the seen ones': that a voxel
+		// sees a probe says light has a way between them, not that the probe's light is the voxel's. a coarse clip's probes
+		// are meters apart, the row over a corridor's air in the gallery above it, hidden, and the one of that row it sees
+		// out in the courtyard, through the gap over an arch's curtain, a hundred times the corridor's own probes' light,
+		// which have what comes through that gap in theirs: by its share of the sum, and more so standing for its row,
+		// the corridor's air was the courtyard's in patches, a bright spot in its fog seen along it.
+		// a clip whose probes there traced nothing leaves the rest of the point to the coarser ones
+		if (sumWeight > 1e-3)
+		{
+			float3 leastCounted = max(mostSeen * kAirLeastShare, 1e-20);
+			float3 logSum = hiddenWeight * log(max(leastSeen, leastCounted));
+			for (uint seenIt = 0; seenIt < seenCount; seenIt++)
+				logSum += seenShares[seenIt] * log(max(seenLights[seenIt], leastCounted));
+			light += rest * exp(logSum / (sumWeight + hiddenWeight));
+		}
+		else if (hidden)
+			light += rest * leastHidden;
+		else
 			continue;
-		float share = remaining * weight;
-		remaining -= share;
-		light += share * sum / sumWeight;
-		held += share;
+		held += rest;
+		remaining -= rest;
 	}
 	return float4(light, held);
 }

@@ -2335,7 +2335,12 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // the probes' light
+			// the indirect lighting's light around the air (see AerialPerspectiveAmbient): the probes', which of them a voxel
+			// sees, and the voxels' beside surfaces
+			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myGiVisibility, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto volume : myGiVolumes)
+				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto volume : myAerialPerspective)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			for (auto history : myAerialPerspectiveHistory) // the last frame's read, the frame's written
@@ -2373,12 +2378,18 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Fog Scattering",
 		[this](FrameGraph::PassBuilder& builder)
 		{
+			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader)); // (a cell's point is before what its pixel sees)
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // the probes' light
+			// the indirect lighting's light around the air (see AerialPerspectiveAmbient): the probes', which of them a voxel
+			// sees, and the voxels' beside surfaces
+			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myGiVisibility, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto volume : myGiVolumes)
+				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto cells : myFogScattering) // the last frame's read, the frame's written
 				builder.Use(cells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 		},
@@ -2875,7 +2886,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			for (auto shadow : myCloudShadow)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // (the probes' light around it)
+			// (the indirect lighting's light around it, as the air's: AerialPerspectiveAmbient)
+			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myGiVisibility, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto volume : myGiVolumes)
+				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myUpscaleShadingChange, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[upscaleKernel, halfExtent](FrameGraph::PassContext& context) { upscaleKernel(context, kUpscaleShadingChangeEntryPoint, halfExtent()); });

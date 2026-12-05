@@ -2469,6 +2469,9 @@ static const uint kGiVisibilityValid = 1u << 16;
 // cache's and the probes' blended. neither: the probes' alone, or none
 static const uint kGiVisibilityCacheAlone = 1u << 17;
 static const uint kGiVisibilityBlended = 1u << 18;
+// and a voxel of a block that isn't near any surface, whose probes aren't resolved into it nor traced (GiResolve): open
+// air, where the air's light counts every probe as seen (AerialPerspectiveAmbient)
+static const uint kGiVisibilityOpen = 1u << 19;
 
 float3 GiProbeOffset(uint offsetIndex)
 {
@@ -5074,9 +5077,10 @@ void GiResolve<let kDepthMaps : bool>(uint3 groupId, uint groupIndex)
 		{
 			for (uint volumeIt = 0; volumeIt < SHADER_TYPES_GI_VOLUME_COUNT; volumeIt++)
 				gGiVolumeImages[volumeIt][texel] = 0.0;
-			// nothing kept: once the block is near something again, its probes are traced anew
+			// nothing kept: once the block is near something again, its probes are traced anew. marked as open air, where
+			// every probe counts as seen (kGiVisibilityOpen)
 			if (GiTracesBvh(gi))
-				gGiVisibility[gi.visibilityFirst + GiVoxelIndex(at, size)] = 0u;
+				gGiVisibility[gi.visibilityFirst + GiVoxelIndex(at, size)] = kGiVisibilityOpen;
 		}
 		// nor a page of the cache's (the release freed the one it had)
 		if (groupIndex == 0u && gi.cacheRayCount != 0u)
@@ -5253,9 +5257,10 @@ void GiResolve<let kDepthMaps : bool>(uint3 groupId, uint groupIndex)
 	uint probeMode = gi.probes & 0xFFu;
 	bool everyVoxel = probeMode != 1u || !anchoredCache || gi.reset != 0u || gi.cacheReset != 0u || gi.cacheInit != 0u || any(gi.scroll.xyz != 0) || gGiSharedMoving != 0u;
 	bool airTurn = true;
+	// (whether a probe of the block moved: its voxels' visibility is traced anew)
+	bool moved = false;
 	if (!everyVoxel)
 	{
-		bool moved = false;
 		for (uint slotIt = 0; slotIt < slotCount; slotIt++)
 			moved = moved || gGiSharedProbeMoved[slotIt] != 0u;
 		airTurn = moved || (((blockIndex * 0x9E3779B1u) >> 8) + gi.frameStamp) % max(gi.probes >> 8, 1u) == 0u;
@@ -5318,7 +5323,12 @@ void GiResolve<let kDepthMaps : bool>(uint3 groupId, uint groupIndex)
 	uint voxelIndex = GiVoxelIndex(at, size);
 	uint made = everyVoxel ? 0u : gGiVisibility[gi.visibilityPreviousFirst + voxelIndex];
 	bool cacheAlone = (made & kGiVisibilityCacheAlone) != 0u;
-	bool probes = probeMode != 0u && (everyVoxel || (made & kGiVisibilityBlended) != 0u || (!cacheAlone && airTurn));
+	// a voxel whose light is the cache's alone keeps which of its probes see it all the same: the air's light there is
+	// theirs by it (AerialPerspectiveAmbient: the fog at a surface, and what a reflection off it shows of the fog). where
+	// that is to be traced anew (a probe of the block moved, or what the voxel holds isn't valid), the probes are
+	// resolved into it that once, as into every voxel after a reset
+	bool stale = cacheAlone && (!kDepthMaps || GiTracesBvh(gi)) && (moved || (made & kGiVisibilityValid) == 0u);
+	bool probes = probeMode != 0u && (everyVoxel || (made & kGiVisibilityBlended) != 0u || (!cacheAlone && airTurn) || stale);
 	// (kept as it is: the probes' light as last resolved into it)
 	bool keep = probeMode != 0u && !probes && !cacheAlone;
 	// (a sixteenth of the voxels counted, for the summary: an atomic a voxel is the pass's time)
@@ -5369,11 +5379,11 @@ void GiResolve<let kDepthMaps : bool>(uint3 groupId, uint groupIndex)
 		retrace = (visibilityBits & kGiVisibilityValid) == 0u;
 		for (uint slotIt = 0; slotIt < slotCount; slotIt++)
 			retrace = retrace || gGiSharedProbeMoved[slotIt] != 0u;
-		// (traced where the probes are resolved into the voxel: one kept as it is keeps what was traced, and one whose
-		// light is the cache's alone drops it, to be traced again when the probes are of use to it)
+		// (traced where the probes are resolved into the voxel: one they aren't resolved into this frame keeps what was
+		// traced, its light the probes' as last resolved or the cache's alone, see stale above)
 		if (retrace && probes)
 			visibilityBits = kGiVisibilityValid;
-		if (!probes && !keep)
+		if (!probes && !keep && !cacheAlone)
 			visibilityBits = 0u;
 		// no further than halfway to a surface facing back at it (see GiOpenAlong)
 		if ((voxel.albedo >> 24) != 0u)
