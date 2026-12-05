@@ -144,7 +144,7 @@ bool WindowedApplication::Draw()
 
 		// the queue's gpu scopes the gpu is done with, for Tracy and the renderers' pass timings (see Renderer::Record)
 		if (auto* profiler = graphicsQueue.GetProfiler())
-			profiler->Collect();
+			profiler->Collect(graphicsQueue.GetSemaphore().GetValue());
 
 		// the frame's command pool: one the gpu is done with what was recorded from, or a new one (Queue::AcquirePool),
 		// handed back once the frame is submitted
@@ -179,7 +179,7 @@ bool WindowedApplication::Draw()
 		{
 			auto& computeQueue = device.GetQueue(kQueueTypeCompute);
 			if (auto* profiler = computeQueue.GetProfiler())
-				profiler->Collect();
+				profiler->Collect(computeQueue.GetSemaphore().GetValue());
 			computePool = computeQueue.AcquirePool();
 			queues.emplace(frame.graphics, InternalFrameWaits(frame), QueueRecorder{.queue = computeQueue, .pool = *computePool});
 		}

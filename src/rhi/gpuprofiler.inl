@@ -133,7 +133,20 @@ void GpuProfiler<G>::InternalEnd(CommandBufferHandle<G> cmd, uint64_t begin, Pip
 }
 
 template <GraphicsApi G>
-void GpuProfiler<G>::Collect()
+void GpuProfiler<G>::Submitted(std::span<const CommandBufferHandle<G>> commands, uint64_t value)
+{
+	if (commands.empty())
+		return;
+
+	// (a command buffer's handle comes back from its pool for later recordings: the queries not yet a submit's are its)
+	std::scoped_lock lock(myMutex);
+	for (auto index = myTail; index < myHead; index++)
+		if (auto& query = myQueries[index % myQueries.size()]; query.submitted == 0 && std::ranges::contains(commands, query.cmd))
+			query.submitted = value;
+}
+
+template <GraphicsApi G>
+void GpuProfiler<G>::Collect(uint64_t completedValue)
 {
 	ZoneScopedN("GpuProfiler::Collect");
 
@@ -152,13 +165,15 @@ void GpuProfiler<G>::Collect()
 	if (firstCount < count)
 		myPool.Read(0, std::span(times.data() + firstCount, count - firstCount));
 
-	// those the gpu is done with: up to the first it isn't, and not past a scope whose end isn't (an open one's, or one
-	// recorded later into a command buffer still running), so that a scope's two are collected together. the scopes of
+	// those the gpu is done with: up to the first it isn't, or whose submit the timeline hasn't reached (see the
+	// declaration), and not past a scope whose end isn't (an open one's, or one recorded later into a command buffer
+	// still running), so that a scope's two are collected together. the scopes of
 	// command buffers recorded at once lie across each other in the ring (one's end past another's begin, neither inside
 	// the other), so a cut before one scope can leave an earlier one's end out as well: cut until none is
 	uint64_t done = 0;
-	while (done < count && times[done])
-		done++;
+	for (; done < count && times[done]; done++)
+		if (auto submitted = myQueries[(myTail + done) % size].submitted; submitted == 0 || submitted > completedValue)
+			break;
 	for (bool cut = true; cut;)
 	{
 		cut = false;
@@ -271,7 +286,11 @@ void GpuProfiler<G>::InternalEnd(CommandBufferHandle<G>, uint64_t, PipelineStage
 {}
 
 template <GraphicsApi G>
-void GpuProfiler<G>::Collect()
+void GpuProfiler<G>::Submitted(std::span<const CommandBufferHandle<G>>, uint64_t)
+{}
+
+template <GraphicsApi G>
+void GpuProfiler<G>::Collect(uint64_t)
 {}
 
 template <GraphicsApi G>

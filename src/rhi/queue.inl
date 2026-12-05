@@ -170,6 +170,9 @@ uint64_t Queue<G>::Submit(QueueDeviceSyncInfo<G>&& syncInfo, std::vector<Command
 	submitInfo.signalSemaphores.push_back(myTimeline);
 	submitInfo.signalSemaphoreValues.push_back(value);
 	submitInfo.timelineValue = value;
+	// (the gpu scopes recorded into the commands are this submit's: collected once the timeline has reached it)
+	if (myProfiler)
+		myProfiler->Submitted(submitInfo.commandBuffers, value);
 	myPendingSubmits.emplace_back(std::move(submitInfo));
 	InternalSubmit();
 	mySubmittedValue.store(value, std::memory_order_release);

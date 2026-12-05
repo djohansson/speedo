@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -96,9 +97,16 @@ public:
 		uint64_t group,
 		PipelineStage stage = PipelineStage::kBottomOfPipe);
 
+	// the queue submitted commands, signaling its timeline with value (Queue::Submit): the timestamps recorded into them
+	// are that submit's. one recorded into a command buffer that is never submitted keeps its query, and those after it
+	void Submitted(std::span<const CommandBufferHandle<G>> commands, uint64_t value);
+
 	// reads back the timestamps the gpu is done with (in the order they were recorded, up to the first it isn't done
-	// with), hands them to Tracy and the groups' timings, and frees their queries. any thread, without the queue's lock
-	void Collect();
+	// with), hands them to Tracy and the groups' timings, and frees their queries. completedValue: the queue's timeline's
+	// value, as read before the call. only the timestamps of submits it has reached are taken: a submit's are readable
+	// one command buffer after the other, before it is done, and a query freed from the host before its submit is done
+	// is one the validation layer still counts as written when the submit ends. any thread, without the queue's lock
+	void Collect(uint64_t completedValue);
 
 	// the durations of a group's scopes collected since the last call, in the order they were recorded (milliseconds).
 	// only the plausible ones: some backends don't write every timestamp (see Collect)
@@ -120,6 +128,7 @@ private:
 	struct Query
 	{
 		CommandBufferHandle<G> cmd{};
+		uint64_t submitted = 0; // the timeline's value of the submit its command buffer went out with, 0 until then
 		uint64_t end = 0; // a scope's begin: its end's query, or 0 while it is open (a scope's end: 0)
 		uint64_t group = 0; // a scope's begin: its group
 		std::string name; // a scope's begin of a group: its name
