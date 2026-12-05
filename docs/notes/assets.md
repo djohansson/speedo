@@ -32,6 +32,7 @@ Speedo decodes models, images and environment panoramas on the CPU in `gfx`, cac
 
 - The model cache key includes the importer's tag in the loader's params hash (`src/gfx/model.cpp`): `objimport-vN` with tinyobjloader's version, `gltfimport-vN` with the versions of cgltf, draco and meshoptimizer. Images (`src/gfx/texture.cpp`) have `imageimport-vN` with stb's version, and libwebp's or libktx's for those formats; environments `environment-vN` and `cache-vN`. When an importer changes what it produces, bump its tag, or stale caches keep the old output.
 - A glTF scene other than the default and each `KHR_materials_variants` variant are cache entries of their own. Assets outside `RootPath` are cached under `<user profile>/external/<absolute path>`. Nothing of the ground plane is cached.
+- An entry (`core::file::LoadAsset`'s manifest; the compiled shader sets are entries too) is found by the asset's path under the root and is valid while the files it names are as they were: the source, the cache file and the dependencies, by size and time. It names the file it was made from, so a profile used from another root (a second checkout, a copy of the shaders) imports that root's file again rather than load the first's.
 
 ## glTF
 

@@ -320,6 +320,13 @@ std::expected<Record, std::error_code> LoadAsset(
 		manifest = std::unexpected(AssetManifestErrorCode::kMissing);
 	}
 
+	// a manifest is found by the asset's path under the root and checked against the files it names. one written from
+	// another root (a user folder used from two checkouts, or from a copy of the shaders) names that root's file, and is
+	// valid while that file is: this asset's it is not. (its cache file stays: a copied user folder's manifests name the
+	// cache files of the folder it was copied from, which that folder still loads)
+	if (manifest && !std::filesystem::equivalent(manifest->assetFileInfo.path, assetFilePath, error))
+		manifest = std::unexpected(AssetManifestErrorCode::kInvalidLocation);
+
 	if (!manifest)
 	{
 		if (std::holds_alternative<AssetManifestErrorCode>(manifest.error()))
