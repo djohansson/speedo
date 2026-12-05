@@ -235,7 +235,9 @@ float3 BackdropRadiance(EnvironmentData environment, float3 r, out float3 disks)
 // the environment's radiance along r for a roughness with the clouds in front of it (CloudEnvironmentAt: what they let
 // through of it and the light they add, from their map of the sky as the eye sees it): what reflections, the indirect
 // lighting's rays and the fog take of the environment. the backdrop has the clouds themselves (see BackdropRadiance)
-float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughness)
+// (the clouds as wide as cloudRoughness has them, where a lookup takes them wider than the environment behind them: the
+// fog's, see FogAround)
+float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughness, float cloudRoughness)
 {
 	float3 clear = EnvironmentRadianceClear(environment, r, roughness);
 	// (none where the pipeline is specialized without them, SHADER_TYPES_LAYERS_CLOUDS)
@@ -244,8 +246,13 @@ float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughnes
 	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
 	if (!(data.cloudEnvironment.x > 0.0))
 		return clear;
-	float4 clouds = CloudEnvironmentAt(r, roughness);
+	float4 clouds = CloudEnvironmentAt(r, cloudRoughness);
 	return clear * clouds.a + clouds.rgb;
+}
+
+float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughness)
+{
+	return EnvironmentRadiance(environment, r, roughness, roughness);
 }
 
 // the radiance the sheen (KHR_materials_sheen's Charlie lobe) reflects along r for a sheen roughness, scaled by the

@@ -227,8 +227,13 @@ float4 AerialPerspectiveAmbient(float3 position)
 float3 FogAround(EnvironmentData environment, float3 direction, float forwardShare)
 {
 	const float kForwardRoughness = 0.2;
+	// (the clouds behind it as wide as the phase's forward lobe, a roughness of 0.6: the cloud map's lobe 54 degrees across.
+	// as fine as the horizon's band, the fog repeated the clouds at the horizon 6 degrees a texel, and under the horizon,
+	// where the map holds none and a lookup takes the horizon's along the direction, each of them drawn out downward:
+	// streaks in the fog over the ground, as far below the horizon as the roughness fades them)
+	const float kForwardCloudRoughness = 0.6;
 	float3 mean = EnvironmentMean(environment);
-	return forwardShare * EnvironmentRadiance(environment, direction, kForwardRoughness) + (1.0 - forwardShare) * mean;
+	return forwardShare * EnvironmentRadiance(environment, direction, kForwardRoughness, kForwardCloudRoughness) + (1.0 - forwardShare) * mean;
 }
 
 // a step's punctual lights in the fog (see ComputeAerialPerspective), of its point's cluster: every one where it holds
