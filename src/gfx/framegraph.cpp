@@ -1173,6 +1173,22 @@ void FrameGraph::InternalPlan(bool hasCompute, bool compute)
 	myPlannedHandOffs.clear();
 
 	auto enabled = [](const Pass& pass) { return pass.enabled && !framegraph::Skipped(pass.name); };
+	// a pass asked for the compute queue runs there, where the frame has one, unless it uses a render target's attachment
+	// (the swapchain's frame, the output's image) in the general layout where the queues share none (myHandOffs): an
+	// attachment isn't an image rhi hands between them (CommandEncoder::ReleaseOwnership takes an Image), so it stays on
+	// the graphics queue
+	auto onCompute = [this, hasCompute, compute](const Pass& pass)
+	{
+		return pass.async && compute && hasCompute &&
+			   !(myHandOffs &&
+				 std::ranges::any_of(
+					 pass.uses,
+					 [this](const auto& entry)
+					 {
+						 const auto& resource = myResources[entry.first];
+						 return resource.image && entry.second.layout == ImageLayout::kGeneral && InternalImage(resource) == nullptr;
+					 }));
+	};
 	// a transient's first use this frame, and whether that discards its contents (not a persistent one's that holds what
 	// an earlier frame left in it)
 	auto first = [](const Resource& resource) { return !resource.imported && !resource.usedThisFrame; };
@@ -1227,7 +1243,7 @@ void FrameGraph::InternalPlan(bool hasCompute, bool compute)
 			const auto& pass = myPasses[myOrder[it]];
 			if (!enabled(pass))
 				continue;
-			if (!pass.async)
+			if (!onCompute(pass))
 				break;
 			for (const auto& [index, use] : pass.uses)
 			{
@@ -1301,7 +1317,7 @@ void FrameGraph::InternalPlan(bool hasCompute, bool compute)
 		if (!enabled(pass))
 			continue;
 
-		auto queue = pass.async && compute && hasCompute ? kComputeQueue : kGraphicsQueue;
+		auto queue = onCompute(pass) ? kComputeQueue : kGraphicsQueue;
 		collect(pass, queue);
 		auto wait = crossQueueWait(queue);
 		if (queue == kComputeQueue)
