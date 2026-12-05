@@ -26,7 +26,7 @@ speedo is a real-time renderer that produces physically based images at interact
 
 <!-- researchcompare.ps1's captures, as the overview chart's run made them (docs/research-scenes/overview.md): the profile client on Vulkan with hardware ray queries (Windows, an RTX 4070 Ti SUPER), each scene as the client opens it (the file's camera, its conversion.yaml's environment and exposure, PBR Neutral) at its reference render's size (1280x720; classroom2 1920x1009, bathroom 1024x1024), 300 frames, the camera's own effects off, the scenes with glass at the script's glass set; JPEG quality 92: pwsh scripts/researchcompare.ps1 -Preset x64-windows-clang-profile -Work <dir> -Only glass-of-water,classroom2,spaceship,pontiac-gto,bathroom, then build/<preset>/imagesheet compose <width> <height> --image <dir>/<scene>/capture.bmp 0 0 <width> <height> --out docs/screenshots/<scene>.jpg --quality 92. -->
 
-Every scene of the set against its path traced reference, with the platform it was made on: [the chart](docs/research-scenes/overview.jpg) and [its measures](docs/research-scenes/overview.md) (docs/research-scenes-plan.md).
+Every scene of the set against its path traced reference, made on Windows (Vulkan, an RTX 4070 Ti SUPER, hardware ray tracing): [the chart](docs/research-scenes/overview.jpg) and [its measures](docs/research-scenes/overview.md) (docs/research-scenes-plan.md). Each platform's captures with their measures, to compare: [Windows, Vulkan](docs/research-scenes/captures/windows-vulkan/measures.md) and [macOS, Metal](docs/research-scenes/captures/macos-metal/measures.md).
 
 ## Features
 
@@ -155,7 +155,7 @@ Debug and profile builds are instrumented with [Tracy](https://github.com/wolfpl
 | [docs/performance-plan.md](docs/performance-plan.md) | How frame times and the lighting's convergence are measured. |
 | [docs/backlog.md](docs/backlog.md) | Open work. |
 | `docs/*-plan.md` | Plans for larger pieces of work: the [backends](docs/backends-plan.md) (Metal 4, async compute), [shader compilation](docs/shader-compile-plan.md), the [world cache](docs/world-cache-plan.md), the [research scenes](docs/research-scenes-plan.md) and [their review](docs/research-scenes-review-plan.md), [volumetrics](docs/volumetrics-plan.md), [ReGIR](docs/regir-plan.md). |
-| [docs/research-scenes/overview.md](docs/research-scenes/overview.md) | The glTF research scenes against their path traced references. |
+| [docs/research-scenes/overview.md](docs/research-scenes/overview.md) | The glTF research scenes against their path traced references ([the chart](docs/research-scenes/overview.jpg); each platform's captures under [docs/research-scenes/captures](docs/research-scenes/captures)). |
 | [CLAUDE.md](CLAUDE.md) | Conventions and workflow rules for contributors and AI agents. |
 
 ## Repository layout
