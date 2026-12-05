@@ -677,7 +677,7 @@ bool FrameGraph::Compile(Device& device, Extent2d extent, Extent2d outputExtent)
 	{
 		myImageLayouts = device.GetLimits().imageLayouts;
 		myGeneralLayoutShared = device.GetLimits().generalLayoutShared;
-		myParallelRecording = device.GetLimits().parallelRecording && framegraph::ParallelRecording();
+		myParallelRecording = framegraph::ParallelRecording();
 		InternalCull();
 		InternalSchedule(device.GetLimits().asyncCompute && &device.GetQueue(kQueueTypeCompute) != &device.GetQueue(kQueueTypeGraphics));
 		myCompiled = true;
@@ -822,9 +822,11 @@ void FrameGraph::InternalPlanBarriers(Step& step, const Pass& pass, QueueIndex q
 			prior = {};
 		}
 
-		// in the general layout, released by a hand-off (the other queue's uses are made visible by the timeline wait for its
-		// release; this queue's own still wait as below)
-		if (!layoutChange && myHandOffs && resource.image && use.layout == ImageLayout::kGeneral && resource.generalHolder != queue)
+		// in the general layout, released by a hand-off: acquired before its use, and before its move to another layout (an
+		// ownership transfer keeps the layout: rhi's CommandEncoder::AcquireOwnership). the other queue's uses are made
+		// visible by the timeline wait for its release; this queue's own still wait as below
+		if (myHandOffs && resource.image && use.layout != ImageLayout::kUndefined && InternalLayout(resource) == ImageLayout::kGeneral &&
+			resource.generalHolder != queue)
 			acquires.emplace_back(index, &use);
 
 		if (layoutChange)
@@ -849,11 +851,11 @@ void FrameGraph::InternalPlanBarriers(Step& step, const Pass& pass, QueueIndex q
 		}
 	}
 
-	// (after the loop: a transition's old layout is the one the image is in before the pass)
-	for (auto [index, layout] : transitions)
-		InternalPlanTransition(step, index, layout, queue);
+	// (after the loop: a transition's old layout is the one the image is in before the pass, which an acquire keeps)
 	for (auto [index, use] : acquires)
 		InternalPlanAcquire(step, index, queue, *use);
+	for (auto [index, layout] : transitions)
+		InternalPlanTransition(step, index, layout, queue);
 }
 
 void FrameGraph::InternalRecordBarriers(const Step& step, CommandBufferHandle cmd) const
@@ -861,6 +863,20 @@ void FrameGraph::InternalRecordBarriers(const Step& step, CommandBufferHandle cm
 	CommandEncoder encoder(cmd);
 	if (step.srcStages != PipelineStage::kNone)
 		encoder.Barrier(step.srcStages, step.srcAccess, step.dstStages, step.dstAccess);
+	// the hand-offs in the general layout, which they keep (see Resource::generalHolder): the acquires before the
+	// transitions (a pass's, out of the layout it was acquired in), the releases after (the graphics queue's before a
+	// compute submission, of what its moves left in the layout)
+	auto other = step.queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue;
+	auto handOffs = std::span(myPlannedHandOffs).subspan(step.firstHandOff, step.handOffCount);
+	for (const auto& handOff : handOffs)
+		if (handOff.acquire)
+			encoder.AcquireOwnership(
+				*InternalImage(myResources[handOff.resource]),
+				ImageLayout::kGeneral,
+				myQueueFamilies[other],
+				myQueueFamilies[step.queue],
+				handOff.stages,
+				handOff.access);
 	for (const auto& transition : std::span(myPlannedTransitions).subspan(step.firstTransition, step.transitionCount))
 	{
 		const auto& resource = myResources[transition.resource];
@@ -871,18 +887,15 @@ void FrameGraph::InternalRecordBarriers(const Step& step, CommandBufferHandle cm
 		else
 			std::get<Image*>(resource.boundImage)->TransitionFrom(cmd, transition.from, transition.to, resource.imageDesc.aspect);
 	}
-	// (in the general layout, which a hand-off keeps: see Resource::generalHolder)
-	auto other = step.queue == kGraphicsQueue ? kComputeQueue : kGraphicsQueue;
-	for (const auto& handOff : std::span(myPlannedHandOffs).subspan(step.firstHandOff, step.handOffCount))
-	{
-		const auto& image = *InternalImage(myResources[handOff.resource]);
-		if (handOff.acquire)
-			encoder.AcquireOwnership(
-				image, ImageLayout::kGeneral, myQueueFamilies[other], myQueueFamilies[step.queue], handOff.stages, handOff.access);
-		else
+	for (const auto& handOff : handOffs)
+		if (!handOff.acquire)
 			encoder.ReleaseOwnership(
-				image, ImageLayout::kGeneral, myQueueFamilies[step.queue], myQueueFamilies[other], handOff.stages, handOff.access);
-	}
+				*InternalImage(myResources[handOff.resource]),
+				ImageLayout::kGeneral,
+				myQueueFamilies[step.queue],
+				myQueueFamilies[other],
+				handOff.stages,
+				handOff.access);
 }
 
 namespace framegraph

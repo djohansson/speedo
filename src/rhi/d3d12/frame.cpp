@@ -1,5 +1,5 @@
 // the D3D12 backend's swapchain frames (see swapchain.cpp): a render target over one of the swapchain's images, its
-// layout (rhi's: the image tracks D3D12's, d3d12::TransitionImage), and its index for the present
+// layout (rhi's, which a transition is given: see d3d12::TransitionImage), and its index for the present
 #include <rhi/d3d12/backend.h>
 
 #include <rhi/frame.h>
@@ -55,13 +55,12 @@ void Frame<kD3D12>::SetLayout(ImageLayout layout, ImageAspect /*aspectFlags*/, u
 	myImageLayout = layout;
 }
 
-// (D3D12's layout is the image object's, tracked as the lists record: from says only whether the contents are kept)
 template <>
 void Frame<kD3D12>::TransitionFrom(
 	CommandBufferHandle<kD3D12> cmd, ImageLayout from, ImageLayout to, ImageAspect /*aspectFlags*/, uint32_t index) const
 {
 	ENSURE(index == 0);
-	d3d12::TransitionImage(*cmd, *GetDesc().images[0], d3d12::ToD3D12Layout(to), from == ImageLayout::kUndefined);
+	d3d12::TransitionImage(*cmd, *GetDesc().images[0], from, to);
 }
 
 template <>

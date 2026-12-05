@@ -450,16 +450,15 @@ void RenderTarget<DerivedType, kD3D12>::Blit(
 		"a scaled blit's source (attachment {}) can't be sampled (a depth image without sampled usage)",
 		srcIndex);
 
-	const auto sourceLayout = source->layout;
-	const auto destinationLayout = destination->layout;
-	d3d12::TransitionImage(*cmd, *source, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE);
-	d3d12::TransitionImage(*cmd, *destination, D3D12_BARRIER_LAYOUT_RENDER_TARGET);
+	const auto sourceLayout = srcRenderTarget.GetLayout(srcIndex);
+	d3d12::TransitionImage(*cmd, *source, sourceLayout, ImageLayout::kShaderReadOnly);
+	d3d12::TransitionImage(*cmd, *destination, ImageLayout::kTransferDestination, ImageLayout::kColorAttachment);
 	// all of it written: its contents discarded, which also initializes it where it's new (a resource not zeroed must be,
 	// in an attachment's layout: the debug layer's error 1422)
 	cmd->list->DiscardResource(destination->resource, nullptr);
 	d3d12::DrawBlit(*cmd, *source, 0, srcExtent, *destination, 0, dstExtent, format, filter);
-	d3d12::TransitionImage(*cmd, *destination, destinationLayout);
-	d3d12::TransitionImage(*cmd, *source, sourceLayout);
+	d3d12::TransitionImage(*cmd, *destination, ImageLayout::kColorAttachment, ImageLayout::kTransferDestination);
+	d3d12::TransitionImage(*cmd, *source, ImageLayout::kShaderReadOnly, sourceLayout);
 }
 
 template <typename DerivedType>

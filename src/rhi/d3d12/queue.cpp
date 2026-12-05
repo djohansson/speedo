@@ -155,10 +155,13 @@ QueueHostSyncInfo<kD3D12> Queue<kD3D12>::InternalPresent(PresentResult* presentR
 		d3d12::Check(copy.allocator->Reset(), "ID3D12CommandAllocator::Reset (a present's copy)");
 		d3d12::Check(copy.list->Reset(copy.allocator, nullptr), "ID3D12GraphicsCommandList::Reset (a present's copy)");
 		d3d12::CommandBufferObject cmd{.allocator = copy.allocator, .list = copy.list, .type = D3D12_COMMAND_LIST_TYPE_DIRECT};
-		d3d12::TransitionImage(cmd, *image, D3D12_BARRIER_LAYOUT_COPY_SOURCE);
+		// (the frame's image in rhi's present layout, as a present takes it, and back there after the copy: its layout
+		// isn't tracked, see d3d12::TransitionImage)
+		d3d12::TransitionImage(cmd, *image, ImageLayout::kPresent, ImageLayout::kTransferSource);
 		d3d12::Transition(cmd, buffer, D3D12_BARRIER_LAYOUT_PRESENT, D3D12_BARRIER_LAYOUT_COPY_DEST);
 		copy.list->CopyResource(buffer, image->resource);
 		d3d12::Transition(cmd, buffer, D3D12_BARRIER_LAYOUT_COPY_DEST, D3D12_BARRIER_LAYOUT_PRESENT);
+		d3d12::TransitionImage(cmd, *image, ImageLayout::kTransferSource, ImageLayout::kPresent);
 		d3d12::Check(copy.list->Close(), "ID3D12GraphicsCommandList::Close (a present's copy)");
 		ID3D12CommandList* list = copy.list;
 		myQueue->ExecuteCommandLists(1, &list);

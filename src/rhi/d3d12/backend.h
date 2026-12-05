@@ -473,12 +473,8 @@ struct ImageObject
 	D3D12_RESOURCE_DIMENSION dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
 	D3D12_RESOURCE_FLAGS flags = D3D12_RESOURCE_FLAG_NONE; // which views it takes
 	uint32_t levelCount = 1;
-	// its layout as recorded (TransitionImage's): D3D12's, which isn't always rhi's (a copy list's textures are in the
-	// common layout, the only one D3D12's copy queues take)
-	D3D12_BARRIER_LAYOUT layout = D3D12_BARRIER_LAYOUT_COMMON;
-	// in the common layout by a hand-off between queues (ReleaseImage): no list uses it there, so the barrier that takes
-	// it out waits for none of its list's work (the queues' fences order the queue it left)
-	bool handedOff = false;
+	// (no layout: a transition is given rhi's layouts, see TransitionImage, so that lists record in any order, several at
+	// once)
 };
 
 // an image view: its descriptors in the device's cpu heaps, those its image's usage allows (ptr 0: none)
@@ -511,19 +507,26 @@ struct ImageViewDesc
 [[nodiscard]] ImageViewObject* NewImageView(AllocatorObject& allocator, ImageObject* image, const ImageViewDesc& desc);
 void DeleteImageView(AllocatorObject& allocator, ImageViewObject* view) noexcept;
 
-// an image's texture barrier on cmd's list to after, from its layout (TransitionImage tracks it), or with its contents
-// discarded (from an undefined layout): a copy list's to the common layout, whatever after is (D3D12's copy queues take
-// no other: the debug layer's error 1425). rhi's general layout is the list's queue's own common layout, which another
-// queue can't use or leave: an image moves to it by a hand-off (ReleaseImage, AcquireImage). a compute list takes no
-// render target or depth layout
-void TransitionImage(CommandBufferObject& cmd, ImageObject& image, D3D12_BARRIER_LAYOUT after, bool discard = false);
+// the D3D12 layout an image is in where rhi's is layout, on a list of type: rhi's general layout is the list's queue's
+// own common layout (which takes unordered access and shader resource reads both, as Vulkan's general layout does:
+// D3D12's unordered access layout takes no sampling), or a shader resource's for an image that can't be unordered access
+// (no storage usage); a copy list's is the common layout, whatever rhi's is (D3D12's copy queues take no other: the debug
+// layer's error 1425)
+[[nodiscard]] D3D12_BARRIER_LAYOUT ImageLayoutOf(const ImageObject& image, ImageLayout layout, D3D12_COMMAND_LIST_TYPE type);
 
-// an image's hand-off between the direct and compute queues (CommandEncoder::ReleaseOwnership, AcquireOwnership): one in
-// the releasing list's queue's common layout (rhi's general) goes to the common layout, which both queues take, and the
-// acquiring list takes it from there into its own queue's (general: the image is in rhi's general layout). an image in
-// another layout needs none: those that both queues take are either's, and a compute list takes no other
-void ReleaseImage(CommandBufferObject& cmd, ImageObject& image);
-void AcquireImage(CommandBufferObject& cmd, ImageObject& image, bool general);
+// an image's texture barrier on cmd's list from rhi's layout from to rhi's layout to, as given (nothing is tracked: see
+// ImageLayoutOf), from kUndefined with its contents discarded. rhi's general layout is a queue's own: an image another
+// queue left in it moves to this one by a hand-off first (ReleaseImage, AcquireImage). a compute list takes no render
+// target or depth layout
+void TransitionImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout from, ImageLayout to);
+
+// an image's hand-off between queues (CommandEncoder::ReleaseOwnership, AcquireOwnership), in rhi's layout, which it
+// keeps: where that is the releasing list's queue's own (rhi's general), the release moves it to the common layout,
+// which every queue type takes, and the acquiring list takes it from there into its own queue's; a copy list's images
+// are in the common layout already (source: the releasing list's type), and the acquiring list takes them into layout's.
+// an image in a layout both queues take needs none
+void ReleaseImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout layout);
+void AcquireImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout layout, D3D12_COMMAND_LIST_TYPE source);
 
 // a scaled blit's draw (rendertarget.cpp): a triangle over destination's level (a render target of format) sampling
 // source's (nearest or linear), the source in a shader resource's layout and the destination in a render target's (no
@@ -540,16 +543,12 @@ void DrawBlit(
 	Filter filter);
 
 // a texture barrier on cmd's list from one layout to another, every subresource (image.cpp: the work and accesses each
-// layout's, the list's type's alone); from an undefined layout the contents are discarded, once the work of last (the
-// layout it was last used in, where known) is done. handOff: its common layout side (before or after) is a hand-off's
-// between queues, where no work of the list uses it, so that side waits for none
+// layout's, the list's type's alone); from an undefined layout the contents are discarded, once all the list's work
+// before is done (as Vulkan's backend waits for all commands: what used it last, in which layout, isn't tracked).
+// handOff: its common layout side (before or after) is a hand-off's between queues, where no work of the list uses it,
+// so that side waits for none
 void Transition(
-	CommandBufferObject& cmd,
-	ID3D12Resource* resource,
-	D3D12_BARRIER_LAYOUT before,
-	D3D12_BARRIER_LAYOUT after,
-	D3D12_BARRIER_LAYOUT last = D3D12_BARRIER_LAYOUT_UNDEFINED,
-	bool handOff = false);
+	CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIER_LAYOUT before, D3D12_BARRIER_LAYOUT after, bool handOff = false);
 
 // rhi's vocabulary as D3D12's
 [[nodiscard]] DXGI_FORMAT ToD3D12(Format format);

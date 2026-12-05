@@ -118,8 +118,7 @@ static d3d12::ImageObject* NewObject(const ImageCreateDesc<kD3D12>& desc, const 
 		.format = desc.format,
 		.dimension = resourceDesc.Dimension,
 		.flags = resourceDesc.Flags,
-		.levelCount = desc.levelCount,
-		.layout = D3D12_BARRIER_LAYOUT_COMMON};
+		.levelCount = desc.levelCount};
 }
 
 // an image of desc in the default heap, in layout
@@ -151,7 +150,6 @@ static d3d12::ImageObject* Create(const ImageCreateDesc<kD3D12>& desc, D3D12_BAR
 			nullptr),
 		std::format("{}: CreateResource3 (an image)", GetDebugName(desc)));
 	object->resource = object->allocation->GetResource();
-	object->layout = layout;
 	d3d12::SetName(object->resource, desc.name);
 	return object;
 }
@@ -171,7 +169,7 @@ static d3d12::ImageObject* CreateUploaded(
 	const auto block = BlockOf(desc.format);
 	ENSUREF(block.byteCount > 0, "{}: format {} can't be uploaded (its texels aren't one run of bytes)", GetDebugName(desc), std::to_underlying(desc.format));
 
-	// (a copy list's in the common layout, see TransitionImage)
+	// (in rhi's kTransferDestination: a copy list's in the common layout, see ImageLayoutOf)
 	auto* object = Create(desc, cmd.type == D3D12_COMMAND_LIST_TYPE_COPY ? D3D12_BARRIER_LAYOUT_COMMON : D3D12_BARRIER_LAYOUT_COPY_DEST);
 	uint64_t packedOffset = 0;
 	for (uint32_t level = 0; level < desc.levelCount; level++)
@@ -220,7 +218,7 @@ static Side SideOf(D3D12_BARRIER_LAYOUT layout, D3D12_COMMAND_LIST_TYPE type)
 	case D3D12_BARRIER_LAYOUT_COPY_DEST: return {D3D12_BARRIER_SYNC_COPY, D3D12_BARRIER_ACCESS_COPY_DEST};
 	case D3D12_BARRIER_LAYOUT_SHADER_RESOURCE: return {shading, D3D12_BARRIER_ACCESS_SHADER_RESOURCE};
 	case D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS: return {shading, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS};
-	// Vulkan's general layout (TransitionImage): written as storage and sampled alike
+	// Vulkan's general layout (ImageLayoutOf): written as storage and sampled alike
 	case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON:
 	case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON:
 		return {shading, D3D12_BARRIER_ACCESS_UNORDERED_ACCESS | D3D12_BARRIER_ACCESS_SHADER_RESOURCE};
@@ -253,14 +251,18 @@ static bool ComputeQueueLayout(D3D12_BARRIER_LAYOUT layout)
 	}
 }
 
-// a queue's own common layout (rhi's general, see TransitionImage), and the other queue's
+// a queue's own common layout (rhi's general, see ImageLayoutOf)
 static D3D12_BARRIER_LAYOUT OwnCommon(D3D12_COMMAND_LIST_TYPE type)
 {
 	return type == D3D12_COMMAND_LIST_TYPE_COMPUTE ? D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON : D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON;
 }
-static D3D12_BARRIER_LAYOUT OtherCommon(D3D12_COMMAND_LIST_TYPE type)
+
+// where a hand-off leaves an image released from layout (D3D12's, its releasing list's): a queue's own common layout
+// goes to the common layout, which every queue type takes; any other stays (one both queues take, or a copy list's
+// common layout)
+static D3D12_BARRIER_LAYOUT Released(D3D12_BARRIER_LAYOUT layout)
 {
-	return type == D3D12_COMMAND_LIST_TYPE_COMPUTE ? D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON : D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON;
+	return layout == D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON || layout == D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON ? D3D12_BARRIER_LAYOUT_COMMON : layout;
 }
 
 } // namespace image
@@ -269,11 +271,10 @@ namespace d3d12
 {
 
 // a texture barrier on cmd's list from one layout to another, every subresource (the work and accesses each layout's,
-// see SideOf); from an undefined layout the contents are discarded, once last's work is done (a discard without it waits
-// for nothing, which the debug layer refuses where the resource was used before: error 1417, a swapchain's image, last a
-// present's copy source, which its frame transitions from undefined each frame as Vulkan's swapchain images are)
-void Transition(
-	CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIER_LAYOUT before, D3D12_BARRIER_LAYOUT after, D3D12_BARRIER_LAYOUT last, bool handOff)
+// see SideOf); from an undefined layout the contents are discarded, once all the list's work before is done (the debug
+// layer refuses a discard that waits for nothing where the resource was used before: error 1417, a swapchain's image,
+// last a present's copy source, which its frame transitions from undefined each frame as Vulkan's swapchain images are)
+void Transition(CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIER_LAYOUT before, D3D12_BARRIER_LAYOUT after, bool handOff)
 {
 	// (in the layouts that take unordered access, a barrier between the writes and what reads them all the same)
 	if (before == after && before != D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS && before != D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON &&
@@ -290,20 +291,20 @@ void Transition(
 																						: D3D12_BARRIER_LAYOUT_UNDEFINED;
 		if (attachment != D3D12_BARRIER_LAYOUT_UNDEFINED && after != attachment)
 		{
-			Transition(cmd, resource, before, attachment, last);
+			Transition(cmd, resource, before, attachment);
 			before = attachment;
-			last = D3D12_BARRIER_LAYOUT_UNDEFINED;
 		}
 	}
-	// the work before it waits for: its layout's (a discard's, the layout it was last used in); from the common layout (the
-	// present's, a copy queue's textures'), all the list's work before, which may have used it without a barrier of its
-	// own after (a frame's draws, then its transition to present, then a capture's copy from it: error 1417), unless a
-	// hand-off left it there (no list uses it). a stage the list hasn't is another list's work, which the queues' fences
-	// order
-	const auto waited = before == D3D12_BARRIER_LAYOUT_UNDEFINED ? last : before;
-	auto sync = image::SideOf(waited, cmd.type).sync;
-	if (waited == D3D12_BARRIER_LAYOUT_COMMON)
-		sync = handOff ? D3D12_BARRIER_SYNC_NONE : cmd.type == D3D12_COMMAND_LIST_TYPE_COPY ? D3D12_BARRIER_SYNC_COPY : D3D12_BARRIER_SYNC_ALL;
+	// the work before it waits for: its layout's; a discard's (from an undefined layout), all the list's work before, which
+	// may have used it in any layout (none is tracked); from the common layout (the present's, a copy queue's textures'),
+	// the same, which may have used it without a barrier of its own after (a frame's draws, then its transition to
+	// present, then a capture's copy from it: error 1417), unless a hand-off left it there (no list uses it). a stage the
+	// list hasn't is another list's work, which the queues' fences order
+	auto sync = image::SideOf(before, cmd.type).sync;
+	if (before == D3D12_BARRIER_LAYOUT_UNDEFINED || before == D3D12_BARRIER_LAYOUT_COMMON)
+		sync = handOff && before == D3D12_BARRIER_LAYOUT_COMMON ? D3D12_BARRIER_SYNC_NONE
+			   : cmd.type == D3D12_COMMAND_LIST_TYPE_COPY		? D3D12_BARRIER_SYNC_COPY
+																: D3D12_BARRIER_SYNC_ALL;
 	if ((cmd.type == D3D12_COMMAND_LIST_TYPE_COMPUTE && (sync == D3D12_BARRIER_SYNC_RENDER_TARGET || sync == D3D12_BARRIER_SYNC_DEPTH_STENCIL)) ||
 		(cmd.type == D3D12_COMMAND_LIST_TYPE_COPY && sync != D3D12_BARRIER_SYNC_COPY))
 		sync = D3D12_BARRIER_SYNC_NONE;
@@ -350,26 +351,26 @@ void DeleteImageObject(ImageObject* image) noexcept
 	delete image; //NOLINT(cppcoreguidelines-owning-memory)
 }
 
-void TransitionImage(CommandBufferObject& cmd, ImageObject& image, D3D12_BARRIER_LAYOUT after, bool discard)
+D3D12_BARRIER_LAYOUT ImageLayoutOf(const ImageObject& image, ImageLayout layout, D3D12_COMMAND_LIST_TYPE type)
 {
-	if (cmd.type == D3D12_COMMAND_LIST_TYPE_COPY)
-		after = D3D12_BARRIER_LAYOUT_COMMON;
-	// Vulkan's general layout (unordered access) for an image that can't be one (no storage usage: the environment's
-	// source panorama, among its storage images, error 1332) is only read there: a shader resource's
-	else if (after == D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS && (image.flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) == 0)
-		after = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
-	// and for one that can, its queue's common layout, which takes unordered access and shader resource reads both, as
-	// Vulkan's general layout does: D3D12's unordered access layout takes no sampling (gpu based validation's error
-	// 1358, the upscaler's luma and the sky's tables sampled where they're storage images; WARP crashed in its threads)
-	else if (after == D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS)
-		after = cmd.type == D3D12_COMMAND_LIST_TYPE_COMPUTE ? D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON : D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON;
-	// (a queue's common layout is its own: an image another queue's list left in its own goes through the common
-	// layout, on that queue, first: ReleaseImage; unless its contents are discarded, whatever layout they were in)
-	ENSUREF(
-		discard || cmd.type == D3D12_COMMAND_LIST_TYPE_COPY || image.layout != image::OtherCommon(cmd.type),
-		"{}: a transition on one queue of an image left in another queue's general layout (not released to it)",
-		GetName(image.resource));
-	const auto before = discard ? D3D12_BARRIER_LAYOUT_UNDEFINED : image.layout;
+	if (layout == ImageLayout::kUndefined)
+		return D3D12_BARRIER_LAYOUT_UNDEFINED;
+	if (type == D3D12_COMMAND_LIST_TYPE_COPY)
+		return D3D12_BARRIER_LAYOUT_COMMON;
+	if (layout != ImageLayout::kGeneral)
+		return ToD3D12Layout(layout);
+	// Vulkan's general layout for an image that can't be unordered access (no storage usage: the environment's source
+	// panorama, among its storage images, error 1332) is only read there: a shader resource's. for one that can, its
+	// queue's common layout: D3D12's unordered access layout takes no sampling (gpu based validation's error 1358, the
+	// upscaler's luma and the sky's tables sampled where they're storage images; WARP crashed in its threads)
+	return (image.flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) == 0 ? D3D12_BARRIER_LAYOUT_SHADER_RESOURCE : image::OwnCommon(type);
+}
+
+void TransitionImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout from, ImageLayout to)
+{
+	ENSUREF(to != ImageLayout::kUndefined, "{}: a transition to the undefined layout", GetName(image.resource));
+	const auto before = ImageLayoutOf(image, from, cmd.type);
+	const auto after = ImageLayoutOf(image, to, cmd.type);
 	// (a compute list takes no render target or depth layout: the graphics queue moves an image out of those before the
 	// compute queue uses it, see gfx's FrameGraph::Execute)
 	ENSUREF(
@@ -378,34 +379,27 @@ void TransitionImage(CommandBufferObject& cmd, ImageObject& image, D3D12_BARRIER
 		GetName(image.resource),
 		static_cast<int>(before),
 		static_cast<int>(after));
-	Transition(cmd, image.resource, before, after, image.layout, image.handedOff);
-	image.layout = after;
-	image.handedOff = false;
+	Transition(cmd, image.resource, before, after);
 }
 
-void ReleaseImage(CommandBufferObject& cmd, ImageObject& image)
+void ReleaseImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout layout)
 {
-	ENSUREF(
-		image.layout != image::OtherCommon(cmd.type),
-		"{}: released by a queue that doesn't hold it (it is in the other queue's general layout)",
-		GetName(image.resource));
-	const auto own = image::OwnCommon(cmd.type);
-	if (cmd.type == D3D12_COMMAND_LIST_TYPE_COPY || image.layout != own)
-		return;
-	Transition(cmd, image.resource, own, D3D12_BARRIER_LAYOUT_COMMON, own, true);
-	image.layout = D3D12_BARRIER_LAYOUT_COMMON;
-	image.handedOff = true;
+	const auto own = ImageLayoutOf(image, layout, cmd.type);
+	if (const auto released = image::Released(own); released != own)
+		Transition(cmd, image.resource, own, released, true);
 }
 
-void AcquireImage(CommandBufferObject& cmd, ImageObject& image, bool general)
+void AcquireImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout layout, D3D12_COMMAND_LIST_TYPE source)
 {
+	const auto released = image::Released(ImageLayoutOf(image, layout, source));
+	const auto own = ImageLayoutOf(image, layout, cmd.type);
 	ENSUREF(
-		cmd.type == D3D12_COMMAND_LIST_TYPE_COPY || image.layout != image::OtherCommon(cmd.type),
-		"{}: acquired while the other queue holds it (in its general layout, not released)",
-		GetName(image.resource));
-	if (!general || cmd.type == D3D12_COMMAND_LIST_TYPE_COPY || image.layout != D3D12_BARRIER_LAYOUT_COMMON)
-		return;
-	TransitionImage(cmd, image, D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS); // (its queue's common layout, see above)
+		cmd.type != D3D12_COMMAND_LIST_TYPE_COMPUTE || image::ComputeQueueLayout(own),
+		"{}: acquired by a compute list in layout {}, which only the direct queue takes",
+		GetName(image.resource),
+		static_cast<int>(own));
+	if (released != own)
+		Transition(cmd, image.resource, released, own, true);
 }
 
 } // namespace d3d12
@@ -413,8 +407,7 @@ void AcquireImage(CommandBufferObject& cmd, ImageObject& image, bool general)
 template <>
 void Image<kD3D12>::TransitionFrom(CommandBufferHandle<kD3D12> cmd, ImageLayout from, ImageLayout to, ImageAspect /*aspectFlags*/) const
 {
-	// (D3D12's layout is the image object's, tracked as the lists record: from says only whether the contents are kept)
-	d3d12::TransitionImage(*cmd, *std::get<0>(myImage), d3d12::ToD3D12Layout(to), from == ImageLayout::kUndefined);
+	d3d12::TransitionImage(*cmd, *std::get<0>(myImage), from, to);
 }
 
 template <>
@@ -460,8 +453,8 @@ void Image<kD3D12>::GenerateMips(CommandBufferHandle<kD3D12> cmd, ImageLayout la
 	ZoneScopedN("Image::GenerateMips");
 
 	// each level a draw of the one above (the scaled blit's, linear: D3D12 has no blits), as Vulkan's backend blits them
-	// from level 0 (a transfer's destination): the levels render targets, each a shader resource once it's written and
-	// read from, then all in layout
+	// from level 0, all levels in a transfer's destination (the caller's to see to, as there): the levels render targets,
+	// each a shader resource once it's written and read from, then all in layout
 	auto* object = std::get<0>(myImage);
 	const auto& desc = GetDesc();
 	ENSUREF(
@@ -470,29 +463,30 @@ void Image<kD3D12>::GenerateMips(CommandBufferHandle<kD3D12> cmd, ImageLayout la
 		"{}: the D3D12 backend generates mips of 2D images it can render to, of floats (a draw each)",
 		GetName());
 	ENSUREF(cmd->type == D3D12_COMMAND_LIST_TYPE_DIRECT, "{}: mips generated on a list that doesn't draw (a direct list's)", GetName());
-	if (desc.levelCount > 1)
+	if (desc.levelCount == 1)
 	{
-		d3d12::TransitionImage(*cmd, *object, D3D12_BARRIER_LAYOUT_RENDER_TARGET);
-		for (uint32_t level = 1; level < desc.levelCount; level++)
-		{
-			image::TransitionLevel(*cmd, object->resource, level - 1, D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE);
-			const auto source = desc.LevelExtent(level - 1);
-			const auto destination = desc.LevelExtent(level);
-			d3d12::DrawBlit(
-				*cmd,
-				*object,
-				level - 1,
-				{.width = source.width, .height = source.height},
-				*object,
-				level,
-				{.width = destination.width, .height = destination.height},
-				desc.format,
-				Filter::kLinear);
-		}
-		image::TransitionLevel(*cmd, object->resource, desc.levelCount - 1, D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE);
-		object->layout = D3D12_BARRIER_LAYOUT_SHADER_RESOURCE;
+		d3d12::TransitionImage(*cmd, *object, ImageLayout::kTransferDestination, layout);
+		return;
 	}
-	d3d12::TransitionImage(*cmd, *object, d3d12::ToD3D12Layout(layout));
+	d3d12::TransitionImage(*cmd, *object, ImageLayout::kTransferDestination, ImageLayout::kColorAttachment);
+	for (uint32_t level = 1; level < desc.levelCount; level++)
+	{
+		image::TransitionLevel(*cmd, object->resource, level - 1, D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE);
+		const auto source = desc.LevelExtent(level - 1);
+		const auto destination = desc.LevelExtent(level);
+		d3d12::DrawBlit(
+			*cmd,
+			*object,
+			level - 1,
+			{.width = source.width, .height = source.height},
+			*object,
+			level,
+			{.width = destination.width, .height = destination.height},
+			desc.format,
+			Filter::kLinear);
+	}
+	image::TransitionLevel(*cmd, object->resource, desc.levelCount - 1, D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE);
+	d3d12::TransitionImage(*cmd, *object, ImageLayout::kShaderReadOnly, layout);
 }
 
 template <>
@@ -505,21 +499,20 @@ void Image<kD3D12>::Clear(
 	ZoneScopedN("Image::Clear");
 
 	// as a render target or depth stencil view of each level (D3D12 clears those, where Vulkan clears a transfer
-	// destination), from the image's layout (a transfer destination's, as Vulkan's clear takes it) and back to it. the
+	// destination), from the layout given (a transfer destination's, as Vulkan's clear takes it) and back to it. the
 	// whole image (the range's fields are Vulkan's). a direct list's: no other takes those layouts
 	ENSUREF(cmd->type == D3D12_COMMAND_LIST_TYPE_DIRECT, "{}: a clear on a list that doesn't draw (a direct list's)", GetName());
+	ENSUREF(imageLayout != ImageLayout::kUndefined, "{}: a clear in the undefined layout (it is left in the layout given)", GetName());
 	auto* object = std::get<0>(myImage);
 	auto& allocator = *cmd->device;
 	const auto format = GetDesc().format;
-	const auto layout = object->layout;
-	const bool discard = imageLayout == ImageLayout::kUndefined;
 	const bool depth = HasDepthComponent(format);
 	ENSUREF(
 		(object->flags & (depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) != 0,
 		"{}: a clear of an image that can't be rendered to (a block compressed format, or no transfer destination usage)",
 		GetName());
-	const auto target = depth ? D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE : D3D12_BARRIER_LAYOUT_RENDER_TARGET;
-	d3d12::TransitionImage(*cmd, *object, target, discard);
+	const auto target = depth ? ImageLayout::kDepthStencilAttachment : ImageLayout::kColorAttachment;
+	d3d12::TransitionImage(*cmd, *object, imageLayout, target);
 	for (uint32_t level = 0; level < GetDesc().levelCount; level++)
 	{
 		if (depth)
@@ -551,7 +544,7 @@ void Image<kD3D12>::Clear(
 		cmd->list->ClearRenderTargetView(view, value.color.data(), 0, nullptr);
 		allocator.renderTargets.Free(view);
 	}
-	d3d12::TransitionImage(*cmd, *object, layout);
+	d3d12::TransitionImage(*cmd, *object, target, imageLayout);
 }
 
 template <>

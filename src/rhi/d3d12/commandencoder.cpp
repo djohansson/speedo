@@ -366,8 +366,9 @@ void CommandEncoder<kD3D12>::DispatchIndirect(const Buffer<kD3D12>& buffer, uint
 }
 
 // queue family ownership: D3D12 has none (a buffer is any queue's), but an image's layout says which queues may use it,
-// and rhi's general layout is a queue's own (its common layout, see image.cpp's TransitionImage): an image in it moves to
-// the other queue by a hand-off through the common layout (ReleaseImage, AcquireImage), the rest need none
+// and rhi's general layout is a queue's own (its common layout, see d3d12::ImageLayoutOf), a copy queue's every layout
+// the common layout: an image moves between them by a hand-off through the common layout (ReleaseImage, AcquireImage),
+// in the layout given (the families are the backend's: direct, compute, copy), the rest need none
 template <>
 void CommandEncoder<kD3D12>::ReleaseOwnership(const Buffer<kD3D12>&, uint32_t, uint32_t, PipelineStage, Access) const
 {}
@@ -377,17 +378,23 @@ void CommandEncoder<kD3D12>::AcquireOwnership(const Buffer<kD3D12>&, uint32_t, u
 {}
 
 template <>
-void CommandEncoder<kD3D12>::ReleaseOwnership(const Image<kD3D12>& image, ImageLayout, uint32_t, uint32_t, PipelineStage, Access) const
+void CommandEncoder<kD3D12>::ReleaseOwnership(
+	const Image<kD3D12>& image, ImageLayout layout, uint32_t srcFamily, uint32_t dstFamily, PipelineStage, Access) const
 {
+	if (srcFamily == dstFamily)
+		return;
 	ImageHandle<kD3D12> object = image;
-	d3d12::ReleaseImage(*myCmd, *object);
+	d3d12::ReleaseImage(*myCmd, *object, layout);
 }
 
 template <>
-void CommandEncoder<kD3D12>::AcquireOwnership(const Image<kD3D12>& image, ImageLayout layout, uint32_t, uint32_t, PipelineStage, Access) const
+void CommandEncoder<kD3D12>::AcquireOwnership(
+	const Image<kD3D12>& image, ImageLayout layout, uint32_t srcFamily, uint32_t dstFamily, PipelineStage, Access) const
 {
+	if (srcFamily == dstFamily)
+		return;
 	ImageHandle<kD3D12> object = image;
-	d3d12::AcquireImage(*myCmd, *object, layout == ImageLayout::kGeneral);
+	d3d12::AcquireImage(*myCmd, *object, layout, d3d12::ToD3D12(srcFamily));
 }
 
 template <>

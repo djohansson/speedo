@@ -528,11 +528,6 @@ struct DeviceLimits
 	// past about 5.4 KB a thread, see docs/notes/rhi.md, "Queues"), a frame whose kernels hold that much stays on the
 	// graphics queue: gfx's while its shaders traverse the BVHs (software ray queries, see Renderer)
 	bool asyncLargeLocalMemory = true;
-	// a queue's command buffers may be recorded in another order than they are submitted in, several at once: what a
-	// command records is what it is given (an image's transition its layouts, see Image::TransitionFrom). without (D3D12:
-	// an image's layout is the image object's, tracked as the lists record), they are recorded one at a time, in the
-	// order they run in
-	bool parallelRecording = true;
 };
 
 // the shader stages a shader, binding or push constant range is used in

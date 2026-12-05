@@ -208,9 +208,9 @@ public:
 	// the same onto the frame's queues: the passes asked for the compute queue (SPEEDO_ASYNC_COMPUTE, see
 	// framegraph::Async) on it where the frame has one apart and compute allows it this frame, timed by computeProfiler,
 	// the others on the graphics queue. the frame's graphics work after the graph waits for its compute work.
-	// executor: the passes are recorded on its threads and the calling one at once, where the device's command buffers
-	// can be (rhi::DeviceLimits::parallelRecording) and SPEEDO_PARALLEL_RECORDING isn't 0, into command buffers of
-	// their own that the queues get in the passes' order (see Run); else by the calling thread, one after the other
+	// executor: the passes are recorded on its threads and the calling one at once, unless SPEEDO_PARALLEL_RECORDING is
+	// 0, into command buffers of their own that the queues get in the passes' order (see Run); else by the calling
+	// thread, one after the other
 	void Execute(
 		FrameQueues& queues,
 		GpuProfiler* graphicsProfiler = nullptr,
@@ -460,8 +460,8 @@ private:
 	std::vector<Step> mySteps;
 	std::vector<Transition> myPlannedTransitions;
 	std::vector<HandOff> myPlannedHandOffs;
-	// the device's command buffers can be recorded at once, in another order than they run in
-	// (rhi::DeviceLimits::parallelRecording), and SPEEDO_PARALLEL_RECORDING isn't 0
+	// the command buffers are recorded at once, in another order than they run in: SPEEDO_PARALLEL_RECORDING isn't 0 (a
+	// backend's commands record what they are given, see rhi's Image::TransitionFrom)
 	bool myParallelRecording = false;
 	// the frame's runs (see Run): each step's (of mySteps: none for one that doesn't record), each run's steps (in
 	// myRunSteps, the run's together), and those that record at once

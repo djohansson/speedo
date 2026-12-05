@@ -74,7 +74,7 @@ Sources: `rhi/d3d12`, built on Windows. Dependencies: `directx-headers`, `direct
 | --- | --- |
 | queues, timelines | direct and compute queues, `ID3D12Fence` timelines; one queue per family |
 | command buffers | a command allocator and list each; a pool waits for its lists before resetting its allocators; secondary command buffers record into the primary's list |
-| barriers, layouts | enhanced barriers; images track their D3D12 layout; Vulkan's general layout is the queue's common layout, which another queue type can't use or leave: an image in it moves between the direct and compute queues by a hand-off through the common layout (`DeviceLimits::generalLayoutShared`, `CommandEncoder::ReleaseOwnership`, `AcquireOwnership`); compute lists take no render target or depth layout, nor clears |
+| barriers, layouts | enhanced barriers; an image's D3D12 layout follows from rhi's and the list's type, untracked (`d3d12::ImageLayoutOf`); Vulkan's general layout is the queue's common layout, which another queue type can't use or leave: an image in it moves between the direct and compute queues by a hand-off through the common layout (`DeviceLimits::generalLayoutShared`, `CommandEncoder::ReleaseOwnership`, `AcquireOwnership`); compute lists take no render target or depth layout, nor clears |
 | descriptor sets | ranges of the device's shader visible CBV/SRV/UAV and sampler heaps, one root descriptor table per set; sampler tables are shared by content |
 | push constants | root constants at an explicit register (`b0`) |
 | specialization constants | none: each value compiled as its own binary, linked per value (`SHADER_SPECIALIZATION_CONSTANT_LINKED`), the backend's pipeline taking its variant's binary |
