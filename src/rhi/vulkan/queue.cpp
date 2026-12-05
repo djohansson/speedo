@@ -5,6 +5,7 @@
 #include <rhi/vulkan/crashreport.h>
 #include <rhi/vulkan/utils.h>
 
+#include <algorithm>
 
 namespace rhi
 {
@@ -53,14 +54,16 @@ Queue<kVk>::Queue(
 		static_cast<uint32_t>(VK_QUEUE_VIDEO_ENCODE_BIT_KHR));
 
 #if (SPEEDO_PROFILING_LEVEL > 0)
-	// a ring of 4096 timestamps (a frame writes about 40): KosmicKrisp's query pools are Metal counter heaps, of at most
-	// 4096 samples. its setup's command buffer from a pool of its own, gone once it ran (the profiler waits for it)
+	// a ring of timestamps: kProfilerTimestampCount, or as many as the device's query pools hold (KosmicKrisp's are Metal
+	// counter heaps: DeviceLimits::maxTimestampQueryCount). its setup's command buffer from a pool of its own, gone once it
+	// ran (the profiler waits for it)
 	if (GetDesc().supportsProfiling)
 	{
 		auto setupPool = InternalCreatePool(std::format("{} Profiler Setup CommandPool", GetDesc().name));
 		myProfiler = std::make_unique<GpuProfiler<kVk>>(
 			QueryPool<kVk>(QueryPoolCreateDesc<kVk>{
-				SuperType::CreateDeviceObjectCreateDesc(std::format("{} Profiler", GetDesc().name)), 4096}),
+				SuperType::CreateDeviceObjectCreateDesc(std::format("{} Profiler", GetDesc().name)),
+				std::min(kProfilerTimestampCount, this->GetDevice().GetLimits().maxTimestampQueryCount)}),
 			myQueue,
 			setupPool->Allocate(),
 			GetDesc().name);

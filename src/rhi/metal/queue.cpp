@@ -66,12 +66,13 @@ Queue<kMetal>::Queue(CreateDescType&& desc, QueueHandle<kMetal>&& handle)
 	// what the argument buffers reference made resident on it (see metal::ResidencySetOf)
 	myQueue->addResidencySet(metal::ResidencySetOf(myQueue->device()));
 #if (SPEEDO_PROFILING_LEVEL > 0)
-	// a heap of 4096 timestamps, as Vulkan's backend has a pool of (a frame writes about 40). no setup command buffer:
+	// a heap of timestamps, as many as one holds (DeviceLimits::maxTimestampQueryCount). no setup command buffer:
 	// the first timestamp is the device's (sampleTimestamps)
 	if (GetDesc().supportsProfiling)
 		myProfiler = std::make_unique<GpuProfiler<kMetal>>(
 			QueryPool<kMetal>(QueryPoolCreateDesc<kMetal>{
-				SuperType::CreateDeviceObjectCreateDesc(std::format("{} Profiler", GetDesc().name)), 4096}),
+				SuperType::CreateDeviceObjectCreateDesc(std::format("{} Profiler", GetDesc().name)),
+				std::min(kProfilerTimestampCount, this->GetDevice().GetLimits().maxTimestampQueryCount)}),
 			myQueue,
 			nullptr,
 			GetDesc().name);

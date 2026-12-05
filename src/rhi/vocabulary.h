@@ -485,6 +485,9 @@ struct DeviceLimits
 	uint32_t maxImageDimension2d = 0; // texels along either side of a 2D image
 	uint32_t maxImageDimension3d = 0; // texels along any side of a 3D image
 	float timestampPeriod = 0.0F; // nanoseconds per timestamp tick (see QueryPool)
+	// how many timestamps a query pool holds at most, where the device says: a Metal 4 counter heap holds 4096 (Metal, and
+	// KosmicKrisp, whose query pools are such heaps), which is then a profiler's ring (kProfilerTimestampCount elsewhere)
+	uint32_t maxTimestampQueryCount = UINT32_MAX;
 	bool drawIndirectCount = false; // CommandEncoder::DrawIndexedIndirectCount
 	// the count is emulated, at a cost per call and per slot of its maxDrawCount rather than per draw made (KosmicKrisp:
 	// Metal has no draw count indirect, see CLAUDE.md, "The gpu's culling")

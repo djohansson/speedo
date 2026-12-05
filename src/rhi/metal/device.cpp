@@ -342,6 +342,7 @@ DeviceLimits Device<kMetal>::GetLimits() const
 		.maxImageDimension2d = kMaxImageDimension2d,
 		.maxImageDimension3d = kMaxImageDimension3d,
 		.timestampPeriod = 1.0F,
+		.maxTimestampQueryCount = 4096, // (newCounterHeap refuses more: "max is 4096", macOS 27.2)
 		.drawIndirectCount = false,
 		.drawIndirectCountEmulated = false,
 		.specializationConstants = true,

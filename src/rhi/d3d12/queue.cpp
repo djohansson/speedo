@@ -31,12 +31,13 @@ Queue<kD3D12>::Queue(CreateDescType&& desc, QueueHandle<kD3D12>&& handle)
 		  SuperType::CreateDeviceObjectCreateDesc(std::format("{} Timeline Semaphore", GetDesc().name)), SemaphoreType::kTimeline})
 {
 #if (SPEEDO_PROFILING_LEVEL > 0)
-	// a ring of 4096 timestamps, as Vulkan's backend has (a frame writes about 40). no setup command buffer: the first
+	// a ring of timestamps, as Vulkan's backend has (kProfilerTimestampCount). no setup command buffer: the first
 	// timestamp is the queue's clock (GetClockCalibration)
 	if (GetDesc().supportsProfiling)
 		myProfiler = std::make_unique<GpuProfiler<kD3D12>>(
 			QueryPool<kD3D12>(QueryPoolCreateDesc<kD3D12>{
-				SuperType::CreateDeviceObjectCreateDesc(std::format("{} Profiler", GetDesc().name)), 4096}),
+				SuperType::CreateDeviceObjectCreateDesc(std::format("{} Profiler", GetDesc().name)),
+				std::min(kProfilerTimestampCount, this->GetDevice().GetLimits().maxTimestampQueryCount)}),
 			myQueue,
 			nullptr,
 			GetDesc().name);

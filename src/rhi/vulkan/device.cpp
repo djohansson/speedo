@@ -73,6 +73,7 @@ DeviceLimits Device<kVk>::GetLimits() const
 		.maxImageDimension2d = limits.maxImageDimension2D,
 		.maxImageDimension3d = limits.maxImageDimension3D,
 		.timestampPeriod = limits.timestampPeriod,
+		.maxTimestampQueryCount = info.deviceProperties12Ex.driverID == VK_DRIVER_ID_MESA_KOSMICKRISP ? 4096U : UINT32_MAX,
 		.drawIndirectCount = info.deviceFeatures12Ex.drawIndirectCount == VK_TRUE,
 		// mesa's kk_cmd_draw.c (main, 44fd0fde, 2026-10-19): a compute kernel per call zeroes the commands past the
 		// count, then all maxDrawCount are drawn. revisit once it builds Metal indirect command buffers on the gpu

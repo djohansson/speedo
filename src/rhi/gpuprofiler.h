@@ -17,6 +17,13 @@
 namespace rhi
 {
 
+// how many timestamps a queue's profiler keeps in its ring (see GpuProfiler). a scope takes two; a frame writes a few
+// hundred (its passes, their steps, the frame's own), and the ring holds those of the frames the gpu isn't done with.
+// many times that, so that a Collect that falls behind (the gpu held up, a long compile) doesn't fill it, and under
+// Tracy's 65536 (its query ids are 16 bit). fewer where the device's query pools hold fewer
+// (DeviceLimits::maxTimestampQueryCount: Metal 4's counter heaps)
+inline constexpr uint32_t kProfilerTimestampCount = 1U << 14;
+
 // a queue's gpu scopes: timestamps written around commands, in a ring of queries, read back once the gpu is done with
 // them (Collect) and handed to both Tracy (gpu zones of a context of the queue's, through its C api) and the
 // application (each grouped scope's duration, TakeTimings). the one path gpu work is timed by: GPU_SCOPE and the frame
