@@ -97,8 +97,9 @@ bool GiNearFarApart(GiData gi)
 	return (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_FAR_APART) != 0u && gi.nearReach > 0.0;
 }
 
-// (far: the final gather's ray is of its far light, see GiNearTrace)
-float4 GiNearRay(int2 pixel, out bool far)
+// (uncovered: the last frame showed another surface where the pixel's was, GiNearUncovered. far: the final gather's ray
+// is of its far light, see GiNearTrace)
+float4 GiNearRay(int2 pixel, bool uncovered, out bool far)
 {
 	far = false;
 	ViewData view;
@@ -129,8 +130,10 @@ float4 GiNearRay(int2 pixel, out bool far)
 		screen.normal = surface.normal;
 		screen.metersPerPixel = surface.metersPerPixel;
 		screen.turn = gi.nearFrame;
-		// (none where there is no history, GiData::nearBlend 1, as after a reset)
-		if (gi.nearBlend < 1.0)
+		// (none where there is no history, GiData::nearBlend 1, as after a reset, nor where the last frame showed another
+		// surface there: what a moving thing uncovers took the light that had reached the thing, MovingInterior's wall the
+		// bright sphere's as it left, a bright sliver behind it)
+		if (gi.nearBlend < 1.0 && !uncovered)
 		{
 			float4 last = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE + ((gi.nearFrame & 1u) ^ 1u)].Load(int3(pixel, 0));
 			screen.around = last.a > 0.0 ? last.rgb / last.a : float3(0.0);
@@ -442,10 +445,29 @@ void ComputeGiSeen(uint3 dispatchThreadId : SV_DispatchThreadID)
 	GiMarkSeen(surface.position, surface.normal, normalize(view.eyePosition.xyz - surface.position), true);
 }
 
-// the last frames' guide of the final gather's filter (see GiNearFilter) for a traced pixel (x; -1 where the last frame
-// left none, GiNearGuideKnown): bilinear over that frame's traced pixels around where the pixel's surface showed then
-// (what moves by the pre-pass's motion: as the frames' history is found, see ComputeGiNearTemporal), and whether it
-// showed (y: 1, else 0). read where the pixel is now, the guide was a frame's motion off its surface while the view
+// how far from where the last frame's eye saw a point a pixel of the frames' history may have seen its own and be the
+// point's (see ComputeGiNearTemporal): a fifth of a percent of the distance expected and the depth two pixels make along
+// the surface, and for what moves half the distance more
+float GiNearHistoryTolerance(ShadowSurface surface, ViewData view, float expected, bool moves)
+{
+	float slant = abs(dot(surface.normal, normalize(view.eyePosition.xyz - surface.position)));
+	float tolerance = 0.002 * expected + 2.0 * surface.metersPerPixel * sqrt(max(1.0 - slant * slant, 0.0)) / max(slant, 0.05);
+	return moves ? tolerance + 0.5 * expected : tolerance;
+}
+
+// whether the last frame showed another surface where a traced pixel's was, by what GiNearGuideLast gave for it: in that
+// frame's view, and its history holding nothing of the surface (what a moving thing uncovers, or the view's own motion)
+bool GiNearUncovered(float2 last)
+{
+	return last.y == 1.0;
+}
+
+// what the last frame holds for a traced pixel of the final gather's filter (see GiNearFilter). x: the last frames'
+// guide (-1 where the last frame left none, GiNearGuideKnown), bilinear over that frame's traced pixels around where the
+// pixel's surface showed then (what moves by the pre-pass's motion: as the frames' history is found, see
+// ComputeGiNearTemporal). y: 0 where it was out of that frame's view, else 1 and the frames the history held of its
+// surface there (none where that frame showed something else), by which the filter reaches (GiNearReach). read where
+// the pixel is now, the guide was a frame's motion off its surface while the view
 // moved, 20 pixels in a turn of 25 degrees over 40 frames at 2560x1440, and held the filter to where the light's edges
 // had been. bilinear: a still view's pixel lies midway between that frame's traced pixels (another of each stride's
 // square, GiNearOffset), and the nearest one was the one to the same side every frame, which walked the guide's mean
@@ -453,20 +475,38 @@ void ComputeGiSeen(uint3 dispatchThreadId : SV_DispatchThreadID)
 // frame's view takes the guide at its edge nearest: with none, the strip a turn brings into view was filtered without
 // a guide beside pixels filtered with one, the light under a curtain's hem spread over the one and not the other, and
 // the step between them was taken for the light's own (GiNearEdgeChange), a bright patch at the screen's edge that the
-// still frames kept. what showed there isn't checked against the pixel's surface: the guide is the light over the
-// filter's reach around it
+// still frames kept. what showed there is checked against the pixel's surface only as far as the history held it at
+// all: the guide is the light over the filter's reach around it
 float2 GiNearGuideLast(GiData gi, int2 pixel)
 {
 	ViewData view;
 	ShadowSurface surface;
-	if (!GiNearGuideKnown(gi) || !ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
+	if (!ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
 		return float2(-1.0, 0.0);
 	float4 clip = mul(view.previousViewProjection, float4(surface.position, 1.0));
 	if (!(view.previousEyePosition.w > 0.0 && clip.w > 0.0))
 		return float2(-1.0, 0.0);
 	float2 at = PixelHistoryAt(view, clip);
-	if ((gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u)
+	bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
+	if (moves)
 		at = float2(pixel) + gTextures[SHADER_TYPES_PREPASS_MOTION_TEXTURE].Load(int3(pixel, 0)).xy;
+	// (the frames the history held of the surface there, found as ComputeGiNearTemporal finds its history, GiNearHistory:
+	// by the nearest pixel alone, a pixel along a silhouette, another surface's with every frame's jitter, held none
+	// every other frame, and the line a curtain's hem draws on the floor lost its guide and spread again.
+	// where the frames keep no history, GiData::nearBlend 1, as many as never narrow the reach: the view's alone do)
+	bool history = gi.nearBlend < 1.0;
+	float frames = history ? 0.0 : 1e4;
+	if (history)
+	{
+		uint lastFrame = (gi.nearFrame & 1u) ^ 1u;
+		float expected = distance(surface.position, view.previousEyePosition.xyz);
+		float weights;
+		float held;
+		GiNearHistory(gTextures[SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE + lastFrame], gTextures[SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE + lastFrame],
+			view, at, expected, GiNearHistoryTolerance(surface, view, expected, moves), surface.normal, moves ? 1.0 : 0.0, weights, held);
+		if (weights > 1e-3)
+			frames = held / weights;
+	}
 	// (in that frame's traced pixels: cell, the stride's square)
 	int stride = int(max(gi.nearStride, 1u));
 	int2 first = GiNearOffset(gi, gi.nearFrame - 1u);
@@ -474,6 +514,12 @@ float2 GiNearGuideLast(GiData gi, int2 pixel)
 	float2 high = floor((view.viewport.xy + view.viewport.zw - 1.0 - float2(first)) / float(stride));
 	float2 cell = (at - float2(first)) / float(stride);
 	bool showed = all(cell >= low - 0.5) && all(cell <= high + 0.5);
+	float held = showed ? 1.0 + frames : 0.0;
+	// (no guide where that frame showed something else there, what a moving thing uncovers: the guide there is of the
+	// light around what covered it, and the taps beside the pixel that share it, the strip uncovered this frame, were
+	// the only ones it let weigh)
+	if (!GiNearGuideKnown(gi) || GiNearUncovered(float2(-1.0, held)))
+		return float2(-1.0, held);
 	cell = clamp(cell, low, high);
 	int2 base = int2(floor(cell));
 	float2 within = cell - float2(base);
@@ -491,7 +537,7 @@ float2 GiNearGuideLast(GiData gi, int2 pixel)
 			weights += w;
 		}
 	}
-	return float2(weights > 0.0 ? total / weights : -1.0, showed ? 1.0 : 0.0);
+	return float2(weights > 0.0 ? total / weights : -1.0, held);
 }
 
 // the rays of every stride-th pixel each way (GiData::nearStride: a thread each), a quarter of the pixels at 2, a
@@ -509,12 +555,13 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 	int2 pixel = int2(dispatchThreadId.xy) * int(max(gi.nearStride, 1u)) + GiNearOffset(gi);
 	if (any(pixel >= int2(extent)))
 		return;
+	float2 last = gi.nearGather != 0u ? GiNearGuideLast(gi, pixel) : float2(-1.0, 0.0);
 	bool far;
-	float4 ray = GiNearRay(pixel, far);
+	float4 ray = GiNearRay(pixel, GiNearUncovered(last), far);
 	raw[pixel] = far && ray.a >= 0.0 ? float4(0.0, 0.0, 0.0, ray.a) : ray;
 	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = ray.a < 0.0 ? kGiNearUnknown : (far ? ray : float4(0.0, 0.0, 0.0, 0.0));
-	if (GiNearGuideKept(gi))
-		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(GiNearGuideLast(gi, pixel), 0.0, 0.0);
+	if (gi.nearGather != 0u)
+		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(last, 0.0, 0.0);
 }
 
 // the path traced reference (SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE; GiData::nearGather's
@@ -781,15 +828,27 @@ bool GiNearGuideKnown(GiData gi)
 // a few frames deep, took each still frame's noise over the narrow reach as a mottle, the light that few rays find most,
 // which evened out only as the history's frames grew (the band of sky light through the gaps on the floor of Sponza's
 // corridor, held still after the user's pitch down: -8.6086,0.6047,2.5003,57.342,-632.995 at 10:30 in a 0.05 km fog)
-int GiNearReach(GiData gi, ViewData view)
+//
+// frames: no more than the frames the history holds of the pixel's surface (GiNearGuideLast), which stand for the frames
+// since the view stopped where they are fewer: what a moving thing uncovers, which holds none, and what moves, which holds
+// few (kGiNearMovingFrameCount), in a view that is still. at the still reach, what MovingInterior's sphere uncovered of the
+// wall behind it took each frame's noise over the narrow reach, a strip a frame in the outline's shape, each as many
+// frames deep as it was old, and the sphere left its outline's copies behind it on the wall, fading (the user's report)
+int GiNearReach(GiData gi, ViewData view, float frames)
 {
 	if (gi.nearGather == 0u)
 		return kGiNearFilterReach;
 	// (the path traced reference's samples as they are: a pixel's own alone, see ComputeGiNearReference)
 	if ((gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_REFERENCE) != 0u)
 		return 0;
-	float narrowing = sqrt(kGiNearFilterSettleFrameCount / (kGiNearFilterSettleFrameCount + float(view.stillFrameCount)));
+	float narrowing = sqrt(kGiNearFilterSettleFrameCount / (kGiNearFilterSettleFrameCount + min(float(view.stillFrameCount), frames)));
 	return clamp(int(round(float(kGiNearFilterMovingReach) * narrowing)), kGiNearFilterReach, kGiNearFilterMovingReach);
+}
+
+// (at a view, whatever its pixels' history holds)
+int GiNearReach(GiData gi, ViewData view)
+{
+	return GiNearReach(gi, view, 1e9);
 }
 
 // how far the near field's filter takes the final gather's far light at a surface (see GiNearFilter): settled, no farther
@@ -876,16 +935,18 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 	float farShare = 0.0;
 	int axis = dot(pixel, step);
 	GiData gi = GiClip(0);
-	int reach = GiNearReach(gi, view);
+	// what the last frame holds where the pixel's surface was then (GiNearGuideLast, the rays' pass's): the frames of its
+	// history, by which the filter reaches, and the guide
+	Texture2D guide = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE];
+	float2 lastAtPixel = gi.nearGather != 0u ? guide.Load(int3(pixel, 0)).rg : float2(-1.0, 0.0);
+	int reach = GiNearReach(gi, view, max(lastAtPixel.y - 1.0, 0.0));
 	bool apart = GiNearFarApart(gi);
 	int farReach = apart ? GiNearFarReach(gi, center, reach) : reach;
-	// the guide: the last frame's where each traced pixel's surface was then (GiNearGuideLast, the rays' pass's)
 	bool kept = GiNearGuideKept(gi);
-	Texture2D guide = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE];
 	Texture2D guideRows = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_ROWS_TEXTURE];
 	Texture2D guideShareRows = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_TEXTURE];
 	float guideDark = kGiNearGuideFloor / max(view.exposure, 1e-6);
-	float guideAtPixel = kept ? guide.Load(int3(pixel, 0)).r : -1.0;
+	float guideAtPixel = kept ? lastAtPixel.x : -1.0;
 	bool guided = guideAtPixel >= 0.0;
 	float guideHere = guided ? log2(guideAtPixel + guideDark) : 0.0;
 	float4 plainTotal = 0.0;
@@ -1290,8 +1351,7 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	{
 		float2 at = PixelHistoryAt(view, clip);
 		float expected = distance(surface.position, view.previousEyePosition.xyz);
-		float slant = abs(dot(surface.normal, normalize(toEye)));
-		float tolerance = 0.002 * expected + 2.0 * surface.metersPerPixel * sqrt(max(1.0 - slant * slant, 0.0)) / max(slant, 0.05);
+		float tolerance = GiNearHistoryTolerance(surface, view, expected, moves);
 		// what moves by where its point was (the pre-pass's motion, as temporal upscaling reprojects it), from the pixels
 		// of what moved last frame alone (their surfaces' mark, below), within half its distance (where it was isn't
 		// known, only where it showed: MovingInterior's sphere comes 7.5 cm nearer a frame at 60 frames a second, a
@@ -1306,7 +1366,6 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			// (how far its own motion took it over the frame, the view's taken out)
 			movedPixelCount = length(was - at);
 			at = was;
-			tolerance += 0.5 * expected;
 		}
 		Texture2D last = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE + (current ^ 1u)];
 		Texture2D lastSurfaces = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE + (current ^ 1u)];

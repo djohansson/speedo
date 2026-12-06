@@ -173,7 +173,8 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// the final gather's filter's guide (SHADER_TYPES_GI_NEAR_GATHER_GUIDED, see GiNearFilter): the luminance of a frame's
 	// rays' light filtered without one, over the share of them known (R16F, -1 where none), at that frame's traced pixels
 	// (GI Near Y), kept for the frame after; the last frame's where each of the frame's traced pixels' surfaces was then
-	// (RG16F, GI Near: GiNearGuideLast, g whether it showed), which GI Near X and Y weigh their taps by; and the rows of the filter without (GI
+	// (RG16F, GI Near: GiNearGuideLast, g 0 where it was out of view, else 1 and the frames the history held of it, by which
+	// the filter reaches whether it keeps a guide or not), which GI Near X and Y weigh their taps by; and the rows of the filter without (GI
 	// Near X): the luminances of what SHADER_TYPES_GI_NEAR_ROWS_TEXTURE and SHADER_TYPES_GI_NEAR_FAR_ROWS_TEXTURE hold (r
 	// and b) with their a (g and a), and the far share (R16F)
 	SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE,
