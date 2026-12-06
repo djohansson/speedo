@@ -802,20 +802,47 @@ static const float kGiNearEdgeTapPixelCount = 4.0;
 // underside a few centimetres below the ceiling passed, and its light went out over the ceiling beside it with the turn,
 // a fan of streaks from the lamp's edge (the user's pose in the classroom)
 static const float kGiNearEdgePlanePixelCount = 4.0;
-// and how many stops off the pixel's own light this frame that history may be and still hold most of its frames (see
-// GiNearEdgeAgreement), and the light below which the difference doesn't count, a share of the frame's white
-static const float kGiNearEdgeAgreementStops = 1.0;
-static const float kGiNearEdgeAgreementFloor = 0.0625;
+// and the light below which how this frame's light changes from there to the pixel doesn't count, a share of the frame's
+// white, and the most that scales the history either way (see GiNearEdgeChange)
+static const float kGiNearEdgeChangeFloor = 0.0625;
+static const float kGiNearEdgeChangeRange = 8.0;
 
-// how far the history an edge pixel takes from inside (see ComputeGiNearTemporal) agrees with the pixel's own light this
-// frame (its filtered rays): 1 where they are alike, falling as a bell of the stops between them (half at
-// kGiNearEdgeAgreementStops, a sixteenth at twice that), both lit by kGiNearEdgeAgreementFloor of the frame's white more
-// (the white the view's exposure makes) so that what is too dark to see doesn't count
-float GiNearEdgeAgreement(float3 kept, float3 now, float exposure)
+// this frame's filtered near field (GI Near) at the traced pixel nearest a pixel, where that is on the plane of surface
+// (within kGiNearEdgePlanePixelCount pixels' widths of it), else kGiNearUnknown. first: the traced pixel of each stride's
+// square (GiNearOffset)
+float4 GiNearTracedOnPlane(int2 at, ShadowSurface surface, ViewData view, int stride, int2 first)
 {
-	float dark = kGiNearEdgeAgreementFloor / max(exposure, 1e-6);
-	float stops = log2((EmitterLuminance(kept) + dark) / (EmitterLuminance(now) + dark)) / kGiNearEdgeAgreementStops;
-	return exp2(-stops * stops);
+	int2 tap = int2(round(float2(at - first) / float(stride))) * stride + first;
+	if (any(float2(tap) < view.viewport.xy) || any(float2(tap) >= view.viewport.xy + view.viewport.zw))
+		return kGiNearUnknown;
+	float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(tap, 0)).r;
+	if (depth <= 0.0 || abs(dot(ShadowPosition(view, float2(tap), depth) - surface.position, surface.normal)) >= kGiNearEdgePlanePixelCount * surface.metersPerPixel)
+		return kGiNearUnknown;
+	return gTextures[SHADER_TYPES_GI_NEAR_TEXTURE].Load(int3(tap, 0));
+}
+
+// how this frame's light changes from where an edge pixel takes its history to the pixel (see ComputeGiNearTemporal):
+// the ratio of the pixel's filtered rays' luminance (here) to the mean of those by the history's pixels (there), both
+// lit by kGiNearEdgeChangeFloor of the frame's white more (the white the view's exposure makes) so that what is too dark
+// to see doesn't scale it, within kGiNearEdgeChangeRange either way
+float GiNearEdgeChange(float here, float there, float exposure)
+{
+	float dark = kGiNearEdgeChangeFloor / max(exposure, 1e-6);
+	return clamp((here + dark) / (there + dark), 1.0 / kGiNearEdgeChangeRange, kGiNearEdgeChangeRange);
+}
+
+// the most frames an edge pixel holds of the history it takes from separation pixels inside, scaled by GiNearEdgeChange
+// (see ComputeGiNearTemporal): this frame's light at the two is the filter's mean over the rays within reach pixels of
+// each, a tent each way, so they share the noise of the rays the tents overlap on, and what the scale takes of the rest
+// of it is the history's noise; held by as many frames as weigh that as much as the pixel's own frame (half the inverse
+// of the share of the noise the tents don't share, one less a tent's autocorrelation at that lag): all of them within a
+// pixel or two of the edge, about 9 a fifth of the reach inside, 1 at two thirds and two thirds at the reach
+float GiNearEdgeHeldCount(float separation, float reach)
+{
+	float u = separation / max(reach, 1.0);
+	float rest = 2.0 - min(u, 2.0);
+	float apart = u < 1.0 ? u * u * (1.5 - 0.75 * u) : 1.0 - 0.25 * rest * rest * rest;
+	return 0.5 / max(apart, 1e-4);
 }
 
 // a pixel's near field history as PixelHistory's (see there), but of the pixels whose surfaces' fourth channel was mark
@@ -976,6 +1003,9 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			float4 sum = 0.0;
 			float sumWeights = 0.0;
 			float sumHeld = 0.0;
+			float sumThere = 0.0;
+			int stride = int(max(gi.nearStride, 1u));
+			int2 first = GiNearOffset(gi);
 			[loop]
 			for (int tapIt = 0; tapIt < kGiNearEdgeTapCount; tapIt++)
 			{
@@ -1001,20 +1031,29 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 				if (value.a < 0.0 || seen.x < 0.0 || seen.w != 0.0 || abs(seen.x - distance(position, view.previousEyePosition.xyz)) > tolerance ||
 					dot(EmitterUnpackNormal(seen.y), surface.normal) < 0.9)
 					continue;
+				// (and this frame's light at the traced pixel nearest it, if that is on the pixel's plane too: see
+				// GiNearEdgeChange)
+				float4 there = GiNearTracedOnPlane(other, surface, view, stride, first);
+				if (there.a < 0.0)
+					continue;
 				sum += value;
 				sumWeights += 1.0;
 				sumHeld += seen.z;
+				sumThere += EmitterLuminance(there.rgb);
 			}
 			if (sumWeights > 1e-3)
 			{
+				// (scaled by how this frame's light changes from there to the pixel, GiNearEdgeChange, holding no more frames
+				// than that change is known for at the distance, GiNearEdgeHeldCount: taken as it was, each frame's strip took
+				// the one before's, which had taken the one before that's, so the light at the edge as the turn began went out
+				// over everything that came into view after it, and the still frames after it took long to outweigh it, a
+				// bright arc down the floor from the sunlit floor by a pillar's foot after the view pitched down in Sponza's
+				// corridor, the user's report; held only as far as it agreed with the pixel's own light this frame, the frame's
+				// noise decided where, and the strips stood apart in blocks)
 				kept = sum / sumWeights;
+				kept.rgb *= GiNearEdgeChange(EmitterLuminance(now.rgb), sumThere / sumWeights, view.exposure);
 				prior = kGiNearEdgeHeldShare * (sumWeights / float(kGiNearEdgeTapCount)) * sumHeld / sumWeights;
-				// (as far as it agrees with the pixel's own light this frame, GiNearEdgeAgreement: whole, each frame's strip
-				// took the one before's, which had taken the one before that's, so the light at the edge as the turn began
-				// went out over everything that came into view after it, and the still frames after it took long to outweigh
-				// it: a bright arc down the floor from the sunlit floor by a pillar's foot after the view pitched down in
-				// Sponza's corridor, the user's report)
-				prior *= GiNearEdgeAgreement(kept.rgb, now.rgb, view.exposure);
+				prior = min(prior, GiNearEdgeHeldCount(length(inward), float(GiNearReach(gi, view))));
 				fresh = false;
 			}
 		}
