@@ -398,7 +398,7 @@ float4 GiNearTrace<let kTests : int>(
 	if (hit.capped)
 		return float4(0.0, 0.0, 0.0, 0.0); // in something its traversal couldn't get through
 	if (gather)
-		return float4(EnvironmentRadiance(gEnvironment[0], direction, 0.6), 1.0);
+		return float4(EnvironmentRadianceSeenFrom(gEnvironment[0], direction, origin.y), 1.0);
 	// nothing near: the light the volume holds along the ray where it ends (the irradiance over pi of a surface facing
 	// back along it, see GiEvaluate), the environment's outside every clip
 	GiSample end = GiSampleAt(origin + direction * reach, direction, float3(0.0), GiSeenNone());
@@ -464,7 +464,7 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 // (GiHitIrradiance: one light, with a shadow ray from the hit, a 32nd of its bias off it), by the path's albedos so far
 // (GiHitAlbedo: what the surface reflects of a hemisphere's light, its specular with it, as diffuse); what meets nothing
 // adds the environment's radiance there, as sharp as it is and without the sun's and the moon's disks, which are lights
-// (EnvironmentRadianceWithoutDisks), through the fog toward the sky (FogToSky). nothing of the voxels, the probes,
+// (EnvironmentRadianceWithoutLights), through the fog toward the sky (FogToSky). nothing of the voxels, the probes,
 // the surface cache or the screen is read, and nothing is filtered: the surface reference (GiPixelReference) starts its
 // rays two voxels off the surface and takes the voxels' light where they meet something, which judges the probes and
 // not what the final gather adds within those two voxels (beside MovingInterior's box its rays started inside the box,
@@ -545,12 +545,7 @@ float4 GiNearPath(int2 pixel)
 				// (the environment through the fog near the ground toward the sky, as a traced reflection's miss takes it;
 				// none for a capped ray, which was in something its traversal couldn't get through)
 				if (!hit.capped)
-				{
-					float3 fogLight;
-					float3 fogTransmittance;
-					FogToSky(gAerialPerspectiveData[gPushConstants.frameIndex][0], direction, origin.y, 0.0, fogLight, fogTransmittance);
-					path += throughput * (EnvironmentRadianceWithoutDisks(environment, direction) * fogTransmittance + fogLight);
-				}
+					path += throughput * EnvironmentRadianceSeenFrom(environment, direction, origin.y);
 				break;
 			}
 			float3 at = origin + direction * hit.t;

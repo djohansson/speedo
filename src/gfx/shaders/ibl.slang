@@ -255,13 +255,16 @@ float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughnes
 	return EnvironmentRadiance(environment, r, roughness, roughness);
 }
 
-// the environment's radiance along r as sharp as it is, with the clouds in front of it, and without the sky's sun's
-// and moon's disks: what a ray of the indirect lighting's path traced reference takes where it meets nothing (see
-// GiNearPath). the disks are lights, whose light a path takes at what it meets: EnvironmentRadiance at a roughness of 0
-// has them (SkyRadiance), and the few paths that left toward the sun took its disk's light a second time, white specks
-// in the reference that grew in number with its frames (MovingInterior's pose)
-float3 EnvironmentRadianceWithoutDisks(EnvironmentData environment, float3 r)
+// the environment's radiance along r without what lights the scene as lights, with the clouds in front of it: the sky as
+// sharp as it is without its sun's and moon's disks; a file's panorama at its first prefiltered level, the sharpest
+// that is without its dominant lights (level 0 is the panorama with them, see gfx/environment.h). what a ray that
+// takes the lights' light at what it meets takes where it meets nothing: with the disks (EnvironmentRadiance at a
+// roughness of 0, SkyRadiance) the few paths of the path traced reference that left toward the sun took its light a
+// second time, white specks that grew in number with its frames (MovingInterior's pose)
+float3 EnvironmentRadianceWithoutLights(EnvironmentData environment, float3 r)
 {
+	if (!(environment.skySunRadiance.w > 0.0))
+		return EnvironmentRadiance(environment, r, 1.0 / max(environment.levelCount - 1.0, 1.0));
 	float3 disks;
 	float3 clear = BackdropRadiance(environment, r, disks);
 	if (Skipped(SHADER_TYPES_LAYERS_CLOUDS))
@@ -271,6 +274,22 @@ float3 EnvironmentRadianceWithoutDisks(EnvironmentData environment, float3 r)
 		return clear;
 	float4 clouds = CloudEnvironmentAt(r, 0.0);
 	return clear * clouds.a + clouds.rgb;
+}
+
+// that radiance as it is seen from a height y in the scene, through the fog near the ground toward the sky (FogToSky,
+// as a traced reflection's miss takes it): what the indirect lighting's rays that meet nothing take (the probes', the
+// surface cache's, the final gather's, and the references'), the light the eye would see that way. they took the
+// environment prefiltered at a roughness of 0.6 and nothing of the fog until 2026-12-06: a lobe 54 degrees across,
+// which brings the bright sky a wall hides into the gap a ray leaves through, as a thick fog's scattering does and
+// clear air doesn't. against the path traced reference at the user's pose in Sponza's arcade
+// (4.0618,0.7091,-3.9331,28.533,-516.943 at 10:30) the floor's indirect light in the sky's light was 2.0 to 2.2 times
+// the reference's in the default haze and 0.99 to 1.07 in a 0.05 km fog; so it is 1.06 to 1.07 times and 0.95 to 1.03
+float3 EnvironmentRadianceSeenFrom(EnvironmentData environment, float3 r, float y)
+{
+	float3 fogLight;
+	float3 fogTransmittance;
+	FogToSky(gAerialPerspectiveData[gPushConstants.frameIndex][0], r, y, 0.0, fogLight, fogTransmittance);
+	return EnvironmentRadianceWithoutLights(environment, r) * fogTransmittance + fogLight;
 }
 
 // the radiance the sheen (KHR_materials_sheen's Charlie lobe) reflects along r for a sheen roughness, scaled by the
