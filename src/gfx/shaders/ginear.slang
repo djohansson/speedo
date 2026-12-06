@@ -556,8 +556,10 @@ static const int kGiNearFilterReach = 16;
 static const int kGiNearFilterMovingReach = 48;
 // and how many frames' worth of history it narrows back from that by once the view stops (see GiNearReach)
 static const float kGiNearFilterSettleFrameCount = 8.0;
-// how many times wider the final gather's far light is filtered than the rest (see GiNearFilter)
+// how many times wider the final gather's far light is filtered than the rest (see GiNearFilter), at most
 static const int kGiNearFarFilterScale = 3;
+// and how much of the far rays' least length its wider reach takes in at most, settled (see GiNearFarReach)
+static const float kGiNearFarFootprintShare = 0.7;
 
 // how far the near field's filter reaches at a view: kGiNearFilterReach, and with the final gather
 // kGiNearFilterMovingReach while the view moves, narrowing back once it stops by the square root of
@@ -572,6 +574,23 @@ int GiNearReach(GiData gi, ViewData view)
 		return kGiNearFilterReach;
 	float narrowing = sqrt(kGiNearFilterSettleFrameCount / (kGiNearFilterSettleFrameCount + float(view.stillFrameCount)));
 	return clamp(int(round(float(kGiNearFilterMovingReach) * narrowing)), kGiNearFilterReach, kGiNearFilterMovingReach);
+}
+
+// how far the near field's filter takes the final gather's far light at a surface (see GiNearFilter): settled, no farther
+// than kGiNearFarFootprintShare of the far rays' least length there (GiData::nearReach voxels of the clips that light it)
+// takes in its pixels, between the still reach and kGiNearFarFilterScale times it; widened as the reach is while the view
+// moves and settles (GiNearReach). the far light's mean over the wider reach stands for a pixel's own where it changes
+// little across it, which it does over less than its rays' length: in a small room seen at a low resolution, much of the
+// room within three times the still reach, it smeared the light the walls give each other, and the picture stayed further
+// from a path tracer's however long it settled (visualtest's research cornell box, at 256x256: 0.15 stops blurred for
+// 0.12). where the pixels are fine against the far rays' length, as along Sponza's corridor at 1280x720 short of its far
+// end, it is the whole three times
+int GiNearFarReach(GiData gi, ShadowSurface center, int reach)
+{
+	float least = gi.nearReach * GiNearVoxelSize(center.position);
+	float settled = clamp(kGiNearFarFootprintShare * least / max(center.metersPerPixel, 1e-8), float(kGiNearFilterReach),
+		float(kGiNearFilterReach * kGiNearFarFilterScale));
+	return max(int(settled * float(reach) / float(kGiNearFilterReach)), reach);
 }
 
 // a pass of the near field's filter (see GiNearFilter)
@@ -620,7 +639,7 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 	GiData gi = GiClip(0);
 	int reach = GiNearReach(gi, view);
 	bool apart = GiNearFarApart(gi);
-	int farReach = apart ? reach * kGiNearFarFilterScale : reach;
+	int farReach = apart ? GiNearFarReach(gi, center, reach) : reach;
 	// the traced pixels along the axis within the reach: every stride-th, so the first is the one at or past -reach
 	// congruent to the pixel's place
 	// (the frame's of each stride's square, GiNearOffset)
