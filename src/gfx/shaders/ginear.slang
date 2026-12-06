@@ -1129,6 +1129,9 @@ float4 GiNearUpsample(int2 pixel, ShadowSurface surface, ViewData view, int stri
 	return weights > 0.0 ? total / weights : kGiNearUnknown;
 }
 
+// the fewest frames the history of what moves holds (see ComputeGiNearTemporal)
+static const float kGiNearMovingFrameCount = 8.0;
+
 // how far inside the last frame's edge a pixel that came into view past it takes its history from, in pixels (see
 // ComputeGiNearTemporal)
 static const float kGiNearEdgeInsetPixelCount = 2.0;
@@ -1280,6 +1283,7 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	bool fresh = true;
 	float4 kept = 0.0;
 	float prior = 0.0;
+	float movedPixelCount = 0.0;
 	bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
 	float4 clip = mul(view.previousViewProjection, float4(surface.position, 1.0));
 	if (now.a >= 0.0 && gi.nearBlend < 1.0 && view.previousEyePosition.w > 0.0 && clip.w > 0.0)
@@ -1298,7 +1302,10 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		// and the sphere flickered dark in patches whenever it crossed a row of probes (the user's report, 2026-11-18)
 		if (moves)
 		{
-			at = float2(pixel) + gTextures[SHADER_TYPES_PREPASS_MOTION_TEXTURE].Load(int3(pixel, 0)).xy;
+			float2 was = float2(pixel) + gTextures[SHADER_TYPES_PREPASS_MOTION_TEXTURE].Load(int3(pixel, 0)).xy;
+			// (how far its own motion took it over the frame, the view's taken out)
+			movedPixelCount = length(was - at);
+			at = was;
 			tolerance += 0.5 * expected;
 		}
 		Texture2D last = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE + (current ^ 1u)];
@@ -1411,12 +1418,19 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	}
 	else if (!fresh)
 	{
-		// (what moves never by the still blend: its light changes as it moves)
+		// (what moves never by the still blend: its light changes as it moves. and by no more frames than its own motion
+		// takes to carry it the filter's reach, kGiNearMovingFrameCount at least: the history follows its surface, so
+		// what it holds is the light of where the surface was over its frames. MovingInterior's sphere crossing the room at
+		// 23 pixels a frame at 2560x1440 was as dark as where it had been a second before, and the turning box it passed
+		// in front of kept the sphere's shade on what the sphere hadn't covered, a step across its faces along the
+		// sphere's outline where it met what was uncovered and started over)
 		// (nor by more frames than the clouds' shadow takes to change at the surface, as the wind takes it over it:
 		// CloudShadowFrames)
 		float least = gi.nearBlend;
 		if (EmitterViewStill(view) && !moves)
 			least = min(max(gi.nearStillBlend, 1.0 / CloudShadowFrames(gAerialPerspectiveData[gPushConstants.frameIndex][0], surface.position)), gi.nearBlend);
+		if (moves)
+			least = max(least, 1.0 / max(float(kGiNearFilterReach) / max(movedPixelCount, 1e-3), kGiNearMovingFrameCount));
 		// (the gather's frames count by how much of the frame is the pixel's own surface's, GiNearUpsample's own: its rays
 		// move over the pixels, GiNearOffset, so a pixel between surfaces, whose neighbours' light is another surface's,
 		// keeps what the frames with rays of its own gave it)
