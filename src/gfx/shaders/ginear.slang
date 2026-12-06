@@ -554,8 +554,25 @@ static const int kGiNearFilterReach = 16;
 // at every pixel, per pixel rather than at the traced pixels, took GI Near Temporal from 1.6 ms to 3.6 there while turning
 // (2560x1440 balanced, software BVHs)
 static const int kGiNearFilterMovingReach = 48;
+// and how many frames' worth of history it narrows back from that by once the view stops (see GiNearReach)
+static const float kGiNearFilterSettleFrameCount = 8.0;
 // how many times wider the final gather's far light is filtered than the rest (see GiNearFilter)
 static const int kGiNearFarFilterScale = 3;
+
+// how far the near field's filter reaches at a view: kGiNearFilterReach, and with the final gather
+// kGiNearFilterMovingReach while the view moves, narrowing back once it stops by the square root of
+// kGiNearFilterSettleFrameCount over that and the frames since (to kGiNearFilterReach in 64 frames), as the frames the
+// history gathers take the place of what the reach does. narrowed at once, what came into view while the view moved,
+// a few frames deep, took each still frame's noise over the narrow reach as a mottle, the light that few rays find most,
+// which evened out only as the history's frames grew (the band of sky light through the gaps on the floor of Sponza's
+// corridor, held still after the user's pitch down: -8.6086,0.6047,2.5003,57.342,-632.995 at 10:30 in a 0.05 km fog)
+int GiNearReach(GiData gi, ViewData view)
+{
+	if (gi.nearGather == 0u)
+		return kGiNearFilterReach;
+	float narrowing = sqrt(kGiNearFilterSettleFrameCount / (kGiNearFilterSettleFrameCount + float(view.stillFrameCount)));
+	return clamp(int(round(float(kGiNearFilterMovingReach) * narrowing)), kGiNearFilterReach, kGiNearFilterMovingReach);
+}
 
 // a pass of the near field's filter (see GiNearFilter)
 struct GiNearFiltered
@@ -601,7 +618,7 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 	float farShare = 0.0;
 	int axis = dot(pixel, step);
 	GiData gi = GiClip(0);
-	int reach = gi.nearGather != 0u && !EmitterViewStill(view) ? kGiNearFilterMovingReach : kGiNearFilterReach;
+	int reach = GiNearReach(gi, view);
 	bool apart = GiNearFarApart(gi);
 	int farReach = apart ? reach * kGiNearFarFilterScale : reach;
 	// the traced pixels along the axis within the reach: every stride-th, so the first is the one at or past -reach

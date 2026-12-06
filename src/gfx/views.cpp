@@ -59,6 +59,9 @@ namespace views
 // what the frames sampled, so they may sample finer (FSR's recommendation takes a whole level, which shimmers more)
 constexpr float kJitterTextureLodBias = -0.5F;
 
+// how far a view's still frames are counted (ViewData::stillFrameCount): past what anything reading them waits for
+constexpr uint32_t kStillFrameCount = 1024;
+
 // the radical inverse of index in base: Halton's sequence
 [[nodiscard]] float Halton(uint32_t index, uint32_t base)
 {
@@ -661,8 +664,12 @@ std::vector<Camera> Views::Upload(
 		const auto& last = previous ? myUploaded[viewIt] : uploaded;
 		std::copy_n(&last.viewProjection[0][0], 16, &views[viewIt].previousViewProjection[0][0]); //NOLINT(readability-magic-numbers)
 		std::copy_n(&last.eye[0], 3, views[viewIt].previousEyePosition);
-		// 2 where the view hasn't moved since (the jittered view projections differ every frame while it is still)
-		views[viewIt].previousEyePosition[3] = previous ? (last.unjittered == unjittered ? 2.0F : 1.0F) : 0.0F;
+		// 2 where the view hasn't moved since (the jittered view projections differ every frame while it is still), and
+		// for how many frames
+		bool still = previous && last.unjittered == unjittered;
+		views[viewIt].previousEyePosition[3] = previous ? (still ? 2.0F : 1.0F) : 0.0F;
+		uploaded.stillFrameCount = still ? std::min(last.stillFrameCount + 1, views::kStillFrameCount) : 0;
+		views[viewIt].stillFrameCount = uploaded.stillFrameCount;
 		views[viewIt].jitter[0] = ndcJitter.x;
 		views[viewIt].jitter[1] = ndcJitter.y;
 		views[viewIt].jitter[2] = last.jitter.x;

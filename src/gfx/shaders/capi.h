@@ -674,6 +674,13 @@ struct ViewData
 	// its luminance, whether or not its exposure follows it
 	alignas(4) FLOAT1(scotopic);
 	alignas(4) UINT1(flags); // SHADER_TYPES_VIEW_FLAG_*
+	// how many frames in a row the view hasn't moved (previousEyePosition's w 2 in each; counted to kStillFrameCount, see
+	// Views::Upload): 0 where it moved since the last frame or has none, for the near field's filter to narrow back over
+	// the frames after it stops (see GiNearReach)
+	alignas(4) UINT1(stillFrameCount);
+	alignas(4) UINT1(padding0);
+	alignas(4) UINT1(padding1);
+	alignas(4) UINT1(padding2); // to the struct's 16 byte alignment, explicit (see the top of the file)
 };
 // the view shows its camera's image mirrored across (a scene camera whose node is a reflection, SceneCamera::mirrored):
 // the Sharpen pass, which writes the output, reads each pixel from across its view

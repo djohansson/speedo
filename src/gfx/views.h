@@ -196,6 +196,7 @@ private:
 		glm::vec4 eye;
 		glm::vec4 viewport;
 		glm::vec2 jitter;
+		uint32_t stillFrameCount = 0; // ViewData::stillFrameCount
 	};
 	std::vector<Uploaded> myUploaded;
 	uint32_t myJitterFrame = 0; // the frames jittered (Upload's), the sequence's place
