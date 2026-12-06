@@ -7199,8 +7199,11 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		clip.sidesKeepFrameCount = myGiReset || myGiCacheInit ? 0U : myGiSidesKeptFrameCount;
 		clip.nearStride = myGiNearStride;
 		// (and whether the composite holds the last frame's, SHADER_TYPES_GI_NEAR_GATHER_SCREEN: it does once a frame has made it since
-		// the graph (re)created it)
-		clip.nearGather = myGiGatherOn ? SHADER_TYPES_GI_NEAR_GATHER_ON | (myGraph.IsPersistentValid(myComposite) ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) |
+		// the graph (re)created it, and not in a debug view, where it holds what the view shows: the indirect diffuse view's, a
+		// white surface's light, went back into what the rays met at an albedo of 1, a glow at contacts over ten times the surface
+		// reference's light by a pillar's foot in Sponza's corridor)
+		bool screen = myGraph.IsPersistentValid(myComposite) && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE;
+		clip.nearGather = myGiGatherOn ? SHADER_TYPES_GI_NEAR_GATHER_ON | (screen ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) |
 											 (myGiGatherFarApart ? SHADER_TYPES_GI_NEAR_GATHER_FAR_APART : 0U)
 									   : 0U;
 		if (myGiDump)
