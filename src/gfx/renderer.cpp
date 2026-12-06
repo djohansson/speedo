@@ -461,6 +461,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiNearFarRaw = myGraph.CreateImage({.name = "GI Near Far Raw", .format = Format::kR16G16B16A16Sfloat});
 	myGiNearFarRows = myGraph.CreateImage({.name = "GI Near Far Rows", .format = Format::kR16G16B16A16Sfloat});
 	myGiNearFarShareRows = myGraph.CreateImage({.name = "GI Near Far Share Rows", .format = Format::kR16Sfloat});
+	// its filter's guide, kept for the frame after, and the rows of what it is made of (see SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE)
+	myGiNearGuide = myGraph.CreateImage({.name = "GI Near Guide", .format = Format::kR16Sfloat, .persistent = true});
+	myGiNearGuideRows = myGraph.CreateImage({.name = "GI Near Guide Rows", .format = Format::kR16G16B16A16Sfloat});
+	myGiNearGuideShareRows = myGraph.CreateImage({.name = "GI Near Guide Share Rows", .format = Format::kR16Sfloat});
+	myGiNearGuideLast = myGraph.CreateImage({.name = "GI Near Guide Last", .format = Format::kR16G16Sfloat});
 	// and the lookups' sides (see SHADER_TYPES_GI_SIDES_TEXTURE)
 	myGiSides = myGraph.CreateImage({.name = "GI Sides", .format = Format::kR32G32Sfloat});
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
@@ -2039,6 +2044,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiNearRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiNearFarRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			// (the last frame's filter's guide, where each traced pixel's surface was then: see GiNearGuideLast)
+			builder.Use(myGiNearGuide, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearGuideLast, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			// (the final gather's: the frame before's light at each pixel, for what its rays meet that no voxel can light,
 			// see GiNearTrace's around; the history images alternate, the last frame's the one GI Near Temporal doesn't write.
 			// and the last frame's composite, what the surfaces sent the eye, with the motion to find a point in it)
@@ -2081,9 +2089,12 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearFarRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearGuideLast, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiNearFarRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiNearFarShareRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myGiNearGuideRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myGiNearGuideShareRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, kGiNearXEntryPoint); });
 	myGiNearYPass = myGraph.AddPass(
@@ -2095,6 +2106,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiNearRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearFarRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearFarShareRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearGuideRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearGuideShareRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearGuideLast, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearGuide, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiNear, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, kGiNearYEntryPoint); });
@@ -3369,6 +3384,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// without, to judge it: see SHADER_TYPES_GI_NEAR_GATHER_FAR_APART)
 	if (const char* farApart = std::getenv("SPEEDO_GI_GATHER_FAR_APART"); farApart != nullptr && *farApart != '\0')
 		myGiGatherFarApart = std::string_view(farApart) != "0";
+	// and its filter guided by the last frame's light filtered without (SPEEDO_GI_GATHER_GUIDED=0 without: see
+	// SHADER_TYPES_GI_NEAR_GATHER_GUIDED)
+	if (const char* guided = std::getenv("SPEEDO_GI_GATHER_GUIDED"); guided != nullptr && *guided != '\0')
+		myGiGatherGuided = std::strtoul(guided, nullptr, 10) != 0;
 	// the near field over frames: its history the last this many frames, about (the frame's weight in it the reciprocal)
 	if (const char* frames = std::getenv("SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT"); frames != nullptr && *frames != '\0')
 		myGiNearBlend = 1.0F / std::clamp(static_cast<float>(std::strtod(frames, nullptr)), 1.0F, 1024.0F);
@@ -4074,6 +4093,10 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearFarRaw, SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE},
 			 std::pair{myGiNearFarRows, SHADER_TYPES_GI_NEAR_FAR_ROWS_TEXTURE},
 			 std::pair{myGiNearFarShareRows, SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_TEXTURE},
+			 std::pair{myGiNearGuide, SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE},
+			 std::pair{myGiNearGuideLast, SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE},
+			 std::pair{myGiNearGuideRows, SHADER_TYPES_GI_NEAR_GUIDE_ROWS_TEXTURE},
+			 std::pair{myGiNearGuideShareRows, SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_TEXTURE},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_TEXTURE},
 			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_TEXTURE},
@@ -4143,6 +4166,10 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearFarRaw, SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE},
 			 std::pair{myGiNearFarRows, SHADER_TYPES_GI_NEAR_FAR_ROWS_RW_TEXTURE},
 			 std::pair{myGiNearFarShareRows, SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE},
+			 std::pair{myGiNearGuide, SHADER_TYPES_GI_NEAR_GUIDE_RW_TEXTURE},
+			 std::pair{myGiNearGuideLast, SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE},
+			 std::pair{myGiNearGuideRows, SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE},
+			 std::pair{myGiNearGuideShareRows, SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_RW_TEXTURE},
 			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_RW_TEXTURE},
@@ -6463,6 +6490,12 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	}
 	for (auto pass : {myGiNearPass, myGiNearXPass, myGiNearYPass})
 		myGraph.SetEnabled(pass, myGiNearOn);
+	// (the filter's guide with the final gather alone: the path traced reference's samples pass through unfiltered. the
+	// filter takes the last frame's where that frame kept one and the history holds it, the same view at the same size:
+	// see GiData::nearGather)
+	bool guideKept = myGiNearOn && myGiGatherOn && myGiGatherGuided && !reference;
+	bool guideKnown = guideKept && myGiNearGuideKept && myGiNearHistoryValid && myGraph.IsPersistentValid(myGiNearGuide);
+	myGiNearGuideKept = guideKept;
 	// the lookups' sides, where the surface cache's entries are anchored (its rays trace the model's BVHs: see
 	// GiCacheAnchored), whose apexes the voxels' marks are of
 	// (not with the final gather, whose pixels read no voxels around them: the few it knows nothing of take the lookup
@@ -7225,7 +7258,9 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		bool screen = myGraph.IsPersistentValid(myComposite) && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE;
 		clip.nearGather = myGiPathReferenceOn ? SHADER_TYPES_GI_NEAR_GATHER_ON | SHADER_TYPES_GI_NEAR_GATHER_REFERENCE
 						  : myGiGatherOn      ? SHADER_TYPES_GI_NEAR_GATHER_ON | (screen ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) |
-													(myGiGatherFarApart ? SHADER_TYPES_GI_NEAR_GATHER_FAR_APART : 0U)
+													(myGiGatherFarApart ? SHADER_TYPES_GI_NEAR_GATHER_FAR_APART : 0U) |
+													(guideKept ? SHADER_TYPES_GI_NEAR_GATHER_GUIDED : 0U) |
+													(guideKnown ? SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN : 0U)
 											  : 0U;
 		if (myGiDump)
 		{

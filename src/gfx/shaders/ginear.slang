@@ -58,7 +58,8 @@ float3 GiNearDirection(int2 pixel, float3 normal, uint turn, uint stride)
 // frames at a stride of 2 and 16 at 4. on a fixed grid a pixel between the traced ones only ever took its neighbours',
 // and where those are other surfaces every time (a blind's slats a few pixels apart, the bathroom's of the glTF
 // research set) what it took depended on where it lay among them: a moiré over the blind, fixed to the screen
-int2 GiNearOffset(GiData gi)
+// (frame: GiData::nearFrame, or the one before for the last frame's)
+int2 GiNearOffset(GiData gi, uint frame)
 {
 	static const uint kOrder4[16] = { 0u, 10u, 2u, 8u, 5u, 15u, 7u, 13u, 1u, 11u, 3u, 9u, 4u, 14u, 6u, 12u };
 	static const uint kOrder2[4] = { 0u, 3u, 1u, 2u };
@@ -66,15 +67,20 @@ int2 GiNearOffset(GiData gi)
 		return int2(0, 0);
 	if (gi.nearStride == 4u)
 	{
-		uint index = kOrder4[gi.nearFrame & 15u];
+		uint index = kOrder4[frame & 15u];
 		return int2(index & 3u, index >> 2u);
 	}
 	if (gi.nearStride == 2u)
 	{
-		uint index = kOrder2[gi.nearFrame & 3u];
+		uint index = kOrder2[frame & 3u];
 		return int2(index & 1u, index >> 1u);
 	}
 	return int2(0, 0);
+}
+
+int2 GiNearOffset(GiData gi)
+{
+	return GiNearOffset(gi, gi.nearFrame);
 }
 
 // a pixel's ray (see ComputeGiNear): rgb its radiance, a 0 where it met something nearer than a contact
@@ -436,10 +442,62 @@ void ComputeGiSeen(uint3 dispatchThreadId : SV_DispatchThreadID)
 	GiMarkSeen(surface.position, surface.normal, normalize(view.eyePosition.xyz - surface.position), true);
 }
 
+// the last frames' guide of the final gather's filter (see GiNearFilter) for a traced pixel (x; -1 where the last frame
+// left none, GiNearGuideKnown): bilinear over that frame's traced pixels around where the pixel's surface showed then
+// (what moves by the pre-pass's motion: as the frames' history is found, see ComputeGiNearTemporal), and whether it
+// showed (y: 1, else 0). read where the pixel is now, the guide was a frame's motion off its surface while the view
+// moved, 20 pixels in a turn of 25 degrees over 40 frames at 2560x1440, and held the filter to where the light's edges
+// had been. bilinear: a still view's pixel lies midway between that frame's traced pixels (another of each stride's
+// square, GiNearOffset), and the nearest one was the one to the same side every frame, which walked the guide's mean
+// over the frames (kGiNearGuideBlend) across the picture, a few pixels behind the light's edges. what was out of that
+// frame's view takes the guide at its edge nearest: with none, the strip a turn brings into view was filtered without
+// a guide beside pixels filtered with one, the light under a curtain's hem spread over the one and not the other, and
+// the step between them was taken for the light's own (GiNearEdgeChange), a bright patch at the screen's edge that the
+// still frames kept. what showed there isn't checked against the pixel's surface: the guide is the light over the
+// filter's reach around it
+float2 GiNearGuideLast(GiData gi, int2 pixel)
+{
+	ViewData view;
+	ShadowSurface surface;
+	if (!GiNearGuideKnown(gi) || !ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
+		return float2(-1.0, 0.0);
+	float4 clip = mul(view.previousViewProjection, float4(surface.position, 1.0));
+	if (!(view.previousEyePosition.w > 0.0 && clip.w > 0.0))
+		return float2(-1.0, 0.0);
+	float2 at = PixelHistoryAt(view, clip);
+	if ((gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u)
+		at = float2(pixel) + gTextures[SHADER_TYPES_PREPASS_MOTION_TEXTURE].Load(int3(pixel, 0)).xy;
+	// (in that frame's traced pixels: cell, the stride's square)
+	int stride = int(max(gi.nearStride, 1u));
+	int2 first = GiNearOffset(gi, gi.nearFrame - 1u);
+	float2 low = ceil((view.viewport.xy - float2(first)) / float(stride));
+	float2 high = floor((view.viewport.xy + view.viewport.zw - 1.0 - float2(first)) / float(stride));
+	float2 cell = (at - float2(first)) / float(stride);
+	bool showed = all(cell >= low - 0.5) && all(cell <= high + 0.5);
+	cell = clamp(cell, low, high);
+	int2 base = int2(floor(cell));
+	float2 within = cell - float2(base);
+	Texture2D guide = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE];
+	float total = 0.0;
+	float weights = 0.0;
+	for (int cornerIt = 0; cornerIt < 4; cornerIt++)
+	{
+		int2 corner = int2(cornerIt & 1, cornerIt >> 1);
+		float w = (corner.x != 0 ? within.x : 1.0 - within.x) * (corner.y != 0 ? within.y : 1.0 - within.y);
+		float there = guide.Load(int3(min(base + corner, int2(high)) * stride + first, 0)).r;
+		if (w > 0.0 && there >= 0.0)
+		{
+			total += w * there;
+			weights += w;
+		}
+	}
+	return float2(weights > 0.0 ? total / weights : -1.0, showed ? 1.0 : 0.0);
+}
+
 // the rays of every stride-th pixel each way (GiData::nearStride: a thread each), a quarter of the pixels at 2, a
 // sixteenth at 4, which the filter gathers over its reach (Bistro's street took 3.4 ms with a ray a pixel). the final
 // gather's light from past the near field's reach apart (SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE), the ray counted known
-// beside the nearer light still
+// beside the nearer light still, and the last frame's guide for its filter where one is kept (GiNearGuideLast)
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
@@ -455,6 +513,8 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float4 ray = GiNearRay(pixel, far);
 	raw[pixel] = far && ray.a >= 0.0 ? float4(0.0, 0.0, 0.0, ray.a) : ray;
 	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = ray.a < 0.0 ? kGiNearUnknown : (far ? ray : float4(0.0, 0.0, 0.0, 0.0));
+	if (GiNearGuideKept(gi))
+		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(GiNearGuideLast(gi, pixel), 0.0, 0.0);
 }
 
 // the path traced reference (SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE; GiData::nearGather's
@@ -691,6 +751,28 @@ static const float kGiNearFilterSettleFrameCount = 8.0;
 static const int kGiNearFarFilterScale = 3;
 // and how much of the far rays' least length its wider reach takes in at most, settled (see GiNearFarReach)
 static const float kGiNearFarFootprintShare = 0.7;
+// the final gather's filter's guide (see GiNearFilter): how many stops apart the guide's light at a tap and at the pixel
+// weigh the tap by 1 / e, and the light they are both lit by more, a share of the frame's white (what is too dark to see
+// stops nothing)
+static const float kGiNearGuideStops = 0.5;
+static const float kGiNearGuideFloor = 1.0 / 64.0;
+// and the frame's weight in the guide, which is the mean of the last frames' where their surfaces were (GiNearGuideLast):
+// one frame's alone is as noisy as the frame's rays over the reach, and where few of them find the light (the sky's
+// through a gap) its noise narrowed the taps' weights at random, a mottle the size of the reach in the guided light
+// that the still frames took hundreds of frames to even out
+static const float kGiNearGuideBlend = 1.0 / 8.0;
+
+// whether the final gather's filter keeps a guide for the next frame (SHADER_TYPES_GI_NEAR_GATHER_GUIDED), and whether
+// the last frame left it one
+bool GiNearGuideKept(GiData gi)
+{
+	return (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_GUIDED) != 0u;
+}
+
+bool GiNearGuideKnown(GiData gi)
+{
+	return (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN) != 0u;
+}
 
 // how far the near field's filter reaches at a view: kGiNearFilterReach, and with the final gather
 // kGiNearFilterMovingReach while the view moves, narrowing back once it stops by the square root of
@@ -733,6 +815,10 @@ struct GiNearFiltered
 	float4 near; // the rays' radiance (the far ones' left out where it is apart) and whether they met no contact
 	float4 far; // where the far light is apart: the far rays' radiance and their share, over the wider reach
 	float farShare; // and the far rays' share over the reach
+	// the same without the guide, where one is kept (GiNearGuideKept), which the next frame's is made of: the
+	// luminances of near's and far's light with their a (near's, near's a, far's, far's a), and the far share
+	float4 plain;
+	float plainFarShare;
 };
 
 // a pass of the near field's filter: the rays' radiance and whether they met no contact (or the rows' result) averaged
@@ -748,13 +834,32 @@ struct GiNearFiltered
 // fifth of it (the user's pose, -8.6086,0.6047,2.5003,57.342,-632.995 at 10:30 in a 0.05 km fog). the columns' pass
 // (rows: the rows' far share in farShareSource) adds that light back where its rays are, by their share over the reach
 // (the mean of the far rays' light over the wider reach, in place of their own), so that the nearer light, contacts and
-// corners, keeps its own reach
+// corners, keeps its own reach.
+//
+// guided (the final gather's, GiNearGuideKnown): each tap weighed besides by how the guide's light at it agrees with the
+// guide's at the pixel (kGiNearGuideStops), the guide the last frame's rays filtered without one
+// (SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE, taken where each traced pixel's surface was then: GiNearGuideLast, the rays'
+// pass's), which the passes sum beside the guided light from the same taps (GiNearFiltered::plain, where
+// GiNearGuideKept: the luminances alone, which is all the guide is read for; as passes of their own, the filter once
+// more, the guide took 0.67 ms of Sponza's frame at 2560x1440). the surface's plane and normal alone tell nothing of where the light changes on
+// one surface: across the line a curtain's hem draws on the floor of Sponza's arcade, the sky's light outside it was
+// spread over the reach into the floor under the curtain, 8.7 times the path traced reference's there settled (the
+// user's pose 4.0618,0.7091,-3.9331,28.533,-516.943 at 10:30, 2560x1440), wider while the view moved. the guide holds
+// that line as a ramp as wide as the reach, and a tap up or down the ramp weighs little, so the pixel's mean is of the
+// rays on its own side; where the light changes evenly the taps either way balance, and where it doesn't change all
+// weigh alike. the last frame's rays and not this frame's: a guide made of the rays it weighs holds each bright ray as
+// a rise around it, which weighs that ray down wherever it is rare (the open floor's light 0.73 to 0.79 of the
+// reference's, tried). and not the history, which is what the guided filter itself made: guided by that it sharpened
+// every soft edge into a hard one over the frames (tried). it is where the last frame showed it, a frame's motion off
+// while the view moves, which is little against the reach it is filtered over then
 GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, uint farShareSource, bool rows)
 {
 	GiNearFiltered filtered;
 	filtered.near = kGiNearUnknown;
 	filtered.far = kGiNearUnknown;
 	filtered.farShare = 0.0;
+	filtered.plain = float4(0.0, -1.0, 0.0, 0.0);
+	filtered.plainFarShare = 0.0;
 	ViewData view;
 	ShadowSurface center;
 	if (!ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, center))
@@ -774,6 +879,19 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 	int reach = GiNearReach(gi, view);
 	bool apart = GiNearFarApart(gi);
 	int farReach = apart ? GiNearFarReach(gi, center, reach) : reach;
+	// the guide: the last frame's where each traced pixel's surface was then (GiNearGuideLast, the rays' pass's)
+	bool kept = GiNearGuideKept(gi);
+	Texture2D guide = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE];
+	Texture2D guideRows = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_ROWS_TEXTURE];
+	Texture2D guideShareRows = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_TEXTURE];
+	float guideDark = kGiNearGuideFloor / max(view.exposure, 1e-6);
+	float guideAtPixel = kept ? guide.Load(int3(pixel, 0)).r : -1.0;
+	bool guided = guideAtPixel >= 0.0;
+	float guideHere = guided ? log2(guideAtPixel + guideDark) : 0.0;
+	float4 plainTotal = 0.0;
+	float plainWeights = 0.0;
+	float plainFarWeights = 0.0;
+	float plainFarShare = 0.0;
 	// the traced pixels along the axis within the reach: every stride-th, so the first is the one at or past -reach
 	// congruent to the pixel's place
 	// (the frame's of each stride's square, GiNearOffset)
@@ -802,9 +920,37 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		float plane = abs(dot(position - center.position, center.normal)) / (2.0 * center.metersPerPixel);
 		float facing = saturate(dot(normal, center.normal) * rsqrt(max(dot(normal, normal), 1e-8)));
 		float surface = exp(-plane) * pow(facing, 8.0);
+		float nearTent = float(reach + 1) - abs(float(offset));
+		float farTent = float(farReach + 1) - abs(float(offset));
+		if (kept)
+		{
+			float4 plain = rows ? guideRows.Load(int3(at, 0)) : float4(EmitterLuminance(value.rgb), value.a, EmitterLuminance(far.rgb), far.a);
+			if (near)
+			{
+				float w = surface * nearTent;
+				plainTotal.xy += w * plain.xy;
+				plainWeights += w;
+				plainFarShare += w * (rows ? guideShareRows.Load(int3(at, 0)).r : far.a);
+			}
+			if (apart)
+			{
+				float w = surface * farTent;
+				plainTotal.zw += w * plain.zw;
+				plainFarWeights += w;
+			}
+		}
+		if (guided)
+		{
+			float there = guide.Load(int3(at, 0)).r;
+			if (there >= 0.0)
+			{
+				float stops = (log2(there + guideDark) - guideHere) / kGiNearGuideStops;
+				surface *= exp(-stops * stops);
+			}
+		}
 		if (near)
 		{
-			float w = surface * (float(reach + 1) - abs(float(offset)));
+			float w = surface * nearTent;
 			total += w * value;
 			weights += w;
 			if (apart)
@@ -812,10 +958,17 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		}
 		if (apart)
 		{
-			float w = surface * (float(farReach + 1) - abs(float(offset)));
+			float w = surface * farTent;
 			farTotal += w * far;
 			farWeights += w;
 		}
+	}
+	if (plainWeights > 0.0)
+	{
+		filtered.plain.xy = plainTotal.xy / plainWeights;
+		filtered.plainFarShare = plainFarShare / plainWeights;
+		if (apart)
+			filtered.plain.zw = plainTotal.zw / plainFarWeights;
 	}
 	// (the far light only where the rest is known, whose weights its own include: the columns' pass finds both known or
 	// neither)
@@ -831,18 +984,9 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 	return filtered;
 }
 
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void ComputeGiNearX(uint3 dispatchThreadId : SV_DispatchThreadID)
+// the filter's rows at a traced pixel (GI Near X), the guide's with them where one is kept
+void GiNearFilterRows(GiData gi, int2 pixel)
 {
-	uint2 extent;
-	gRWTextures[SHADER_TYPES_GI_NEAR_ROWS_RW_TEXTURE].GetDimensions(extent.x, extent.y);
-	// the traced pixels only (a thread each): the columns' pass, the frames' and the main pass's upsampling read nothing
-	// else. at every pixel, as they were, the filter and the frames cost 5 to 9 ms of Bistro's and San Miguel's frames
-	GiData gi = GiClip(0);
-	int2 pixel = int2(dispatchThreadId.xy) * int(max(gi.nearStride, 1u)) + GiNearOffset(gi);
-	if (any(pixel >= int2(extent)))
-		return;
 	GiNearFiltered filtered = GiNearFilter(
 		pixel, int2(1, 0), SHADER_TYPES_GI_NEAR_RAW_TEXTURE, SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE, SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE, false);
 	gRWTextures[SHADER_TYPES_GI_NEAR_ROWS_RW_TEXTURE][pixel] = filtered.near;
@@ -851,25 +995,68 @@ void ComputeGiNearX(uint3 dispatchThreadId : SV_DispatchThreadID)
 		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_ROWS_RW_TEXTURE][pixel] = filtered.far;
 		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE][pixel] = float4(filtered.farShare, 0.0, 0.0, 0.0);
 	}
+	if (GiNearGuideKept(gi))
+	{
+		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE][pixel] = filtered.plain;
+		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE][pixel] = float4(filtered.plainFarShare, 0.0, 0.0, 0.0);
+	}
 }
 
-[shader("compute")]
-[numthreads(8, 8, 1)]
-void ComputeGiNearY(uint3 dispatchThreadId : SV_DispatchThreadID)
+// and its columns (GI Near Y): the filtered light, the far light with it, and the guide for the next frame where one is
+// kept: the luminance of the same without the guide, over the share known, as the shading takes the light (see Shade)
+float4 GiNearFilterColumns(GiData gi, int2 pixel)
 {
-	uint2 extent;
-	gRWTextures[SHADER_TYPES_GI_NEAR_RW_TEXTURE].GetDimensions(extent.x, extent.y);
-	GiData gi = GiClip(0);
-	int2 pixel = int2(dispatchThreadId.xy) * int(max(gi.nearStride, 1u)) + GiNearOffset(gi);
-	if (any(pixel >= int2(extent)))
-		return;
 	GiNearFiltered filtered = GiNearFilter(
 		pixel, int2(0, 1), SHADER_TYPES_GI_NEAR_ROWS_TEXTURE, SHADER_TYPES_GI_NEAR_FAR_ROWS_TEXTURE, SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_TEXTURE, true);
 	float4 near = filtered.near;
 	// (far.a: the far rays' share over the wider reach, which the light is the mean of their light by)
 	if (near.a >= 0.0 && filtered.far.a > 0.0)
 		near.rgb += filtered.farShare * filtered.far.rgb / filtered.far.a;
-	gRWTextures[SHADER_TYPES_GI_NEAR_RW_TEXTURE][pixel] = near;
+	if (GiNearGuideKept(gi))
+	{
+		float4 plain = filtered.plain;
+		float light = plain.x + (plain.w > 0.0 ? filtered.plainFarShare * plain.z / plain.w : 0.0);
+		float guide = plain.y > 0.0 ? light / plain.y : -1.0;
+		// (over the last frames, where the pixel's surface showed in them: see kGiNearGuideBlend)
+		float2 last = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE].Load(int3(pixel, 0)).rg;
+		if (guide >= 0.0 && last.x >= 0.0 && last.y > 0.0)
+			guide = lerp(last.x, guide, kGiNearGuideBlend);
+		else if (guide < 0.0)
+			guide = last.x;
+		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_RW_TEXTURE][pixel] = float4(guide, 0.0, 0.0, 0.0);
+	}
+	return near;
+}
+
+// the traced pixel of a thread of the filter's passes (a thread each: the columns' pass, the frames' and the main pass's
+// upsampling read nothing else. at every pixel, as they were, the filter and the frames cost 5 to 9 ms of Bistro's and
+// San Miguel's frames), false past the image
+bool GiNearFilterPixel(GiData gi, uint3 thread, out int2 pixel)
+{
+	uint2 extent;
+	gRWTextures[SHADER_TYPES_GI_NEAR_RW_TEXTURE].GetDimensions(extent.x, extent.y);
+	pixel = int2(thread.xy) * int(max(gi.nearStride, 1u)) + GiNearOffset(gi);
+	return all(pixel < int2(extent));
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeGiNearX(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	GiData gi = GiClip(0);
+	int2 pixel;
+	if (GiNearFilterPixel(gi, dispatchThreadId, pixel))
+		GiNearFilterRows(gi, pixel);
+}
+
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeGiNearY(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	GiData gi = GiClip(0);
+	int2 pixel;
+	if (GiNearFilterPixel(gi, dispatchThreadId, pixel))
+		gRWTextures[SHADER_TYPES_GI_NEAR_RW_TEXTURE][pixel] = GiNearFilterColumns(gi, pixel);
 }
 
 // the frame's filtered near field at a pixel (its surface, the pre-pass's), from the traced pixels around (their

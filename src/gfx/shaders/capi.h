@@ -169,6 +169,16 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_FAR_ROWS_TEXTURE,
 	SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_TEXTURE,
+	// the final gather's filter's guide (SHADER_TYPES_GI_NEAR_GATHER_GUIDED, see GiNearFilter): the luminance of a frame's
+	// rays' light filtered without one, over the share of them known (R16F, -1 where none), at that frame's traced pixels
+	// (GI Near Y), kept for the frame after; the last frame's where each of the frame's traced pixels' surfaces was then
+	// (RG16F, GI Near: GiNearGuideLast, g whether it showed), which GI Near X and Y weigh their taps by; and the rows of the filter without (GI
+	// Near X): the luminances of what SHADER_TYPES_GI_NEAR_ROWS_TEXTURE and SHADER_TYPES_GI_NEAR_FAR_ROWS_TEXTURE hold (r
+	// and b) with their a (g and a), and the far share (R16F)
+	SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE,
+	SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE,
+	SHADER_TYPES_GI_NEAR_GUIDE_ROWS_TEXTURE,
+	SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_TEXTURE,
 	// the near field upsampled to every pixel and accumulated over frames (GI Near Temporal, ComputeGiNearTemporal): two of
 	// each, the frame's written while the last frame's is read, by the frame's parity (GiData::nearFrame): the light and
 	// share as SHADER_TYPES_GI_NEAR_TEXTURE's, which the main pass's opaque fragments take near other surfaces (see
@@ -355,6 +365,10 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_FAR_ROWS_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_GUIDE_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE,
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_RW_TEXTURE, 2u),
 	SHADER_TYPES_EMITTER_RAW_RW_TEXTURE,
@@ -1825,6 +1839,11 @@ struct GiVoxel
 #define SHADER_TYPES_GI_NEAR_GATHER_SCREEN 2u
 #define SHADER_TYPES_GI_NEAR_GATHER_FAR_APART 4u
 #define SHADER_TYPES_GI_NEAR_GATHER_REFERENCE 8u
+// and its filter guided: the taps weighed by how the last frame's light at them, filtered without, agrees with that at
+// the pixel (SPEEDO_GI_GATHER_GUIDED=0 without, see GiNearFilter): the filter keeps the frame's for the next
+// (SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE), and the last frame left one (GUIDE_KNOWN)
+#define SHADER_TYPES_GI_NEAR_GATHER_GUIDED 16u
+#define SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN 32u
 
 struct GiData
 {

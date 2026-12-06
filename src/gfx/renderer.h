@@ -491,6 +491,10 @@ private:
 	FrameGraph::ImageId myGiNearFarRaw;
 	FrameGraph::ImageId myGiNearFarRows;
 	FrameGraph::ImageId myGiNearFarShareRows;
+	FrameGraph::ImageId myGiNearGuide;
+	FrameGraph::ImageId myGiNearGuideRows;
+	FrameGraph::ImageId myGiNearGuideShareRows;
+	FrameGraph::ImageId myGiNearGuideLast;
 	// the indirect lighting's lookups' sides (see SHADER_TYPES_GI_SIDES_TEXTURE)
 	FrameGraph::ImageId myGiSides;
 	FrameGraph::ImageId myTransmission;
@@ -1028,6 +1032,10 @@ private:
 	FrameGraph::PassId myGiNearPass;
 	FrameGraph::PassId myGiNearXPass;
 	FrameGraph::PassId myGiNearYPass;
+	// whether the final gather's filter is guided (SPEEDO_GI_GATHER_GUIDED, see SHADER_TYPES_GI_NEAR_GATHER_GUIDED), and
+	// whether the last frame's kept its guide for this one (see SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE)
+	bool myGiGatherGuided = true;
+	bool myGiNearGuideKept = false;
 	// the near field accumulated over frames (see ComputeGiNearTemporal): its history, two of each (by the frame's parity:
 	// SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE), made with the frame graph's transients; the frame's weight in it
 	// (SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT, its reciprocal), whether last frame's holds anything (it ran, at this size), and
