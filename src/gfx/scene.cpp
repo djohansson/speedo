@@ -4156,8 +4156,9 @@ struct Scene::Impl
 			RecordOnGraphics(graphics, [&previous, structures](CommandBufferHandle cmd) { previous = structures->RecordCompaction(cmd); });
 			RetireAfterGraphicsWork(graphics, std::move(previous));
 		}
-		// the frame's exposure histogram, and instance and joint buffers, now that the frame's previous use of them is done
-		// (the caller waited for the slot's last frame: WindowedApplication::Draw)
+		// the frame's exposure histogram, and instance and joint buffers, now that the frames that read them are done
+		// (the caller waited for the last one, the next slot's, which read them as its last frame's:
+		// WindowedApplication::Draw)
 		UpdateAutoExposure(myRHI, frameIndex);
 		if (myModel && myModel->Moves())
 		{

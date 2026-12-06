@@ -128,15 +128,19 @@ bool WindowedApplication::Draw()
 		frameTasks.emplace_back(core::CreateTask([&executor, &queue = graphicsQueue] { queue.SubmitCallbacks(executor); }).handle);
 
 		// the frame's slot of the per frame buffers (the views', the draw records, the indirect lighting's parameters,
-		// ...), the frames' in turn, and the last frame in it done: the one wait of the cpu for the gpu, with as many
-		// frames in flight as there are slots. the slot isn't the swapchain image (newFrameIndex), which is only
+		// ...), the frames' in turn, and the last frame that read it done: the one wait of the cpu for the gpu. a frame
+		// reads the slot before its own too, for where what moves was a frame ago (vertex.slang's previousPosition), so
+		// the last to read this slot is the next slot's frame, three frames back, and one fewer frames are in flight
+		// than there are slots (waiting for this slot's own last frame, a moving thing's motion vectors pointed three
+		// frames ahead wherever the gpu held the frames back: the frame three on wrote the slot the gpu's frame read as
+		// its last). the slot isn't the swapchain image (newFrameIndex), which is only
 		// for what is the image's (ComputeMain's storage view of it, the ui's render target, the capture): fifo hands
 		// the images out in turn, mailbox and immediate needn't (an image a newer frame replaced comes back at once), and
 		// buffers kept by the image were written over while a frame still on the gpu read them (Sponza's indirect
 		// lighting stayed black on Windows), or a frame waited for the one just drawn
 		auto frameSlot = static_cast<uint16_t>(myFrameSlot);
 		myFrameSlot = (myFrameSlot + 1) % SHADER_TYPES_FRAME_COUNT;
-		if (auto timeline = myFrameSlotTimelines[frameSlot]; timeline > 0)
+		if (auto timeline = myFrameSlotTimelines[myFrameSlot]; timeline > 0) // (the next slot's: the timeline only grows)
 			graphicsQueue.GetSemaphore().Wait(timeline);
 		// and what the slot's last frame presented with, once the present is done with it
 		InternalRetirePresents(frameSlot);

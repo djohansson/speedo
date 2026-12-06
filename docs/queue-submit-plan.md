@@ -53,4 +53,4 @@ On an M4 Pro, headless, the Metal backend through the BVHs unless said. The numb
 ## Not in it
 
 - Frames whose recordings overlap (frame N+1 begun while N records) need the scene's, the views' and the frame graph's state per slot. Frames overlapping on the gpu need the wait for the frame before dropped where a pass doesn't read it.
-- With the pools leased the cpu's only wait for the gpu is its frame slot's, `SHADER_TYPES_FRAME_COUNT` frames back, on every backend: where the gpu holds the frames back, that many frames are queued behind it, and what the camera shows is that much older. A wait that keeps fewer frames ahead is a choice of latency against throughput, to make with the game's input.
+- With the pools leased the cpu's only wait for the gpu is its frame slot's, one fewer than `SHADER_TYPES_FRAME_COUNT` frames back (the last frame that read the slot: see docs/notes/rhi.md), on every backend: where the gpu holds the frames back, that many frames are queued behind it, and what the camera shows is that much older. A wait that keeps fewer frames ahead is a choice of latency against throughput, to make with the game's input.

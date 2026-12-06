@@ -174,7 +174,8 @@ private:
 	std::atomic_bool myPreviewReady = false;
 	std::atomic_bool myPreviewVisible = false;
 	// the frames' slots of the per frame buffers (see SHADER_TYPES_FRAME_COUNT), taken in turn: the next one, and per
-	// slot the graphics timeline value the last frame in it signaled, which the next frame in it waits for (see Draw)
+	// slot the graphics timeline value the last frame in it signaled, which the frame that next writes the slot before it
+	// waits for (see Draw)
 	// the window's framebuffer was resized (OnResizeFramebuffer, main thread): Draw recreates the swapchain
 	std::atomic_bool myResizeRequested = false;
 	// a window change (RequestWindowChange): asked for, then Draw stopped and its presents shown, the main thread changing

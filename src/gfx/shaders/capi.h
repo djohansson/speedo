@@ -76,8 +76,9 @@ extern "C"
 #define SHADER_TYPES_GLOBAL_RW_TEXTURE_COUNT (1u << SHADER_TYPES_GLOBAL_RW_TEXTURE_INDEX_BITS)
 #define SHADER_TYPES_GLOBAL_SAMPLER_INDEX_BITS 6u
 #define SHADER_TYPES_GLOBAL_SAMPLER_COUNT (1u << SHADER_TYPES_GLOBAL_SAMPLER_INDEX_BITS)
-// the frames in flight: every per frame buffer and descriptor slot is kept by a frame's slot (PushConstants::frameIndex),
-// which the frames take in turn
+// the frames' slots: every per frame buffer and descriptor slot is kept by a frame's slot (PushConstants::frameIndex),
+// which the frames take in turn. a frame reads its own and the one before it (where what moves was a frame ago), so one
+// fewer frames are in flight (see WindowedApplication::Draw)
 #define SHADER_TYPES_FRAME_INDEX_BITS 2u
 #define SHADER_TYPES_FRAME_COUNT (1u << SHADER_TYPES_FRAME_INDEX_BITS)
 // gRWTextures slots 0 to this - 1: the output's images (a window's swapchain images), by PushConstants::outputIndex. a

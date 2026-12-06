@@ -57,11 +57,11 @@ A moved-from object holds the default-constructed state, so destructors must gua
 
 ## Frame indices are slots, not swapchain images
 
-A frame's index (`FrameInputs::frameIndex`, `PushConstants::frameIndex`, every per frame buffer and descriptor slot) is its slot of `SHADER_TYPES_FRAME_COUNT`, taken in turn (`Draw`'s `myFrameSlot`). `Draw` waits for the graphics timeline value the slot's last frame signaled (`myFrameSlotTimelines`) before anything writes the slot's buffers.
+A frame's index (`FrameInputs::frameIndex`, `PushConstants::frameIndex`, every per frame buffer and descriptor slot) is its slot of `SHADER_TYPES_FRAME_COUNT`, taken in turn (`Draw`'s `myFrameSlot`). `Draw` waits for the graphics timeline value the last frame that read the slot signaled (`myFrameSlotTimelines`) before anything writes the slot's buffers: the next slot's frame, three frames back, since a frame reads the slot before its own too, for where what moves was a frame ago (`vertex.slang`'s `previousPosition`).
 
 - The swapchain image index (`Swapchain::Flip`) is the output index (`FrameInputs::outputIndex`), used only for what belongs to the image: ComputeMain's and the UI blur's storage views (`gRWTextures` slots below `SHADER_TYPES_OUTPUT_IMAGE_COUNT`), the UI render target and the capture.
 - Reason: fifo hands images out in turn, but mailbox and immediate do not, so a frame still on the gpu read buffers the next frame wrote over.
-- The slot's wait is the cpu's only wait for the gpu's frames: as many frames can be in flight as there are slots. Nothing else holds a frame back: a submit returns no fence, and the command pools are reused by the timeline ("Command buffers").
+- The slot's wait is the cpu's only wait for the gpu's frames: one fewer frames can be in flight than there are slots. Waiting for the slot's own last frame alone, a frame the gpu had yet to draw read as its last frame's what the frame three on had written, and what moves had motion vectors three frames ahead and the wrong way wherever the gpu held the frames back. Nothing else holds a frame back: a submit returns no fence, and the command pools are reused by the timeline ("Command buffers").
 - Test state kept from frame to frame under mailbox too, since unthrottled frames reach states fifo's do not.
 
 ## Command buffers: one owner each
