@@ -785,6 +785,21 @@ static const float kGiNearEdgeTapPixelCount = 4.0;
 // underside a few centimetres below the ceiling passed, and its light went out over the ceiling beside it with the turn,
 // a fan of streaks from the lamp's edge (the user's pose in the classroom)
 static const float kGiNearEdgePlanePixelCount = 4.0;
+// and how many stops off the pixel's own light this frame that history may be and still hold most of its frames (see
+// GiNearEdgeAgreement), and the light below which the difference doesn't count, a share of the frame's white
+static const float kGiNearEdgeAgreementStops = 1.0;
+static const float kGiNearEdgeAgreementFloor = 0.0625;
+
+// how far the history an edge pixel takes from inside (see ComputeGiNearTemporal) agrees with the pixel's own light this
+// frame (its filtered rays): 1 where they are alike, falling as a bell of the stops between them (half at
+// kGiNearEdgeAgreementStops, a sixteenth at twice that), both lit by kGiNearEdgeAgreementFloor of the frame's white more
+// (the white the view's exposure makes) so that what is too dark to see doesn't count
+float GiNearEdgeAgreement(float3 kept, float3 now, float exposure)
+{
+	float dark = kGiNearEdgeAgreementFloor / max(exposure, 1e-6);
+	float stops = log2((EmitterLuminance(kept) + dark) / (EmitterLuminance(now) + dark)) / kGiNearEdgeAgreementStops;
+	return exp2(-stops * stops);
+}
 
 // a pixel's near field history as PixelHistory's (see there), but of the pixels whose surfaces' fourth channel was mark
 // alone (1 where the surface moves, so that what moves takes no history from what it passed in front of, nor the other way)
@@ -977,6 +992,12 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			{
 				kept = sum / sumWeights;
 				prior = kGiNearEdgeHeldShare * (sumWeights / float(kGiNearEdgeTapCount)) * sumHeld / sumWeights;
+				// (as far as it agrees with the pixel's own light this frame, GiNearEdgeAgreement: whole, each frame's strip
+				// took the one before's, which had taken the one before that's, so the light at the edge as the turn began
+				// went out over everything that came into view after it, and the still frames after it took long to outweigh
+				// it: a bright arc down the floor from the sunlit floor by a pillar's foot after the view pitched down in
+				// Sponza's corridor, the user's report)
+				prior *= GiNearEdgeAgreement(kept.rgb, now.rgb, view.exposure);
 				fresh = false;
 			}
 		}
