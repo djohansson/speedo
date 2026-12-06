@@ -160,6 +160,15 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	SHADER_TYPES_GI_NEAR_RAW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_ROWS_TEXTURE,
 	SHADER_TYPES_GI_NEAR_TEXTURE,
+	// the final gather's light from past the near field's reach (GiData::nearReach voxels, where
+	// SHADER_TYPES_GI_NEAR_GATHER_FAR_APART), which its filter takes wider than the rest (see GiNearFilter), at the same
+	// traced pixels: a ray's radiance where it went past the reach or met nothing (rgb) and whether it did, what it met
+	// known (a: 1, else 0, -1 where there is nothing to know) (GI Near), that filtered along rows over the wider reach, and
+	// the share of such rays filtered along rows as the rest is (R16F) (GI Near X), which GI Near Y takes along columns into
+	// SHADER_TYPES_GI_NEAR_TEXTURE
+	SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_FAR_ROWS_TEXTURE,
+	SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_TEXTURE,
 	// the near field upsampled to every pixel and accumulated over frames (GI Near Temporal, ComputeGiNearTemporal): two of
 	// each, the frame's written while the last frame's is read, by the frame's parity (GiData::nearFrame): the light and
 	// share as SHADER_TYPES_GI_NEAR_TEXTURE's, which the main pass's opaque fragments take near other surfaces (see
@@ -343,6 +352,9 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_ROWS_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_FAR_ROWS_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE,
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_RW_TEXTURE, 2u),
 	SHADER_TYPES_EMITTER_RAW_RW_TEXTURE,
@@ -1792,11 +1804,13 @@ struct GiVoxel
 	alignas(4) UINT1(emissionB);
 };
 
-// GiData::nearGather's bits: the final gather on; and the main pass's composite holding the last frame's (the light the
+// GiData::nearGather's bits: the final gather on; the main pass's composite holding the last frame's (the light the
 // scene's surfaces sent the eye, linear and before exposure), which what the gather's rays meet that no voxel can light
-// takes its light from (see GiNearTrace)
+// takes its light from (see GiNearTrace); and the light of its rays that go past the near field's reach filtered apart,
+// wider (SPEEDO_GI_GATHER_FAR_APART=0 without, see GiNearFilter)
 #define SHADER_TYPES_GI_NEAR_GATHER_ON 1u
 #define SHADER_TYPES_GI_NEAR_GATHER_SCREEN 2u
+#define SHADER_TYPES_GI_NEAR_GATHER_FAR_APART 4u
 
 struct GiData
 {
@@ -1971,9 +1985,10 @@ struct GiData
 	// how many frames a block keeps its page after a lookup last read it (SPEEDO_GI_CACHE_KEEP_FRAMES, see GiCacheKeeps)
 	alignas(4) UINT1(cacheKeepFrameCount);
 	// the near field (see ginear.slang): how far a pixel's ray goes, in voxels of the clips that light the point (0: off,
-	// the volume's lookup alone; SPEEDO_GI_NEAR_REACH), how near what it meets is a contact, which the voxels can't hold
-	// (SPEEDO_GI_NEAR_CONTACT, in voxels too), and the power of the share of its rays that met no contact which the
-	// volume's lookup is weighed by against what the rays gathered (SPEEDO_GI_NEAR_POWER)
+	// the volume's lookup alone; SPEEDO_GI_NEAR_REACH; the final gather's rays go as far as there is anything to meet,
+	// the light of those that go past it filtered apart, SHADER_TYPES_GI_NEAR_GATHER_FAR_APART), how near what it meets is
+	// a contact, which the voxels can't hold (SPEEDO_GI_NEAR_CONTACT, in voxels too), and the power of the share of its
+	// rays that met no contact which the volume's lookup is weighed by against what the rays gathered (SPEEDO_GI_NEAR_POWER)
 	alignas(4) FLOAT1(nearReach);
 	alignas(4) FLOAT1(nearContact);
 	alignas(4) FLOAT1(nearPower);

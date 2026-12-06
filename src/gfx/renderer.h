@@ -486,6 +486,11 @@ private:
 	FrameGraph::ImageId myGiNearRaw;
 	FrameGraph::ImageId myGiNearRows;
 	FrameGraph::ImageId myGiNear;
+	// and the final gather's light from past the near field's reach, filtered wider (see SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE):
+	// those rays' radiance and share, that filtered along rows, and their share filtered along rows as the rest is
+	FrameGraph::ImageId myGiNearFarRaw;
+	FrameGraph::ImageId myGiNearFarRows;
+	FrameGraph::ImageId myGiNearFarShareRows;
 	// the indirect lighting's lookups' sides (see SHADER_TYPES_GI_SIDES_TEXTURE)
 	FrameGraph::ImageId myGiSides;
 	FrameGraph::ImageId myTransmission;
@@ -1012,6 +1017,9 @@ private:
 	// whether the near field's passes gather the opaque surfaces' indirect light this frame (FrameInputs::giGather, where
 	// the rays trace the BVHs: see GiData::nearGather)
 	bool myGiGatherOn = false;
+	// whether its light from past the near field's reach is filtered apart (SPEEDO_GI_GATHER_FAR_APART, see
+	// SHADER_TYPES_GI_NEAR_GATHER_FAR_APART)
+	bool myGiGatherFarApart = true;
 	// whether the lookups' sides are found this frame (the GI Sides pass), where the surface cache's entries are anchored
 	bool myGiSidesOn = false;
 	FrameGraph::PassId myGiNearPass;

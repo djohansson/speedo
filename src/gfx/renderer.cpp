@@ -455,6 +455,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiNearRaw = myGraph.CreateImage({.name = "GI Near Raw", .format = Format::kR16G16B16A16Sfloat});
 	myGiNearRows = myGraph.CreateImage({.name = "GI Near Rows", .format = Format::kR16G16B16A16Sfloat});
 	myGiNear = myGraph.CreateImage({.name = "GI Near", .format = Format::kR16G16B16A16Sfloat});
+	myGiNearFarRaw = myGraph.CreateImage({.name = "GI Near Far Raw", .format = Format::kR16G16B16A16Sfloat});
+	myGiNearFarRows = myGraph.CreateImage({.name = "GI Near Far Rows", .format = Format::kR16G16B16A16Sfloat});
+	myGiNearFarShareRows = myGraph.CreateImage({.name = "GI Near Far Share Rows", .format = Format::kR16Sfloat});
 	// and the lookups' sides (see SHADER_TYPES_GI_SIDES_TEXTURE)
 	myGiSides = myGraph.CreateImage({.name = "GI Sides", .format = Format::kR32G32Sfloat});
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
@@ -2032,6 +2035,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiNearRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myGiNearFarRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			// (the final gather's: the frame before's light at each pixel, for what its rays meet that no voxel can light,
 			// see GiNearTrace's around; the history images alternate, the last frame's the one GI Near Temporal doesn't write.
 			// and the last frame's composite, what the surfaces sent the eye, with the motion to find a point in it)
@@ -2069,7 +2073,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearFarRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myGiNearFarRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myGiNearFarShareRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, kGiNearXEntryPoint); });
 	myGiNearYPass = myGraph.AddPass(
@@ -2079,6 +2086,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearFarRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearFarShareRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNear, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, kGiNearYEntryPoint); });
@@ -3349,6 +3358,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		myGiNearPower = std::clamp(static_cast<float>(std::strtod(nearPower, nullptr)), 0.0F, 64.0F);
 	if (const char* nearShow = std::getenv("SPEEDO_GI_NEAR_SHOW"); nearShow != nullptr && *nearShow != '\0')
 		myGiNearShow = static_cast<uint32_t>(std::strtoul(nearShow, nullptr, 10));
+	// the final gather's light from past the near field's reach filtered apart, wider (SPEEDO_GI_GATHER_FAR_APART=0
+	// without, to judge it: see SHADER_TYPES_GI_NEAR_GATHER_FAR_APART)
+	if (const char* farApart = std::getenv("SPEEDO_GI_GATHER_FAR_APART"); farApart != nullptr && *farApart != '\0')
+		myGiGatherFarApart = std::string_view(farApart) != "0";
 	// the near field over frames: its history the last this many frames, about (the frame's weight in it the reciprocal)
 	if (const char* frames = std::getenv("SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT"); frames != nullptr && *frames != '\0')
 		myGiNearBlend = 1.0F / std::clamp(static_cast<float>(std::strtod(frames, nullptr)), 1.0F, 1024.0F);
@@ -4051,6 +4064,9 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearRaw, SHADER_TYPES_GI_NEAR_RAW_TEXTURE},
 			 std::pair{myGiNearRows, SHADER_TYPES_GI_NEAR_ROWS_TEXTURE},
 			 std::pair{myGiNear, SHADER_TYPES_GI_NEAR_TEXTURE},
+			 std::pair{myGiNearFarRaw, SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE},
+			 std::pair{myGiNearFarRows, SHADER_TYPES_GI_NEAR_FAR_ROWS_TEXTURE},
+			 std::pair{myGiNearFarShareRows, SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_TEXTURE},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_TEXTURE},
 			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_TEXTURE},
@@ -4117,6 +4133,9 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearRaw, SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE},
 			 std::pair{myGiNearRows, SHADER_TYPES_GI_NEAR_ROWS_RW_TEXTURE},
 			 std::pair{myGiNear, SHADER_TYPES_GI_NEAR_RW_TEXTURE},
+			 std::pair{myGiNearFarRaw, SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE},
+			 std::pair{myGiNearFarRows, SHADER_TYPES_GI_NEAR_FAR_ROWS_RW_TEXTURE},
+			 std::pair{myGiNearFarShareRows, SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_RW_TEXTURE},
 			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_RW_TEXTURE},
@@ -7181,7 +7200,9 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		clip.nearStride = myGiNearStride;
 		// (and whether the composite holds the last frame's, SHADER_TYPES_GI_NEAR_GATHER_SCREEN: it does once a frame has made it since
 		// the graph (re)created it)
-		clip.nearGather = myGiGatherOn ? SHADER_TYPES_GI_NEAR_GATHER_ON | (myGraph.IsPersistentValid(myComposite) ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) : 0U;
+		clip.nearGather = myGiGatherOn ? SHADER_TYPES_GI_NEAR_GATHER_ON | (myGraph.IsPersistentValid(myComposite) ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) |
+											 (myGiGatherFarApart ? SHADER_TYPES_GI_NEAR_GATHER_FAR_APART : 0U)
+									   : 0U;
 		if (myGiDump)
 		{
 			// the probe nearest the dump point: by its lattice (the offsets are small)
