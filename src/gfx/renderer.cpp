@@ -249,7 +249,10 @@ constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
 // was 53, the lens's, once entry points were added before it, and 79, the Glass History's, once that was)
-constexpr uint8_t kRayQueryReplayEntryPoint = 90;
+constexpr uint8_t kRayQueryReplayEntryPoint = 91;
+// the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
+// view shows
+constexpr uint8_t kGiNearReferenceEntryPoint = 90;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -2046,13 +2049,17 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
-			// every myGiNearStride-th pixel each way (see ComputeGiNear)
+			// every myGiNearStride-th pixel each way (see ComputeGiNear); the path traced reference's samples in the rays'
+			// place while its view shows (ComputeGiNearReference: every pixel, its pipeline made when first shown)
 			auto extent = myGraph.GetExtent();
 			kernel(
 				context,
-				ComputePipelineVariant{
-					.entryPoint = kGiNearEntryPoint,
-					.specialization = static_cast<uint16_t>(myGiNearHitSkipped | (myGiGatherOn && mySpecializationConstants ? kGatherHitSkipped : 0U))},
+				myGiPathReferenceOn
+					? ComputePipelineVariant{.entryPoint = kGiNearReferenceEntryPoint}
+					: ComputePipelineVariant{
+						  .entryPoint = kGiNearEntryPoint,
+						  .specialization =
+							  static_cast<uint16_t>(myGiNearHitSkipped | (myGiGatherOn && mySpecializationConstants ? kGatherHitSkipped : 0U))},
 				(extent.width + myGiNearStride - 1) / myGiNearStride,
 				(extent.height + myGiNearStride - 1) / myGiNearStride);
 		});
@@ -6434,10 +6441,21 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		myGiGatherOn = gather;
 		myGiNearHistoryValid = false;
 	}
-	myGiNearOn = enabled && frame.traceTriangles && hasBvh && (myGiGatherOn || (frame.giNearField && myGiNearReach > 0.0F));
+	// the path traced reference (SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE, see GiNearPath): while its view shows, the
+	// near field's passes hold its samples in the rays' place, one at every pixel, unfiltered and averaged over the
+	// frames the view holds still. a switch starts the frames over
+	bool reference = enabled && frame.traceTriangles && hasBvh && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE;
+	if (reference != myGiPathReferenceOn)
+	{
+		myGiPathReferenceOn = reference;
+		myGiNearHistoryValid = false;
+	}
+	myGiNearOn = enabled && frame.traceTriangles && hasBvh && (myGiGatherOn || reference || (frame.giNearField && myGiNearReach > 0.0F));
 	// every how many pixels its rays are traced (FrameInputs::giNearStride, the gather's FrameInputs::giGatherStride): a
 	// change starts the frames over, their history being laid out on the traced pixels
-	if (uint32_t stride = myGiGatherOn ? (frame.giGatherStride == 1 ? 1U : frame.giGatherStride == 4 ? 4U : 2U) : (frame.giNearStride == 4 ? 4U : 2U);
+	if (uint32_t stride = reference      ? 1U
+						  : myGiGatherOn ? (frame.giGatherStride == 1 ? 1U : frame.giGatherStride == 4 ? 4U : 2U)
+										 : (frame.giNearStride == 4 ? 4U : 2U);
 		stride != myGiNearStride)
 	{
 		myGiNearStride = stride;
@@ -6459,7 +6477,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	// and over frames: last frame's history counts if the frames are on and it ran then (at this size: Resize clears it),
 	// else this frame's rays alone start it over. the pass runs with the near field whether or not (the frame's alone:
 	// blended by 1), since the main pass upsamples its traced pixels' surfaces
-	myGiNearTemporalOn = myGiNearOn && frame.giNearTemporal;
+	myGiNearTemporalOn = myGiNearOn && (frame.giNearTemporal || reference);
 	myGraph.SetEnabled(myGiNearTemporalPass, myGiNearOn);
 	myGiNearFrameBlend = myGiNearHistoryValid && myGiNearTemporalOn ? myGiNearBlend : 1.0F;
 	myGiNearHistoryValid = myGiNearTemporalOn;
@@ -7186,7 +7204,9 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		clip.nearPower = myGiNearPower;
 		clip.nearShow = myGiNearShow;
 		clip.nearTemporal = myGiNearTemporalOn ? 1U : 0U;
-		clip.nearBlend = myGiNearFrameBlend;
+		// (the path traced reference's mean started over while the lights change, as by a frame without history: its
+		// frames are counted per pixel, see ComputeGiNearTemporal)
+		clip.nearBlend = myGiPathReferenceOn && myLightStillFrameCount == 0 ? 1.0F : myGiNearFrameBlend;
 		// a still view's history grows where nothing may change the near field's light: what moves, and the lights changing
 		// (the sun as the time of day advances: the volume it reads is lit again)
 		// (the still history no longer than half the frames the light holds still over, myLightStillFrameCount)
@@ -7203,9 +7223,10 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		// white surface's light, went back into what the rays met at an albedo of 1, a glow at contacts over ten times the surface
 		// reference's light by a pillar's foot in Sponza's corridor)
 		bool screen = myGraph.IsPersistentValid(myComposite) && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE;
-		clip.nearGather = myGiGatherOn ? SHADER_TYPES_GI_NEAR_GATHER_ON | (screen ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) |
-											 (myGiGatherFarApart ? SHADER_TYPES_GI_NEAR_GATHER_FAR_APART : 0U)
-									   : 0U;
+		clip.nearGather = myGiPathReferenceOn ? SHADER_TYPES_GI_NEAR_GATHER_ON | SHADER_TYPES_GI_NEAR_GATHER_REFERENCE
+						  : myGiGatherOn      ? SHADER_TYPES_GI_NEAR_GATHER_ON | (screen ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) |
+													(myGiGatherFarApart ? SHADER_TYPES_GI_NEAR_GATHER_FAR_APART : 0U)
+											  : 0U;
 		if (myGiDump)
 		{
 			// the probe nearest the dump point: by its lattice (the offsets are small)

@@ -255,6 +255,24 @@ float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughnes
 	return EnvironmentRadiance(environment, r, roughness, roughness);
 }
 
+// the environment's radiance along r as sharp as it is, with the clouds in front of it, and without the sky's sun's
+// and moon's disks: what a ray of the indirect lighting's path traced reference takes where it meets nothing (see
+// GiNearPath). the disks are lights, whose light a path takes at what it meets: EnvironmentRadiance at a roughness of 0
+// has them (SkyRadiance), and the few paths that left toward the sun took its disk's light a second time, white specks
+// in the reference that grew in number with its frames (MovingInterior's pose)
+float3 EnvironmentRadianceWithoutDisks(EnvironmentData environment, float3 r)
+{
+	float3 disks;
+	float3 clear = BackdropRadiance(environment, r, disks);
+	if (Skipped(SHADER_TYPES_LAYERS_CLOUDS))
+		return clear;
+	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	if (!(data.cloudEnvironment.x > 0.0))
+		return clear;
+	float4 clouds = CloudEnvironmentAt(r, 0.0);
+	return clear * clouds.a + clouds.rgb;
+}
+
 // the radiance the sheen (KHR_materials_sheen's Charlie lobe) reflects along r for a sheen roughness, scaled by the
 // intensity: its directional albedo times this is the environment's sheen
 float3 EnvironmentSheenRadiance(EnvironmentData environment, float3 r, float roughness)

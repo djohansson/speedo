@@ -486,6 +486,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeCloudEnvironment", SLANG_STAGE_COMPUTE}, // see the Cloud Environment and Cloud Irradiance passes
 			{"ComputeCloudIrradiance", SLANG_STAGE_COMPUTE},
 			{"ComputeCloudShadowSeam", SLANG_STAGE_COMPUTE}, // see the Cloud Shadow pass
+			{"ComputeGiNearReference", SLANG_STAGE_COMPUTE}, // see the GI Near pass (the path traced reference's view)
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,

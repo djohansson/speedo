@@ -1017,6 +1017,9 @@ private:
 	// whether the near field's passes gather the opaque surfaces' indirect light this frame (FrameInputs::giGather, where
 	// the rays trace the BVHs: see GiData::nearGather)
 	bool myGiGatherOn = false;
+	// whether they hold the path traced reference's samples instead this frame (SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE,
+	// see GiNearPath)
+	bool myGiPathReferenceOn = false;
 	// whether its light from past the near field's reach is filtered apart (SPEEDO_GI_GATHER_FAR_APART, see
 	// SHADER_TYPES_GI_NEAR_GATHER_FAR_APART)
 	bool myGiGatherFarApart = true;

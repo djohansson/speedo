@@ -199,6 +199,10 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	// what the near field's rays gathered at the pixel (the main pass's opaque fragments, see GiNearIrradiance), which
 	// stands in for the lookup's second try where the first sees no probe
 	float4 near = GiNearAtFragment();
+	// (the path traced reference, SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE: the mean of its frames' samples there, which
+	// GI Near Temporal keeps in the near field's place while the view shows, see GiNearPath)
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE)
+		return near.a > 0.0 ? near.rgb / near.a : float3(1.0, 0.0, 1.0);
 	// the final gather (GiData::nearGather): what the pixel's rays gathered, as far as they go, is its indirect light
 	// whole, and the volumes are not looked up at all (their light reaches it through what the rays met, GiHitLitAt): no
 	// voxel around the point is read, so none of the rules about which of them a point may take light from apply (the

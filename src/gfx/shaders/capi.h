@@ -638,7 +638,11 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 // the radiance along a surface's reflection where it is traced (see TracedReflection), before the specular takes its
 // share of it; magenta where it isn't (too rough, or nothing traced)
 #define SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS 37u
-#define SHADER_TYPES_DEBUG_VIEW_COUNT 38u
+// the indirect light a white surface reflects, path traced from the pixel's own surface through the triangles and
+// accumulated while the view is still (see GiNearPath): what the indirect lighting should come to there, to compare
+// with what SHADER_TYPES_DEBUG_VIEW_INDIRECT_DIFFUSE shows of it. magenta where it isn't traced
+#define SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE 38u
+#define SHADER_TYPES_DEBUG_VIEW_COUNT 39u
 #define SHADER_TYPES_EMITTER_REFERENCE_SAMPLE_COUNT 64u
 #define SHADER_TYPES_VIEW_INDEX_BITS 4u
 #define SHADER_TYPES_VIEW_COUNT (1u << SHADER_TYPES_VIEW_INDEX_BITS)
@@ -1814,10 +1818,13 @@ struct GiVoxel
 // GiData::nearGather's bits: the final gather on; the main pass's composite holding the last frame's (the light the
 // scene's surfaces sent the eye, linear and before exposure), which what the gather's rays meet that no voxel can light
 // takes its light from (see GiNearTrace); and the light of its rays that go past the near field's reach filtered apart,
-// wider (SPEEDO_GI_GATHER_FAR_APART=0 without, see GiNearFilter)
+// wider (SPEEDO_GI_GATHER_FAR_APART=0 without, see GiNearFilter); and the path traced reference's samples in the
+// gather's rays' place (SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE, see GiNearPath: with the first bit, without the
+// other two)
 #define SHADER_TYPES_GI_NEAR_GATHER_ON 1u
 #define SHADER_TYPES_GI_NEAR_GATHER_SCREEN 2u
 #define SHADER_TYPES_GI_NEAR_GATHER_FAR_APART 4u
+#define SHADER_TYPES_GI_NEAR_GATHER_REFERENCE 8u
 
 struct GiData
 {

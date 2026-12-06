@@ -457,6 +457,142 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = ray.a < 0.0 ? kGiNearUnknown : (far ? ray : float4(0.0, 0.0, 0.0, 0.0));
 }
 
+// the path traced reference (SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE; GiData::nearGather's
+// SHADER_TYPES_GI_NEAR_GATHER_REFERENCE): the indirect light a white surface at the pixel reflects, by a path from the
+// pixel's own surface through the triangles, kGiPathFrameSampleCount of them a frame. each of a path's rays is cosine
+// distributed about the surface it leaves; what it meets adds its emission and the lights' light it reflects
+// (GiHitIrradiance: one light, with a shadow ray from the hit, a 32nd of its bias off it), by the path's albedos so far
+// (GiHitAlbedo: what the surface reflects of a hemisphere's light, its specular with it, as diffuse); what meets nothing
+// adds the environment's radiance there, as sharp as it is and without the sun's and the moon's disks, which are lights
+// (EnvironmentRadianceWithoutDisks), through the fog toward the sky (FogToSky). nothing of the voxels, the probes,
+// the surface cache or the screen is read, and nothing is filtered: the surface reference (GiPixelReference) starts its
+// rays two voxels off the surface and takes the voxels' light where they meet something, which judges the probes and
+// not what the final gather adds within those two voxels (beside MovingInterior's box its rays started inside the box,
+// black, and single voxels' light showed as blocks). every bounce to kGiPathSureBounceCount, then each by the chance of
+// what the path still carries (its throughput's most, at least a twentieth; the rest scaled up by it), to
+// kGiPathBounceCount at most. the emitters where they are lights (EmittersLight) by a sample of them at what a ray meets
+// (GiPathEmitters), and none of their emission where a ray meets them: at the path's first hit that is the pixel's
+// direct light, the emitters' own pass's, and after it what the sample before took (by meeting them alone, the glTF
+// research set's cornell box, whose light one ray in seventy finds, held a tenth of its light as grain after 8192
+// paths a pixel); where they are no lights, their emission where a ray meets them, the first too (as the final
+// gather's rays take it), from a single sided triangle's front alone, as the emitters emit (the box's light, a sheet
+// below the ceiling, lit the ceiling from its back, and the walls by it: 1.23 to 1.54 times Cycles' diffuse indirect
+// pass on the back and side walls and the floor). known limits: the triangles' own normals (flat), a single sided
+// triangle's back lit as its front, nothing through glass, no fog between surfaces
+static const uint kGiPathBounceCount = 16u;
+static const uint kGiPathSureBounceCount = 3u;
+// the paths a pixel takes a frame, their mean its sample
+static const uint kGiPathFrameSampleCount = 8u;
+// the most frames a still view's mean of them counts (see ComputeGiNearTemporal)
+static const float kGiNearReferenceFrameCount = 65536.0;
+// the emitters' points a path's sample of them is resampled from
+static const uint kGiPathEmitterCandidateCount = 8u;
+
+// the emitters' irradiance at a point a path's ray met (normal: toward the ray's side): GiHitEmitters' sample, a point
+// of one of their triangles resampled from kGiPathEmitterCandidateCount candidates and shadowed by a ray from the point,
+// with the point's own random numbers, and its distance as it is: the candidates' target takes an emitter no nearer
+// than a voxel (EmitterGeometry's nearest), which weighs them alone, and what the chosen one gives is not held to it
+float3 GiPathEmitters(GiData gi, float3 position, float3 normal, inout EmitterRandom random)
+{
+	float voxel = gi.volumeOrigin.w;
+	EmitterReservoir reservoir = EmitterCandidates(position, normal, kGiPathEmitterCandidateCount, voxel * voxel, random);
+	if (reservoir.triangle == ~0u)
+		return 0.0;
+	EmitterPoint point = EmitterPointAt(reservoir.triangle, reservoir.barycentrics);
+	float3 toPoint;
+	float distance;
+	float geometry = EmitterGeometry(position, normal, point, 1e-12, toPoint, distance);
+	float bias = gi.cacheAnchorBias / 32.0;
+	if (geometry <= 0.0 || distance <= bias)
+		return 0.0;
+	return point.emission * (geometry * reservoir.weight) * GiVisibility(gi, position + normal * bias, toPoint, distance * 0.999 - bias, true);
+}
+
+float4 GiNearPath(int2 pixel)
+{
+	ViewData view;
+	ShadowSurface surface;
+	if (!ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
+		return kGiNearUnknown;
+	GiData gi = GiClip(0);
+	if (gi.enabled == 0u || !GiTracesBvh(gi))
+		return kGiNearUnknown;
+	EmitterRandom random = EmitterRandomAt(uint2(pixel), gi.nearFrame);
+	EnvironmentData environment = gEnvironment[0];
+	bool emittersLight = EmittersLight();
+	float3 first = surface.position + surface.normal * max(1.5 * surface.metersPerPixel, 1e-4 * distance(surface.position, view.eyePosition.xyz));
+	float3 radiance = 0.0;
+	[loop]
+	for (uint sampleIt = 0u; sampleIt < kGiPathFrameSampleCount; sampleIt++)
+	{
+		float3 normal = surface.normal;
+		float3 origin = first;
+		float3 throughput = 1.0;
+		float3 path = 0.0;
+		[loop]
+		for (uint bounceIt = 0u; bounceIt < kGiPathBounceCount; bounceIt++)
+		{
+			float3 tangent;
+			float3 bitangent;
+			ShadowBasis(normal, tangent, bitangent);
+			float u = random.Next();
+			float phi = 6.28318531 * random.Next();
+			float radius = sqrt(u);
+			float3 direction = normalize(tangent * (radius * cos(phi)) + bitangent * (radius * sin(phi)) + normal * sqrt(max(1.0 - u, 0.0)));
+			BvhHit hit = GiTraceTriangles(gi, origin, direction, kGiGatherReach, false, true, false);
+			if (!BvhHitSomething(hit))
+			{
+				// (the environment through the fog near the ground toward the sky, as a traced reflection's miss takes it;
+				// none for a capped ray, which was in something its traversal couldn't get through)
+				if (!hit.capped)
+				{
+					float3 fogLight;
+					float3 fogTransmittance;
+					FogToSky(gAerialPerspectiveData[gPushConstants.frameIndex][0], direction, origin.y, 0.0, fogLight, fogTransmittance);
+					path += throughput * (EnvironmentRadianceWithoutDisks(environment, direction) * fogTransmittance + fogLight);
+				}
+				break;
+			}
+			float3 at = origin + direction * hit.t;
+			float3 albedo = GiHitAlbedo(hit);
+			float3 irradiance = GiHitIrradiance(gi, at, hit.normal, random.Next(), 0.0);
+			if (emittersLight)
+				irradiance += GiPathEmitters(gi, at, hit.normal, random);
+			else if (hit.frontFace || (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u)
+				path += throughput * GiHitEmission(hit);
+			path += throughput * albedo * irradiance / 3.14159265;
+			throughput *= albedo;
+			if (bounceIt + 1u >= kGiPathSureBounceCount)
+			{
+				float survive = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.05, 1.0);
+				if (random.Next() >= survive)
+					break;
+				throughput /= survive;
+			}
+			normal = hit.normal;
+			origin = at + normal * max(1e-4 * hit.t, 1e-4);
+		}
+		radiance += path;
+	}
+	return float4(radiance / float(kGiPathFrameSampleCount), 1.0);
+}
+
+// the path traced reference's sample at every pixel (see GiNearPath), in GI Near's place while its view shows: the
+// filter then passes it on as it is (GiNearReach: none), and GI Near Temporal keeps its mean over the frames the view
+// holds still
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeGiNearReference(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	RWTexture2D raw = gRWTextures[SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE];
+	uint2 extent;
+	raw.GetDimensions(extent.x, extent.y);
+	int2 pixel = int2(dispatchThreadId.xy);
+	if (any(pixel >= int2(extent)))
+		return;
+	raw[pixel] = GiNearPath(pixel);
+}
+
 // the lookups' sides at every pixel of the pre-pass's depth (see GiSidesMask), for the main pass's opaque fragments'
 // lookups (GiSidesHidden): rays only where a voxel around the pixel's point is marked apart, and only for the masks the
 // last frame doesn't hold. a mask is a sight ray to each of a lookup's voxels, of geometry that doesn't move, and made at
@@ -572,6 +708,9 @@ int GiNearReach(GiData gi, ViewData view)
 {
 	if (gi.nearGather == 0u)
 		return kGiNearFilterReach;
+	// (the path traced reference's samples as they are: a pixel's own alone, see ComputeGiNearReference)
+	if ((gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_REFERENCE) != 0u)
+		return 0;
 	float narrowing = sqrt(kGiNearFilterSettleFrameCount / (kGiNearFilterSettleFrameCount + float(view.stillFrameCount)));
 	return clamp(int(round(float(kGiNearFilterMovingReach) * narrowing)), kGiNearFilterReach, kGiNearFilterMovingReach);
 }
@@ -1078,7 +1217,17 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		}
 	}
 	result = now;
-	if (!fresh)
+	if ((gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_REFERENCE) != 0u)
+	{
+		// (the path traced reference: the mean of every frame's sample since the view held still, each weighing the same
+		// and none clamped, to kGiNearReferenceFrameCount of them; started over by a frame that moves the view. what an
+		// animation moves with the rest: its mean is of the poses the frames showed, so the animation is to be paused)
+		bool still = !fresh && EmitterViewStill(view);
+		count = still ? min(prior + 1.0, kGiNearReferenceFrameCount) : 1.0;
+		if (still)
+			result = lerp(kept, now, 1.0 / count);
+	}
+	else if (!fresh)
 	{
 		// (what moves never by the still blend: its light changes as it moves)
 		// (nor by more frames than the clouds' shadow takes to change at the surface, as the wind takes it over it:
