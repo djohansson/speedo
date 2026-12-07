@@ -1249,8 +1249,53 @@ float GiNearEdgeHeldCount(float separation, float reach)
 	return 0.5 / max(apart, 1e-4);
 }
 
-// a pixel's near field history as PixelHistory's (see there), but of the pixels whose surfaces' fourth channel was mark
-// alone (1 where the surface moves, so that what moves takes no history from what it passed in front of, nor the other way)
+// a pixel's surface as the near field's history keeps it (SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE), which the next
+// frame checks its history by: how far it was from the eye, its normal, the frames its history holds and whether it moves
+struct GiNearSurface
+{
+	float distance; // negative where the pixel had no surface
+	float3 normal;
+	float frames;
+	float mark; // 1 where it moves
+};
+
+// the frames a surface's history holds are kept to a 128th of a frame under this many (a pixel between surfaces counts
+// its frames by fiftieths: see ComputeGiNearTemporal) and whole from there on, to kGiNearReferenceFrameCount
+static const float kGiNearSurfaceFineFrameCount = 256.0;
+
+// in two 32 bit floats: the distance, and in the other's bits the frames (17 bits), the normal (an octahedral map's 6 bits
+// each way: a history's surface is only told from one facing 25 degrees another way), a bit that is always set and one
+// that never is (so that the bits are an ordinary float's, neither a denormal's nor a nan's, which a device need not
+// keep as they are) and in the sign whether it moves. in four floats, the normal in one and the frames and the mark a
+// float each, the pair of images took 32 bytes a pixel for 16
+float2 GiNearSurfacePack(float distance, float3 normal, float frames, bool moves)
+{
+	uint2 quantized = uint2(round(saturate(GiOctahedral(normal) * 0.5 + 0.5) * 63.0));
+	uint code = frames < kGiNearSurfaceFineFrameCount
+		? uint(round(max(frames, 0.0) * 128.0))
+		: 32768u + uint(round(min(frames, kGiNearReferenceFrameCount) - kGiNearSurfaceFineFrameCount));
+	return float2(distance, asfloat(0x20000000u | (moves ? 0x80000000u : 0u) | (quantized.y << 23u) | (quantized.x << 17u) | code));
+}
+
+GiNearSurface GiNearSurfaceUnpack(float2 packed)
+{
+	uint bits = asuint(packed.y);
+	uint code = bits & 0x1FFFFu;
+	GiNearSurface surface;
+	surface.distance = packed.x;
+	surface.normal = GiFromOctahedral(float2((bits >> 17u) & 63u, (bits >> 23u) & 63u) / 63.0 * 2.0 - 1.0);
+	surface.frames = code < 32768u ? float(code) / 128.0 : float(code - 32768u) + kGiNearSurfaceFineFrameCount;
+	surface.mark = (bits & 0x80000000u) != 0u ? 1.0 : 0.0;
+	return surface;
+}
+
+GiNearSurface GiNearSurfaceLoad(Texture2D surfaces, int2 pixel)
+{
+	return GiNearSurfaceUnpack(surfaces.Load(int3(pixel, 0)).xy);
+}
+
+// a pixel's near field history as PixelHistory's (see there), but of the pixels whose surfaces' mark was mark alone (1
+// where the surface moves, so that what moves takes no history from what it passed in front of, nor the other way)
 float4 GiNearHistory(Texture2D last, Texture2D lastSurfaces, ViewData view, float2 at, float expected, float tolerance, float3 normal, float mark, out float weights, out float held)
 {
 	int2 base = int2(floor(at));
@@ -1265,13 +1310,13 @@ float4 GiNearHistory(Texture2D last, Texture2D lastSurfaces, ViewData view, floa
 		if (any(float2(tap) < view.viewport.xy) || any(float2(tap) >= view.viewport.xy + view.viewport.zw))
 			continue;
 		float4 value = last.Load(int3(tap, 0));
-		float4 seen = lastSurfaces.Load(int3(tap, 0));
-		if (value.a < 0.0 || seen.x < 0.0 || abs(seen.x - expected) > tolerance || dot(EmitterUnpackNormal(seen.y), normal) < 0.9 || seen.w != mark)
+		GiNearSurface seen = GiNearSurfaceLoad(lastSurfaces, tap);
+		if (value.a < 0.0 || seen.distance < 0.0 || abs(seen.distance - expected) > tolerance || dot(seen.normal, normal) < 0.9 || seen.mark != mark)
 			continue;
 		float w = (offset.x != 0 ? f.x : 1.0 - f.x) * (offset.y != 0 ? f.y : 1.0 - f.y);
 		total += w * value;
 		weights += w;
-		held += w * seen.z;
+		held += w * seen.frames;
 	}
 	if (weights > 1e-3)
 		return total;
@@ -1286,14 +1331,14 @@ float4 GiNearHistory(Texture2D last, Texture2D lastSurfaces, ViewData view, floa
 			if (any(float2(tap) < view.viewport.xy) || any(float2(tap) >= view.viewport.xy + view.viewport.zw))
 				continue;
 			float4 value = last.Load(int3(tap, 0));
-			float4 seen = lastSurfaces.Load(int3(tap, 0));
-			if (value.a < 0.0 || seen.x < 0.0 || abs(seen.x - expected) > tolerance || dot(EmitterUnpackNormal(seen.y), normal) < 0.9 || seen.w != mark)
+			GiNearSurface seen = GiNearSurfaceLoad(lastSurfaces, tap);
+			if (value.a < 0.0 || seen.distance < 0.0 || abs(seen.distance - expected) > tolerance || dot(seen.normal, normal) < 0.9 || seen.mark != mark)
 				continue;
 			float2 d = float2(tap) - at;
 			float w = 1.0 / (1.0 + dot(d, d));
 			total += w * value;
 			weights += w;
-			held += w * seen.z;
+			held += w * seen.frames;
 		}
 	return total;
 }
@@ -1433,9 +1478,9 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 				if (any(float2(tap) < view.viewport.xy) || any(float2(tap) >= view.viewport.xy + view.viewport.zw))
 					continue;
 				float4 value = last.Load(int3(tap, 0));
-				float4 seen = lastSurfaces.Load(int3(tap, 0));
-				if (value.a < 0.0 || seen.x < 0.0 || seen.w != 0.0 || abs(seen.x - distance(position, view.previousEyePosition.xyz)) > tolerance ||
-					dot(EmitterUnpackNormal(seen.y), surface.normal) < 0.9)
+				GiNearSurface seen = GiNearSurfaceLoad(lastSurfaces, tap);
+				if (value.a < 0.0 || seen.distance < 0.0 || seen.mark != 0.0 || abs(seen.distance - distance(position, view.previousEyePosition.xyz)) > tolerance ||
+					dot(seen.normal, surface.normal) < 0.9)
 					continue;
 				// (and this frame's light at the traced pixel nearest it, if that is on the pixel's plane too: see
 				// GiNearEdgeChange)
@@ -1444,7 +1489,7 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 					continue;
 				sum += value;
 				sumWeights += 1.0;
-				sumHeld += seen.z;
+				sumHeld += seen.frames;
 				sumThere += EmitterLuminance(there.rgb);
 			}
 			if (sumWeights > 1e-3)
@@ -1498,7 +1543,7 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		result = lerp(kept, float4(HistoryFireflyClamp(now.rgb, kept.rgb, view.exposure), now.a), max(sample / count, least * sample));
 	}
 	history[pixel] = result;
-	surfaces[pixel] = float4(length(toEye), EmitterPackNormal(surface.normal), count, moves ? 1.0 : 0.0);
+	surfaces[pixel] = float4(GiNearSurfacePack(length(toEye), surface.normal, count, moves), 0.0, 0.0);
 }
 
 // what the near field's rays gathered at the main pass's opaque fragment's pixel (over frames, its history there, whose

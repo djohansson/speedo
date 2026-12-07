@@ -4376,10 +4376,9 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		// (coffee-maker's backdrop 0.319 to 0.411). 0.08 ms a frame more at 1440p (Bistro at night: Emitter Temporal 0.05,
 		// GI Near Temporal 0.02)
 		myGiNearHistoryImages[historyIt] = screenImage(std::format("GI Near History {}", historyIt), Format::kR32G32B32A32Sfloat, extent);
-		// and its pixels' surfaces (distance and packed normal, as the emitters', and the frames its history holds), which the
-		// next frame checks its history by
-		myGiNearHistoryDistanceImages[historyIt] =
-			screenImage(std::format("GI Near Surface {}", historyIt), Format::kR32G32B32A32Sfloat, extent);
+		// and its pixels' surfaces (distance, and packed in a second float's bits the normal, the frames its history holds
+		// and whether it moves: GiNearSurfacePack), which the next frame checks its history by
+		myGiNearHistoryDistanceImages[historyIt] = screenImage(std::format("GI Near Surface {}", historyIt), Format::kR32G32Sfloat, extent);
 		// and the lookups' sides with their pixels' surfaces (see SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE)
 		myGiSidesHistoryImages[historyIt] = screenImage(std::format("GI Sides History {}", historyIt), Format::kR32G32B32A32Sfloat, extent);
 		// and the emitters' light's per pixel and the pixels' surfaces (distance and packed normal), and the traced
