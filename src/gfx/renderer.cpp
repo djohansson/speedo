@@ -4913,6 +4913,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	}
 
 	FrameInputs frame = inputs;
+	// (the frames in a row the model's pose has stayed as it was, which the still histories go by: InternalModelStillFrameCount)
+	myModelStillFrameCount = inputs.modelStill ? std::min(myModelStillFrameCount + 1U, 0xFFFFU) : 0U;
 	frame.pushConstants.framebufferWidth = myGraph.GetExtent().width;
 	frame.pushConstants.oitNodeCapacity = myOitNodeCapacity;
 	myFrame.inputs = &frame;
@@ -5381,8 +5383,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		data.spatialRadius = myEmitterSpatialRadius;
 		data.blend = history ? myEmitterBlend : 1.0F;
 		// a still view's history grows where nothing may change the emitters' light: what moves may shadow it, and an animated
-		// material change it (the counts are half floats, exact to 2048)
-		data.stillBlend = history && !frame.model->Moves() ? std::min(myEmitterStillBlend, data.blend) : data.blend;
+		// material change it (the counts are half floats, exact to 2048), while the model's pose changes: no longer than
+		// half the frames it has stayed as it was (InternalModelStillFrameCount, as the near field's still history)
+		uint32_t modelStillFrameCount = InternalModelStillFrameCount(frame);
+		data.stillBlend = history && modelStillFrameCount > 0
+			? std::min(std::max(myEmitterStillBlend, 2.0F / static_cast<float>(modelStillFrameCount)), data.blend)
+			: data.blend;
 		data.movingBvh = myEmittersOn && frame.model->HasMovingBvh() ? 1U : 0U;
 		data.filterReach = myEmitterFilterReach;
 		data.stride = myEmitterStride;
@@ -5438,12 +5444,17 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myEmitterCausticCellsModel = frame.model;
 		data.causticCellCount = myEmitterCausticCellCount;
 		data.causticUnit = myEmitterCausticUnit;
-		// (what moves may change where the photons go: the history's frames, as the emitters' light's)
-		data.causticFrameCap =
-			frame.model != nullptr && frame.model->Moves() ? std::max(static_cast<uint32_t>(std::lround(1.0F / std::max(myEmitterBlend, 1e-6F))), 1U)
-														   : myEmitterCausticFrameCount;
-		// fewer where something moves, which may come between a point and the pixel
-		data.visibilityFrameCount = data.movingBvh != 0U ? std::max(myEmitterVisibilityFrameCount / 4, 1U) : myEmitterVisibilityFrameCount;
+		// (what moves may change where the photons go: the history's frames, as the emitters' light's, while the model's
+		// pose changes, and no more than half the frames it has stayed as it was)
+		uint32_t causticMovingFrameCap = std::max(static_cast<uint32_t>(std::lround(1.0F / std::max(myEmitterBlend, 1e-6F))), 1U);
+		data.causticFrameCap = modelStillFrameCount == 0
+			? causticMovingFrameCap
+			: std::clamp(modelStillFrameCount / 2, std::min(causticMovingFrameCap, myEmitterCausticFrameCount), myEmitterCausticFrameCount);
+		// fewer where something moves, which may come between a point and the pixel (not while its pose has stayed as it
+		// was for twice the frames)
+		data.visibilityFrameCount = data.movingBvh != 0U && modelStillFrameCount < 2 * myEmitterVisibilityFrameCount
+			? std::max(myEmitterVisibilityFrameCount / 4, 1U)
+			: myEmitterVisibilityFrameCount;
 		data.raw = frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_EMITTERS_RAW ? 1U : (frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_EMITTERS_REFERENCE ? 2U : 0U);
 		// the reference accumulates every frame it is shown, evenly (a still camera's: the history is reprojected)
 		myEmitterReferenceFrameCount = data.raw == 2U && history ? myEmitterReferenceFrameCount + 1 : 0;
@@ -5561,7 +5572,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myReflectionFrame = (myReflectionFrame + 1) & ((1U << (32U - SHADER_TYPES_TRACED_FRAME_SHIFT)) - 1U);
 	}
 	// the rough glass's history (see GlassLight): averaged with while it holds the last frame's (the passes ran, the graph
-	// kept it) and nothing but the view may have changed what the glass shows: the model doesn't move, the lights neither
+	// kept it) and nothing but the view may have changed what the glass shows: the model's pose has stayed as it was over
+	// twice the mean's frames (InternalModelStillFrameCount: a paused animation's too), the lights neither
 	// changed nor are being followed (as the near field's still history, see GiData::nearStillBlend), and the frame is
 	// drawn as the last one was (the debug view, what is traced and lit by what, and how far its paths go: a switch thrown
 	// would otherwise fade in over the history's frames, as what this leaves out does)
@@ -5575,7 +5587,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		// (the light as good as still over the mean's frames, kGlassFrameCount: see myLightStillFrameCount)
 		constexpr uint32_t kGlassStillFrameCount = 128;
 		bool still = myTwoPhases && myGlassHistoryValid && myGraph.IsPersistentValid(myGlassHistory) && key == myGlassHistoryKey &&
-					 frame.model != nullptr && !frame.model->Moves() && myLightStillFrameCount >= 2 * kGlassStillFrameCount;
+					 InternalModelStillFrameCount(frame) >= 2 * kGlassStillFrameCount && myLightStillFrameCount >= 2 * kGlassStillFrameCount;
 		if (still)
 			frame.pushConstants.traced |= SHADER_TYPES_TRACED_GLASS_STILL;
 		myGlassHistoryValid = myTwoPhases;
@@ -5958,6 +5970,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	}
 
 	myFrame = {};
+}
+
+uint32_t Renderer::InternalModelStillFrameCount(const FrameInputs& frame) const noexcept
+{
+	if (frame.model == nullptr)
+		return 0;
+	return frame.model->Moves() ? myModelStillFrameCount : 0xFFFFU;
 }
 
 DrawList& Renderer::InternalList(ListId list) noexcept
@@ -7101,8 +7120,6 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	// (a model all of which moves has a moving BVH alone: its static one is the default, a node that holds nothing)
 	// (a model all of which moves has a moving BVH alone; under ray queries the triangles' geometries stand for the BVH)
 	myGiTraceBvh = frame.traceTriangles && frame.model != nullptr && frame.model->HasBvh();
-	// (the frames the model's pose has stayed as it was, for the near field's still history below)
-	myModelStillFrameCount = frame.modelStill ? std::min(myModelStillFrameCount + 1U, 0xFFFFU) : 0U;
 	for (uint32_t clipIt = 0; clipIt < myGiClipmap.clips.size(); clipIt++)
 	{
 		auto& clip = data[clipIt];
@@ -7292,8 +7309,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		// either: by whether the model has an animation at all, MovingInterior paused held the 64 frames of a moving
 		// scene, and the rim of its sphere, where the filter finds few rays on the surface, stayed speckled with their
 		// noise, the user's report, 2026-12-07)
-		uint32_t stillFrameCount =
-			frame.model != nullptr ? std::min(myLightStillFrameCount, frame.model->Moves() ? myModelStillFrameCount : 0xFFFFU) : 0U;
+		uint32_t stillFrameCount = std::min(myLightStillFrameCount, InternalModelStillFrameCount(frame));
 		clip.nearStillBlend = stillFrameCount > 0
 			? std::min(std::max(myGiNearStillBlend, 2.0F / static_cast<float>(stillFrameCount)), myGiNearFrameBlend)
 			: myGiNearFrameBlend;

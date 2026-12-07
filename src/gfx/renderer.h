@@ -402,6 +402,8 @@ private:
 	// whether the gpu culls a list this frame (else the cpu does, by the frustum)
 	[[nodiscard]] bool InternalCullsOnGpu(ListId list, const FrameInputs& frame) const noexcept;
 
+	// the frames the model has been still over, for the still histories (see myModelStillFrameCount)
+	[[nodiscard]] uint32_t InternalModelStillFrameCount(const FrameInputs& frame) const noexcept;
 	// plans the frame's indirect lighting (see gfx/indirectlight.h): the volume for the model (voxelized again when it
 	// changes), the lights per cell, and the passes
 	void InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame);
@@ -916,8 +918,11 @@ private:
 	uint32_t myGiLightsFollowSampleCount = 32;
 	// the frames over which the scene's light is as good as still (see InternalPlanGi): what the still histories go by
 	uint32_t myLightStillFrameCount = 0xFFFF;
-	// the frames in a row the pose of a model that moves has stayed as it was (FrameInputs::modelStill: its animation
-	// paused or frozen), which the near field's still history goes by as it does by the light's (see InternalPlanGi)
+	// the frames in a row the model's pose has stayed as it was (FrameInputs::modelStill: its animation paused or
+	// frozen), counted by Record, and what the still histories go by (the near field's, the emitters' and their
+	// caustics', the rough glass's): those frames for a model that has an animation, as many as there can be for one
+	// that has none, 0 without a model. a still history is no longer than half of them, as of the light's
+	// (myLightStillFrameCount): InternalModelStillFrameCount
 	uint32_t myModelStillFrameCount = 0;
 	uint32_t myGiLightsStillFrames = 0;
 	// whether the emitters started or stopped lighting this frame (the static voxels' kept part of their light is then made
