@@ -371,12 +371,13 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE,
-	// the near field's history of what a moving thing covers, kept from the frame it was covered (a pixel of each 2x2's,
-	// as SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE's), and its surface (the distance, and packed the normal, the frames the
-	// history held and the frame it was kept: GiNearBehindPack), which GI Near Temporal gives back to what the thing
-	// uncovers (SHADER_TYPES_GI_NEAR_GATHER_BEHIND)
-	SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE,
-	SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE,
+	// the near field's history of what a moving thing covers, kept from the frame it was covered (an entry for each 2x2
+	// pixels, as SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE's), and its surface (the distance, and packed the normal, the frames
+	// the history held and the frame it was kept: GiNearBehindPack), which GI Near Temporal gives back to what the thing
+	// uncovers (SHADER_TYPES_GI_NEAR_GATHER_BEHIND). two of each, by the frame's parity (GiData::nearFrame): GI Near
+	// Behind makes a frame's from the last frame's, where their surfaces were then (GiNearBehindCarry)
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_RW_TEXTURE, 2u),
 	SHADER_TYPES_EMITTER_RAW_RW_TEXTURE,

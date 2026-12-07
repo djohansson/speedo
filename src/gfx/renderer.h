@@ -1051,8 +1051,8 @@ private:
 	uint32_t myGiGatherMovingRayCount = SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT;
 	uint32_t myGiNearMovingRayCount = 1;
 	bool myGiNearBehindKept = false;
-	FrameGraph::ImageId myGiNearBehind;
-	FrameGraph::ImageId myGiNearBehindSurface;
+	std::array<FrameGraph::ImageId, 2> myGiNearBehind;
+	std::array<FrameGraph::ImageId, 2> myGiNearBehindSurface;
 	bool myGiNearGuideKept = false;
 	// the near field accumulated over frames (see ComputeGiNearTemporal): its history, two of each (by the frame's parity:
 	// SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE), made with the frame graph's transients; the frame's weight in it
@@ -1090,6 +1090,7 @@ private:
 	Upscaling myUpscaling = Upscaling::kOff; // the frame's (FrameInputs::upscaling)
 	std::array<FrameGraph::ImageId, 2> myGiNearHistory{};
 	std::array<FrameGraph::ImageId, 2> myGiNearHistoryDistance{};
+	FrameGraph::PassId myGiNearBehindPass;
 	FrameGraph::PassId myGiNearTemporalPass;
 	FrameGraph::PassId myGiSidesPass;
 	// 1 over SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT: the frames a moving view's history holds (64: a point's diffuse light

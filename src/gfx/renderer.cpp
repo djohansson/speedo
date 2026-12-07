@@ -248,11 +248,14 @@ constexpr float kFogVolumeVisibility = 10.0F;
 constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
-// was 53, the lens's, once entry points were added before it, and 79, the Glass History's, once that was)
-constexpr uint8_t kRayQueryReplayEntryPoint = 91;
+// was 53, the lens's, once entry points were added before it, 79, the Glass History's, once that was, and 91, the GI
+// Near Behind's)
+constexpr uint8_t kRayQueryReplayEntryPoint = 92;
 // the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
 // view shows
 constexpr uint8_t kGiNearReferenceEntryPoint = 90;
+// what a moving thing covers keeps its history: each 2x2's entry made from the last frame's (see ComputeGiNearBehind)
+constexpr uint8_t kGiNearBehindEntryPoint = 91;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -467,9 +470,14 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiNearGuideShareRows = myGraph.CreateImage({.name = "GI Near Guide Share Rows", .format = Format::kR16Sfloat});
 	myGiNearGuideLast = myGraph.CreateImage({.name = "GI Near Guide Last", .format = Format::kR16G16Sfloat});
 	// and the history of what a moving thing covers (see SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE), a pixel of each 2x2's
-	myGiNearBehind = myGraph.CreateImage({.name = "GI Near Behind", .format = Format::kR16G16B16A16Sfloat, .downscale = 2, .persistent = true});
-	myGiNearBehindSurface =
-		myGraph.CreateImage({.name = "GI Near Behind Surface", .format = Format::kR32G32Sfloat, .downscale = 2, .persistent = true});
+	// two of each, by the frame's parity: a frame's are made from the last frame's, where their surfaces were then
+	for (uint32_t behindIt = 0; behindIt < myGiNearBehind.size(); behindIt++)
+	{
+		myGiNearBehind[behindIt] = myGraph.CreateImage(
+			{.name = std::format("GI Near Behind {}", behindIt), .format = Format::kR16G16B16A16Sfloat, .downscale = 2, .persistent = true});
+		myGiNearBehindSurface[behindIt] = myGraph.CreateImage(
+			{.name = std::format("GI Near Behind Surface {}", behindIt), .format = Format::kR32G32Sfloat, .downscale = 2, .persistent = true});
+	}
 	// and the lookups' sides (see SHADER_TYPES_GI_SIDES_TEXTURE)
 	myGiSides = myGraph.CreateImage({.name = "GI Sides", .format = Format::kR32G32Sfloat});
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
@@ -2117,6 +2125,26 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiNear, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, kGiNearYEntryPoint); });
+	// what a moving thing covers keeps its history aside, an entry for each 2x2 pixels, made each frame from the last
+	// frame's where its surface was then (the images the frame's parity says: see SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE,
+	// GiNearBehindCarry). a pass of its own: in GI Near Temporal's kernel, which gives the entries back, its code took
+	// that pass from 0.86 to 1.09 ms a frame (MovingInterior, a 2560x1440 window)
+	myGiNearBehindPass = myGraph.AddPass(
+		"GI Near Behind",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto image : {myGiNearHistory[0], myGiNearHistory[1], myGiNearHistoryDistance[0], myGiNearHistoryDistance[1]})
+				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto image : {myGiNearBehind[0], myGiNearBehind[1], myGiNearBehindSurface[0], myGiNearBehindSurface[1]})
+				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+		},
+		[this, kernel](FrameGraph::PassContext& context)
+		{
+			auto extent = myGraph.GetExtent();
+			kernel(context, ComputePipelineVariant{.entryPoint = kGiNearBehindEntryPoint}, (extent.width + 1) / 2, (extent.height + 1) / 2);
+		});
 	// then per pixel, upsampled from the traced pixels around and accumulated over frames: the last frame's history
 	// reprojected and blended with this frame's (the images the frame's parity says, read and written in the general layout,
 	// see SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE)
@@ -2130,7 +2158,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiNear, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto shadow : myCloudShadow) // the clouds', for how fast it changes at a pixel (see CloudShadowFrames)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			for (auto image : {myGiNearHistory[0], myGiNearHistory[1], myGiNearHistoryDistance[0], myGiNearHistoryDistance[1], myGiNearBehind, myGiNearBehindSurface})
+			for (auto image : {myGiNearHistory[0], myGiNearHistory[1], myGiNearHistoryDistance[0], myGiNearHistoryDistance[1], myGiNearBehind[0], myGiNearBehind[1], myGiNearBehindSurface[0], myGiNearBehindSurface[1]})
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
@@ -4182,8 +4210,10 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearGuideLast, SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE},
 			 std::pair{myGiNearGuideRows, SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE},
 			 std::pair{myGiNearGuideShareRows, SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE},
-			 std::pair{myGiNearBehind, SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE},
-			 std::pair{myGiNearBehindSurface, SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE},
+			 std::pair{myGiNearBehind[0], SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE},
+			 std::pair{myGiNearBehind[1], SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE + 1},
+			 std::pair{myGiNearBehindSurface[0], SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE},
+			 std::pair{myGiNearBehindSurface[1], SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE + 1},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_RW_TEXTURE},
 			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_RW_TEXTURE},
@@ -6554,9 +6584,10 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	// and what a moving thing covers keeps its history, which the images hold where the last frame kept it too (else this
 	// frame empties them: see SHADER_TYPES_GI_NEAR_GATHER_BEHIND)
 	bool behindKept = myGiNearOn && myGiGatherOn && myGiGatherBehind && !reference && frame.giNearTemporal;
-	bool behindKnown = behindKept && myGiNearBehindKept && myGiNearHistoryValid && myGraph.IsPersistentValid(myGiNearBehindSurface) &&
-					   myGraph.IsPersistentValid(myGiNearBehind);
+	bool behindKnown = behindKept && myGiNearBehindKept && myGiNearHistoryValid && std::ranges::all_of(myGiNearBehind, [this](auto image) { return myGraph.IsPersistentValid(image); }) &&
+					   std::ranges::all_of(myGiNearBehindSurface, [this](auto image) { return myGraph.IsPersistentValid(image); });
 	myGiNearBehindKept = behindKept;
+	myGraph.SetEnabled(myGiNearBehindPass, behindKept);
 	// the lookups' sides, where the surface cache's entries are anchored (its rays trace the model's BVHs: see
 	// GiCacheAnchored), whose apexes the voxels' marks are of
 	// (not with the final gather, whose pixels read no voxels around them: the few it knows nothing of take the lookup
