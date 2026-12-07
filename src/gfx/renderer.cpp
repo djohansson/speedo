@@ -6582,8 +6582,9 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	bool guideKnown = guideKept && myGiNearGuideKept && myGiNearHistoryValid && myGraph.IsPersistentValid(myGiNearGuide);
 	myGiNearGuideKept = guideKept;
 	// and what a moving thing covers keeps its history, which the images hold where the last frame kept it too (else this
-	// frame empties them: see SHADER_TYPES_GI_NEAR_GATHER_BEHIND)
-	bool behindKept = myGiNearOn && myGiGatherOn && myGiGatherBehind && !reference && frame.giNearTemporal;
+	// frame empties them: see SHADER_TYPES_GI_NEAR_GATHER_BEHIND). only for a model that has something that moves: with
+	// none nothing is ever kept, and the pass that carries the entries looked at every 2x2's stencil for nothing
+	bool behindKept = myGiNearOn && myGiGatherOn && myGiGatherBehind && !reference && frame.giNearTemporal && frame.model != nullptr && frame.model->Moves();
 	bool behindKnown = behindKept && myGiNearBehindKept && myGiNearHistoryValid && std::ranges::all_of(myGiNearBehind, [this](auto image) { return myGraph.IsPersistentValid(image); }) &&
 					   std::ranges::all_of(myGiNearBehindSurface, [this](auto image) { return myGraph.IsPersistentValid(image); });
 	myGiNearBehindKept = behindKept;
