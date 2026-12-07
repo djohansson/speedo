@@ -463,7 +463,18 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiNear = myGraph.CreateImage({.name = "GI Near", .format = Format::kR16G16B16A16Sfloat});
 	myGiNearFarRaw = myGraph.CreateImage({.name = "GI Near Far Raw", .format = Format::kR16G16B16A16Sfloat});
 	myGiNearFarRows = myGraph.CreateImage({.name = "GI Near Far Rows", .format = Format::kR16G16B16A16Sfloat});
-	myGiNearFarShareRows = myGraph.CreateImage({.name = "GI Near Far Share Rows", .format = Format::kR16Sfloat});
+	// with the final gather, which accumulates its rays before it filters them (see ginear.slang's GiNearAccumulated): what
+	// the main pass shows of it and the far light's history, two of each by the frame's parity, and how the frame's rays
+	// changed the histories at the traced pixels (see SHADER_TYPES_GI_NEAR_SHOWN_TEXTURE)
+	for (uint32_t parityIt = 0; parityIt < myGiNearShown.size(); parityIt++)
+	{
+		myGiNearShown[parityIt] = myGraph.CreateImage({.name = std::format("GI Near Shown {}", parityIt), .format = Format::kR16G16B16A16Sfloat, .persistent = true});
+		myGiNearFarHistory[parityIt] =
+			myGraph.CreateImage({.name = std::format("GI Near Far History {}", parityIt), .format = Format::kR16G16B16A16Sfloat, .persistent = true});
+	}
+	myGiNearChange = myGraph.CreateImage({.name = "GI Near Change", .format = Format::kR16G16B16A16Sfloat});
+	myGiNearFarChange = myGraph.CreateImage({.name = "GI Near Far Change", .format = Format::kR16G16B16A16Sfloat});
+	myGiNearFarShareRows = myGraph.CreateImage({.name = "GI Near Far Share Rows", .format = Format::kR16G16Sfloat}); // (and the frames the taps hold)
 	// its filter's guide, kept for the frame after, and the rows of what it is made of (see SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE)
 	myGiNearGuide = myGraph.CreateImage({.name = "GI Near Guide", .format = Format::kR16Sfloat, .persistent = true});
 	myGiNearGuideRows = myGraph.CreateImage({.name = "GI Near Guide Rows", .format = Format::kR16G16B16A16Sfloat});
@@ -477,6 +488,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			{.name = std::format("GI Near Behind {}", behindIt), .format = Format::kR16G16B16A16Sfloat, .downscale = 2, .persistent = true});
 		myGiNearBehindSurface[behindIt] = myGraph.CreateImage(
 			{.name = std::format("GI Near Behind Surface {}", behindIt), .format = Format::kR32G32Sfloat, .downscale = 2, .persistent = true});
+		myGiNearBehindFar[behindIt] = myGraph.CreateImage( // (the far light's history beside it)
+			{.name = std::format("GI Near Behind Far {}", behindIt), .format = Format::kR16G16B16A16Sfloat, .downscale = 2, .persistent = true});
 	}
 	// and the lookups' sides (see SHADER_TYPES_GI_SIDES_TEXTURE)
 	myGiSides = myGraph.CreateImage({.name = "GI Sides", .format = Format::kR32G32Sfloat});
@@ -1505,6 +1518,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myShadowMask, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 				for (auto image : myGiNearHistory)
 					builder.Use(image, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
+				for (auto image : myGiNearShown) // (with the final gather, what it shows: see GiNearAtFragment)
+					builder.Use(image, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 				builder.Use(myGiSides, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 				// the emitters' light, and the pixels' surfaces a traced hit's lookup of it checks (see TracedEmitterSeen), and
 				// the traced pixels' points and surfaces the untraced specular takes their highlights of (EmitterSpecular)
@@ -2059,6 +2074,15 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// (the last frame's filter's guide, where each traced pixel's surface was then: see GiNearGuideLast)
 			builder.Use(myGiNearGuide, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearGuideLast, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			// (the final gather's rays are blended into its histories first, see GiNearAccumulated: what the last frame
+			// showed, for the light around a pixel, the far light's history, how the rays changed both, and the clouds'
+			// shadow for how far a ray is blended in, GiNearLeastBlend)
+			for (auto image : {myGiNearShown[0], myGiNearShown[1], myGiNearFarHistory[0], myGiNearFarHistory[1]})
+				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto image : {myGiNearChange, myGiNearFarChange})
+				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			for (auto shadow : myCloudShadow)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			// (the final gather's: the frame before's light at each pixel, for what its rays meet that no voxel can light,
 			// see GiNearTrace's around; the history images alternate, the last frame's the one GI Near Temporal doesn't write.
 			// and the last frame's composite, what the surfaces sent the eye, with the motion to find a point in it)
@@ -2137,7 +2161,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto image : {myGiNearHistory[0], myGiNearHistory[1], myGiNearHistoryDistance[0], myGiNearHistoryDistance[1]})
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			for (auto image : {myGiNearBehind[0], myGiNearBehind[1], myGiNearBehindSurface[0], myGiNearBehindSurface[1]})
+			for (auto image : {myGiNearBehind[0], myGiNearBehind[1], myGiNearBehindSurface[0], myGiNearBehindSurface[1], myGiNearBehindFar[0], myGiNearBehindFar[1], myGiNearFarHistory[0], myGiNearFarHistory[1]})
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
@@ -2156,6 +2180,14 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassMotion, ResourceUse::Sampled(PipelineStage::kComputeShader)); // what moves, by its motion
 			builder.Use(myGiNear, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			// (the final gather's rays as the rays' pass blended them and how they changed the histories, its far light's
+			// history, and what the main pass shows: see GiNearAccumulated)
+			builder.Use(myGiNearRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearFarRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto image : {myGiNearShown[0], myGiNearShown[1], myGiNearFarHistory[0], myGiNearFarHistory[1], myGiNearBehindFar[0], myGiNearBehindFar[1]})
+				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+			for (auto image : {myGiNearChange, myGiNearFarChange})
+				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto shadow : myCloudShadow) // the clouds', for how fast it changes at a pixel (see CloudShadowFrames)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto image : {myGiNearHistory[0], myGiNearHistory[1], myGiNearHistoryDistance[0], myGiNearHistoryDistance[1], myGiNearBehind[0], myGiNearBehind[1], myGiNearBehindSurface[0], myGiNearBehindSurface[1]})
@@ -4132,6 +4164,12 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNear, SHADER_TYPES_GI_NEAR_TEXTURE},
 			 std::pair{myGiNearFarRaw, SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE},
 			 std::pair{myGiNearFarRows, SHADER_TYPES_GI_NEAR_FAR_ROWS_TEXTURE},
+			 std::pair{myGiNearShown[0], SHADER_TYPES_GI_NEAR_SHOWN_TEXTURE},
+			 std::pair{myGiNearShown[1], SHADER_TYPES_GI_NEAR_SHOWN_TEXTURE + 1},
+			 std::pair{myGiNearFarHistory[0], SHADER_TYPES_GI_NEAR_FAR_HISTORY_TEXTURE},
+			 std::pair{myGiNearFarHistory[1], SHADER_TYPES_GI_NEAR_FAR_HISTORY_TEXTURE + 1},
+			 std::pair{myGiNearChange, SHADER_TYPES_GI_NEAR_CHANGE_TEXTURE},
+			 std::pair{myGiNearFarChange, SHADER_TYPES_GI_NEAR_FAR_CHANGE_TEXTURE},
 			 std::pair{myGiNearFarShareRows, SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_TEXTURE},
 			 std::pair{myGiNearGuide, SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE},
 			 std::pair{myGiNearGuideLast, SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE},
@@ -4205,6 +4243,14 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNear, SHADER_TYPES_GI_NEAR_RW_TEXTURE},
 			 std::pair{myGiNearFarRaw, SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE},
 			 std::pair{myGiNearFarRows, SHADER_TYPES_GI_NEAR_FAR_ROWS_RW_TEXTURE},
+			 std::pair{myGiNearShown[0], SHADER_TYPES_GI_NEAR_SHOWN_RW_TEXTURE},
+			 std::pair{myGiNearShown[1], SHADER_TYPES_GI_NEAR_SHOWN_RW_TEXTURE + 1},
+			 std::pair{myGiNearFarHistory[0], SHADER_TYPES_GI_NEAR_FAR_HISTORY_RW_TEXTURE},
+			 std::pair{myGiNearFarHistory[1], SHADER_TYPES_GI_NEAR_FAR_HISTORY_RW_TEXTURE + 1},
+			 std::pair{myGiNearChange, SHADER_TYPES_GI_NEAR_CHANGE_RW_TEXTURE},
+			 std::pair{myGiNearFarChange, SHADER_TYPES_GI_NEAR_FAR_CHANGE_RW_TEXTURE},
+			 std::pair{myGiNearBehindFar[0], SHADER_TYPES_GI_NEAR_BEHIND_FAR_RW_TEXTURE},
+			 std::pair{myGiNearBehindFar[1], SHADER_TYPES_GI_NEAR_BEHIND_FAR_RW_TEXTURE + 1},
 			 std::pair{myGiNearFarShareRows, SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE},
 			 std::pair{myGiNearGuide, SHADER_TYPES_GI_NEAR_GUIDE_RW_TEXTURE},
 			 std::pair{myGiNearGuideLast, SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE},

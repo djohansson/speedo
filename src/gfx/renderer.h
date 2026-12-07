@@ -1052,6 +1052,13 @@ private:
 	uint32_t myGiNearMovingRayCount = 1;
 	bool myGiNearBehindKept = false;
 	std::array<FrameGraph::ImageId, 2> myGiNearBehind;
+	std::array<FrameGraph::ImageId, 2> myGiNearBehindFar;
+	// the final gather's: what it shows, its far light's history, and how its rays changed the histories (see
+	// SHADER_TYPES_GI_NEAR_SHOWN_TEXTURE)
+	std::array<FrameGraph::ImageId, 2> myGiNearShown;
+	std::array<FrameGraph::ImageId, 2> myGiNearFarHistory;
+	FrameGraph::ImageId myGiNearChange;
+	FrameGraph::ImageId myGiNearFarChange;
 	std::array<FrameGraph::ImageId, 2> myGiNearBehindSurface;
 	bool myGiNearGuideKept = false;
 	// the near field accumulated over frames (see ComputeGiNearTemporal): its history, two of each (by the frame's parity:

@@ -188,6 +188,15 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// packed as the emitters', and the frames its history holds), which the next frame's reprojection checks its own against
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE, 2u),
+	// with the final gather, which accumulates its rays before it filters them (ginear.slang's GiNearAccumulated): what the
+	// main pass shows, the filter's light at each pixel blended into what the last frame showed (GiNearShownLast), the far
+	// light's history apart from the history's (as SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE's, by the frame's parity), and how
+	// the frame's rays changed each at the traced pixels (their change, or with 4 more in a their light where the
+	// history held none: kGiNearNoHistory)
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_SHOWN_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_FAR_HISTORY_TEXTURE, 2u),
+	SHADER_TYPES_GI_NEAR_CHANGE_TEXTURE,
+	SHADER_TYPES_GI_NEAR_FAR_CHANGE_TEXTURE,
 	// emissive surfaces as lights (see EmitterData, emitters.slang), a texel per traced pixel of the pre-pass's depth (every
 	// EmitterData::stride-th pixel each way): the irradiance over pi the emitter point a traced pixel's reservoir chose gives
 	// it, shadowed by a ray through the BVHs (Emitter Sample and Emitter Shade, ComputeEmitterSample and
@@ -380,6 +389,11 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_SHOWN_RW_TEXTURE, 2u),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_FAR_HISTORY_RW_TEXTURE, 2u),
+	SHADER_TYPES_GI_NEAR_CHANGE_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_FAR_CHANGE_RW_TEXTURE,
+	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_BEHIND_FAR_RW_TEXTURE, 2u), // (and the far light's history beside the kept one)
 	SHADER_TYPES_EMITTER_RAW_RW_TEXTURE,
 	SHADER_TYPES_EMITTER_ROWS_RW_TEXTURE,
 	SHADER_TYPES_EMITTER_FILTERED_RW_TEXTURE,
