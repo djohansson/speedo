@@ -32,9 +32,9 @@ Every scene of the set against its path traced reference, made on Windows (Vulka
 
 - **Assets:** glTF 2.0 with the `KHR_materials_*` extensions the Khronos samples use, material variants, Draco and meshopt compression, KTX2/Basis and WebP textures, skinning, morph targets and `KHR_animation_pointer`; Wavefront OBJ; zip archives; HDR panoramas. [assets](docs/notes/assets.md)
 - **Lighting:** physically based materials, clustered lights, a cached shadow atlas, emissive surfaces as area lights, and indirect lighting from irradiance probes over a voxel clipmap with a surface cache and a ray traced near field. [rendering](docs/notes/rendering.md), [indirect lighting](docs/notes/indirect-lighting.md)
-- **Ray tracing:** soft shadows, glossy reflections, refraction through glass and caustics. Rays are traced with hardware ray queries where the device has them, or in software through BVHs on the GPU; every ray traced feature works either way, with smaller budgets in software. The choice can be changed while the client runs. On macOS software tracing is the default, as Metal's ray tracing can restart the GPU. [rendering](docs/notes/rendering.md)
-- **Rendering:** a frame graph, a visibility buffer, GPU culling with two-phase occlusion, order independent transparency, transmission, subsurface scattering, reversed depth, and up to four views in split screen. [rendering](docs/notes/rendering.md)
-- **Camera:** physical exposure with auto exposure, lens models with vignetting, aberrations, distortion and glare (including anamorphic lenses), depth of field, motion blur, film grain, and temporal upscaling with a port of AMD FSR 3.1. [rendering](docs/notes/rendering.md)
+- **Ray tracing:** soft shadows, glossy reflections, refraction through glass and caustics. Rays are traced with hardware ray queries where the device has them, or in software through BVHs on the GPU; every ray traced feature works either way, with smaller budgets in software. One quality setting (low, medium or high) sets the upscaling and the detail of the indirect lighting, the fog and the clouds together; by default it is the device's, high with ray queries and low in software. Both choices can be changed while the client runs. On macOS software tracing is the default, as Metal's ray tracing can restart the GPU. [rendering](docs/notes/rendering.md)
+- **Rendering:** a frame graph whose passes are recorded on several threads at once (on Vulkan and Metal), a visibility buffer, GPU culling with two-phase occlusion, order independent transparency, transmission, subsurface scattering, reversed depth, and up to four views in split screen. [rendering](docs/notes/rendering.md)
+- **Camera:** physical exposure with auto exposure, lens models with vignetting, aberrations, distortion and glare (including anamorphic lenses), depth of field, motion blur, film grain, and temporal upscaling with a port of AMD FSR 3.1, from native resolution down to a third of the output's size each way. [rendering](docs/notes/rendering.md)
 - **Sky:** a physical atmosphere, the sun, moon and stars positioned by date and time of day, aerial perspective, volumetric fog under any environment, lit by the sun, the model's lights and its emissive surfaces, with optional banks of low fog drifting in the wind, and a layer of clouds, which shadow the ground and light the scene through the sky. [sky](docs/notes/sky.md)
 - **Engine:** a task-based executor; Vulkan 1.4 on all platforms, Metal on macOS and D3D12 on Windows, behind one rendering hardware interface, whose compute passes can run on a queue of their own beside the graphics work (async compute: the indirect lighting's and the traced shadows', by default, on Metal); shaders in Slang, compiled in parallel worker processes, cached, and reloaded while the client runs; crash reports with GPU breadcrumbs; a headless mode. [core](docs/notes/core.md), [layering](docs/notes/layering.md), [rhi](docs/notes/rhi.md)
 - **Testing:** importer checks against reference decodes, the client run over the test sets under graphics API validation, and image checks against references, known answers and path traced renders, run by CI on every push. [visual testing](docs/visual-testing-plan.md), [assets](docs/notes/assets.md)
@@ -48,7 +48,7 @@ Each GitHub release has an installer per platform with its sha256: a `.dmg` for 
 - **File > Open...** opens models, zip archives, panoramas and images from a file browser with thumbnails and previews, one file or several side by side.
 - **Navigation:** drag with the left mouse button to look around, `W`/`A`/`S`/`D` to move, the scroll wheel to change the speed. `Alt+Enter` toggles fullscreen.
 - **The interface** fades when not in use; move the mouse to the top of the window to bring back the menu bar.
-- **View** holds the settings: layout, presentation, scene, animation, environment and time of day, units, the cameras and lens, the lights, the rendering features (with the Ray Tracing and Global Illumination windows), tonemapping, upscaling, debug views and statistics.
+- **View** holds the settings: layout, presentation, scene, animation, environment and time of day, units, the cameras and lens, the lights, the quality, the rendering features (with the Ray Tracing and Global Illumination windows), tonemapping, upscaling, debug views and statistics.
 - **Edit > Copy Scene** (`Ctrl/Cmd+Shift+C`) copies the camera and every changed setting as environment variables, which start the client in the same state; Paste Scene applies them to a running client. Use it to report what you see.
 
 ## Building from source
@@ -94,7 +94,7 @@ Run `client` from the repository root, where it finds `resources/`:
 | Option | Default |
 |--------|---------|
 | `-r <dir>`: resource directory (fonts, shaders, test assets) | `resources/` |
-| `-u <dir>`: user profile directory (settings, caches, logs) | `.speedo/` |
+| `-u <dir>`: user profile directory (settings, the import, shader and driver caches, logs) | `.speedo/` from a checkout; an installed client's is in the system's user data directory |
 
 The default graphics API is Vulkan on Windows and Linux and Metal on macOS; `SPEEDO_GRAPHICS_API=vulkan|metal|d3d12` selects another, and File > About Speedo... shows the one in use. From a checkout, shaders are compiled at startup in worker processes and cached; later launches start in seconds.
 
@@ -139,7 +139,7 @@ CI runs on every push to `master` and on pull requests, on GitHub's hosted runne
 
 ## Profiling
 
-Debug and profile builds are instrumented with [Tracy](https://github.com/wolfpld/tracy). Start the profiler from `install/<triplet>/tools/tracy/` or its VS Code launch configuration, then the client. GPU passes appear as zones, from the same timestamps as View > Statistics.
+Debug and profile builds are instrumented with [Tracy](https://github.com/wolfpld/tracy). Start the profiler from `install/<triplet>/tools/tracy/` or its VS Code launch configuration, then the client. GPU passes appear as zones, from the same timestamps as View > Statistics. `SPEEDO_GPU_TIMINGS=1` prints at exit the median frame time, the draw thread's share of it by phase and each GPU pass's median, and with `SPEEDO_FRAME_TIME_SERIES=1` the frame time over the run. See [performance](docs/performance-plan.md).
 
 ## Releasing
 
@@ -154,7 +154,7 @@ Debug and profile builds are instrumented with [Tracy](https://github.com/wolfpl
 | [docs/visual-testing-plan.md](docs/visual-testing-plan.md) | How the rendered images are checked. |
 | [docs/performance-plan.md](docs/performance-plan.md) | How frame times and the lighting's convergence are measured. |
 | [docs/backlog.md](docs/backlog.md) | Open work. |
-| `docs/*-plan.md` | Plans for larger pieces of work: the [backends](docs/backends-plan.md) (Metal 4, async compute), [shader compilation](docs/shader-compile-plan.md), the [world cache](docs/world-cache-plan.md), the [research scenes](docs/research-scenes-plan.md) and [their review](docs/research-scenes-review-plan.md), [volumetrics](docs/volumetrics-plan.md), [ReGIR](docs/regir-plan.md). |
+| `docs/*-plan.md` | Plans for larger pieces of work: the [backends](docs/backends-plan.md) (Metal 4, async compute), the [queues](docs/queue-submit-plan.md) (submits without a frame's lock, parallel recording), [shader compilation](docs/shader-compile-plan.md), the [world cache](docs/world-cache-plan.md), the [research scenes](docs/research-scenes-plan.md) and [their review](docs/research-scenes-review-plan.md), [volumetrics](docs/volumetrics-plan.md), [ReGIR](docs/regir-plan.md), [per-view cameras](docs/per-view-camera-plan.md). |
 | [docs/research-scenes/overview.md](docs/research-scenes/overview.md) | The glTF research scenes against their path traced references ([the chart](docs/research-scenes/overview.jpg); each platform's captures under [docs/research-scenes/captures](docs/research-scenes/captures)). |
 | [CLAUDE.md](CLAUDE.md) | Conventions and workflow rules for contributors and AI agents. |
 
