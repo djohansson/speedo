@@ -466,6 +466,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiNearGuideRows = myGraph.CreateImage({.name = "GI Near Guide Rows", .format = Format::kR16G16B16A16Sfloat});
 	myGiNearGuideShareRows = myGraph.CreateImage({.name = "GI Near Guide Share Rows", .format = Format::kR16Sfloat});
 	myGiNearGuideLast = myGraph.CreateImage({.name = "GI Near Guide Last", .format = Format::kR16G16Sfloat});
+	// and the history of what a moving thing covers (see SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE), a pixel of each 2x2's
+	myGiNearBehind = myGraph.CreateImage({.name = "GI Near Behind", .format = Format::kR16G16B16A16Sfloat, .downscale = 2, .persistent = true});
+	myGiNearBehindSurface =
+		myGraph.CreateImage({.name = "GI Near Behind Surface", .format = Format::kR32G32Sfloat, .downscale = 2, .persistent = true});
 	// and the lookups' sides (see SHADER_TYPES_GI_SIDES_TEXTURE)
 	myGiSides = myGraph.CreateImage({.name = "GI Sides", .format = Format::kR32G32Sfloat});
 	for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
@@ -2126,7 +2130,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiNear, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto shadow : myCloudShadow) // the clouds', for how fast it changes at a pixel (see CloudShadowFrames)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			for (auto image : {myGiNearHistory[0], myGiNearHistory[1], myGiNearHistoryDistance[0], myGiNearHistoryDistance[1]})
+			for (auto image : {myGiNearHistory[0], myGiNearHistory[1], myGiNearHistoryDistance[0], myGiNearHistoryDistance[1], myGiNearBehind, myGiNearBehindSurface})
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
@@ -3388,6 +3392,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// SHADER_TYPES_GI_NEAR_GATHER_GUIDED)
 	if (const char* guided = std::getenv("SPEEDO_GI_GATHER_GUIDED"); guided != nullptr && *guided != '\0')
 		myGiGatherGuided = std::strtoul(guided, nullptr, 10) != 0;
+	// and what a moving thing covers keeping its history (SPEEDO_GI_GATHER_BEHIND=0 without: see
+	// SHADER_TYPES_GI_NEAR_GATHER_BEHIND)
+	if (const char* behind = std::getenv("SPEEDO_GI_GATHER_BEHIND"); behind != nullptr && *behind != '\0')
+		myGiGatherBehind = std::strtoul(behind, nullptr, 10) != 0;
 	// the near field over frames: its history the last this many frames, about (the frame's weight in it the reciprocal)
 	if (const char* frames = std::getenv("SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT"); frames != nullptr && *frames != '\0')
 		myGiNearBlend = 1.0F / std::clamp(static_cast<float>(std::strtod(frames, nullptr)), 1.0F, 1024.0F);
@@ -4170,6 +4178,8 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearGuideLast, SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE},
 			 std::pair{myGiNearGuideRows, SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE},
 			 std::pair{myGiNearGuideShareRows, SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE},
+			 std::pair{myGiNearBehind, SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE},
+			 std::pair{myGiNearBehindSurface, SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_RW_TEXTURE},
 			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_RW_TEXTURE},
@@ -6495,6 +6505,12 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	bool guideKept = myGiNearOn && myGiGatherOn && myGiGatherGuided && !reference;
 	bool guideKnown = guideKept && myGiNearGuideKept && myGiNearHistoryValid && myGraph.IsPersistentValid(myGiNearGuide);
 	myGiNearGuideKept = guideKept;
+	// and what a moving thing covers keeps its history, which the images hold where the last frame kept it too (else this
+	// frame empties them: see SHADER_TYPES_GI_NEAR_GATHER_BEHIND)
+	bool behindKept = myGiNearOn && myGiGatherOn && myGiGatherBehind && !reference && frame.giNearTemporal;
+	bool behindKnown = behindKept && myGiNearBehindKept && myGiNearHistoryValid && myGraph.IsPersistentValid(myGiNearBehindSurface) &&
+					   myGraph.IsPersistentValid(myGiNearBehind);
+	myGiNearBehindKept = behindKept;
 	// the lookups' sides, where the surface cache's entries are anchored (its rays trace the model's BVHs: see
 	// GiCacheAnchored), whose apexes the voxels' marks are of
 	// (not with the final gather, whose pixels read no voxels around them: the few it knows nothing of take the lookup
@@ -7259,7 +7275,9 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 						  : myGiGatherOn      ? SHADER_TYPES_GI_NEAR_GATHER_ON | (screen ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) |
 													(myGiGatherFarApart ? SHADER_TYPES_GI_NEAR_GATHER_FAR_APART : 0U) |
 													(guideKept ? SHADER_TYPES_GI_NEAR_GATHER_GUIDED : 0U) |
-													(guideKnown ? SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN : 0U)
+													(guideKnown ? SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN : 0U) |
+													(behindKept ? SHADER_TYPES_GI_NEAR_GATHER_BEHIND : 0U) |
+													(behindKnown ? SHADER_TYPES_GI_NEAR_GATHER_BEHIND_KNOWN : 0U)
 											  : 0U;
 		if (myGiDump)
 		{

@@ -1294,6 +1294,41 @@ GiNearSurface GiNearSurfaceLoad(Texture2D surfaces, int2 pixel)
 	return GiNearSurfaceUnpack(surfaces.Load(int3(pixel, 0)).xy);
 }
 
+// the most frames what a moving thing covers keeps the history it held (SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE; see
+// ComputeGiNearTemporal): the still history's length, after which its light is as old as any the history would hold
+static const float kGiNearBehindFrameCount = 256.0;
+
+// its surface as kept beside it, in two 32 bit floats: the distance (0: none kept), and in the other's bits (an ordinary
+// float's, as GiNearSurfacePack's) the frame it was kept (GiData::nearFrame's low 16 bits), the frames its history held
+// (5 bits, to 8 frames) and its normal (an octahedral map's 4 bits each way)
+float2 GiNearBehindPack(float distance, float3 normal, float frames, uint frame)
+{
+	uint2 quantized = uint2(round(saturate(GiOctahedral(normal) * 0.5 + 0.5) * 15.0));
+	uint held = uint(round(min(frames, 248.0) / 8.0));
+	return float2(distance, asfloat(0x20000000u | (quantized.y << 25u) | (quantized.x << 21u) | (held << 16u) | (frame & 0xFFFFu)));
+}
+
+// and as read back in the frame frame: frames, the frames its history held; age, the frames since it was kept
+GiNearSurface GiNearBehindUnpack(float2 packed, uint frame, out float age)
+{
+	uint bits = asuint(packed.y);
+	GiNearSurface surface;
+	surface.distance = packed.x;
+	surface.normal = GiFromOctahedral(float2((bits >> 21u) & 15u, (bits >> 25u) & 15u) / 15.0 * 2.0 - 1.0);
+	surface.frames = float((bits >> 16u) & 31u) * 8.0;
+	surface.mark = 0.0;
+	age = float((frame - bits) & 0xFFFFu);
+	return surface;
+}
+
+// whether a moving thing covers a pixel this frame that showed something still the last (lastSurfaces: that frame's
+// surfaces)
+bool GiNearCovered(Texture2D lastSurfaces, int2 pixel, out GiNearSurface seen)
+{
+	seen = GiNearSurfaceLoad(lastSurfaces, pixel);
+	return (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u && seen.distance >= 0.0 && seen.mark == 0.0;
+}
+
 // a pixel's near field history as PixelHistory's (see there), but of the pixels whose surfaces' mark was mark alone (1
 // where the surface moves, so that what moves takes no history from what it passed in front of, nor the other way)
 float4 GiNearHistory(Texture2D last, Texture2D lastSurfaces, ViewData view, float2 at, float expected, float tolerance, float3 normal, float mark, out float weights, out float held)
@@ -1372,6 +1407,12 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	int2 pixel = int2(dispatchThreadId.xy);
 	if (any(pixel >= int2(extent)))
 		return;
+	// (what a moving thing covers keeps its history, below: the images of it emptied by the first frame that keeps any,
+	// each 2x2's entry by its first pixel)
+	uint behindBits = gi.nearGather & (SHADER_TYPES_GI_NEAR_GATHER_BEHIND | SHADER_TYPES_GI_NEAR_GATHER_BEHIND_KNOWN);
+	bool behind = behindBits == (SHADER_TYPES_GI_NEAR_GATHER_BEHIND | SHADER_TYPES_GI_NEAR_GATHER_BEHIND_KNOWN);
+	if (behindBits == SHADER_TYPES_GI_NEAR_GATHER_BEHIND && all((pixel & 1) == 0))
+		gRWTextures[SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE][pixel >> 1] = float4(0.0, 0.0, 0.0, 0.0);
 	ViewData view;
 	ShadowSurface surface;
 	if (!ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
@@ -1432,6 +1473,40 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 			kept = total / weights;
 			prior = held / weights;
 			fresh = false;
+		}
+		// (what a moving thing uncovers in a still view takes back the history its surface held when the thing covered it,
+		// kept beside the history then (below), holding the frames it held less its age's share of
+		// kGiNearBehindFrameCount: while covered, the pixel's history was the thing's, so uncovered it started over, and
+		// behind the thing lay a trail of pixels a few frames old, as noisy as their few rays, where all around held
+		// 64 frames or more: behind MovingInterior's sphere, the user's poses -1.0066,1.9512,-1.5912,16.883,-237.796 and
+		// 4.4148,1.0595,-0.8283,4.678,-102.493. its 2x2's entry, or where that is another surface's (along an edge, whose
+		// pixels otherwise stayed new, specks along it) the first of its surface among the three 2x2s on the pixel's side.
+		// none that this frame keeps anew, which would read either)
+		if (fresh && !moves && behind && EmitterViewStill(view))
+		{
+			int2 toward = (pixel & 1) * 2 - 1;
+			for (int blockIt = 0; blockIt < 4 && fresh; blockIt++)
+			{
+				int2 block = (pixel >> 1) + toward * int2(blockIt & 1, blockIt >> 1);
+				if (any(block < 0) || any(block * 2 >= int2(extent)))
+					continue;
+				float age;
+				GiNearSurface covered = GiNearBehindUnpack(gRWTextures[SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE][block].xy, gi.nearFrame, age);
+				if (!(covered.distance > 0.0 && abs(covered.distance - expected) <= tolerance && dot(covered.normal, surface.normal) >= 0.9 &&
+						age >= 1.0 && age <= kGiNearBehindFrameCount && float(view.stillFrameCount) >= age))
+					continue;
+				bool keeps = false;
+				for (int otherIt = 0; otherIt < 4; otherIt++)
+				{
+					GiNearSurface other;
+					keeps = keeps || GiNearCovered(lastSurfaces, block * 2 + int2(otherIt & 1, otherIt >> 1), other);
+				}
+				if (keeps)
+					continue;
+				kept = gRWTextures[SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE][block];
+				prior = covered.frames * (1.0 - age / kGiNearBehindFrameCount);
+				fresh = false;
+			}
 		}
 		// (what came into view past the last frame's edge: the history of the pixel as far inside as it is past, where that
 		// is on the same surface, holding kGiNearEdgeHeldShare of the frames it held by the share of the pixels that are,
@@ -1544,6 +1619,27 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	}
 	history[pixel] = result;
 	surfaces[pixel] = float4(GiNearSurfacePack(length(toEye), surface.normal, count, moves), 0.0, 0.0);
+	// (what moves, where the last frame showed something still: that frame's history there kept for when the thing has
+	// passed, see above. a 2x2's pixels share an entry, which the first of them that is newly covered writes: the
+	// history's light is the filter's, even over more than that)
+	if (behind && moves && gi.nearBlend < 1.0 && EmitterViewStill(view))
+	{
+		Texture2D lastSurfaces = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE + (current ^ 1u)];
+		GiNearSurface seen;
+		bool first = GiNearCovered(lastSurfaces, pixel, seen);
+		for (int otherIt = 0; first && otherIt < (pixel.y & 1) * 2 + (pixel.x & 1); otherIt++)
+		{
+			GiNearSurface other;
+			first = !GiNearCovered(lastSurfaces, (pixel & ~1) + int2(otherIt & 1, otherIt >> 1), other);
+		}
+		float4 covered = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE + (current ^ 1u)].Load(int3(pixel, 0));
+		if (first && covered.a >= 0.0)
+		{
+			gRWTextures[SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE][pixel >> 1] = min(covered, 65504.0);
+			gRWTextures[SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE][pixel >> 1] =
+				float4(GiNearBehindPack(seen.distance, seen.normal, seen.frames, gi.nearFrame), 0.0, 0.0);
+		}
+	}
 }
 
 // what the near field's rays gathered at the main pass's opaque fragment's pixel (over frames, its history there, whose

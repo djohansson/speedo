@@ -371,6 +371,12 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE,
+	// the near field's history of what a moving thing covers, kept from the frame it was covered (a pixel of each 2x2's,
+	// as SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE's), and its surface (the distance, and packed the normal, the frames the
+	// history held and the frame it was kept: GiNearBehindPack), which GI Near Temporal gives back to what the thing
+	// uncovers (SHADER_TYPES_GI_NEAR_GATHER_BEHIND)
+	SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_BEHIND_SURFACE_RW_TEXTURE,
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_RW_TEXTURE, 2u),
 	SHADER_TYPES_EMITTER_RAW_RW_TEXTURE,
@@ -1846,6 +1852,11 @@ struct GiVoxel
 // (SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE), and the last frame left one (GUIDE_KNOWN)
 #define SHADER_TYPES_GI_NEAR_GATHER_GUIDED 16u
 #define SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN 32u
+// what a moving thing covers keeps its history for when it is uncovered (SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE;
+// SPEEDO_GI_GATHER_BEHIND=0 without), and the images hold what earlier frames kept (BEHIND_KNOWN: else the frame empties
+// them)
+#define SHADER_TYPES_GI_NEAR_GATHER_BEHIND 64u
+#define SHADER_TYPES_GI_NEAR_GATHER_BEHIND_KNOWN 128u
 
 struct GiData
 {

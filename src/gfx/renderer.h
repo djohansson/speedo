@@ -1035,6 +1035,12 @@ private:
 	// whether the final gather's filter is guided (SPEEDO_GI_GATHER_GUIDED, see SHADER_TYPES_GI_NEAR_GATHER_GUIDED), and
 	// whether the last frame's kept its guide for this one (see SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE)
 	bool myGiGatherGuided = true;
+	// what a moving thing covers keeps its history (see SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE), and whether the last frame
+	// kept it
+	bool myGiGatherBehind = true;
+	bool myGiNearBehindKept = false;
+	FrameGraph::ImageId myGiNearBehind;
+	FrameGraph::ImageId myGiNearBehindSurface;
 	bool myGiNearGuideKept = false;
 	// the near field accumulated over frames (see ComputeGiNearTemporal): its history, two of each (by the frame's parity:
 	// SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE), made with the frame graph's transients; the frame's weight in it
