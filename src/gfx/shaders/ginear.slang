@@ -942,6 +942,10 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 	int reach = GiNearReach(gi, view, max(lastAtPixel.y - 1.0, 0.0));
 	bool apart = GiNearFarApart(gi);
 	int farReach = apart ? GiNearFarReach(gi, center, reach) : reach;
+	// (what moves: its plane as many times wider as its history's frames are fewer than kGiNearMovingPlaneFrameCount)
+	float planeScale = 1.0;
+	if (gi.nearGather != 0u && (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u)
+		planeScale = clamp(kGiNearMovingPlaneFrameCount / max(lastAtPixel.y - 1.0, 1.0), 1.0, kGiNearMovingPlaneScale);
 	bool kept = GiNearGuideKept(gi);
 	Texture2D guideRows = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_ROWS_TEXTURE];
 	Texture2D guideShareRows = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_TEXTURE];
@@ -980,7 +984,7 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		float3 normal = gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(at, 0)).xyz * 2.0 - 1.0;
 		float plane = abs(dot(position - center.position, center.normal)) / (2.0 * center.metersPerPixel);
 		float facing = saturate(dot(normal, center.normal) * rsqrt(max(dot(normal, normal), 1e-8)));
-		float surface = exp(-plane) * pow(facing, 8.0);
+		float surface = exp(-plane / planeScale) * pow(facing, 8.0);
 		float nearTent = float(reach + 1) - abs(float(offset));
 		float farTent = float(farReach + 1) - abs(float(offset));
 		if (kept)
@@ -1192,6 +1196,14 @@ float4 GiNearUpsample(int2 pixel, ShadowSurface surface, ViewData view, int stri
 
 // the fewest frames the history of what moves holds (see ComputeGiNearTemporal)
 static const float kGiNearMovingFrameCount = 8.0;
+// the filter's plane of what moves (GiNearFilter: how far off the pixel's tangent plane a tap may lie) is wider by as
+// much as its history's frames are fewer than this, kGiNearMovingPlaneScale times at most. what curves leaves a pixel's
+// plane within a few traced pixels of it (a sphere 60 pixels in radius by the plane's 2 pixels 15 from the pixel), and
+// the few frames its history holds while it moves were of those pixels' rays alone: blotches over MovingInterior's
+// sphere that changed every frame (the user's report, 2026-12-07; -1.0066,1.9512,-1.5912,16.883,-237.796 playing). what
+// the wider plane blurs is no finer than what its motion blurs
+static const float kGiNearMovingPlaneFrameCount = 32.0;
+static const float kGiNearMovingPlaneScale = 4.0;
 
 // how far inside the last frame's edge a pixel that came into view past it takes its history from, in pixels (see
 // ComputeGiNearTemporal)
