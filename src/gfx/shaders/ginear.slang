@@ -98,7 +98,7 @@ bool GiNearFarApart(GiData gi)
 }
 
 // (uncovered: the last frame showed another surface where the pixel's was, GiNearUncovered. rayIndex: which of the
-// pixel's rays of the frame, each another of the 16 directions of its 4x4 of traced pixels: what moves fast takes
+// pixel's rays of the frame, each another of the 16 directions of its 4x4 of traced pixels: what moves takes
 // several, GiNearMovingRayCount. far: the final gather's ray is of its far light, see GiNearTrace)
 float4 GiNearRay(int2 pixel, bool uncovered, uint rayIndex, out bool far)
 {
@@ -566,7 +566,7 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 		return;
 	float movedPixelCount = 0.0;
 	float2 last = gi.nearGather != 0u ? GiNearGuideLast(gi, pixel, movedPixelCount) : float2(-1.0, 0.0);
-	// (what moves fast: as many rays as make up for the frames its history can't hold, GiNearMovingRayCount, their mean
+	// (what moves: as many rays as make up for the frames its history can't hold, GiNearMovingRayCount, their mean
 	// the pixel's; and how many it wanted counted, for the frames after to keep them within their share, see
 	// GiData::nearMovingRayCount)
 	uint rayCount = 1u;
@@ -1249,15 +1249,20 @@ float GiNearMovingReachFrameCount(float movedPixelCount)
 }
 
 // the rays a frame a traced pixel of what moves takes (ComputeGiNear), most at most: as many as make up for the frames
-// its history holds fewer than kGiNearMovingFrameCount, so that it holds that many frames' worth of rays whatever its
-// pace. with a ray a frame and kGiNearMovingFrameCount frames at least, what moves fast carried the light of where it
-// had been: MovingInterior's sphere, leaving the lit side of its room for a dark corner at some 4.5 pixels a frame of
+// its history holds fewer than kGiNearMovingRayFrameCount, what is still's while the view moves
+// (SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT's 64), as far as the frame's share of rays goes (GiData::nearMovingRayCount).
+// with a ray a frame and kGiNearMovingFrameCount frames at least, what moves fast carried the light of where it had
+// been: MovingInterior's sphere, leaving the lit side of its room for a dark corner at some 4.5 pixels a frame of
 // 1280x720, loses 3% of its light a frame, and showed a quarter more than the paused frame has there, a glow (the
 // user's report, 2026-12-07; -1.0066,1.9512,-1.5912,16.883,-237.796 playing); with fewer frames of a ray each it
-// flickered as much more
+// flickered as much more. and with only as many rays as held kGiNearMovingFrameCount frames' worth, an eighth of what
+// is still's, their noise, smoothed over the filter's reach, was patches that travelled over it as it moved, brightest
+// along its edges: the same sphere in that room's dark end at 2 pixels a frame, a ray a frame for its 8 frames (the
+// user's report, 2026-12-07; -1.8583,1.9208,-1.2053,10.072,-251.798 at SPEEDO_ANIMATION_TIME=1.9159546 playing)
+static const float kGiNearMovingRayFrameCount = 64.0;
 uint GiNearMovingRayCount(float movedPixelCount, uint most)
 {
-	return uint(clamp(ceil(kGiNearMovingFrameCount / GiNearMovingReachFrameCount(movedPixelCount)), 1.0, float(most)));
+	return uint(clamp(ceil(kGiNearMovingRayFrameCount / GiNearMovingReachFrameCount(movedPixelCount)), 1.0, float(most)));
 }
 
 // and the frames its history holds: those its motion takes over the filter's reach, kGiNearMovingFrameCount's worth of

@@ -3396,7 +3396,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// SHADER_TYPES_GI_NEAR_GATHER_BEHIND)
 	if (const char* behind = std::getenv("SPEEDO_GI_GATHER_BEHIND"); behind != nullptr && *behind != '\0')
 		myGiGatherBehind = std::strtoul(behind, nullptr, 10) != 0;
-	// and the most rays a frame its traced pixels of what moves fast take (SPEEDO_GI_GATHER_MOVING_RAY_COUNT, 1 for a ray
+	// and the most rays a frame its traced pixels of what moves take (SPEEDO_GI_GATHER_MOVING_RAY_COUNT, 1 for a ray
 	// each as what is still: see GiData::nearMovingRayCount)
 	if (const char* rays = std::getenv("SPEEDO_GI_GATHER_MOVING_RAY_COUNT"); rays != nullptr && *rays != '\0')
 		myGiGatherMovingRayCount = std::clamp(static_cast<uint32_t>(std::strtoul(rays, nullptr, 10)), 1U, SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT);
@@ -4802,14 +4802,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myGiCacheBlocksCounted = std::accumulate(myGiClipCacheBlockCounts.begin(), myGiClipCacheBlockCounts.end(), 0U);
 		if (!staleStatistics)
 			myGiCacheActiveBlocksCounted = statistics[SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS];
-		// the rays a frame the final gather's traced pixels of what moves fast take (GiData::nearMovingRayCount): as many
+		// the rays a frame the final gather's traced pixels of what moves take (GiData::nearMovingRayCount): as many
 		// as that frame's pixels would have added no more than kGiNearMovingRayShare of the frame's rays with (each word
 		// the pixels that wanted one more, SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS), and more than the frames take now
 		// only once they add under three quarters of that, so that a count at the share's edge doesn't change the rays
 		// from frame to frame
 		if (!staleStatistics)
 		{
-			constexpr uint32_t kGiNearMovingRayShare = 16; // a sixteenth of the traced pixels' rays more at most
+			constexpr uint32_t kGiNearMovingRayShare = 4; // a quarter of the traced pixels' rays more at most
 			auto extent = myGraph.GetExtent();
 			uint32_t tracedPixelCount = ((extent.width + myGiNearStride - 1) / myGiNearStride) * ((extent.height + myGiNearStride - 1) / myGiNearStride);
 			uint32_t fitCount = 1;
