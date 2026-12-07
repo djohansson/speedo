@@ -7101,6 +7101,8 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	// (a model all of which moves has a moving BVH alone: its static one is the default, a node that holds nothing)
 	// (a model all of which moves has a moving BVH alone; under ray queries the triangles' geometries stand for the BVH)
 	myGiTraceBvh = frame.traceTriangles && frame.model != nullptr && frame.model->HasBvh();
+	// (the frames the model's pose has stayed as it was, for the near field's still history below)
+	myModelStillFrameCount = frame.modelStill ? std::min(myModelStillFrameCount + 1U, 0xFFFFU) : 0U;
 	for (uint32_t clipIt = 0; clipIt < myGiClipmap.clips.size(); clipIt++)
 	{
 		auto& clip = data[clipIt];
@@ -7285,9 +7287,16 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		// a still view's history grows where nothing may change the near field's light: what moves, and the lights changing
 		// (the sun as the time of day advances: the volume it reads is lit again)
 		// (the still history no longer than half the frames the light holds still over, myLightStillFrameCount)
-		bool settled = frame.model != nullptr && !frame.model->Moves() && myLightStillFrameCount > 0;
-		clip.nearStillBlend =
-			settled ? std::min(std::max(myGiNearStillBlend, 2.0F / static_cast<float>(myLightStillFrameCount)), myGiNearFrameBlend) : myGiNearFrameBlend;
+		// (what moves: while its pose changes. a model whose animation is paused is as still as one without, for as many
+		// frames as its pose has stayed as it was, myModelStillFrameCount, which the history is no longer than half of
+		// either: by whether the model has an animation at all, MovingInterior paused held the 64 frames of a moving
+		// scene, and the rim of its sphere, where the filter finds few rays on the surface, stayed speckled with their
+		// noise, the user's report, 2026-12-07)
+		uint32_t stillFrameCount =
+			frame.model != nullptr ? std::min(myLightStillFrameCount, frame.model->Moves() ? myModelStillFrameCount : 0xFFFFU) : 0U;
+		clip.nearStillBlend = stillFrameCount > 0
+			? std::min(std::max(myGiNearStillBlend, 2.0F / static_cast<float>(stillFrameCount)), myGiNearFrameBlend)
+			: myGiNearFrameBlend;
 		clip.nearFrame = myGiNearFrame;
 		clip.sidesFrame = myGiSidesFrame;
 		// (none kept across a reset or a cache made anew: the voxels' marks start over)

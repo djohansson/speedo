@@ -1672,8 +1672,9 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	}
 	else if (!fresh)
 	{
-		// (what moves never by the still blend: its light changes as it moves. and by no more frames than its own motion
-		// takes to carry it the filter's reach, kGiNearMovingFrameCount's worth of its rays at least
+		// (what moves by the still blend too, which is the blend's own until the model's pose has stayed as it was, see
+		// GiData::nearStillBlend: a paused thing's light is as still as a wall's. while it moves, by no more frames than
+		// its own motion takes to carry it the filter's reach, kGiNearMovingFrameCount's worth of its rays at least
 		// (GiNearMovingFrameCount): the history follows its surface, so
 		// what it holds is the light of where the surface was over its frames. MovingInterior's sphere crossing the room at
 		// 23 pixels a frame at 2560x1440 was as dark as where it had been a second before, and the turning box it passed
@@ -1682,7 +1683,7 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		// (nor by more frames than the clouds' shadow takes to change at the surface, as the wind takes it over it:
 		// CloudShadowFrames)
 		float least = gi.nearBlend;
-		if (EmitterViewStill(view) && !moves)
+		if (EmitterViewStill(view))
 			least = min(max(gi.nearStillBlend, 1.0 / CloudShadowFrames(gAerialPerspectiveData[gPushConstants.frameIndex][0], surface.position)), gi.nearBlend);
 		if (moves)
 			least = max(least, 1.0 / GiNearMovingFrameCount(gi, movedPixelCount));

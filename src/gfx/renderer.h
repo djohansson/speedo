@@ -916,6 +916,9 @@ private:
 	uint32_t myGiLightsFollowSampleCount = 32;
 	// the frames over which the scene's light is as good as still (see InternalPlanGi): what the still histories go by
 	uint32_t myLightStillFrameCount = 0xFFFF;
+	// the frames in a row the pose of a model that moves has stayed as it was (FrameInputs::modelStill: its animation
+	// paused or frozen), which the near field's still history goes by as it does by the light's (see InternalPlanGi)
+	uint32_t myModelStillFrameCount = 0;
 	uint32_t myGiLightsStillFrames = 0;
 	// whether the emitters started or stopped lighting this frame (the static voxels' kept part of their light is then made
 	// again, see GiData::lightsOnly)
