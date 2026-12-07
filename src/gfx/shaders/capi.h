@@ -1795,7 +1795,13 @@ struct CullView
 #define SHADER_TYPES_CLOUD_SHADOW_CHANGE_SCALE 4096.0f
 // how far either side of a place along the wind the shadow's change there is taken across (km: see CloudShadowFrames)
 #define SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH 0.02f
-#define SHADER_TYPES_GI_STATISTIC_COUNT (SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW + 2u)
+// and how many of the final gather's traced pixels wanted more than a ray, of what moves fast (see GiNearMovingRayCount):
+// those that wanted 2 at least, 3 at least and so on to SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT, a word each, whatever the
+// frame let them take (GiData::nearMovingRayCount, which the frames after set by them)
+#define SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS (SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW + 2u)
+// the most rays a frame such a pixel takes
+#define SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT 4u
+#define SHADER_TYPES_GI_STATISTIC_COUNT (SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS + SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT - 1u)
 // the world cache's storage (gGiWorld, uints): its counters of the frame (from 0, cleared each frame: the slots of sums
 // taken, the samples added, the cells made, the cells taken back from what wasn't added to lately, the samples a level
 // found no cell for (every one probed added to this frame: a policy's, reported), that found no slot (the slots'
@@ -2060,6 +2066,11 @@ struct GiData
 	// make only where the rays know nothing; the stride is then the gather's (SPEEDO_GI_GATHER_STRIDE: 1, 2 or 4).
 	// SHADER_TYPES_GI_NEAR_GATHER_ON and SHADER_TYPES_GI_NEAR_GATHER_SCREEN bits: 0 off
 	alignas(4) UINT1(nearGather);
+	// the most rays a frame the final gather's traced pixels of what moves fast take (see GiNearMovingRayCount): 1 to
+	// SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT, as many as keep the rays they add within the frame's share (the renderer's
+	// kGiNearMovingRayShare, by what the frames before counted: SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS;
+	// SPEEDO_GI_GATHER_MOVING_RAY_COUNT for fewer)
+	alignas(4) UINT1(nearMovingRayCount);
 	// the finest level the lookups take, + 1 (SPEEDO_GI_LOOKUP_LEVEL, to judge how the levels agree: the same frame shaded
 	// through each level's light, see GiClipWeight); 0: every level, as shaded
 	alignas(4) UINT1(lookupLevel);
@@ -2115,6 +2126,9 @@ struct GiData
 	// frame's history holding nothing or the frames off)
 	alignas(4) UINT1(sidesFrame);
 	alignas(4) UINT1(sidesKeepFrameCount);
+	alignas(4) UINT1(padding0);
+	alignas(4) UINT1(padding1);
+	alignas(4) UINT1(padding2); // to the struct's 16 byte alignment, explicit (see the top of the file)
 };
 
 struct PushConstants

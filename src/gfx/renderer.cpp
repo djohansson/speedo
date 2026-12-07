@@ -3396,6 +3396,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// SHADER_TYPES_GI_NEAR_GATHER_BEHIND)
 	if (const char* behind = std::getenv("SPEEDO_GI_GATHER_BEHIND"); behind != nullptr && *behind != '\0')
 		myGiGatherBehind = std::strtoul(behind, nullptr, 10) != 0;
+	// and the most rays a frame its traced pixels of what moves fast take (SPEEDO_GI_GATHER_MOVING_RAY_COUNT, 1 for a ray
+	// each as what is still: see GiData::nearMovingRayCount)
+	if (const char* rays = std::getenv("SPEEDO_GI_GATHER_MOVING_RAY_COUNT"); rays != nullptr && *rays != '\0')
+		myGiGatherMovingRayCount = std::clamp(static_cast<uint32_t>(std::strtoul(rays, nullptr, 10)), 1U, SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT);
 	// the near field over frames: its history the last this many frames, about (the frame's weight in it the reciprocal)
 	if (const char* frames = std::getenv("SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT"); frames != nullptr && *frames != '\0')
 		myGiNearBlend = 1.0F / std::clamp(static_cast<float>(std::strtod(frames, nullptr)), 1.0F, 1024.0F);
@@ -4798,6 +4802,29 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myGiCacheBlocksCounted = std::accumulate(myGiClipCacheBlockCounts.begin(), myGiClipCacheBlockCounts.end(), 0U);
 		if (!staleStatistics)
 			myGiCacheActiveBlocksCounted = statistics[SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS];
+		// the rays a frame the final gather's traced pixels of what moves fast take (GiData::nearMovingRayCount): as many
+		// as that frame's pixels would have added no more than kGiNearMovingRayShare of the frame's rays with (each word
+		// the pixels that wanted one more, SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS), and more than the frames take now
+		// only once they add under three quarters of that, so that a count at the share's edge doesn't change the rays
+		// from frame to frame
+		if (!staleStatistics)
+		{
+			constexpr uint32_t kGiNearMovingRayShare = 16; // a sixteenth of the traced pixels' rays more at most
+			auto extent = myGraph.GetExtent();
+			uint32_t tracedPixelCount = ((extent.width + myGiNearStride - 1) / myGiNearStride) * ((extent.height + myGiNearStride - 1) / myGiNearStride);
+			uint32_t fitCount = 1;
+			uint32_t roomCount = 1;
+			uint32_t addedCount = 0;
+			for (uint32_t rayCount = 2; rayCount <= myGiGatherMovingRayCount; rayCount++)
+			{
+				addedCount += statistics[SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS + rayCount - 2];
+				if (addedCount * kGiNearMovingRayShare <= tracedPixelCount)
+					fitCount = rayCount;
+				if (addedCount * kGiNearMovingRayShare * 4 <= tracedPixelCount * 3)
+					roomCount = rayCount;
+			}
+			myGiNearMovingRayCount = std::min(fitCount, std::max(myGiNearMovingRayCount, roomCount));
+		}
 		// how much the clouds' shadow near the eye changes a frame (see ComputeCloudShadow, myCloudShadowRate): the mean
 		// of what it differs by across SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH either side of a place along the wind, as
 		// that frame's texels counted it, by how far the wind takes it a frame; a frame that made all of the map, or
@@ -7266,6 +7293,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		// (none kept across a reset or a cache made anew: the voxels' marks start over)
 		clip.sidesKeepFrameCount = myGiReset || myGiCacheInit ? 0U : myGiSidesKeptFrameCount;
 		clip.nearStride = myGiNearStride;
+		clip.nearMovingRayCount = myGiNearMovingRayCount;
 		// (and whether the composite holds the last frame's, SHADER_TYPES_GI_NEAR_GATHER_SCREEN: it does once a frame has made it since
 		// the graph (re)created it, and not in a debug view, where it holds what the view shows: the indirect diffuse view's, a
 		// white surface's light, went back into what the rays met at an albedo of 1, a glow at contacts over ten times the surface

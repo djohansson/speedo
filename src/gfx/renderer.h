@@ -1038,6 +1038,10 @@ private:
 	// what a moving thing covers keeps its history (see SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE), and whether the last frame
 	// kept it
 	bool myGiGatherBehind = true;
+	// the most rays a frame the final gather's traced pixels of what moves fast take (GiData::nearMovingRayCount): what
+	// SPEEDO_GI_GATHER_MOVING_RAY_COUNT allows, and of that what the frames' counts let fit the rays' share
+	uint32_t myGiGatherMovingRayCount = SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT;
+	uint32_t myGiNearMovingRayCount = 1;
 	bool myGiNearBehindKept = false;
 	FrameGraph::ImageId myGiNearBehind;
 	FrameGraph::ImageId myGiNearBehindSurface;

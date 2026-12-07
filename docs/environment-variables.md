@@ -302,6 +302,7 @@ Variables marked Scene are View settings; the rest is the renderer's tuning ([in
 | `SPEEDO_GI_GATHER_FAR_APART` | `0` off. On. | Final gather rays that go past the near field's reach (`SPEEDO_GI_NEAR_REACH`) filtered apart, three times as wide: the sky through narrow gaps smooth instead of mottled. |
 | `SPEEDO_GI_GATHER_GUIDED` | `0` off. On. | The final gather's filter guided by the last frame's light filtered without a guide: where the light changes on one surface (the floor under a curtain's hem) it keeps to each side instead of spreading over the filter's reach. |
 | `SPEEDO_GI_GATHER_BEHIND` | `0` off. On. | What something moving covers in a still view keeps the final gather's history it held, and takes it back when uncovered, instead of starting over as a trail of noisy pixels behind the thing. |
+| `SPEEDO_GI_GATHER_MOVING_RAY_COUNT` | 1 to 4. 4. | The most rays a frame a traced pixel of something moving fast takes in the final gather; its history holds as many fewer frames, so it carries less of the light of where it was. A frame takes fewer where they would add more than a sixteenth of the gather's rays. `1`: a ray each, as what is still. |
 | `SPEEDO_GI_DEBUG` | 1 to 15. None. | Diagnostic. Starts in that indirect lighting debug view; `SPEEDO_DEBUG_VIEW` wins. |
 | `SPEEDO_GI_REFERENCE_RAYS` | 16 to 4096 per pixel. 256. | Diagnostic. Rays of the Surface Reference view; lower if a frame times the gpu out. |
 | `SPEEDO_GI_CACHE_SHOW` | Exactly `1` on. Off. | Diagnostic. Voxels show the surface cache's light alone. |

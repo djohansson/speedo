@@ -97,9 +97,10 @@ bool GiNearFarApart(GiData gi)
 	return (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_FAR_APART) != 0u && gi.nearReach > 0.0;
 }
 
-// (uncovered: the last frame showed another surface where the pixel's was, GiNearUncovered. far: the final gather's ray
-// is of its far light, see GiNearTrace)
-float4 GiNearRay(int2 pixel, bool uncovered, out bool far)
+// (uncovered: the last frame showed another surface where the pixel's was, GiNearUncovered. rayIndex: which of the
+// pixel's rays of the frame, each another of the 16 directions of its 4x4 of traced pixels: what moves fast takes
+// several, GiNearMovingRayCount. far: the final gather's ray is of its far light, see GiNearTrace)
+float4 GiNearRay(int2 pixel, bool uncovered, uint rayIndex, out bool far)
 {
 	far = false;
 	ViewData view;
@@ -115,7 +116,8 @@ float4 GiNearRay(int2 pixel, bool uncovered, out bool far)
 	float voxel = GiNearVoxelSize(surface.position);
 	if (voxel <= 0.0)
 		return kGiNearUnknown;
-	float3 direction = GiNearDirection(pixel, surface.normal, gi.nearTemporal != 0u ? gi.nearFrame : 0u, max(gi.nearStride, 1u));
+	// (a pixel's further rays as the frames 69, 138 and 207 on would turn its first: the 4x4's diagonal)
+	float3 direction = GiNearDirection(pixel, surface.normal, (gi.nearTemporal != 0u ? gi.nearFrame : 0u) + rayIndex * 69u, max(gi.nearStride, 1u));
 	// off the surface by a pixel and a half (more far from the eye), as the traced shadows' rays, against the depth's
 	// and the BVH's rounding
 	float bias = max(1.5 * surface.metersPerPixel, 1e-4 * distance(surface.position, view.eyePosition.xyz));
@@ -477,8 +479,11 @@ bool GiNearUncovered(float2 last)
 // the step between them was taken for the light's own (GiNearEdgeChange), a bright patch at the screen's edge that the
 // still frames kept. what showed there is checked against the pixel's surface only as far as the history held it at
 // all: the guide is the light over the filter's reach around it
-float2 GiNearGuideLast(GiData gi, int2 pixel)
+// movedPixelCount: how far what moves there moved over the frame by its own motion, in pixels (from where the view's
+// motion alone would have shown its point to where the pre-pass's says it showed), 0 for what is still
+float2 GiNearGuideLast(GiData gi, int2 pixel, out float movedPixelCount)
 {
+	movedPixelCount = 0.0;
 	ViewData view;
 	ShadowSurface surface;
 	if (!ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
@@ -489,7 +494,11 @@ float2 GiNearGuideLast(GiData gi, int2 pixel)
 	float2 at = PixelHistoryAt(view, clip);
 	bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
 	if (moves)
-		at = float2(pixel) + gTextures[SHADER_TYPES_PREPASS_MOTION_TEXTURE].Load(int3(pixel, 0)).xy;
+	{
+		float2 was = float2(pixel) + gTextures[SHADER_TYPES_PREPASS_MOTION_TEXTURE].Load(int3(pixel, 0)).xy;
+		movedPixelCount = length(was - at);
+		at = was;
+	}
 	// (the frames the history held of the surface there, found as ComputeGiNearTemporal finds its history, GiNearHistory:
 	// by the nearest pixel alone, a pixel along a silhouette, another surface's with every frame's jitter, held none
 	// every other frame, and the line a curtain's hem draws on the floor lost its guide and spread again.
@@ -555,11 +564,37 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 	int2 pixel = int2(dispatchThreadId.xy) * int(max(gi.nearStride, 1u)) + GiNearOffset(gi);
 	if (any(pixel >= int2(extent)))
 		return;
-	float2 last = gi.nearGather != 0u ? GiNearGuideLast(gi, pixel) : float2(-1.0, 0.0);
-	bool far;
-	float4 ray = GiNearRay(pixel, GiNearUncovered(last), far);
-	raw[pixel] = far && ray.a >= 0.0 ? float4(0.0, 0.0, 0.0, ray.a) : ray;
-	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = ray.a < 0.0 ? kGiNearUnknown : (far ? ray : float4(0.0, 0.0, 0.0, 0.0));
+	float movedPixelCount = 0.0;
+	float2 last = gi.nearGather != 0u ? GiNearGuideLast(gi, pixel, movedPixelCount) : float2(-1.0, 0.0);
+	// (what moves fast: as many rays as make up for the frames its history can't hold, GiNearMovingRayCount, their mean
+	// the pixel's; and how many it wanted counted, for the frames after to keep them within their share, see
+	// GiData::nearMovingRayCount)
+	uint rayCount = 1u;
+	if (movedPixelCount > 0.0 && gi.nearTemporal != 0u && gi.nearBlend < 1.0)
+	{
+		uint wanted = GiNearMovingRayCount(movedPixelCount, SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT);
+		for (uint wantedIt = 2u; wantedIt <= wanted; wantedIt++)
+			InterlockedAdd(gGiStatistics[gPushConstants.frameIndex][SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS + wantedIt - 2u], 1u);
+		rayCount = min(wanted, max(gi.nearMovingRayCount, 1u));
+	}
+	float4 nearTotal = 0.0;
+	float4 farTotal = 0.0;
+	bool known = true;
+	[loop]
+	for (uint rayIt = 0u; rayIt < rayCount; rayIt++)
+	{
+		bool far;
+		float4 ray = GiNearRay(pixel, GiNearUncovered(last), rayIt, far);
+		if (ray.a < 0.0)
+		{
+			known = false;
+			break;
+		}
+		nearTotal += far ? float4(0.0, 0.0, 0.0, ray.a) : ray;
+		farTotal += far ? ray : float4(0.0, 0.0, 0.0, 0.0);
+	}
+	raw[pixel] = known ? nearTotal / float(rayCount) : kGiNearUnknown;
+	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = known ? farTotal / float(rayCount) : kGiNearUnknown;
 	if (gi.nearGather != 0u)
 		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(last, 0.0, 0.0);
 }
@@ -1194,7 +1229,8 @@ float4 GiNearUpsample(int2 pixel, ShadowSurface surface, ViewData view, int stri
 	return weights > 0.0 ? total / weights : kGiNearUnknown;
 }
 
-// the fewest frames the history of what moves holds (see ComputeGiNearTemporal)
+// the fewest frames the history of what moves holds (see ComputeGiNearTemporal), where its traced pixels take a ray a
+// frame: by as many as they take, fewer (GiNearMovingFrameCount)
 static const float kGiNearMovingFrameCount = 8.0;
 // the filter's plane of what moves (GiNearFilter: how far off the pixel's tangent plane a tap may lie) is wider by as
 // much as its history's frames are fewer than this, kGiNearMovingPlaneScale times at most. what curves leaves a pixel's
@@ -1204,6 +1240,33 @@ static const float kGiNearMovingFrameCount = 8.0;
 // the wider plane blurs is no finer than what its motion blurs
 static const float kGiNearMovingPlaneFrameCount = 32.0;
 static const float kGiNearMovingPlaneScale = 4.0;
+
+// how many frames its own motion, movedPixelCount pixels a frame (the view's taken out), takes to carry what moves the
+// filter's reach: its history holds no more (see ComputeGiNearTemporal)
+float GiNearMovingReachFrameCount(float movedPixelCount)
+{
+	return float(kGiNearFilterReach) / max(movedPixelCount, 1e-3);
+}
+
+// the rays a frame a traced pixel of what moves takes (ComputeGiNear), most at most: as many as make up for the frames
+// its history holds fewer than kGiNearMovingFrameCount, so that it holds that many frames' worth of rays whatever its
+// pace. with a ray a frame and kGiNearMovingFrameCount frames at least, what moves fast carried the light of where it
+// had been: MovingInterior's sphere, leaving the lit side of its room for a dark corner at some 4.5 pixels a frame of
+// 1280x720, loses 3% of its light a frame, and showed a quarter more than the paused frame has there, a glow (the
+// user's report, 2026-12-07; -1.0066,1.9512,-1.5912,16.883,-237.796 playing); with fewer frames of a ray each it
+// flickered as much more
+uint GiNearMovingRayCount(float movedPixelCount, uint most)
+{
+	return uint(clamp(ceil(kGiNearMovingFrameCount / GiNearMovingReachFrameCount(movedPixelCount)), 1.0, float(most)));
+}
+
+// and the frames its history holds: those its motion takes over the filter's reach, kGiNearMovingFrameCount's worth of
+// its rays at least
+float GiNearMovingFrameCount(GiData gi, float movedPixelCount)
+{
+	float rays = float(GiNearMovingRayCount(movedPixelCount, max(gi.nearMovingRayCount, 1u)));
+	return max(GiNearMovingReachFrameCount(movedPixelCount), kGiNearMovingFrameCount / rays);
+}
 
 // how far inside the last frame's edge a pixel that came into view past it takes its history from, in pixels (see
 // ComputeGiNearTemporal)
@@ -1610,7 +1673,8 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	else if (!fresh)
 	{
 		// (what moves never by the still blend: its light changes as it moves. and by no more frames than its own motion
-		// takes to carry it the filter's reach, kGiNearMovingFrameCount at least: the history follows its surface, so
+		// takes to carry it the filter's reach, kGiNearMovingFrameCount's worth of its rays at least
+		// (GiNearMovingFrameCount): the history follows its surface, so
 		// what it holds is the light of where the surface was over its frames. MovingInterior's sphere crossing the room at
 		// 23 pixels a frame at 2560x1440 was as dark as where it had been a second before, and the turning box it passed
 		// in front of kept the sphere's shade on what the sphere hadn't covered, a step across its faces along the
@@ -1621,7 +1685,7 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		if (EmitterViewStill(view) && !moves)
 			least = min(max(gi.nearStillBlend, 1.0 / CloudShadowFrames(gAerialPerspectiveData[gPushConstants.frameIndex][0], surface.position)), gi.nearBlend);
 		if (moves)
-			least = max(least, 1.0 / max(float(kGiNearFilterReach) / max(movedPixelCount, 1e-3), kGiNearMovingFrameCount));
+			least = max(least, 1.0 / GiNearMovingFrameCount(gi, movedPixelCount));
 		// (the gather's frames count by how much of the frame is the pixel's own surface's, GiNearUpsample's own: its rays
 		// move over the pixels, GiNearOffset, so a pixel between surfaces, whose neighbours' light is another surface's,
 		// keeps what the frames with rays of its own gave it)
