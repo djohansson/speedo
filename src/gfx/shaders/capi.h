@@ -1815,7 +1815,7 @@ struct CullView
 // frame let them take (GiData::nearMovingRayCount, which the frames after set by them)
 #define SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS (SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW + 2u)
 // the most rays a frame such a pixel takes
-#define SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT 8u
+#define SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT 4u
 #define SHADER_TYPES_GI_STATISTIC_COUNT (SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS + SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT - 1u)
 // the world cache's storage (gGiWorld, uints): its counters of the frame (from 0, cleared each frame: the slots of sums
 // taken, the samples added, the cells made, the cells taken back from what wasn't added to lately, the samples a level
