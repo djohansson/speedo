@@ -965,19 +965,21 @@ bool GiNearGuideKnown(GiData gi)
 	return (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN) != 0u;
 }
 
-// how far the near field's filter reaches at a view: kGiNearFilterReach, and with the final gather
-// kGiNearFilterMovingReach while the view moves, narrowing back once it stops by the square root of
-// kGiNearFilterSettleFrameCount over that and the frames since (to kGiNearFilterReach in 64 frames), as the frames the
-// history gathers take the place of what the reach does. narrowed at once, what came into view while the view moved,
-// a few frames deep, took each still frame's noise over the narrow reach as a mottle, the light that few rays find most,
-// which evened out only as the history's frames grew (the band of sky light through the gaps on the floor of Sponza's
-// corridor, held still after the user's pitch down: -8.6086,0.6047,2.5003,57.342,-632.995 at 10:30 in a 0.05 km fog)
+// how far the near field's filter reaches: kGiNearFilterReach, and with the final gather kGiNearFilterMovingReach where
+// the history holds no frames of the pixel's surface, narrowing by the square root of kGiNearFilterSettleFrameCount over
+// that and the frames it holds (to kGiNearFilterReach at 64 frames), as the frames the history gathers take the place of
+// what the reach does. narrowed at once, what came into view, a few frames deep, took each frame's noise over the narrow
+// reach as a mottle, the light that few rays find most, which evened out only as the history's frames grew (the band of
+// sky light through the gaps on the floor of Sponza's corridor, held still after the user's pitch down:
+// -8.6086,0.6047,2.5003,57.342,-632.995 at 10:30 in a 0.05 km fog)
 //
-// frames: no more than the frames the history holds of the pixel's surface (GiNearGuideLast), which stand for the frames
-// since the view stopped where they are fewer: what a moving thing uncovers, which holds none, and what moves, which holds
-// few (kGiNearMovingFrameCount), in a view that is still. at the still reach, what MovingInterior's sphere uncovered of the
-// wall behind it took each frame's noise over the narrow reach, a strip a frame in the outline's shape, each as many
-// frames deep as it was old, and the sphere left its outline's copies behind it on the wall, fading (the user's report)
+// frames: the frames the history holds of the pixel's surface (GiNearGuideLast). by those alone, not by the frames since
+// the view stopped as well: what has been in view a while holds its detail while the view moves, and comes back to it at
+// once when it stops, where the moving reach over the whole view blurred the floor's shadows while moving and they formed
+// again over a second or two after (the user's report in Sponza; see this commit's measures). what a moving thing
+// uncovers holds none and what moves few (kGiNearMovingFrameCount): at the still reach, what MovingInterior's sphere
+// uncovered of the wall behind it took each frame's noise over the narrow reach, a strip a frame in the outline's shape,
+// each as many frames deep as it was old, and the sphere left its outline's copies behind it on the wall, fading
 int GiNearReach(GiData gi, ViewData view, float frames)
 {
 	if (gi.nearGather == 0u)
@@ -985,14 +987,14 @@ int GiNearReach(GiData gi, ViewData view, float frames)
 	// (the path traced reference's samples as they are: a pixel's own alone, see ComputeGiNearReference)
 	if ((gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_REFERENCE) != 0u)
 		return 0;
-	float narrowing = sqrt(kGiNearFilterSettleFrameCount / (kGiNearFilterSettleFrameCount + min(float(view.stillFrameCount), frames)));
+	float narrowing = sqrt(kGiNearFilterSettleFrameCount / (kGiNearFilterSettleFrameCount + frames));
 	return clamp(int(round(float(kGiNearFilterMovingReach) * narrowing)), kGiNearFilterReach, kGiNearFilterMovingReach);
 }
 
-// (at a view, whatever its pixels' history holds)
+// (at a view where its pixels' history is unknown: by the frames since it stopped)
 int GiNearReach(GiData gi, ViewData view)
 {
-	return GiNearReach(gi, view, 1e9);
+	return GiNearReach(gi, view, float(view.stillFrameCount));
 }
 
 // how far the near field's filter takes the final gather's far light at a surface (see GiNearFilter): settled, no farther
