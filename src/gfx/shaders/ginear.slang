@@ -101,7 +101,7 @@ bool GiNearFarApart(GiData gi)
 // "Spatiotemporal Variance-Guided Filtering", 2017), as it does but for the path traced reference: the rays' pass blends
 // each traced pixel's ray into what the history holds of its surface (GiNearKeptLast), the filter's passes take that,
 // each tap by the frames it holds, and GI Near Temporal keeps every pixel's history of the rays unfiltered
-// (GiNearUpsampleAccumulated) and makes what the main pass shows of the filter's (GiNearShownLast), which goes into no
+// (GiNearUpsampleBoth) and makes what the main pass shows of the filter's (kGiNearShownBlend), which goes into no
 // history. the far light has a history of its own beside it (SHADER_TYPES_GI_NEAR_FAR_HISTORY_TEXTURE), so the near
 // light keeps the narrow reach, contacts and corners. a history of the filtered light took each frame's filter into the
 // frames after, and while the view moved the filter's reach, wide and guided by where the light had been, left fans of
@@ -1375,116 +1375,176 @@ float4 GiNearUpsample(int2 pixel, ShadowSurface surface, ViewData view, int stri
 	return weights > 0.0 ? total / weights : kGiNearUnknown;
 }
 
-// as GiNearUpsample, of what the rays' pass blended at the traced pixels around (SHADER_TYPES_GI_NEAR_RAW_TEXTURE, and
-// the far light's) and of how their rays changed what the histories held there (kept, keptFar: the pixel's own
-// histories, which a traced pixel that held none changes toward its rays); false where none is known (GiNearAccumulated)
-bool GiNearUpsampleAccumulated(int2 pixel, ShadowSurface surface, ViewData view, int stride, int2 first, float4 kept, float4 keptFar,
-	out float4 accumulated, out float4 change, out float4 accumulatedFar, out float4 changeFar)
+// with the rays accumulated first (GiNearAccumulated): GiNearUpsample's light, and as it what the rays' pass blended at
+// the traced pixels around (SHADER_TYPES_GI_NEAR_RAW_TEXTURE, and the far light's) and how their rays changed what the
+// histories held there, in one pass over the traced pixels: the same taps by the same weights, each tap's surface loaded
+// once, from the 2x2 alone where it is on the pixel's surface (the 3x3 only where none of it is), each image's light by
+// the taps that know it. where a traced pixel held no history its change is toward its rays from the pixel's own
+// history, which isn't read yet: so the light of those taps goes into the change, and their share of the weights out
+// (GiNearUpsampled.noHistoryShare, the far light's too), kept times it taken off once the history is known
+struct GiNearUpsampled
 {
-	Texture2D light = gTextures[SHADER_TYPES_GI_NEAR_RAW_TEXTURE];
-	Texture2D changes = gTextures[SHADER_TYPES_GI_NEAR_CHANGE_TEXTURE];
-	Texture2D farLight = gTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE];
-	Texture2D farChanges = gTextures[SHADER_TYPES_GI_NEAR_FAR_CHANGE_TEXTURE];
+	float4 now; // GiNearUpsample's
+	float own;
+	bool known; // the rays' light: false where none is known
+	float4 accumulated;
+	float4 change; // less kept * noHistoryShare
+	float noHistoryShare;
+	float4 accumulatedFar;
+	float4 changeFar; // less keptFar * noHistoryShareFar
+	float noHistoryShareFar;
+};
+
+struct GiNearUpsampleSums
+{
+	float4 now;
+	float nowWeights;
+	float4 accumulated;
+	float4 change;
+	float noHistory;
+	float4 accumulatedFar;
+	float4 changeFar;
+	float noHistoryFar;
+	float weights;
+};
+
+GiNearUpsampleSums GiNearUpsampleSumsNone()
+{
+	GiNearUpsampleSums sums;
+	sums.now = 0.0;
+	sums.nowWeights = 0.0;
+	sums.accumulated = 0.0;
+	sums.change = 0.0;
+	sums.noHistory = 0.0;
+	sums.accumulatedFar = 0.0;
+	sums.changeFar = 0.0;
+	sums.noHistoryFar = 0.0;
+	sums.weights = 0.0;
+	return sums;
+}
+
+// a traced pixel's tap of the images, its surface's agreement with the pixel's (similar) and its normal's (facing)
+struct GiNearUpsampleTap
+{
+	float4 now;
+	float4 accumulated;
+	float4 change;
+	float4 accumulatedFar;
+	float4 changeFar;
+	float similar;
+	float facing;
+};
+
+bool GiNearUpsampleTapAt(int2 tap, ShadowSurface surface, ViewData view, float scale, out GiNearUpsampleTap value)
+{
+	value.now = gTextures[SHADER_TYPES_GI_NEAR_TEXTURE].Load(int3(tap, 0));
+	value.accumulated = gTextures[SHADER_TYPES_GI_NEAR_RAW_TEXTURE].Load(int3(tap, 0));
+	value.change = 0.0;
+	value.accumulatedFar = 0.0;
+	value.changeFar = 0.0;
+	value.similar = 0.0;
+	value.facing = 0.0;
+	float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(tap, 0)).r;
+	if ((value.now.a < 0.0 && value.accumulated.a < 0.0) || depth <= 0.0)
+		return false;
+	if (value.accumulated.a >= 0.0)
+	{
+		value.change = gTextures[SHADER_TYPES_GI_NEAR_CHANGE_TEXTURE].Load(int3(tap, 0));
+		value.accumulatedFar = gTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE].Load(int3(tap, 0));
+		value.changeFar = gTextures[SHADER_TYPES_GI_NEAR_FAR_CHANGE_TEXTURE].Load(int3(tap, 0));
+	}
+	float3 position = ShadowPosition(view, float2(tap), depth);
+	float3 normal = normalize(gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(tap, 0)).xyz * 2.0 - 1.0);
+	value.facing = saturate(dot(normal, surface.normal));
+	value.similar = exp(-abs(dot(position - surface.position, surface.normal)) / scale) * pow(value.facing, 8.0);
+	return true;
+}
+
+void GiNearUpsampleAdd(inout GiNearUpsampleSums sums, GiNearUpsampleTap value, float w)
+{
+	if (value.now.a >= 0.0)
+	{
+		sums.now += w * value.now;
+		sums.nowWeights += w;
+	}
+	if (value.accumulated.a >= 0.0)
+	{
+		sums.accumulated += w * value.accumulated;
+		sums.weights += w;
+		// (no history there: the change is its light less the pixel's own history, see GiNearUpsampled)
+		bool none = value.change.a > 0.5 * kGiNearNoHistory;
+		sums.change += w * (none ? value.accumulated : value.change);
+		sums.noHistory += none ? w : 0.0;
+		bool noneFar = value.changeFar.a > 0.5 * kGiNearNoHistory;
+		sums.accumulatedFar += w * value.accumulatedFar;
+		sums.changeFar += w * (noneFar ? value.accumulatedFar : value.changeFar);
+		sums.noHistoryFar += noneFar ? w : 0.0;
+	}
+}
+
+GiNearUpsampled GiNearUpsampleBoth(int2 pixel, ShadowSurface surface, ViewData view, int stride, int2 first)
+{
 	float2 low = view.viewport.xy;
 	float2 high = view.viewport.xy + view.viewport.zw;
 	float scale = max(0.01 * distance(surface.position, view.eyePosition.xyz), 1e-6);
 	float2 at = float2(pixel - first) / float(stride);
 	int2 base = int2(floor(at));
 	float2 f = at - float2(base);
-	int2 nearest = int2(round(at));
-	// (the 2x2 by its bilinear weights and the surface, then the 3x3 by the surface, then by the normals alone)
-	float4 totals[3];
-	float4 changeTotals[3];
-	float4 farTotals[3];
-	float4 farChangeTotals[3];
-	float weights[3];
-	for (int tierIt = 0; tierIt < 3; tierIt++)
-	{
-		totals[tierIt] = 0.0;
-		changeTotals[tierIt] = 0.0;
-		farTotals[tierIt] = 0.0;
-		farChangeTotals[tierIt] = 0.0;
-		weights[tierIt] = 0.0;
-	}
-	for (int y = -1; y <= 1; y++)
-		for (int x = -1; x <= 1; x++)
-		{
-			int2 cell = nearest + int2(x, y);
-			int2 tap = cell * stride + first;
-			if (any(float2(tap) < low) || any(float2(tap) >= high))
-				continue;
-			float4 value = light.Load(int3(tap, 0));
-			float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(tap, 0)).r;
-			if (value.a < 0.0 || depth <= 0.0)
-				continue;
-			float4 tapChange = changes.Load(int3(tap, 0));
-			if (tapChange.a > 0.5 * kGiNearNoHistory)
-				tapChange = value - kept;
-			float4 farValue = farLight.Load(int3(tap, 0));
-			float4 farTapChange = farChanges.Load(int3(tap, 0));
-			if (farTapChange.a > 0.5 * kGiNearNoHistory)
-				farTapChange = farValue - keptFar;
-			float3 position = ShadowPosition(view, float2(tap), depth);
-			float3 normal = normalize(gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(tap, 0)).xyz * 2.0 - 1.0);
-			float facing = saturate(dot(normal, surface.normal));
-			float similar = exp(-abs(dot(position - surface.position, surface.normal)) / scale) * pow(facing, 8.0);
-			int2 corner = cell - base;
-			float bilinear = all(corner >= 0) && all(corner <= 1) ? (corner.x != 0 ? f.x : 1.0 - f.x) * (corner.y != 0 ? f.y : 1.0 - f.y) : 0.0;
-			float tiers[3] = {bilinear * similar, similar, facing + 0.01};
-			for (int tierIt = 0; tierIt < 3; tierIt++)
-			{
-				totals[tierIt] += tiers[tierIt] * value;
-				changeTotals[tierIt] += tiers[tierIt] * tapChange;
-				farTotals[tierIt] += tiers[tierIt] * farValue;
-				farChangeTotals[tierIt] += tiers[tierIt] * farTapChange;
-				weights[tierIt] += tiers[tierIt];
-			}
-		}
-	int tier = weights[0] >= 1e-4 ? 0 : (weights[1] > 1e-6 ? 1 : 2);
-	accumulated = 0.0;
-	change = 0.0;
-	accumulatedFar = 0.0;
-	changeFar = 0.0;
-	if (!(weights[tier] > 0.0))
-		return false;
-	accumulated = totals[tier] / weights[tier];
-	change = changeTotals[tier] / weights[tier];
-	accumulatedFar = farTotals[tier] / weights[tier];
-	changeFar = farChangeTotals[tier] / weights[tier];
-	return true;
-}
-
-// what the last frame showed where a pixel's surface was then, or the far light's history (bilinear over the pixels of
-// its surface, as GiNearHistory's first try), false where under a quarter of it is: what the filter makes of the
-// accumulated rays is blended into what the last frame showed by kGiNearShownBlend (GiNearAccumulated), since it
-// changes with which pixels the frame traced wherever the light differs between them, on fine geometry (Sponza's
-// lion's head, the foot of its walls) a flicker that the history no longer smooths. read and written in images of
-// their own by the frame's parity: in one image the taps were some of them this frame's already while the view moved,
-// blocks and copies of the lion's head over the turn
-static const float kGiNearShownBlend = 0.25;
-bool GiNearShownLast(RWTexture2D shown, Texture2D lastSurfaces, ViewData view, float2 at, float expected, float tolerance, float3 normal, float mark, out float4 light)
-{
-	int2 base = int2(floor(at));
-	float2 f = at - float2(base);
-	float4 total = 0.0;
-	float weights = 0.0;
+	// (the 2x2 by its bilinear weights and the surface)
+	GiNearUpsampleSums bilinear = GiNearUpsampleSumsNone();
 	for (int corner = 0; corner < 4; corner++)
 	{
 		int2 offset = int2(corner & 1, corner >> 1);
-		int2 tap = base + offset;
-		float w = (offset.x != 0 ? f.x : 1.0 - f.x) * (offset.y != 0 ? f.y : 1.0 - f.y);
-		if (w <= 0.0 || any(float2(tap) < view.viewport.xy) || any(float2(tap) >= view.viewport.xy + view.viewport.zw))
+		int2 tap = (base + offset) * stride + first;
+		GiNearUpsampleTap value;
+		if (any(float2(tap) < low) || any(float2(tap) >= high) || !GiNearUpsampleTapAt(tap, surface, view, scale, value))
 			continue;
-		float4 value = shown[tap];
-		GiNearSurface seen = GiNearSurfaceLoad(lastSurfaces, tap);
-		if (!(value.a >= 0.0) || seen.distance < 0.0 || abs(seen.distance - expected) > tolerance || dot(seen.normal, normal) < 0.9 || seen.mark != mark)
-			continue;
-		total += w * value;
-		weights += w;
+		GiNearUpsampleAdd(bilinear, value, (offset.x != 0 ? f.x : 1.0 - f.x) * (offset.y != 0 ? f.y : 1.0 - f.y) * value.similar);
 	}
-	light = weights > 0.25 ? total / weights : float4(0.0);
-	return weights > 0.25;
+	GiNearUpsampleSums now = bilinear;
+	GiNearUpsampleSums rays = bilinear;
+	// (then where either image's is none, the 3x3 by the surface, then by the normals alone)
+	if (bilinear.nowWeights < 1e-4 || bilinear.weights < 1e-4)
+	{
+		GiNearUpsampleSums surfaces = GiNearUpsampleSumsNone();
+		GiNearUpsampleSums normals = GiNearUpsampleSumsNone();
+		int2 nearest = int2(round(at));
+		for (int y = -1; y <= 1; y++)
+			for (int x = -1; x <= 1; x++)
+			{
+				int2 tap = (nearest + int2(x, y)) * stride + first;
+				GiNearUpsampleTap value;
+				if (any(float2(tap) < low) || any(float2(tap) >= high) || !GiNearUpsampleTapAt(tap, surface, view, scale, value))
+					continue;
+				GiNearUpsampleAdd(surfaces, value, value.similar);
+				GiNearUpsampleAdd(normals, value, value.facing + 0.01);
+			}
+		if (bilinear.nowWeights < 1e-4)
+			now = surfaces.nowWeights > 1e-6 ? surfaces : normals;
+		if (bilinear.weights < 1e-4)
+			rays = surfaces.weights > 1e-6 ? surfaces : normals;
+	}
+	GiNearUpsampled result;
+	result.own = saturate(bilinear.nowWeights);
+	result.now = now.nowWeights > 0.0 ? now.now / now.nowWeights : kGiNearUnknown;
+	result.known = rays.weights > 0.0;
+	float inverse = result.known ? 1.0 / rays.weights : 0.0;
+	result.accumulated = rays.accumulated * inverse;
+	result.change = rays.change * inverse;
+	result.noHistoryShare = rays.noHistory * inverse;
+	result.accumulatedFar = rays.accumulatedFar * inverse;
+	result.changeFar = rays.changeFar * inverse;
+	result.noHistoryShareFar = rays.noHistoryFar * inverse;
+	return result;
 }
+
+// what the filter makes of the accumulated rays is blended into what the last frame showed where the pixel's surface
+// was then (GiNearHistories: bilinear over the pixels of its surface, none where under a quarter of it is) by
+// kGiNearShownBlend (GiNearAccumulated), since it changes with which pixels the frame traced wherever the light differs
+// between them, on fine geometry (Sponza's lion's head, the foot of its walls) a flicker that the history no longer
+// smooths. read and written in images of their own by the frame's parity: in one image the taps were some of them this
+// frame's already while the view moved, blocks and copies of the lion's head over the turn
+static const float kGiNearShownBlend = 0.25;
 
 // the fewest frames the history of what moves holds (see ComputeGiNearTemporal), where its traced pixels take a ray a
 // frame: by as many as they take, fewer (GiNearMovingFrameCount)
@@ -1705,6 +1765,87 @@ float4 GiNearHistory(Texture2D last, Texture2D lastSurfaces, ViewData view, floa
 			weights += w;
 			held += w * seen.frames;
 		}
+	return total;
+}
+
+// GiNearHistory, and where the rays were accumulated first (GiNearAccumulated) the same bilinear of what the last frame
+// showed (kGiNearShownBlend) and of the far light's history, none where under a quarter of it is, in one pass over
+// the 2x2 around: the three are of the same pixels of the surface, whose surfaces were each loaded and unpacked once a
+// history. the far light's only where the near light's history is known (farKnown false otherwise), as it is taken
+// only beside it
+float4 GiNearHistories(Texture2D last, Texture2D lastSurfaces, RWTexture2D lastShown, RWTexture2D lastFar, bool accumulated, ViewData view, float2 at,
+	float expected, float tolerance, float3 normal, float mark, out float weights, out float held, out bool shownKnown, out float4 shownKept,
+	out bool farKnown, out float4 keptFar)
+{
+	int2 base = int2(floor(at));
+	float2 f = at - float2(base);
+	float4 total = 0.0;
+	float4 shownTotal = 0.0;
+	float4 farTotal = 0.0;
+	float shownWeights = 0.0;
+	float farWeights = 0.0;
+	weights = 0.0;
+	held = 0.0;
+	for (int corner = 0; corner < 4; corner++)
+	{
+		int2 offset = int2(corner & 1, corner >> 1);
+		int2 tap = base + offset;
+		float w = (offset.x != 0 ? f.x : 1.0 - f.x) * (offset.y != 0 ? f.y : 1.0 - f.y);
+		if (any(float2(tap) < view.viewport.xy) || any(float2(tap) >= view.viewport.xy + view.viewport.zw))
+			continue;
+		GiNearSurface seen = GiNearSurfaceLoad(lastSurfaces, tap);
+		if (seen.distance < 0.0 || abs(seen.distance - expected) > tolerance || dot(seen.normal, normal) < 0.9 || seen.mark != mark)
+			continue;
+		float4 value = last.Load(int3(tap, 0));
+		if (value.a >= 0.0)
+		{
+			total += w * value;
+			weights += w;
+			held += w * seen.frames;
+		}
+		if (accumulated && w > 0.0)
+		{
+			float4 shownValue = lastShown[tap];
+			if (shownValue.a >= 0.0)
+			{
+				shownTotal += w * shownValue;
+				shownWeights += w;
+			}
+			float4 farValue = lastFar[tap];
+			if (farValue.a >= 0.0)
+			{
+				farTotal += w * farValue;
+				farWeights += w;
+			}
+		}
+	}
+	shownKnown = shownWeights > 0.25;
+	shownKept = shownKnown ? shownTotal / shownWeights : float4(0.0);
+	if (weights <= 1e-3)
+	{
+		total = 0.0;
+		weights = 0.0;
+		held = 0.0;
+		int2 center = int2(round(at));
+		for (int y = -1; y <= 1; y++)
+			for (int x = -1; x <= 1; x++)
+			{
+				int2 tap = center + int2(x, y);
+				if (any(float2(tap) < view.viewport.xy) || any(float2(tap) >= view.viewport.xy + view.viewport.zw))
+					continue;
+				float4 value = last.Load(int3(tap, 0));
+				GiNearSurface seen = GiNearSurfaceLoad(lastSurfaces, tap);
+				if (value.a < 0.0 || seen.distance < 0.0 || abs(seen.distance - expected) > tolerance || dot(seen.normal, normal) < 0.9 || seen.mark != mark)
+					continue;
+				float2 d = float2(tap) - at;
+				float w = 1.0 / (1.0 + dot(d, d));
+				total += w * value;
+				weights += w;
+				held += w * seen.frames;
+			}
+	}
+	farKnown = weights > 1e-3 && farWeights > 0.25;
+	keptFar = farKnown ? farTotal / farWeights : float4(0.0);
 	return total;
 }
 
@@ -1946,8 +2087,18 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		return;
 	}
 	float3 toEye = view.eyePosition.xyz - surface.position;
+	bool accumulated = GiNearAccumulated(gi);
 	float own;
-	float4 now = GiNearUpsample(pixel, surface, view, int(max(gi.nearStride, 1u)), GiNearOffset(gi), own);
+	GiNearUpsampled upsampled;
+	float4 now;
+	if (accumulated)
+	{
+		upsampled = GiNearUpsampleBoth(pixel, surface, view, int(max(gi.nearStride, 1u)), GiNearOffset(gi));
+		now = upsampled.now;
+		own = upsampled.own;
+	}
+	else
+		now = GiNearUpsample(pixel, surface, view, int(max(gi.nearStride, 1u)), GiNearOffset(gi), own);
 	// the frames the history holds (the gather's: as much as this one is of the pixel's own surface, see below)
 	float count = gi.nearGather != 0u ? max(own, 0.02) : 1.0;
 	float4 result = now;
@@ -1955,7 +2106,6 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float4 kept = 0.0;
 	float prior = 0.0;
 	float movedPixelCount = 0.0;
-	bool accumulated = GiNearAccumulated(gi);
 	bool shownKnown = false; // (what the last frame showed, and the far light's history: GiNearAccumulated)
 	float4 shownKept = 0.0;
 	bool farKnown = false;
@@ -1986,11 +2136,11 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		Texture2D lastSurfaces = gTextures[SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE + (current ^ 1u)];
 		float weights;
 		float held;
-		float4 total = GiNearHistory(last, lastSurfaces, view, at, expected, tolerance, surface.normal, moves ? 1.0 : 0.0, weights, held);
-		if (accumulated)
-			shownKnown = GiNearShownLast(gRWTextures[SHADER_TYPES_GI_NEAR_SHOWN_RW_TEXTURE + (current ^ 1u)], lastSurfaces, view, at, expected, tolerance, surface.normal, moves ? 1.0 : 0.0, shownKept);
-		if (accumulated && weights > 1e-3) // (the far light's, where the near light's is the pixel's own)
-			farKnown = GiNearShownLast(gRWTextures[SHADER_TYPES_GI_NEAR_FAR_HISTORY_RW_TEXTURE + (current ^ 1u)], lastSurfaces, view, at, expected, tolerance, surface.normal, moves ? 1.0 : 0.0, keptFar);
+		// (and with the rays accumulated first, what the last frame showed and the far light's history, the latter where the
+		// near light's is the pixel's own)
+		float4 total = GiNearHistories(last, lastSurfaces, gRWTextures[SHADER_TYPES_GI_NEAR_SHOWN_RW_TEXTURE + (current ^ 1u)],
+			gRWTextures[SHADER_TYPES_GI_NEAR_FAR_HISTORY_RW_TEXTURE + (current ^ 1u)], accumulated, view, at, expected, tolerance, surface.normal,
+			moves ? 1.0 : 0.0, weights, held, shownKnown, shownKept, farKnown, keptFar);
 		// the frame blended in by 1 over the frames the history holds, at least the blend, or while the view is still and
 		// nothing may change its light the still blend (GiData::nearStillBlend), as the emitters' light (see
 		// ComputeEmitterTemporal): a mean of the last 16 frames' rays never settles, and what was left of their noise
@@ -2157,13 +2307,13 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	// of them goes to the main pass alone, blended into what the last frame showed)
 	if (accumulated && now.a >= 0.0)
 	{
-		float4 light;
-		float4 change;
-		float4 lightFar;
-		float4 changeFar;
 		float4 resultFar = kGiNearUnknown;
-		if (GiNearUpsampleAccumulated(pixel, surface, view, int(max(gi.nearStride, 1u)), GiNearOffset(gi), kept, keptFar, light, change, lightFar, changeFar))
+		if (upsampled.known)
 		{
+			float4 light = upsampled.accumulated;
+			float4 change = upsampled.change - kept * upsampled.noHistoryShare;
+			float4 lightFar = upsampled.accumulatedFar;
+			float4 changeFar = upsampled.changeFar - keptFar * upsampled.noHistoryShareFar;
 			resultFar = lightFar;
 			if (fresh)
 				result = light;
@@ -2198,7 +2348,7 @@ float4 GiNearAtFragment()
 {
 	if (!gFragmentGiNear)
 		return kGiNearUnknown;
-	// (what the filter made of the accumulated rays, steadied over frames: GiNearAccumulated, GiNearShownLast)
+	// (what the filter made of the accumulated rays, steadied over frames: GiNearAccumulated, kGiNearShownBlend)
 	if (GiNearAccumulated(GiClip(0)))
 		return gTextures[SHADER_TYPES_GI_NEAR_SHOWN_TEXTURE + (GiClip(0).nearFrame & 1u)].Load(int3(gFragmentPixel, 0));
 	return gTextures[SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE + (GiClip(0).nearFrame & 1u)].Load(int3(gFragmentPixel, 0));

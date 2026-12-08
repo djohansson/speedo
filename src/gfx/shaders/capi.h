@@ -189,7 +189,7 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE, 2u),
 	// with the final gather, which accumulates its rays before it filters them (ginear.slang's GiNearAccumulated): what the
-	// main pass shows, the filter's light at each pixel blended into what the last frame showed (GiNearShownLast), the far
+	// main pass shows, the filter's light at each pixel blended into what the last frame showed (kGiNearShownBlend), the far
 	// light's history apart from the history's (as SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE's, by the frame's parity), and how
 	// the frame's rays changed each at the traced pixels (their change, or with 4 more in a their light where the
 	// history held none: kGiNearNoHistory)
