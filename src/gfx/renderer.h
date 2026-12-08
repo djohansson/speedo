@@ -1043,23 +1043,16 @@ private:
 	// whether the final gather's filter is guided (SPEEDO_GI_GATHER_GUIDED, see SHADER_TYPES_GI_NEAR_GATHER_GUIDED), and
 	// whether the last frame's kept its guide for this one (see SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE)
 	bool myGiGatherGuided = true;
-	// what a moving thing covers keeps its history (see SHADER_TYPES_GI_NEAR_BEHIND_RW_TEXTURE), and whether the last frame
-	// kept it
-	bool myGiGatherBehind = true;
 	// the most rays a frame the final gather's traced pixels of what moves take (GiData::nearMovingRayCount): what
 	// SPEEDO_GI_GATHER_MOVING_RAY_COUNT allows, and of that what the frames' counts let fit the rays' share
 	uint32_t myGiGatherMovingRayCount = SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT;
 	uint32_t myGiNearMovingRayCount = 1;
-	bool myGiNearBehindKept = false;
-	std::array<FrameGraph::ImageId, 2> myGiNearBehind;
-	std::array<FrameGraph::ImageId, 2> myGiNearBehindFar;
 	// the final gather's: what it shows, its far light's history, and how its rays changed the histories (see
 	// SHADER_TYPES_GI_NEAR_SHOWN_TEXTURE)
 	std::array<FrameGraph::ImageId, 2> myGiNearShown;
 	std::array<FrameGraph::ImageId, 2> myGiNearFarHistory;
 	FrameGraph::ImageId myGiNearChange;
 	FrameGraph::ImageId myGiNearFarChange;
-	std::array<FrameGraph::ImageId, 2> myGiNearBehindSurface;
 	bool myGiNearGuideKept = false;
 	// the near field accumulated over frames (see ComputeGiNearTemporal): its history, two of each (by the frame's parity:
 	// SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE), made with the frame graph's transients; the frame's weight in it
@@ -1097,7 +1090,6 @@ private:
 	Upscaling myUpscaling = Upscaling::kOff; // the frame's (FrameInputs::upscaling)
 	std::array<FrameGraph::ImageId, 2> myGiNearHistory{};
 	std::array<FrameGraph::ImageId, 2> myGiNearHistoryDistance{};
-	FrameGraph::PassId myGiNearBehindPass;
 	FrameGraph::PassId myGiNearTemporalPass;
 	FrameGraph::PassId myGiSidesPass;
 	// 1 over SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT: the frames a moving view's history holds (64: a point's diffuse light
