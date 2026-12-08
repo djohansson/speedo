@@ -5,6 +5,7 @@
 #include <gfx/shaders/capi.h>
 
 #include <core/assert.h>
+#include <core/file.h>
 #include <core/glm_extra.h>
 #include <core/math.h>
 #include <core/profiling.h>
@@ -14,7 +15,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <format>
+#include <print>
+#include <span>
 
 
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
@@ -36,7 +40,42 @@ Views::Views(Device& device, glm::uvec2 framebufferExtent)
 	InternalLayout();
 }
 
-Views::~Views() = default;
+Views::~Views()
+{
+	StopRecording();
+}
+
+void Views::StopRecording()
+{
+	// the poses recorded since the last write (see RecordPath), and at what pace: a replay draws one a frame, at
+	// SPEEDO_TIME_FRAME_SECONDS each
+	auto recording = myRecording.Write();
+	auto& state = recording.Get();
+	if (!state.file.empty() && state.poseCount > 0)
+	{
+		InternalWriteRecording(state);
+		auto seconds = std::chrono::duration<double>(state.last - state.first).count();
+		std::println(
+			stderr,
+			"camera path recorded: {} poses over {:.2f} s in {} (a frame every {:.4f} s; SPEEDO_CAMERA_PATH=@<file> replays it)",
+			state.poseCount,
+			seconds,
+			state.file.string(),
+			state.poseCount > 1 ? seconds / static_cast<double>(state.poseCount - 1) : 0.0);
+	}
+	state = Recording{};
+}
+
+bool Views::IsRecording() const
+{
+	return !myRecording.Read().Get().file.empty();
+}
+
+void Views::InternalWriteRecording(const Recording& recording)
+{
+	if (auto written = core::file::Write(recording.file, std::as_bytes(std::span(recording.poses))); !written)
+		std::println(stderr, "SPEEDO_CAMERA_RECORD: couldn't write {}: {}", recording.file.string(), written.error().message());
+}
 
 ViewportCreateDesc ScaleViewport(const ViewportCreateDesc& viewport, glm::vec2 scale)
 {
@@ -61,6 +100,10 @@ constexpr float kJitterTextureLodBias = -0.5F;
 
 // how far a view's still frames are counted (ViewData::stillFrameCount): past what anything reading them waits for
 constexpr uint32_t kStillFrameCount = 1024;
+
+// how many frames a recorded path (see Views::RecordPath) is written out after: a second at 60 frames a second, so a
+// client that ends without its views going loses no more
+constexpr uint32_t kRecordWriteFrameCount = 60;
 
 // the radical inverse of index in base: Halton's sequence
 [[nodiscard]] float Halton(uint32_t index, uint32_t base)
@@ -566,6 +609,11 @@ std::optional<size_t> Views::GetPlacedPose() const
 	return myPath.Read().Get().placed;
 }
 
+void Views::RecordPath(std::filesystem::path file)
+{
+	myRecording.Write().Get() = Recording{.file = std::move(file)};
+}
+
 bool Views::OnPath() const
 {
 	auto path = myPath.Read();
@@ -594,6 +642,26 @@ std::vector<Camera> Views::Upload(
 
 	auto cameras = myCameras.Read().Get();
 	ENSUREF(cameras.size() <= SHADER_TYPES_VIEW_COUNT, "{} views, more than SHADER_TYPES_VIEW_COUNT ({})", cameras.size(), SHADER_TYPES_VIEW_COUNT);
+	// the first view's pose, recorded (see RecordPath): as Copy Scene writes it, the eye, and pitch and yaw in degrees
+	if (auto recording = myRecording.Write(); !recording.Get().file.empty() && !cameras.empty())
+	{
+		auto& state = recording.Get();
+		const auto& desc = cameras.front().GetDesc();
+		glm::vec3 eye = -desc.position;
+		state.poses += std::format(
+			"{:.4f},{:.4f},{:.4f},{:.3f},{:.3f}\n",
+			static_cast<double>(eye.x),
+			static_cast<double>(eye.y),
+			static_cast<double>(eye.z),
+			static_cast<double>(glm::degrees(desc.cameraRotation.x)),
+			static_cast<double>(glm::degrees(desc.cameraRotation.y)));
+		auto now = std::chrono::steady_clock::now();
+		if (state.poseCount++ == 0)
+			state.first = now;
+		state.last = now;
+		if (state.poseCount % views::kRecordWriteFrameCount == 0)
+			InternalWriteRecording(state);
+	}
 	// a view alone (see Solo): its camera over the extent, the frame's view 0
 	if (solo)
 	{

@@ -91,6 +91,9 @@ private:
 	void InternalCopyScene();
 	// Edit > Paste Scene (ctrl/cmd+shift+v): a pose of Copy Scene's from the clipboard, applied (see PrepareDraw)
 	void InternalPasteScene();
+	// Edit > Record Camera Path (ctrl/cmd+shift+r): starts recording the first view's pose every frame, to a file in the
+	// user folder's camera-paths that SPEEDO_CAMERA_PATH=@<file> replays, or stops it (see Views::RecordPath)
+	void InternalToggleCameraRecording();
 	// opens what the browser or File > Open Recent says (a file by its type, or several models as one, see RecentFile),
 	// and makes it the most recent. ui thread
 	void InternalOpen(const windowedapplication::RecentFile& file);

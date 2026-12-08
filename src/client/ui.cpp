@@ -1186,6 +1186,28 @@ static void ResolveSceneUnit()
 
 } // namespace windowedapplication
 
+void WindowedApplication::InternalToggleCameraRecording()
+{
+	if (myViews->IsRecording())
+	{
+		myViews->StopRecording();
+		return;
+	}
+	// named by when it started (UTC), so that each recording keeps its own
+	auto userProfilePath = std::get<std::filesystem::path>(core::Application::Get()->GetEnv().variables["UserProfilePath"]);
+	auto directory = userProfilePath / "camera-paths";
+	std::error_code error;
+	std::filesystem::create_directories(directory, error);
+	if (error)
+	{
+		std::println(stderr, "Record Camera Path: couldn't create {}: {}", directory.string(), error.message());
+		return;
+	}
+	auto file = directory / std::format("{:%Y%m%d-%H%M%S}.txt", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+	std::println(stderr, "camera path recording to {}", file.string());
+	myViews->RecordPath(std::move(file));
+}
+
 void WindowedApplication::InternalCopyScene()
 {
 	// the first view's camera (what SPEEDO_CAMERA places: the eye, and pitch and yaw in degrees, see Views::Place), the
@@ -3924,6 +3946,10 @@ void WindowedApplication::PrepareDraw()
 				gAutoLightSizes.emplace_back(light, size);
 				it = *end == ',' ? end + 1 : end;
 			}
+		// SPEEDO_CAMERA_RECORD=<file>: the first view's pose every frame, written there as SPEEDO_CAMERA_PATH=@<file> reads
+		// them (see Views::RecordPath)
+		if (const char* record = std::getenv("SPEEDO_CAMERA_RECORD"); record != nullptr && *record != '\0')
+			myViews->RecordPath(record);
 		// SPEEDO_CAMERA_PATH=<x,y,z,pitch,yaw>[;...], or @<file> of them (separated by ; or lines), which an environment
 		// variable on Windows can't hold more than 32767 characters of: a still pose repeated for 1200 frames is 50000
 		if (const char* path = std::getenv("SPEEDO_CAMERA_PATH"); path != nullptr && *path != '\0')
@@ -4529,6 +4555,8 @@ void WindowedApplication::PrepareDraw()
 		gPastePoseFrame = 0;
 		InternalPasteScene();
 	}
+	if (Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R, ImGuiInputFlags_RouteGlobal))
+		InternalToggleCameraRecording();
 	if (Shortcut(ImGuiMod_Ctrl | ImGuiKey_1, ImGuiInputFlags_RouteGlobal))
 		setSplitScreenGrid(1, 1, true);
 	if (Shortcut(ImGuiMod_Ctrl | ImGuiKey_2, ImGuiInputFlags_RouteGlobal))
@@ -4663,6 +4691,9 @@ void WindowedApplication::PrepareDraw()
 			if (MenuItem("Paste Scene", SHORTCUT_LABEL("Shift+V")))
 				InternalPasteScene();
 			SetItemTooltip("Restores a view copied with Copy Scene: its model, environment, settings, window size and camera.");
+			if (MenuItem("Record Camera Path", SHORTCUT_LABEL("Shift+R"), myViews->IsRecording()))
+				InternalToggleCameraRecording();
+			SetItemTooltip("Records the camera every frame until chosen again, to a file in the user folder's camera-paths that SPEEDO_CAMERA_PATH=@<file> replays.");
 			ImGui::EndMenu();
 		}
 		if (barMenu("View"))

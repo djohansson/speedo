@@ -89,6 +89,7 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 | `SPEEDO_LAYOUT` | `1x1`, `1x2`, `2x1`, `2x2`. `1x1`. | Scene. The split screen's views. |
 | `SPEEDO_CAMERA_VIEWS` | Poses separated by `;` for views 1 to 3, or `around`. `SPEEDO_CAMERA` places all. | Scene. Places the other views (needs a pose in `SPEEDO_CAMERA`); `around` circles the scene's center. |
 | `SPEEDO_CAMERA_PATH` | Poses separated by `;` or new lines, or `@<file>`. None. | One pose per drawn frame, then holds the last. The autoload exit waits for it. |
+| `SPEEDO_CAMERA_RECORD` | A file to write. None. | Records the first view's pose every drawn frame, a line each, for `SPEEDO_CAMERA_PATH=@<file>` to replay; written every 60 frames and at exit, which prints how many poses over how long. Edit > Record Camera Path (Ctrl/Cmd+Shift+R) starts and stops one by hand, in the user folder's `camera-paths`. |
 | `SPEEDO_CAMERA_TURN` | Degrees per second. 0. | Turns every view about the vertical axis continuously. |
 | `SPEEDO_CAMERA_WALK` | Units per second. 0. | Moves every view forward continuously; combines with turn. |
 | `SPEEDO_PASTE_SCENE_FRAME` | Frame count. Never. | Pastes the clipboard's pose at that frame, to test Paste Scene. |

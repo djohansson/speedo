@@ -12,8 +12,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <span>
@@ -172,6 +174,14 @@ public:
 	void FollowPath(std::vector<std::pair<glm::vec3, glm::vec3>> poses);
 	// whether poses of the path are left to place. any thread.
 	[[nodiscard]] bool OnPath() const;
+	// records the first view's pose each frame Upload writes, a line each as FollowPath's poses are read
+	// (SPEEDO_CAMERA_RECORD=<file>, replayed by SPEEDO_CAMERA_PATH=@<file>: what a hand-flown move showed, frame by frame),
+	// to file every kRecordWriteFrameCount frames and as it stops. any thread.
+	void RecordPath(std::filesystem::path file);
+	// the recording stopped (see RecordPath), its poses written out and what it holds printed; as the views go too. any
+	// thread.
+	void StopRecording();
+	[[nodiscard]] bool IsRecording() const;
 	// the pose of the path the last Upload placed, if it placed one of the path's for the first time (not the last kept):
 	// which pose the frame being recorded draws (SPEEDO_CAPTURE_PATH). call on the draw thread, after Upload.
 	[[nodiscard]] std::optional<size_t> GetPlacedPose() const;
@@ -245,6 +255,17 @@ private:
 		std::optional<size_t> placed; // see GetPlacedPose
 	};
 	core::ConcurrentAccess<Path> myPath;
+	// see RecordPath: the file, the poses recorded (the file's text), their count, and when the first and the last were
+	struct Recording
+	{
+		std::filesystem::path file;
+		std::string poses;
+		uint32_t poseCount = 0;
+		std::chrono::steady_clock::time_point first;
+		std::chrono::steady_clock::time_point last;
+	};
+	core::ConcurrentAccess<Recording> myRecording;
+	static void InternalWriteRecording(const Recording& recording);
 };
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
