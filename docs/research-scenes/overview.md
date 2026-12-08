@@ -1,40 +1,42 @@
 # Research scenes: measures
 
-speedo (extended) against the glTF research set's path traced references, written by scripts/researchcompare.ps1 with the chart beside it (overview.jpg). Captured and timed on Windows 10.0.26300.0, Vulkan, NVIDIA GeForce RTX 4070 Ti SUPER, hardware ray tracing; 2026-12-05, commit 945ef2d5.
+speedo against the glTF research set's path traced references on every platform, written by scripts/researchchart.ps1 with the chart beside it (overview.jpg) from each platform's captures and measures:
 
-- **Blurred** and **sharp**: the mean |log2| difference of the two images' linear luminances, in stops (1 is twice or half the light), blurred over 8 pixels (the lighting's error rather than its noise) and per pixel. The scenes are ordered by the blurred one, the most unlike first.
-- **Light**: log2 of speedo's mean linear luminance over the reference's, in stops: the light overall (+1 twice as bright, -1 half). The chart shows it as a share brighter or darker.
-- **Mean**: the mean channel difference, in levels of 255.
-- **Frame**: the client's median frame time at 2560x1440 with balanced upscaling after the lighting settled, and the costliest passes' gpu times, in ms.
-- **Glass**: the scenes with glass (a material with KHR_materials_transmission) ran with `SPEEDO_GLASS_SURFACE_COUNT=15`, `SPEEDO_REFLECTION_METAL_BOUNCE_COUNT=3`, `SPEEDO_REFRACTION_METAL_BOUNCE_COUNT=3`, `SPEEDO_GLASS_REFLECTIONS=1`, for the references' look rather than the defaults' cost, in their frame times too.
+- **macOS Metal** ([its measures](captures/macos-metal/measures.md)): Captured and timed on macOS 27.2.1, Metal, Apple M4 Pro, hardware ray tracing; 2026-11-27, commit 6476eef7.
+- **Windows Vulkan** ([its measures](captures/windows-vulkan/measures.md)): Captured and timed on Windows 10.0.26300.0, Vulkan, NVIDIA GeForce RTX 4070 Ti SUPER, hardware ray tracing; 2026-12-05, commit 945ef2d5.
 
-| Scene | Glass | Blurred | Sharp | Light | Mean | Frame | Costliest passes |
-|---|---|---:|---:|---:|---:|---:|---|
-| cornell-caustic | yes | 0.473 | 0.475 | +0.075 | 14.90 | 8.26 | Main Transmissive 4.01, GI 0.61, Main Visibility 0.46 |
-| classroom2 | yes | 0.430 | 0.583 | -0.079 | 15.07 | 14.41 | Reflection Trace 4.89, GI 2.30, Composite 1.06 |
-| breakfast-room |  | 0.304 | 0.509 | -0.056 | 7.84 | 6.19 | Main Visibility Classify 0.91, GI 0.89, Main Visibility 0.60 |
-| crown | yes | 0.281 | 0.447 | -0.189 | 12.52 | 16.59 | Main Transmissive 5.52, Reflection Trace 2.76, GI 2.24 |
-| bmw-m6 | yes | 0.256 | 0.295 | -0.136 | 5.81 | 13.48 | Main Transmissive 3.71, Reflection Trace 3.42, Main Visibility 1.77 |
-| living-room | yes | 0.240 | 0.298 | -0.062 | 7.95 | 9.68 | Reflection Trace 2.16, GI 1.11, Main Visibility 1.09 |
-| coffee-maker | yes | 0.238 | 0.269 | +0.102 | 7.99 | 13.89 | Main Transmissive 4.66, Reflection Trace 2.44, Main Visibility 1.03 |
-| teapot-full | yes | 0.207 | 0.252 | +0.015 | 9.53 | 17.38 | Main Transmissive 13.05, Main Visibility 0.86, Shadow Classify 0.77 |
-| classroom |  | 0.200 | 0.265 | +0.135 | 9.19 | 6.81 | Reflection Trace 1.47, Main Visibility Classify 0.94, Main Visibility 0.59 |
-| kitchen | yes | 0.199 | 0.264 | -0.080 | 7.76 | 9.63 | Reflection Trace 1.97, Composite 0.96, Main Visibility Classify 0.95 |
-| staircase | yes | 0.188 | 0.249 | +0.000 | 6.04 | 9.39 | Reflection Trace 2.18, GI 1.31, Main Visibility 0.99 |
-| glass-of-water | yes | 0.177 | 0.305 | +0.006 | 9.61 | 61.61 | Main Transmissive 47.61, Reflection Trace 8.04, Main Visibility 0.62 |
-| bathroom | yes | 0.175 | 0.290 | +0.015 | 8.97 | 10.81 | Reflection Trace 2.86, Main Transmissive 1.54, GI 1.27 |
-| modern-hall | yes | 0.174 | 0.202 | -0.111 | 7.26 | 7.04 | Reflection Trace 1.03, Main Visibility Classify 0.95, GI 0.85 |
-| living-room-2 | yes | 0.169 | 0.213 | -0.102 | 7.31 | 9.71 | Reflection Trace 2.55, Main Visibility 1.12, GI 1.09 |
-| vintage-car | yes | 0.141 | 0.188 | -0.118 | 4.61 | 13.18 | Main Transmissive 5.80, Reflection Trace 1.40, Main Visibility 1.23 |
-| veach-ajar | yes | 0.141 | 0.158 | -0.099 | 7.51 | 5.80 | Main Transmissive 1.42, Main Visibility 0.82, GI 0.54 |
-| veach-mis |  | 0.139 | 0.161 | +0.007 | 3.72 | 5.20 | Reflection Trace 0.99, Main Visibility 0.71, GI 0.47 |
-| bathroom2 | yes | 0.134 | 0.166 | -0.030 | 6.98 | 8.14 | Reflection Trace 1.68, Main Visibility 1.52, Main Visibility Classify 0.95 |
-| pontiac-gto | yes | 0.113 | 0.154 | -0.077 | 3.46 | 8.26 | Main Transmissive 2.80, Main Visibility Classify 0.95, Main Visibility 0.92 |
-| spaceship | yes | 0.109 | 0.151 | -0.060 | 2.31 | 12.36 | Main Transmissive 4.22, Reflection Trace 1.85, GI 0.97 |
-| veach-bidir | yes | 0.077 | 0.097 | -0.020 | 2.71 | 4.60 | GI 0.56, Main Visibility 0.45, Upscale Accumulate 0.33 |
-| house | yes | 0.077 | 0.142 | -0.015 | 4.97 | 4.63 | Main Transmissive 0.92, Composite 0.74, Upscale Accumulate 0.73 |
-| dragon |  | 0.076 | 0.220 | +0.013 | 1.46 | 3.11 | GI 0.80, Upscale Accumulate 0.32, Composite 0.28 |
-| teapot |  | 0.063 | 0.069 | -0.047 | 4.03 | 5.44 | Main Visibility Classify 0.95, Shadow Classify 0.76, Main Visibility 0.67 |
-| material-testball |  | 0.063 | 0.074 | -0.039 | 3.08 | 5.51 | Main Visibility Classify 0.95, Shadow Classify 0.80, Main Visibility 0.68 |
-| lamp | yes | 0.059 | 0.096 | -0.020 | 2.70 | 8.09 | Main Visibility 1.42, Main Visibility Classify 0.92, Reflection Trace 0.89 |
-| cornell-box |  | 0.058 | 0.065 | -0.030 | 1.14 | 3.68 | GI 0.88, Main Visibility 0.45, Upscale Accumulate 0.33 |
+- **Blurred**: the mean |log2| difference of the capture's and the reference's linear luminances blurred over 8 pixels, in stops (1 is twice or half the light): the lighting's error rather than its noise. The scenes are ordered by its mean over the platforms, the most unlike first.
+- **Light**: log2 of the capture's mean linear luminance over the reference's, in stops: the light overall (+1 twice as bright, -1 half). The chart shows it as a share brighter or darker.
+- **Frame**: the client's median frame time after the lighting settled, at the size each platform's measures name with balanced upscaling, in ms.
+- **Glass**: the scenes with glass (a material with KHR_materials_transmission), run at researchcompare.ps1's glass set (each platform's measures name it).
+
+| Scene | Glass | macOS Metal blurred | light | frame | Windows Vulkan blurred | light | frame |
+|---|---|---:|---:|---:|---:|---:|---:|
+| classroom2 | yes | 0.657 | -0.187 | 54.59 | 0.430 | -0.079 | 14.41 |
+| cornell-caustic | yes | 0.474 | +0.073 | 38.89 | 0.473 | +0.075 | 8.26 |
+| glass-of-water | yes | 0.738 | -0.242 | 105.59 | 0.177 | +0.006 | 61.61 |
+| crown | yes | 0.487 | -0.446 | 61.03 | 0.281 | -0.189 | 16.59 |
+| bmw-m6 | yes | 0.388 | -0.214 | 62.28 | 0.256 | -0.136 | 13.48 |
+| breakfast-room |  | 0.314 | -0.039 | 24.40 | 0.304 | -0.056 | 6.19 |
+| coffee-maker | yes | 0.352 | +0.059 | 47.01 | 0.238 | +0.102 | 13.89 |
+| living-room | yes | 0.293 | -0.033 | 45.40 | 0.240 | -0.062 | 9.68 |
+| classroom |  | 0.291 | -0.056 | 39.27 | 0.200 | +0.135 | 6.81 |
+| kitchen | yes | 0.267 | -0.072 | 34.83 | 0.199 | -0.080 | 9.63 |
+| bathroom | yes | 0.263 | -0.072 | 37.74 | 0.175 | +0.015 | 10.81 |
+| teapot-full | yes | 0.206 | +0.026 | 52.61 | 0.207 | +0.015 | 17.38 |
+| modern-hall | yes | 0.209 | -0.135 | 24.20 | 0.174 | -0.111 | 7.04 |
+| veach-mis |  | 0.243 | -0.087 | 21.14 | 0.139 | +0.007 | 5.20 |
+| staircase | yes | 0.174 | -0.009 | 38.12 | 0.188 | +0.000 | 9.39 |
+| bathroom2 | yes | 0.190 | -0.075 | 34.30 | 0.134 | -0.030 | 8.14 |
+| vintage-car | yes | 0.170 | -0.147 | 64.40 | 0.141 | -0.118 | 13.18 |
+| living-room-2 | yes | 0.124 | -0.065 | 39.95 | 0.169 | -0.102 | 9.71 |
+| pontiac-gto | yes | 0.179 | -0.098 | 26.57 | 0.113 | -0.077 | 8.26 |
+| spaceship | yes | 0.180 | -0.196 | 39.03 | 0.109 | -0.060 | 12.36 |
+| dragon |  | 0.202 | +0.070 | 14.39 | 0.076 | +0.013 | 3.11 |
+| veach-ajar | yes | 0.107 | -0.014 | 26.44 | 0.141 | -0.099 | 5.80 |
+| lamp | yes | 0.186 | +0.047 | 26.78 | 0.059 | -0.020 | 8.09 |
+| veach-bidir | yes | 0.157 | -0.065 | 22.87 | 0.077 | -0.020 | 4.60 |
+| house | yes | 0.094 | +0.002 | 17.13 | 0.077 | -0.015 | 4.63 |
+| teapot |  | 0.079 | -0.050 | 18.75 | 0.063 | -0.047 | 5.44 |
+| material-testball |  | 0.070 | -0.039 | 18.25 | 0.063 | -0.039 | 5.51 |
+| cornell-box |  | 0.057 | -0.008 | 16.85 | 0.058 | -0.030 | 3.68 |

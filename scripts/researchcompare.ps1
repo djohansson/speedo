@@ -37,19 +37,19 @@ camera's effects off as in the captures), -TimingFrames frames: the frame time (
 after the lighting warmed up, SPEEDO_GPU_TIMINGS=1, its pipelines warm from the captures) and the costliest passes' gpu
 times, in the table and the overview. Not with -Validate (the layer's own time).
 
--Chart <path> writes the overview as a JPEG there too, for people: each pair labelled (the reference's renderer, speedo's
-graphics api), how much brighter or darker speedo's image is, the frame time, under a line saying what made them (the
-operating system, the graphics api, the gpu: -Device, else the system's name of it, and how rays were traced). Beside it,
-<path> with .md, the measures in full (both |log2| differences, the light's ratio, the mean difference, the frame times
-and costliest passes): docs/research-scenes/overview.jpg and overview.md, which the plan tracks its progress by
+-Archive <dir> keeps each scene's capture as <dir>/<scene>.jpg (JPEG quality 92) with the measures beside them
+(measures.md: both |log2| differences, the light's ratio, the mean difference, the frame times and costliest passes,
+under a line saying what made them: the operating system, the graphics api, the gpu (-Device, else the system's name of
+it) and how rays were traced): a platform's and backend's set, docs/research-scenes/captures/<platform>-<api>
+(macos-metal, windows-vulkan, linux-vulkan, ...).
+
+-Chart <path> (with -Archive) then makes the chart of every platform's set in the archive's folder, this run's among
+them (researchchart.ps1): each scene's reference beside every platform's capture, with the measures of all of them in
+<path> with .md: docs/research-scenes/overview.jpg and overview.md, which the plan tracks its progress by
 (docs/research-scenes-plan.md).
 
--Reuse runs no client: it measures, sheets and charts what -Work holds from an earlier run (its captures, and with
+-Reuse runs no client: it measures, sheets and archives what -Work holds from an earlier run (its captures, and with
 -Timings its timing logs).
-
--Archive <dir> keeps each scene's capture as <dir>/<scene>.jpg (JPEG quality 92) with the measures beside them
-(measures.md): a platform's and backend's set, docs/research-scenes/captures/<platform>-<backend> (macos-metal,
-windows-d3d12, linux-vulkan, ...), from which a comparison of platforms can be made later.
 
 -KeepCaptures captures only the scenes without a capture in -Work (<scene>/capture.bmp, at the reference's size, made by
 an earlier run or put there by hand) and measures the rest as -Reuse does; the timings still run for every scene.
@@ -58,7 +58,7 @@ an earlier run or put there by hand) and measures the rest as -Reuse does; the t
 pwsh scripts/researchcompare.ps1 -Preset x64-windows-clang-profile -Work temp/researchcompare
 
 .EXAMPLE
-pwsh scripts/researchcompare.ps1 -Preset x64-windows-clang-profile -Work temp/researchcompare -Timings -Chart docs/research-scenes/overview.jpg
+pwsh scripts/researchcompare.ps1 -Preset x64-windows-clang-profile -Timings -Archive docs/research-scenes/captures/windows-vulkan -Chart docs/research-scenes/overview.jpg
 #>
 [CmdletBinding()]
 param(
@@ -84,6 +84,7 @@ param(
 	[string] $Archive
 )
 if ($Timings -and $Validate) { [Console]::Error.WriteLine('-Timings without -Validate: the layer would be timed too'); exit 2 }
+if ($Chart -and -not $Archive) { [Console]::Error.WriteLine('-Chart needs -Archive: the chart is made of every platform''s archive, this run''s among them'); exit 2 }
 if (-not $env:SPEEDO_TRACY) { $env:SPEEDO_TRACY = '0' }
 $ErrorActionPreference = 'Stop'
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
@@ -116,8 +117,9 @@ foreach ($tool in $clientExe, $compareExe)
 {
 	if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { [Console]::Error.WriteLine("no ${tool}: build preset '$Preset' first"); exit 2 }
 }
-$assets = if ($env:SPEEDO_TEST_ASSETS) { $env:SPEEDO_TEST_ASSETS } else { Join-Path $root 'resources/test-assets' }
-$scenesRoot = Join-Path $assets 'gltf-research-scenes/scenes/gltf_research_scenes_glb/gltf_research_scenes/scenes'
+# the scenes and their references (see research.ps1)
+. (Join-Path $PSScriptRoot 'research.ps1')
+$scenesRoot = Get-ResearchScenesRoot $root
 if (-not (Test-Path -LiteralPath $scenesRoot)) { [Console]::Error.WriteLine("no research scenes at ${scenesRoot}: fetch-test-assets.ps1 first"); exit 2 }
 if (-not $Work) { $Work = Join-Path $root "temp/researchcompare/$Preset" }
 New-Item -ItemType Directory -Force -Path $Work | Out-Null
@@ -159,27 +161,6 @@ if ($IsMacOS -and -not $env:VK_DRIVER_FILES -and -not $env:VK_ICD_FILENAMES)
 $problemPattern = 'Failed to load (model|image|archive|environment)|\(errno: |VUID-|UNASSIGNED-|Validation (Error|Warning): |WARNING-CoreValidation-|ERROR: (Address|Thread)Sanitizer|runtime error: |WARNING: ThreadSanitizer|failed assertion `|Metal: command buffer .* failed'
 Write-Host "graphics api: $env:SPEEDO_GRAPHICS_API"
 Write-Host "work dir: $Work"
-
-# a conversion.yaml's reference_render: its image, size, environment and its strength, exposure multiplier
-function Read-Reference([string] $Yaml)
-{
-	$reference = @{ Image = $null; Width = 1280; Height = 720; Environment = $null; Strength = 1.0; Exposure = 1.0; Tonemapper = $null; Renderer = $null }
-	$inside = $false
-	foreach ($line in Get-Content -LiteralPath $Yaml)
-	{
-		if ($line -match '^reference_render:') { $inside = $true; continue }
-		if (-not $inside) { continue }
-		if ($line -match '^\S') { break }
-		if ($line -match '^  image: "?([^"]+)"?') { $reference.Image = $Matches[1] }
-		elseif ($line -match '^  renderer: "?([^"]+)"?') { $reference.Renderer = $Matches[1] }
-		elseif ($line -match '^  resolution: \[(\d+), (\d+)\]') { $reference.Width = [int]$Matches[1]; $reference.Height = [int]$Matches[2] }
-		elseif ($line -match '^  environment_map: (.+)$') { $value = $Matches[1].Trim().Trim('"'); $reference.Environment = if ($value -eq 'null') { $null } else { $value } }
-		elseif ($line -match '^  environment_strength: (.+)$') { $value = $Matches[1].Trim(); if ($value -ne 'null') { $reference.Strength = [double]::Parse($value, [Globalization.CultureInfo]::InvariantCulture) } }
-		elseif ($line -match '^  exposure_multiplier: (.+)$') { $reference.Exposure = [double]::Parse($Matches[1].Trim(), [Globalization.CultureInfo]::InvariantCulture) }
-		elseif ($line -match '^  tonemapper: "?([^"]+)"?') { $reference.Tonemapper = $Matches[1] }
-	}
-	return $reference
-}
 
 # the images are made by build/<preset>/imagesheet (src/tools/imagesheet.cpp: sizes, conversions and compositions, the
 # same on every platform)
@@ -507,15 +488,8 @@ for ($i = 0; $i -lt $ordered.Count; $i++)
 	$items.AddRange([string[]]@('--text', "$($x + $cell + 6)", "$($y + 21)", "$($cell - 12)", '13', "speedo ($api)"))
 }
 $items.AddRange([string[]]@('--out', (Join-Path $Review 'overview.png')))
-if ($Chart)
-{
-	$chartPath = if ([IO.Path]::IsPathRooted($Chart)) { $Chart } else { Join-Path $root $Chart }
-	New-Item -ItemType Directory -Force -Path (Split-Path -Parent $chartPath) | Out-Null
-	$items.AddRange([string[]]@('--out', $chartPath, '--quality', '88'))
-}
 & $sheetExe compose $overviewWidth $overviewHeight --font $fontFile @items
 if ($LASTEXITCODE -ne 0) { Write-Warning "imagesheet couldn't make the overview" }
-elseif ($Chart) { Write-Host "chart: $chartPath" }
 
 Write-Host ''
 Write-Host 'the scenes most unlike their references first (mean |log2| luminance, blurred over 8 pixels: the lighting; the ratio: the light overall):'
@@ -561,10 +535,9 @@ function Write-Measures([string] $Path, [string] $Beside)
 	Set-Content -LiteralPath $Path -Value $lines -Encoding utf8NoBOM
 	Write-Host "measures: $Path"
 }
-if ($Chart) { Write-Measures ([IO.Path]::ChangeExtension($chartPath, '.md')) "with the chart beside it ($([IO.Path]::GetFileName($chartPath)))" }
 
 # -Archive: each scene's capture kept as <dir>/<scene>.jpg (quality 92), with the measures beside them (measures.md): a
-# platform's and backend's set (docs/research-scenes/captures/<platform>-<backend>), to compare platforms by later
+# platform's and backend's set (docs/research-scenes/captures/<platform>-<api>), which the chart puts beside the others
 if ($Archive)
 {
 	$archivePath = if ([IO.Path]::IsPathRooted($Archive)) { $Archive } else { Join-Path $root $Archive }
@@ -580,6 +553,12 @@ if ($Archive)
 	}
 	Write-Measures (Join-Path $archivePath 'measures.md') 'with the captures beside it (<scene>.jpg, at the reference''s size, JPEG quality 92)'
 	Write-Host "archive: $kept captures in $archivePath"
+}
+# -Chart: the chart of every platform's set beside this one's, in the archive's folder (researchchart.ps1)
+if ($Chart)
+{
+	& (Join-Path $PSScriptRoot 'researchchart.ps1') -Preset $Preset -Captures (Split-Path -Parent $archivePath) -Chart $Chart
+	if ($LASTEXITCODE -ne 0) { Write-Warning "researchchart.ps1 couldn't make the chart" }
 }
 $failed = @($results | Where-Object { $_.Status -ne 'ok' -or $_.Problems }).Count
 exit $(if ($failed -gt 0) { 1 } else { 0 })

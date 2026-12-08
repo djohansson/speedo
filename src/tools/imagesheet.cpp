@@ -10,7 +10,7 @@
 //   --image <file> <x> <y> <w> <h>               the image scaled to fit the rectangle, its shape kept, centered in it
 //   --text <x> <y> <w> <size> <text>             white text from (x, y), its top, wrapped at words to <w> pixels, <size>
 //                                                pixels high (the font's ascent to descent)
-// an image is a bmp (24 or 32 bit) or a png; an output is a png, a jpg (at --quality, default 88) or a bmp, by its
+// an image is a bmp (24 or 32 bit), a png or a jpg; an output is a png, a jpg (at --quality, default 88) or a bmp, by its
 // extension. exit 0, 2 on an error.
 
 #include "capture.h"
@@ -21,6 +21,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_STATIC
 #define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
 #include <stb_image.h>
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -54,13 +55,13 @@
 namespace
 {
 
-// a bmp (capture::Load), or a png decoded from its mapped bytes (its alpha dropped)
+// a bmp (capture::Load), or a png or jpg decoded from its mapped bytes (a png's alpha dropped)
 [[nodiscard]] std::optional<capture::Image> LoadImage(const std::filesystem::path& path)
 {
 	auto file = core::file::Map(path);
-	constexpr std::array<uint8_t, 8> kPngSignature{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
-	if (!file || file->size() < kPngSignature.size() ||
-		!std::equal(kPngSignature.begin(), kPngSignature.end(), reinterpret_cast<const uint8_t*>(file->data())))
+	constexpr std::array<uint8_t, 2> kBmpSignature{'B', 'M'};
+	if (!file || file->size() < kBmpSignature.size() ||
+		std::equal(kBmpSignature.begin(), kBmpSignature.end(), reinterpret_cast<const uint8_t*>(file->data())))
 		return capture::Load(path);
 	int width = 0;
 	int height = 0;
