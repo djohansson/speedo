@@ -197,9 +197,6 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_FAR_HISTORY_TEXTURE, 2u),
 	SHADER_TYPES_GI_NEAR_CHANGE_TEXTURE,
 	SHADER_TYPES_GI_NEAR_FAR_CHANGE_TEXTURE,
-	// with its rays resampled (SHADER_TYPES_GI_NEAR_GATHER_RESTIR), each square of traced pixels' reservoir (see
-	// ginear.slang's GiNearReservoir: three RGBA32F images, two of each by the frame's parity, a texel a square)
-	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_RESERVOIR_TEXTURE, 6u),
 	// emissive surfaces as lights (see EmitterData, emitters.slang), a texel per traced pixel of the pre-pass's depth (every
 	// EmitterData::stride-th pixel each way): the irradiance over pi the emitter point a traced pixel's reservoir chose gives
 	// it, shadowed by a ray through the BVHs (Emitter Sample and Emitter Shade, ComputeEmitterSample and
@@ -389,6 +386,9 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_FAR_HISTORY_RW_TEXTURE, 2u),
 	SHADER_TYPES_GI_NEAR_CHANGE_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_FAR_CHANGE_RW_TEXTURE,
+	// with its rays resampled (SHADER_TYPES_GI_NEAR_GATHER_RESTIR), each square of traced pixels' reservoir (see
+	// ginear.slang's GiNearReservoir: three RGBA32F images, two of each by the frame's parity, a texel a square; storage
+	// alone, as they are made, so not among the sampled textures)
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_RESERVOIR_RW_TEXTURE, 6u),
 	SHADER_TYPES_EMITTER_RAW_RW_TEXTURE,
 	SHADER_TYPES_EMITTER_ROWS_RW_TEXTURE,

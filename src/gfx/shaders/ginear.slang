@@ -682,7 +682,7 @@ void GiNearAccumulate(GiData gi, int2 pixel, float4 value, float4 valueFar, floa
 // user's report, 2026-12-09). a sample seen from another point is taken as the same light, its weight changed by the
 // reconnection's jacobian (by area at the sample: GiNearRestirShift); the weights are the counts' (biased where what one
 // point sees another doesn't, but for the visibility ray). the reservoirs are at the squares, in three images by the
-// frame's parity (SHADER_TYPES_GI_NEAR_RESERVOIR_TEXTURE)
+// frame's parity (SHADER_TYPES_GI_NEAR_RESERVOIR_RW_TEXTURE)
 bool GiNearRestir(GiData gi)
 {
 	return (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_RESTIR) != 0u && GiNearAccumulated(gi) && gi.nearStride >= 2u;

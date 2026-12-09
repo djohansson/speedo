@@ -1055,7 +1055,7 @@ private:
 	FrameGraph::ImageId myGiNearFarChange;
 	bool myGiNearGuideKept = false;
 	// whether its rays are resampled (SPEEDO_GI_GATHER_RESTIR, see SHADER_TYPES_GI_NEAR_GATHER_RESTIR), their reservoirs
-	// (three by two, see SHADER_TYPES_GI_NEAR_RESERVOIR_TEXTURE), whether the last frame's kept them for this one, and the
+	// (three by two, see SHADER_TYPES_GI_NEAR_RESERVOIR_RW_TEXTURE), whether the last frame's kept them for this one, and the
 	// pass that reuses them (GI Near Reuse)
 	bool myGiGatherRestir = true;
 	std::array<FrameGraph::ImageId, 6> myGiNearReservoir;
