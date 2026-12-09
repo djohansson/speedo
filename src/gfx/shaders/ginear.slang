@@ -94,7 +94,8 @@ static const float4 kGiNearUnknown = float4(0.0, 0.0, 0.0, -1.0);
 // is filtered apart (SHADER_TYPES_GI_NEAR_GATHER_FAR_APART, see GiNearFilter)
 bool GiNearFarApart(GiData gi)
 {
-	return (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_FAR_APART) != 0u && gi.nearReach > 0.0;
+	return (gi.nearGather & (SHADER_TYPES_GI_NEAR_GATHER_FAR_APART | SHADER_TYPES_GI_NEAR_GATHER_RESTIR)) == SHADER_TYPES_GI_NEAR_GATHER_FAR_APART &&
+		gi.nearReach > 0.0;
 }
 
 // whether the final gather accumulates its rays over frames before it filters them (SVGF's order: Schied et al.,
@@ -186,10 +187,15 @@ bool GiNearKeptLast(GiData gi, int2 pixel, float movedPixelCount, out float4 kep
 
 // (uncovered: the last frame showed another surface where the pixel's was, GiNearUncovered. rayIndex: which of the
 // pixel's rays of the frame, each another of the 16 directions of its 4x4 of traced pixels: what moves takes
-// several, GiNearMovingRayCount. far: the final gather's ray is of its far light, see GiNearTrace)
-float4 GiNearRay(int2 pixel, bool uncovered, uint rayIndex, out bool far)
+// several, GiNearMovingRayCount. far: the final gather's ray is of its far light, see GiNearTrace. sample, sampleNormal
+// and source: what it met, as GiNearTrace gives them, and the chance of its direction per solid angle, for the
+// gather's reservoirs, GiNearReservoir)
+float4 GiNearRay(int2 pixel, bool uncovered, uint rayIndex, out bool far, out float4 sample, out float3 sampleNormal, out float source)
 {
 	far = false;
+	sample = float4(0.0);
+	sampleNormal = float3(0.0);
+	source = 0.0;
 	ViewData view;
 	ShadowSurface surface;
 	if (!ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
@@ -232,7 +238,8 @@ float4 GiNearRay(int2 pixel, bool uncovered, uint rayIndex, out bool far)
 			screen.around = last.a > 0.0 ? last.rgb / last.a : float3(0.0);
 		}
 	}
-	float4 ray = GiNearTrace<kGiHitThorough>(gi, surface.position, surface.normal, direction, bias, voxel, gather, screen, far);
+	float4 ray = GiNearTrace<kGiHitThorough>(gi, surface.position, surface.normal, direction, bias, voxel, gather, screen, far, sample, sampleNormal);
+	source = max(dot(direction, surface.normal), 0.0) / 3.14159265;
 	if (ray.a > 0.0 && !gather)
 	{
 		bool moving;
@@ -372,13 +379,18 @@ bool GiScreenHit(GiScreen screen, BvhHit hit, float3 point, float3 albedo, float
 	return true;
 }
 
+// (sample: where the ray's light comes from, for the gather's reservoirs (GiNearReservoir): xyz the point it met and w
+// 1, or its direction and w 0 where it met nothing; sampleNormal: the normal there, toward the ray's origin)
 float4 GiNearTrace<let kTests : int>(
-	GiData gi, float3 position, float3 normal, float3 direction, float bias, float voxel, bool gather, GiScreen screen, out bool far)
+	GiData gi, float3 position, float3 normal, float3 direction, float bias, float voxel, bool gather, GiScreen screen, out bool far,
+	out float4 sample, out float3 sampleNormal)
 {
 	float reach = gather ? kGiGatherReach : gi.nearReach * voxel;
 	float3 origin = position + normal * bias;
 	BvhHit hit = GiTraceTriangles(gi, origin, direction, reach, false, true, false);
 	far = gather && GiNearFarApart(gi) && (!BvhHitSomething(hit) || hit.t >= gi.nearReach * voxel);
+	sample = BvhHitSomething(hit) ? float4(origin + direction * hit.t, 1.0) : float4(direction, 0.0);
+	sampleNormal = BvhHitSomething(hit) ? (dot(hit.normal, direction) < 0.0 ? hit.normal : -hit.normal) : float3(0.0);
 	if (BvhHitSomething(hit))
 	{
 		// (the gather's: 1 where what the ray met is known, 0 where it isn't, see below)
@@ -515,7 +527,9 @@ float4 GiNearTrace<let kTests : int>(
 	GiData gi, float3 position, float3 normal, float3 direction, float bias, float voxel, bool gather, GiScreen screen)
 {
 	bool far;
-	return GiNearTrace<kTests>(gi, position, normal, direction, bias, voxel, gather, screen, far);
+	float4 sample;
+	float3 sampleNormal;
+	return GiNearTrace<kTests>(gi, position, normal, direction, bias, voxel, gather, screen, far, sample, sampleNormal);
 }
 
 // the surface cache's blocks the frame's pixels' lookups will read, stamped before the indirect lighting's resolve (GI
@@ -640,6 +654,221 @@ float2 GiNearGuideLast(GiData gi, int2 pixel, out float movedPixelCount)
 	return float2(weights > 0.0 ? total / weights : -1.0, held);
 }
 
+// the final gather's rays blended into the histories first (GiNearAccumulated): the raw images hold what they make, and
+// the change images how the rays changed what the histories held, or the rays where they held nothing
+void GiNearAccumulate(GiData gi, int2 pixel, float4 value, float4 valueFar, float movedPixelCount)
+{
+	float4 kept;
+	float4 keptFar;
+	float blend;
+	bool has = GiNearKeptLast(gi, pixel, movedPixelCount, kept, keptFar, blend);
+	gRWTextures[SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE][pixel] = has ? kept + blend * (value - kept) : value;
+	gRWTextures[SHADER_TYPES_GI_NEAR_CHANGE_RW_TEXTURE][pixel] = has ? value - kept : float4(value.rgb, value.a + kGiNearNoHistory);
+	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_CHANGE_RW_TEXTURE][pixel] = has ? valueFar - keptFar : float4(valueFar.rgb, valueFar.a + kGiNearNoHistory);
+	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = has ? keptFar + blend * (valueFar - keptFar) : valueFar;
+}
+
+// the final gather's rays resampled (SHADER_TYPES_GI_NEAR_GATHER_RESTIR; ReSTIR GI: Ouyang et al., "ReSTIR GI: Path
+// Resampling for Real-Time Path Tracing", 2021). each square of traced pixels (a stride's, GiNearOffset's) keeps a
+// reservoir: a sample of where its light comes from (the point a ray met, its normal and the light it sends back, as a
+// diffuse surface sends it every way; or where the ray met nothing, its direction and the environment's light along
+// it), chosen among the candidates it saw by the light each gives (its target: the luminance of the light per solid
+// angle, by the cosine at the pixel, over pi), with the count of candidates and the weight that makes the sample's
+// light, by it, an estimate of the pixel's (its unbiased contribution weight). the rays' pass resamples each frame's rays
+// with the last frame's reservoir where the pixel's surface was then (GiNearRestirLast), and the reuse pass
+// (ComputeGiNearReuse) those of the traced pixels around on its surface, the sample a ray checks the pixel sees: the
+// few rays that find the sky through a gap are kept and shared rather than averaged away among the many dark ones (the
+// floor of Sponza's colonnade, where the filter spread the light of the gaps between its curtains into blotches, the
+// user's report, 2026-12-09). a sample seen from another point is taken as the same light, its weight changed by the
+// reconnection's jacobian (by area at the sample: GiNearRestirShift); the weights are the counts' (biased where what one
+// point sees another doesn't, but for the visibility ray). the reservoirs are at the squares, in three images by the
+// frame's parity (SHADER_TYPES_GI_NEAR_RESERVOIR_TEXTURE)
+bool GiNearRestir(GiData gi)
+{
+	return (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_RESTIR) != 0u && GiNearAccumulated(gi) && gi.nearStride >= 2u;
+}
+
+// and the last frame left the frame's reservoirs (SHADER_TYPES_GI_NEAR_GATHER_RESTIR_KNOWN)
+bool GiNearRestirKnown(GiData gi)
+{
+	return GiNearRestir(gi) && (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_RESTIR_KNOWN) != 0u;
+}
+
+// the most candidates the last frame's reservoir counts for (the frames its sample stands for)
+static const float kGiNearRestirFrameCount = 32.0;
+// the most frames a sample is kept: its light is what it was when its ray met it
+static const float kGiNearRestirAgeCount = 64.0;
+// how many times more or less a sample may weigh seen from another point (the jacobian), else it isn't taken there
+static const float kGiNearRestirJacobian = 8.0;
+// the reservoirs around the reuse pass takes, and how far, in squares
+static const uint kGiNearRestirNeighbourCount = 4u;
+static const float kGiNearRestirRadius = 8.0;
+
+struct GiNearReservoir
+{
+	float3 point; // what its ray met, or the ray's direction where it met nothing (miss)
+	float3 normal; // there, toward where it was seen from
+	float3 radiance; // the light it sends back
+	float weight; // its contribution weight: per area at the point, per solid angle where it met nothing
+	float count; // the candidates it was chosen from
+	float age; // the frames since its ray
+	float geometry; // the cosine at the point over its distance squared, from where it was last resampled (1: met nothing)
+	bool miss;
+};
+
+GiNearReservoir GiNearReservoirNone()
+{
+	GiNearReservoir reservoir = (GiNearReservoir)0;
+	reservoir.geometry = 1.0;
+	reservoir.miss = true;
+	return reservoir;
+}
+
+// in three RGBA32F images: the point and the weight, the radiance and the count (negative where it met nothing), and
+// the normal (octahedral), the age and the geometry
+GiNearReservoir GiNearReservoirLoad(uint parity, int2 square)
+{
+	uint slot = SHADER_TYPES_GI_NEAR_RESERVOIR_RW_TEXTURE + parity * 3u;
+	float4 first = gRWTextures[slot][square];
+	float4 second = gRWTextures[slot + 1u][square];
+	float4 third = gRWTextures[slot + 2u][square];
+	GiNearReservoir reservoir;
+	reservoir.point = first.xyz;
+	reservoir.weight = first.w;
+	reservoir.radiance = second.rgb;
+	reservoir.count = abs(second.a);
+	reservoir.miss = second.a < 0.0;
+	reservoir.normal = reservoir.miss ? float3(0.0) : GiFromOctahedral(third.xy);
+	reservoir.age = third.z;
+	reservoir.geometry = third.w;
+	return reservoir;
+}
+
+void GiNearReservoirStore(uint parity, int2 square, GiNearReservoir reservoir)
+{
+	uint slot = SHADER_TYPES_GI_NEAR_RESERVOIR_RW_TEXTURE + parity * 3u;
+	gRWTextures[slot][square] = float4(reservoir.point, reservoir.weight);
+	gRWTextures[slot + 1u][square] = float4(reservoir.radiance, reservoir.miss ? -reservoir.count : reservoir.count);
+	gRWTextures[slot + 2u][square] = float4(reservoir.miss ? float2(0.0) : GiOctahedral(reservoir.normal), reservoir.age, reservoir.geometry);
+}
+
+// a reservoir's sample seen from a point (position, normal): its target there, the direction to it, and its geometry
+// there (see GiNearReservoir); 0 where the point is behind it or it behind the point
+float GiNearRestirTarget(GiNearReservoir reservoir, float3 position, float3 normal, out float3 direction, out float geometry)
+{
+	geometry = 1.0;
+	direction = reservoir.point;
+	if (!reservoir.miss)
+	{
+		float3 to = reservoir.point - position;
+		float squared = max(dot(to, to), 1e-8);
+		direction = to * rsqrt(squared);
+		float facing = dot(reservoir.normal, -direction);
+		if (facing <= 0.0)
+			return 0.0;
+		geometry = facing / squared;
+	}
+	return EmitterLuminance(reservoir.radiance) * max(dot(normal, direction), 0.0) / 3.14159265;
+}
+
+// its weight per solid angle at a point it has geometry at (the reconnection's jacobian: by area at the sample), false
+// where that is more than kGiNearRestirJacobian times what it was or less than its reciprocal
+bool GiNearRestirShift(GiNearReservoir reservoir, float geometry, out float weight)
+{
+	weight = reservoir.miss ? reservoir.weight : reservoir.weight * geometry;
+	if (reservoir.miss)
+		return true;
+	float ratio = geometry / max(reservoir.geometry, 1e-12);
+	return ratio < kGiNearRestirJacobian && ratio * kGiNearRestirJacobian > 1.0;
+}
+
+// the reservoirs a point resamples, streamed: the chosen one, the sum of their weights, the candidates they count, and
+// the chosen one's target and geometry at the point, and which it was (from: 0 the point's own)
+struct GiNearResampling
+{
+	GiNearReservoir chosen;
+	float total;
+	float count;
+	float target;
+	float geometry;
+	uint from;
+};
+
+GiNearResampling GiNearResamplingNone()
+{
+	GiNearResampling resampling;
+	resampling.chosen = GiNearReservoirNone();
+	resampling.total = 0.0;
+	resampling.count = 0.0;
+	resampling.target = 0.0;
+	resampling.geometry = 1.0;
+	resampling.from = 0u;
+	return resampling;
+}
+
+// (weight: its contribution weight per solid angle at the point; a frame's ray's is the reciprocal of its direction's
+// chance, cosine over pi. u: a random number)
+void GiNearResample(inout GiNearResampling resampling, GiNearReservoir reservoir, float target, float geometry, float weight, float count, float u, uint from)
+{
+	float w = target * weight * count;
+	resampling.count += count;
+	if (!(w > 0.0) || isinf(w))
+		return;
+	resampling.total += w;
+	if (u * resampling.total < w)
+	{
+		resampling.chosen = reservoir;
+		resampling.target = target;
+		resampling.geometry = geometry;
+		resampling.from = from;
+	}
+}
+
+// the reservoir it makes, counting at most most candidates
+GiNearReservoir GiNearResampled(GiNearResampling resampling, float most)
+{
+	GiNearReservoir reservoir = GiNearReservoirNone();
+	if (resampling.total > 0.0 && resampling.target > 0.0)
+	{
+		reservoir = resampling.chosen;
+		float weight = resampling.total / (resampling.count * resampling.target);
+		reservoir.weight = reservoir.miss ? weight : weight / resampling.geometry;
+		reservoir.geometry = resampling.geometry;
+	}
+	reservoir.count = min(resampling.count, most);
+	return reservoir;
+}
+
+// the last frame's reservoir of the square where a traced pixel's surface showed then, where that square's traced pixel
+// showed the same surface (as its history kept it, SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE). the square the
+// point lies in, not the one whose traced pixel was nearest: those move within their squares from frame to frame, so a
+// still view's pixel took a square beside its own most frames, some squares' reservoirs went to two and others' to
+// none, and a few samples spread over the frames into blotches across Sponza's floor
+bool GiNearRestirLast(GiData gi, ViewData view, ShadowSurface surface, out GiNearReservoir reservoir)
+{
+	reservoir = GiNearReservoirNone();
+	if (!GiNearRestirKnown(gi) || !(gi.nearBlend < 1.0))
+		return false;
+	float4 clip = mul(view.previousViewProjection, float4(surface.position, 1.0));
+	if (!(view.previousEyePosition.w > 0.0 && clip.w > 0.0))
+		return false;
+	float2 at = PixelHistoryAt(view, clip);
+	int stride = int(max(gi.nearStride, 1u));
+	int2 first = GiNearOffset(gi, gi.nearFrame - 1u);
+	int2 square = int2(floor((at + 0.5) / float(stride)));
+	int2 lastPixel = square * stride + first;
+	if (any(square < 0) || any(float2(lastPixel) < view.viewport.xy) || any(float2(lastPixel) >= view.viewport.xy + view.viewport.zw))
+		return false;
+	uint lastFrame = (gi.nearFrame & 1u) ^ 1u;
+	GiNearSurface there = GiNearSurfaceLoad(gTextures[SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE + lastFrame], lastPixel);
+	float expected = distance(surface.position, view.previousEyePosition.xyz);
+	float tolerance = GiNearHistoryTolerance(surface, view, expected, false) * max(0.5 * float(stride), 1.0);
+	if (there.distance < 0.0 || abs(there.distance - expected) > tolerance || dot(there.normal, surface.normal) < 0.8 || there.mark != 0.0)
+		return false;
+	reservoir = GiNearReservoirLoad(lastFrame, square);
+	return reservoir.count > 0.0;
+}
+
 // the rays of every stride-th pixel each way (GiData::nearStride: a thread each), a quarter of the pixels at 2, a
 // sixteenth at 4, which the filter gathers over its reach (Bistro's street took 3.4 ms with a ray a pixel). the final
 // gather's light from past the near field's reach apart (SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE), the ray counted known
@@ -671,11 +900,42 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float4 nearTotal = 0.0;
 	float4 farTotal = 0.0;
 	bool known = true;
+	// (resampled, GiNearRestir: the rays are candidates beside the reservoir the last frame left where the pixel's surface
+	// was, and the reuse pass gathers the reservoirs around before the histories take them)
+	bool restir = GiNearRestir(gi);
+	ViewData view;
+	ShadowSurface surface;
+	if (restir && !(ViewAt(pixel, view) && ShadowSurfaceAt(pixel, view, surface)))
+	{
+		GiNearReservoirStore(gi.nearFrame & 1u, int2(dispatchThreadId.xy), GiNearReservoirNone());
+		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(last, movedPixelCount, -1.0);
+		return;
+	}
+	EmitterRandom random = EmitterRandomAt(uint2(pixel), gi.nearFrame * 3u + 1u);
+	GiNearResampling resampling = GiNearResamplingNone();
+	if (restir)
+	{
+		bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
+		GiNearReservoir kept;
+		if (!moves && !GiNearUncovered(last) && GiNearRestirLast(gi, view, surface, kept))
+		{
+			kept.age += 1.0;
+			float3 direction;
+			float geometry;
+			float target = GiNearRestirTarget(kept, surface.position, surface.normal, direction, geometry);
+			float weight;
+			if (kept.age <= kGiNearRestirAgeCount && GiNearRestirShift(kept, geometry, weight))
+				GiNearResample(resampling, kept, target, geometry, weight, min(kept.count, kGiNearRestirFrameCount), random.Next(), 1u);
+		}
+	}
 	[loop]
 	for (uint rayIt = 0u; rayIt < rayCount; rayIt++)
 	{
 		bool far;
-		float4 ray = GiNearRay(pixel, GiNearUncovered(last), rayIt, far);
+		float4 sample;
+		float3 sampleNormal;
+		float source;
+		float4 ray = GiNearRay(pixel, GiNearUncovered(last), rayIt, far, sample, sampleNormal, source);
 		if (ray.a < 0.0)
 		{
 			known = false;
@@ -683,22 +943,28 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 		}
 		nearTotal += far ? float4(0.0, 0.0, 0.0, ray.a) : ray;
 		farTotal += far ? ray : float4(0.0, 0.0, 0.0, 0.0);
+		if (restir)
+		{
+			GiNearReservoir fresh = GiNearReservoirNone();
+			fresh.point = sample.xyz;
+			fresh.normal = sampleNormal;
+			fresh.radiance = ray.a > 0.0 ? ray.rgb : float3(0.0);
+			fresh.miss = sample.w == 0.0;
+			float3 direction;
+			float geometry;
+			float target = GiNearRestirTarget(fresh, surface.position, surface.normal, direction, geometry);
+			GiNearResample(resampling, fresh, target, geometry, source > 0.0 ? 1.0 / source : 0.0, 1.0, random.Next(), 0u);
+		}
 	}
-	// (the rays blended into the histories first, GiNearAccumulated: the raw images hold what they make, and the change
-	// images how the rays changed what the histories held, or the rays where they held nothing)
+	if (restir)
+	{
+		GiNearReservoirStore(gi.nearFrame & 1u, int2(dispatchThreadId.xy), known ? GiNearResampled(resampling, kGiNearRestirFrameCount) : GiNearReservoirNone());
+		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(last, movedPixelCount, known ? nearTotal.a / float(rayCount) : -1.0);
+		return;
+	}
 	if (GiNearAccumulated(gi) && known)
 	{
-		float4 value = nearTotal / float(rayCount);
-		float4 valueFar = farTotal / float(rayCount);
-		float4 kept;
-		float4 keptFar;
-		float blend;
-		bool has = GiNearKeptLast(gi, pixel, movedPixelCount, kept, keptFar, blend);
-		float4 change = has ? value - kept : float4(value.rgb, value.a + kGiNearNoHistory);
-		raw[pixel] = has ? kept + blend * (value - kept) : value;
-		gRWTextures[SHADER_TYPES_GI_NEAR_CHANGE_RW_TEXTURE][pixel] = change;
-		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_CHANGE_RW_TEXTURE][pixel] = has ? valueFar - keptFar : float4(valueFar.rgb, valueFar.a + kGiNearNoHistory);
-		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = has ? keptFar + blend * (valueFar - keptFar) : valueFar;
+		GiNearAccumulate(gi, pixel, nearTotal / float(rayCount), farTotal / float(rayCount), movedPixelCount);
 		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(last, 0.0, 0.0);
 		return;
 	}
@@ -706,6 +972,139 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = known ? farTotal / float(rayCount) : kGiNearUnknown;
 	if (gi.nearGather != 0u)
 		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(last, 0.0, 0.0);
+}
+
+// the resampled rays' reuse (GiNearRestir), a thread per traced pixel: its reservoir and those of a few traced pixels
+// around on its surface (kGiNearRestirNeighbourCount within kGiNearRestirRadius squares), each as its sample is seen
+// from this pixel's point (GiNearRestirShift) and where a ray from the point to its sample meets nothing (but the pixel's
+// own ray of the frame, which did), resampled into one; that sample's light, by its weight, is the pixel's for the
+// histories (GiNearAccumulate), with the share of its rays known beside it (the rays' pass's, in the guide's image)
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeGiNearReuse(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	uint2 extent;
+	gRWTextures[SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE].GetDimensions(extent.x, extent.y);
+	GiData gi = GiClip(0);
+	int stride = int(max(gi.nearStride, 1u));
+	int2 square = int2(dispatchThreadId.xy);
+	int2 first = GiNearOffset(gi);
+	int2 pixel = square * stride + first;
+	if (any(pixel >= int2(extent)))
+		return;
+	float4 info = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE].Load(int3(pixel, 0));
+	ViewData view;
+	ShadowSurface surface;
+	if (info.w < 0.0 || !ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
+	{
+		gRWTextures[SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE][pixel] = kGiNearUnknown;
+		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = kGiNearUnknown;
+		return;
+	}
+	uint parity = gi.nearFrame & 1u;
+	EmitterRandom random = EmitterRandomAt(uint2(pixel), gi.nearFrame * 3u + 2u);
+	GiNearResampling resampling = GiNearResamplingNone();
+	float eyeDistance = distance(surface.position, view.eyePosition.xyz);
+	// (the pixel's own reservoir first, then those around on its surface, each where its sample can be seen from the
+	// pixel's point as it was from its own, GiNearRestirShift; the points they were resampled at and their counts kept
+	// for the normalization below)
+	float3 points[kGiNearRestirNeighbourCount + 1u];
+	float3 normals[kGiNearRestirNeighbourCount + 1u];
+	float counts[kGiNearRestirNeighbourCount + 1u];
+	for (uint candidateIt = 0u; candidateIt <= kGiNearRestirNeighbourCount; candidateIt++)
+	{
+		counts[candidateIt] = 0.0;
+		points[candidateIt] = surface.position;
+		normals[candidateIt] = surface.normal;
+		int2 other = square;
+		if (candidateIt > 0u)
+		{
+			float angle = random.Next() * 6.2831853;
+			float radius = kGiNearRestirRadius * sqrt(random.Next());
+			int2 offset = int2(round(float2(cos(angle), sin(angle)) * radius));
+			if (all(offset == 0))
+				continue;
+			other = square + offset;
+			int2 otherPixel = other * stride + first;
+			if (any(other < 0) || any(otherPixel >= int2(extent)) || any(float2(otherPixel) < view.viewport.xy) ||
+				any(float2(otherPixel) >= view.viewport.xy + view.viewport.zw))
+				continue;
+			// (of the pixel's surface: facing as it does, on its plane)
+			ShadowSurface there;
+			if (!ShadowSurfaceAt(otherPixel, view, there) || dot(there.normal, surface.normal) < 0.9 ||
+				abs(dot(there.position - surface.position, surface.normal)) > 0.01 * eyeDistance)
+				continue;
+			points[candidateIt] = there.position;
+			normals[candidateIt] = there.normal;
+		}
+		GiNearReservoir reservoir = GiNearReservoirLoad(parity, other);
+		if (reservoir.count <= 0.0)
+			continue;
+		float3 direction;
+		float geometry;
+		float target = GiNearRestirTarget(reservoir, surface.position, surface.normal, direction, geometry);
+		float weight;
+		if (!GiNearRestirShift(reservoir, geometry, weight))
+			continue;
+		counts[candidateIt] = reservoir.count;
+		GiNearResample(resampling, reservoir, target, geometry, weight, reservoir.count, random.Next(), candidateIt);
+	}
+	// the chosen sample's weight over the counts of those of the reservoirs whose points see it (where it is above their
+	// surface, facing them, and a ray from them to it meets nothing), not over all of them (1/Z, Talbot et al.'s, as
+	// ReSTIR's unbiased reuse has it): the counts of those that don't see it took the place of its light, darkening the
+	// floor beside Sponza's curtains and pillars by half a stop and more; and none where the pixel's own point doesn't
+	// see it (the light it brings is the pixel's only where it does). (one trace in the loop: see bvhtrace.slang, a call
+	// site each kernel)
+	float3 light = 0.0;
+	if (resampling.total > 0.0 && resampling.target > 0.0)
+	{
+		GiNearReservoir chosen = resampling.chosen;
+		float seeing = 0.0;
+		bool seen = true;
+		[loop]
+		for (uint candidateIt = 0u; candidateIt <= kGiNearRestirNeighbourCount && seen; candidateIt++)
+		{
+			if (counts[candidateIt] <= 0.0)
+				continue;
+			float3 direction;
+			float geometry;
+			if (GiNearRestirTarget(chosen, points[candidateIt], normals[candidateIt], direction, geometry) <= 0.0)
+				continue;
+			// (the ray of the frame that met it left from that point)
+			bool sees = true;
+			if (!(candidateIt == resampling.from && chosen.age == 0.0))
+			{
+				float pointBias = max(1.5 * surface.metersPerPixel, 1e-4 * distance(points[candidateIt], view.eyePosition.xyz));
+				float3 from = points[candidateIt] + normals[candidateIt] * pointBias;
+				float3 toward = direction;
+				float reach = kGiGatherReach;
+				if (!chosen.miss)
+				{
+					float3 to = chosen.point - from;
+					float length = max(sqrt(dot(to, to)), 1e-6);
+					toward = to / length;
+					reach = 0.98 * length - pointBias;
+				}
+				if (reach > 0.0)
+				{
+					BvhHit hit = GiTraceTriangles(gi, from, toward, reach, true, true, false);
+					sees = !(BvhHitSomething(hit) || hit.capped);
+				}
+			}
+			if (sees)
+				seeing += counts[candidateIt];
+			else if (candidateIt == 0u)
+				seen = false;
+		}
+		if (seen && seeing > 0.0)
+		{
+			float3 direction;
+			float geometry;
+			GiNearRestirTarget(chosen, surface.position, surface.normal, direction, geometry);
+			light = chosen.radiance * (max(dot(surface.normal, direction), 0.0) / 3.14159265 * resampling.total / (seeing * resampling.target));
+		}
+	}
+	GiNearAccumulate(gi, pixel, float4(light, info.w), float4(0.0), info.z);
 }
 
 // the path traced reference (SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE; GiData::nearGather's

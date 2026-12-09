@@ -1054,6 +1054,13 @@ private:
 	FrameGraph::ImageId myGiNearChange;
 	FrameGraph::ImageId myGiNearFarChange;
 	bool myGiNearGuideKept = false;
+	// whether its rays are resampled (SPEEDO_GI_GATHER_RESTIR, see SHADER_TYPES_GI_NEAR_GATHER_RESTIR), their reservoirs
+	// (three by two, see SHADER_TYPES_GI_NEAR_RESERVOIR_TEXTURE), whether the last frame's kept them for this one, and the
+	// pass that reuses them (GI Near Reuse)
+	bool myGiGatherRestir = true;
+	std::array<FrameGraph::ImageId, 6> myGiNearReservoir;
+	bool myGiNearRestirKept = false;
+	FrameGraph::PassId myGiNearReusePass;
 	// the near field accumulated over frames (see ComputeGiNearTemporal): its history, two of each (by the frame's parity:
 	// SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE), made with the frame graph's transients; the frame's weight in it
 	// (SPEEDO_GI_NEAR_HISTORY_FRAME_COUNT, its reciprocal), whether last frame's holds anything (it ran, at this size), and
