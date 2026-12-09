@@ -91,11 +91,11 @@ int2 GiNearOffset(GiData gi)
 static const float4 kGiNearUnknown = float4(0.0, 0.0, 0.0, -1.0);
 
 // whether the final gather's far light (its rays' that went past the near field's reach or met nothing, see GiNearTrace)
-// is filtered apart (SHADER_TYPES_GI_NEAR_GATHER_FAR_APART, see GiNearFilter)
+// is filtered apart (SHADER_TYPES_GI_NEAR_GATHER_FAR_APART, see GiNearFilter; with the rays resampled the sky's is not,
+// see ComputeGiNearReuse)
 bool GiNearFarApart(GiData gi)
 {
-	return (gi.nearGather & (SHADER_TYPES_GI_NEAR_GATHER_FAR_APART | SHADER_TYPES_GI_NEAR_GATHER_RESTIR)) == SHADER_TYPES_GI_NEAR_GATHER_FAR_APART &&
-		gi.nearReach > 0.0;
+	return (gi.nearGather & SHADER_TYPES_GI_NEAR_GATHER_FAR_APART) != 0u && gi.nearReach > 0.0;
 }
 
 // whether the final gather accumulates its rays over frames before it filters them (SVGF's order: Schied et al.,
@@ -714,6 +714,7 @@ struct GiNearReservoir
 	float age; // the frames since its ray
 	float geometry; // the cosine at the point over its distance squared, from where it was last resampled (1: met nothing)
 	bool miss;
+	bool far; // its ray was of the far light (see GiNearTrace)
 };
 
 GiNearReservoir GiNearReservoirNone()
@@ -725,7 +726,7 @@ GiNearReservoir GiNearReservoirNone()
 }
 
 // in three RGBA32F images: the point and the weight, the radiance and the count (negative where it met nothing), and
-// the normal (octahedral), the age and the geometry
+// the normal (octahedral), the age (negative, less one, where its sample is far) and the geometry
 GiNearReservoir GiNearReservoirLoad(uint parity, int2 square)
 {
 	uint slot = SHADER_TYPES_GI_NEAR_RESERVOIR_RW_TEXTURE + parity * 3u;
@@ -739,7 +740,8 @@ GiNearReservoir GiNearReservoirLoad(uint parity, int2 square)
 	reservoir.count = abs(second.a);
 	reservoir.miss = second.a < 0.0;
 	reservoir.normal = reservoir.miss ? float3(0.0) : GiFromOctahedral(third.xy);
-	reservoir.age = third.z;
+	reservoir.far = third.z < 0.0;
+	reservoir.age = reservoir.far ? -third.z - 1.0 : third.z;
 	reservoir.geometry = third.w;
 	return reservoir;
 }
@@ -749,7 +751,7 @@ void GiNearReservoirStore(uint parity, int2 square, GiNearReservoir reservoir)
 	uint slot = SHADER_TYPES_GI_NEAR_RESERVOIR_RW_TEXTURE + parity * 3u;
 	gRWTextures[slot][square] = float4(reservoir.point, reservoir.weight);
 	gRWTextures[slot + 1u][square] = float4(reservoir.radiance, reservoir.miss ? -reservoir.count : reservoir.count);
-	gRWTextures[slot + 2u][square] = float4(reservoir.miss ? float2(0.0) : GiOctahedral(reservoir.normal), reservoir.age, reservoir.geometry);
+	gRWTextures[slot + 2u][square] = float4(reservoir.miss ? float2(0.0) : GiOctahedral(reservoir.normal), reservoir.far ? -(reservoir.age + 1.0) : reservoir.age, reservoir.geometry);
 }
 
 // a reservoir's sample seen from a point (position, normal): its target there, the direction to it, and its geometry
@@ -950,6 +952,7 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 			fresh.normal = sampleNormal;
 			fresh.radiance = ray.a > 0.0 ? ray.rgb : float3(0.0);
 			fresh.miss = sample.w == 0.0;
+			fresh.far = far;
 			float3 direction;
 			float geometry;
 			float target = GiNearRestirTarget(fresh, surface.position, surface.normal, direction, geometry);
@@ -1104,7 +1107,12 @@ void ComputeGiNearReuse(uint3 dispatchThreadId : SV_DispatchThreadID)
 			light = chosen.radiance * (max(dot(surface.normal, direction), 0.0) / 3.14159265 * resampling.total / (seeing * resampling.target));
 		}
 	}
-	GiNearAccumulate(gi, pixel, float4(light, info.w), float4(0.0), info.z);
+	// the light of a sample past the near field's reach that met something is the far light's (GiNearFarApart, a ray's
+	// worth: its share 1), filtered wider: as the rest, one sample of a few reservoirs a square, it stood on MovingInterior's
+	// walls in blotches the frames carried, and the moving sphere's noise grew by a third. not the sky's, which the
+	// resampling keeps where its gaps let it in (the wider filter spread the band of sky light on Sponza's floor again)
+	bool chosenFar = resampling.total > 0.0 && resampling.chosen.far && !resampling.chosen.miss;
+	GiNearAccumulate(gi, pixel, float4(chosenFar ? float3(0.0) : light, info.w), chosenFar ? float4(light, 1.0) : float4(0.0), info.z);
 }
 
 // the path traced reference (SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE; GiData::nearGather's

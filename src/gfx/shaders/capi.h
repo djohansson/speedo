@@ -1869,8 +1869,8 @@ struct GiVoxel
 // (SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE), and the last frame left one (GUIDE_KNOWN)
 #define SHADER_TYPES_GI_NEAR_GATHER_GUIDED 16u
 #define SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN 32u
-// and its rays resampled, ReSTIR GI's way (SPEEDO_GI_GATHER_RESTIR=0 without, see ginear.slang's GiNearRestir; its far
-// light is then not apart), and the last frame left its reservoirs (RESTIR_KNOWN)
+// and its rays resampled, ReSTIR GI's way (SPEEDO_GI_GATHER_RESTIR=0 without, see ginear.slang's GiNearRestir; the sky's
+// light is then not apart from the rest), and the last frame left its reservoirs (RESTIR_KNOWN)
 #define SHADER_TYPES_GI_NEAR_GATHER_RESTIR 64u
 #define SHADER_TYPES_GI_NEAR_GATHER_RESTIR_KNOWN 128u
 
