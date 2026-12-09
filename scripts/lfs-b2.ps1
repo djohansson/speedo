@@ -57,7 +57,7 @@ function Test-LfsObject([string] $Oid)
 {
 	try
 	{
-		$Response = Invoke-WebRequest -Method Head -Uri (Get-LfsObjectUrl $Oid) -MaximumRetryCount 3 -RetryIntervalSec 2
+		$Response = Invoke-BucketRequest @{ Method = 'Head'; Uri = (Get-LfsObjectUrl $Oid) }
 		return $Response.StatusCode -eq 200
 	}
 	catch
@@ -90,7 +90,7 @@ function Receive-LfsObject($Request)
 	try
 	{
 		$Path = Join-Path (Get-LfsTempDir) "speedo-lfs-$Oid"
-		Invoke-WebRequest -Uri (Get-LfsObjectUrl $Oid) -OutFile $Path -MaximumRetryCount 3 -RetryIntervalSec 2
+		Invoke-BucketRequest @{ Uri = (Get-LfsObjectUrl $Oid); OutFile = $Path } | Out-Null
 		$Hash = (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant()
 		if ($Hash -ne $Oid)
 		{

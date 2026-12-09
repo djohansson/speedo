@@ -16,6 +16,28 @@ function Get-BinaryCacheUrl
 	"https://$BinaryCacheEndpoint/$BinaryCacheBucket/$BinaryCachePrefix$Abi.zip"
 }
 
+# an anonymous request to the bucket (Invoke-WebRequest's parameters), bounded in time: its connection made within 30 s,
+# and each read of the response within 60 s, not the whole transfer, so a large object takes the time it needs. Without
+# them a request waits on a connection that has stalled for as long as it stays open (a Git LFS push hung on an object's
+# HEAD, the connection open and no bytes moving). -MaximumRetryCount retries an error status but not a timeout or a
+# dropped connection: those are tried again here, as often. A status it gave up on is thrown (the caller reads a 404)
+function Invoke-BucketRequest([hashtable] $Parameters)
+{
+	$AttemptCount = 4
+	for ($Attempt = 1; ; $Attempt++)
+	{
+		try
+		{
+			return Invoke-WebRequest @Parameters -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 60 -MaximumRetryCount 3 -RetryIntervalSec 2
+		}
+		catch
+		{
+			if ($_.Exception.Response -or $Attempt -ge $AttemptCount) { throw }
+			Start-Sleep -Seconds 2
+		}
+	}
+}
+
 # VCPKG_BINARY_SOURCES: the local default cache, read and written; the shared one read (unless SPEEDO_BINARY_CACHE is 0);
 # and written where SPEEDO_BINARY_CACHE_WRITE is set (the AWS CLI's credentials its own: AWS_ACCESS_KEY_ID and
 # AWS_SECRET_ACCESS_KEY, or AWS_PROFILE; a B2 application key scoped to the bucket. Never in this repository)

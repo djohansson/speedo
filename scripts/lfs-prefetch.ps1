@@ -65,8 +65,10 @@ Write-Host ("{0} files, {1} objects to fetch ({2:N1} MB), {3} at a time" -f $Fil
 $InFlight = [System.Collections.Concurrent.ConcurrentDictionary[string, string]]::new()
 $Finished = [System.Collections.Concurrent.ConcurrentQueue[object]]::new()
 $Timer = [System.Diagnostics.Stopwatch]::StartNew()
+$BucketRequest = ${function:Invoke-BucketRequest}.ToString() # a thread has none of this one's functions
 $Job = $Objects | ForEach-Object -ThrottleLimit $Jobs -AsJob -Parallel {
 	$ProgressPreference = 'SilentlyContinue'
+	${function:Invoke-BucketRequest} = $using:BucketRequest
 	$InFlight = $using:InFlight
 	$Finished = $using:Finished
 	$Oid = $_.oid
@@ -79,7 +81,7 @@ $Job = $Objects | ForEach-Object -ThrottleLimit $Jobs -AsJob -Parallel {
 	$Failure = $null
 	try
 	{
-		Invoke-WebRequest -Uri $Url -OutFile $Temp -MaximumRetryCount 3 -RetryIntervalSec 2
+		Invoke-BucketRequest @{ Uri = $Url; OutFile = $Temp } | Out-Null
 		$Length = (Get-Item -LiteralPath $Temp).Length
 		$Hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Temp).Hash.ToLowerInvariant()
 		if ($Length -ne $Size -or $Hash -ne $Oid)
