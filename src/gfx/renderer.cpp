@@ -2698,6 +2698,12 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myEmitterCausticCells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myEmitterCausticLight, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				// and the indirect light the final gather has where a hit is on the screen, and the pixels' surfaces it checks
+				// (see TracedIndirectSeen)
+				for (auto image : myGiNearShown)
+					builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				for (auto image : myGiNearHistoryDistance)
+					builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				for (auto volume : myGiVolumes)
 					builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));

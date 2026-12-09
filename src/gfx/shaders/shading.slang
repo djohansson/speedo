@@ -213,7 +213,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	// quarters known down, it lit a patch on the beam under a ceiling lamp of the glTF research set's classroom (the
 	// user's report, 2026-11-28), where most rays met the lamp's thin metal, which no voxel stood for (known since)
 	bool gather = near.a >= 0.0 && gGi[gPushConstants.frameIndex][0].nearGather != 0u;
-	float gatherShare = gather ? smoothstep(0.02, 0.1, near.a) : 0.0;
+	float gatherShare = gather ? smoothstep(0.02, kGiNearGatheredShare, near.a) : 0.0;
 	bool gathered = gatherShare >= 1.0;
 	bool giMoving = false;
 	GiSample gi = (GiSample)0;

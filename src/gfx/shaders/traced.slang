@@ -618,6 +618,49 @@ TracedIndirectRequest TracedIndirectNone()
 	return request;
 }
 
+// the indirect light a traced ray's hit (at position; normal: its surface's) has where the view shows it: what the main
+// pass's final gather has at the pixel the hit is in (GI Near Temporal's shown light, as GiNearAtFragment's, over its
+// rays' known share, and the environment's as the clips let go of the point, as the main pass takes it), where that
+// pixel's surface is the hit's (the near field's history's surfaces: its distance from the eye within a hundredth, its
+// normal within 25 degrees) and its rays' light stands whole there (a tenth of them known, as the main pass's gathered);
+// false where the hit is off the screen, something else is there, or the gather isn't on. a pixel's light is gathered
+// where the point is, by rays from it: no voxel around it is read, so no rule about which of them it may take light from
+// applies. a hit's own lookup reads the voxels around it, and where one of them holds the light of a place the hit
+// doesn't see, it takes it: veach-ajar's left teapot (the glTF research set) stands on the table with its inside, closed
+// by the lid, in the voxels at its foot, whose entries gather that inside's dark (their rays start on the pot's inner
+// floor, seen from the voxel's center, which is in the pot); the hit's voxel is refused for it (GiHitVoxel's sight test of
+// the marked ones), and the lookup without masks it falls back to took them and left out the table's own as far sides
+// (GiFarSides): the glossy base reflected two dark spots where the reference shows the table's light (the user's report,
+// 2026-12-09). the lookup's masks at such hits (a sight ray each of the 8 voxels of the clips) cost Bistro 0.65 to 2.8 ms
+// a frame at 1440p, its Reflection Trace 0.26 to 2.06 of them; the pixel's light none (Reflection Trace 2.08 ms to 1.99,
+// veach-ajar's at the user's pose 0.199 to 0.193). and it is the pixel's own light, where the lookup's is a voxel's, flat
+// across it. a hit the view doesn't show (behind the eye, off the screen, hidden) takes the lookup still
+bool TracedIndirectSeen(float3 position, float3 normal, out float3 light)
+{
+	light = 0.0;
+	ViewData view = gViewData[gPushConstants.frameIndex][gShadingViewId];
+	GiData gi = GiClip(0);
+	if (gi.enabled == 0u || !GiNearAccumulated(gi) || gi.nearShow != 0u)
+		return false;
+	float4 clip = mul(view.viewProjection, float4(position, 1.0));
+	if (clip.w <= 0.0)
+		return false;
+	float2 at = (clip.xy / clip.w * 0.5 + 0.5) * view.viewport.zw + view.viewport.xy;
+	if (any(at < view.viewport.xy) || any(at >= view.viewport.xy + view.viewport.zw))
+		return false;
+	int2 texel = int2(at);
+	uint current = gi.nearFrame & 1u;
+	GiNearSurface surface = GiNearSurfaceLoad(gTextures[SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_TEXTURE + current], texel);
+	float expected = distance(view.eyePosition.xyz, position);
+	if (surface.distance < 0.0 || abs(surface.distance - expected) > 0.01 * expected || dot(surface.normal, normal) < 0.9)
+		return false;
+	float4 near = gTextures[SHADER_TYPES_GI_NEAR_SHOWN_TEXTURE + current].Load(int3(texel, 0));
+	if (!(near.a >= kGiNearGatheredShare))
+		return false;
+	light = lerp(EnvironmentIrradiance(gEnvironment[0], normal), near.rgb / near.a, GiHeld(position));
+	return true;
+}
+
 // the indirect lighting at a hit at position (normal, met along direction, of a roughness), as Shade takes it: the probes'
 // diffuse where they cover it (none where a clip holds it but no probe sees it), else the environment's (indirect); and
 // their light along the reflection where they cover it, else the environment's prefiltered for the roughness
@@ -633,6 +676,19 @@ void TracedIndirect(
 	EnvironmentData environment = gEnvironment[0];
 	float3 reflected = DominantDirection(normal, reflect(direction, normal), roughness);
 	specularRadiance = EnvironmentRadiance(environment, reflected, roughness);
+	// (where the view shows the hit, the main pass's light at its pixel, TracedIndirectSeen, and no lookup: the specular
+	// as Shade predicts it, the environment's along the reflection by how much of its irradiance that light reaches, and
+	// that light itself as the hit gets rough. the pixel's light for the shiny specular as well put the diffuse light
+	// where the reflection's is: the glTF research set's coffee-maker 0.371 blurred from its reference for 0.281, dragon
+	// 0.133 for 0.110; this 0.280 and 0.110, as the lookup's specular, at a Reflection Trace in Bistro of 1.99 ms a frame
+	// for that one's 2.08. the Reflection Trace pass's hits)
+	if (TracedGlossyHere() && TracedIndirectSeen(position, normal, indirect))
+	{
+		float3 luminance = float3(0.2126, 0.7152, 0.0722);
+		float seen = saturate(dot(indirect, luminance) / max(dot(EnvironmentIrradiance(environment, normal), luminance), 1e-4));
+		specularRadiance = lerp(specularRadiance * seen, indirect, smoothstep(0.2, 0.9, roughness));
+		return;
+	}
 	GiData gi = GiClip(0);
 	float voxel = nearBias > 0.0 && gi.enabled != 0u && gi.nearReach > 0.0 && GiTracesBvh(gi) ? GiNearVoxelSize(position) : 0.0;
 	// (the clipmap's light alone, not the world cache's: at the reflections' and the refractions' hits its lookups took

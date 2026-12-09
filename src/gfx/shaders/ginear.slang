@@ -2494,6 +2494,10 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	surfaces[pixel] = float4(GiNearSurfacePack(length(toEye), surface.normal, count, moves), 0.0, 0.0);
 }
 
+// the share of a pixel's final gather's rays that are known (their hits', GiNearTrace) from which their light is its
+// indirect light whole, the lookup's none (see Shade; TracedIndirectSeen)
+static const float kGiNearGatheredShare = 0.1;
+
 // what the near field's rays gathered at the main pass's opaque fragment's pixel (over frames, its history there, whose
 // surface the fragment is: see ComputeGiNearTemporal), kGiNearUnknown where it has none (other fragments, or no ray)
 float4 GiNearAtFragment()
