@@ -12,7 +12,7 @@ Tables and passes, all storage images made by `gfx::EnvironmentFilter`:
 - **Sky view** (`SHADER_TYPES_SKY_VIEW_TEXTURE`): the sky by angle from the zenith (rows concentrated near the horizon) and azimuth from the sun's, folded to 0 to 180 degrees since the sky is symmetric about the sun's vertical plane. The ground below the horizon is lit by the sun. Made at every redraw.
 - **Panorama**: `EnvironmentSky` draws it from the sky view without the sun, and the usual prefilter runs on it as on a loaded file.
 - **Backdrop and mirrors** sample the sky view (`SkyRadiance`) and add the sun's disk at its real angular radius, attenuated by the atmosphere (`EnvironmentData::skySunRadiance`).
-- **Sky from the eye's altitude** (`ComputeSkyEyeView`, `SHADER_TYPES_SKY_EYE_VIEW_TEXTURE`): a sky view per split view at the eye's radius (`SkyViewUvFrom`, `SkyViewParametersFrom`), so the horizon dips correctly from high up. It is redrawn only when the altitude, sun or air changes.
+- **Sky from the eye's altitude** (`ComputeSkyEyeView`, `SHADER_TYPES_SKY_EYE_VIEW_TEXTURE`): a sky view per split view at the eye's radius (`SkyViewUvFrom`, `SkyViewParametersFrom`), so the horizon dips correctly from high up. It is redrawn only when the altitude, sun or air changes, by the frame's first pass (it needs nothing the frame makes): every pass that shades with the environment, the indirect lighting's rays included, declares it and reads this frame's, since the frame the sky comes on is the image's first and before the pass it holds memory never written.
 
 ### Settings and redraws
 
