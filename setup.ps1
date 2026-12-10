@@ -107,9 +107,11 @@ if (Test-Path (Join-Path $PSScriptRoot '.git'))
 	git -C $PSScriptRoot config lfs.standalonetransferagent b2
 	git -C $PSScriptRoot config lfs.customtransfer.b2.path $PowerShell
 	git -C $PSScriptRoot config lfs.customtransfer.b2.args "-NoProfile -File `"$Agent`""
-	# one agent at a time: PowerShells starting side by side wrote its startup profile at once (~/.cache/powershell/
-	# StartupProfileData-NonInteractive), which then crashed every PowerShell as it started
-	git -C $PSScriptRoot config lfs.customtransfer.b2.concurrent false
+	# several agents side by side, an object each at a time (the protocol's): 8, as many requests to the bucket in flight
+	# as a push of the quick tier's references wants without a burst of processes. Each writes PowerShell's startup
+	# profile as it ends, one after another (see scripts/lfs-b2.ps1's Exit-LfsAgent)
+	git -C $PSScriptRoot config lfs.customtransfer.b2.concurrent true
+	git -C $PSScriptRoot config lfs.concurrenttransfers 8
 	# so the objects are fetched first, several at a time on this PowerShell's threads (scripts/lfs-prefetch.ps1), and the
 	# pull finds them there
 	& (Join-Path $PSScriptRoot 'scripts' 'lfs-prefetch.ps1')

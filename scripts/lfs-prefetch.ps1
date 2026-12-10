@@ -3,10 +3,10 @@
 Fetches the checkout's Git LFS objects from the bucket several at a time, then checks the files out.
 
 .DESCRIPTION
-Git LFS gives the clone's transfer agent (scripts/lfs-b2.ps1) one object after another: one agent process at a time
-(lfs.customtransfer.b2.concurrent false, see setup.ps1), whose requests come one by one. This fetches the objects the
-checkout's files name (git lfs ls-files) that the clone doesn't hold, -Jobs at a time on threads of this one PowerShell
-(no PowerShells started side by side, which crashed), as the agent does: an anonymous https GET from the public bucket
+Git LFS gives each of the clone's transfer agents (scripts/lfs-b2.ps1) one object after another, 8 agents side by side
+(lfs.concurrenttransfers, see setup.ps1). This fetches the objects the checkout's files name (git lfs ls-files) that the
+clone doesn't hold, -Jobs at a time (32: a fetch is mostly its request's wait) on threads of this one PowerShell, without
+a process each, as the agent does: an anonymous https GET from the public bucket
 (speedo/lfs/<sha256>), written to Git LFS's temporary directory (git lfs env's TempDir, beside the objects, so that the
 rename into place stays on one drive) and checked by its size and SHA-256, then renamed into Git LFS's object store
 (LocalMediaDir, <sha256's first two>/<next two>/<sha256>). Then git lfs checkout puts the files in the working tree from

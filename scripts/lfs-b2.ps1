@@ -14,7 +14,8 @@ there is one), never in the repository; an object the bucket holds already is no
 setup.ps1 makes it the clone's agent (lfs.standalonetransferagent, lfs.customtransfer.b2.*: Git LFS takes no agent from the
 repository's .lfsconfig) and fetches the files. Git LFS runs it, speaking its custom transfer protocol (one JSON object a
 line on stdin and stdout, https://github.com/git-lfs/git-lfs/blob/main/docs/custom-transfers.md); its messages go to
-stderr.
+stderr. The protocol gives a process one object at a time, so Git LFS runs several side by side (lfs.concurrenttransfers),
+each writing PowerShell's startup profile as it ends: see Exit-LfsAgent.
 #>
 
 $ErrorActionPreference = 'Stop'
@@ -117,6 +118,23 @@ function Get-LfsUploadProfile
 	return $Profiles -contains 'b2' ? 'b2' : $null
 }
 
+# the upload's AWS CLI arguments, looked up once a process: its credentials in the environment and the profile
+$script:LfsUploadArguments = @()
+$script:LfsUploadReady = $false
+function Get-LfsUploadArguments
+{
+	if (!$script:LfsUploadReady)
+	{
+		foreach ($Variable in (Get-BinaryCacheAwsEnvironment).GetEnumerator())
+		{
+			if (![Environment]::GetEnvironmentVariable($Variable.Key)) { [Environment]::SetEnvironmentVariable($Variable.Key, $Variable.Value) }
+		}
+		if ($UploadProfile = Get-LfsUploadProfile) { $script:LfsUploadArguments = @('--profile', $UploadProfile) }
+		$script:LfsUploadReady = $true
+	}
+	return $script:LfsUploadArguments
+}
+
 function Send-LfsObject($Request)
 {
 	$Oid = $Request.oid
@@ -133,12 +151,7 @@ function Send-LfsObject($Request)
 			Write-Complete $Oid $null "uploading needs the AWS CLI and the bucket's key (see scripts/lfs-b2.ps1)"
 			return
 		}
-		foreach ($Variable in (Get-BinaryCacheAwsEnvironment).GetEnumerator())
-		{
-			if (![Environment]::GetEnvironmentVariable($Variable.Key)) { [Environment]::SetEnvironmentVariable($Variable.Key, $Variable.Value) }
-		}
-		$Arguments = @('s3', 'cp', '--only-show-errors', $Request.path, "s3://$BinaryCacheBucket/$(Get-LfsObjectKey $Oid)")
-		if ($UploadProfile = Get-LfsUploadProfile) { $Arguments += @('--profile', $UploadProfile) }
+		$Arguments = @('s3', 'cp', '--only-show-errors', $Request.path, "s3://$BinaryCacheBucket/$(Get-LfsObjectKey $Oid)") + @(Get-LfsUploadArguments)
 		$Output = & aws @Arguments 2>&1
 		if ($LASTEXITCODE -ne 0)
 		{
@@ -154,6 +167,31 @@ function Send-LfsObject($Request)
 	}
 }
 
+# the end of an agent. PowerShell records its startup profile (.NET's multicore JIT profile, StartupProfileData-
+# NonInteractive in ~/.cache/powershell or %LOCALAPPDATA%\Microsoft\PowerShell) and writes it as it ends: Git LFS ends its
+# agents together, and their writes at once left a file that crashed every PowerShell as it started ("The given assembly
+# name was invalid"). So each writes it here, one after another under an exclusive lock on a file (FileShare.None: a lock
+# the system releases with the process), and records nothing after it (StartProfile with no name writes the profile and
+# ends the recording), leaving nothing to write at the exit
+function Exit-LfsAgent
+{
+	$LockPath = Join-Path ([IO.Path]::GetTempPath()) 'speedo-lfs-agent.lock'
+	$Deadline = [DateTime]::UtcNow.AddSeconds(60)
+	$Lock = $null
+	while (!$Lock)
+	{
+		try { $Lock = [IO.File]::Open($LockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None) }
+		catch [IO.IOException]
+		{
+			if ([DateTime]::UtcNow -gt $Deadline) { [Console]::Error.WriteLine("lfs-b2: no lock on $LockPath in 60 s: ending without it"); break }
+			Start-Sleep -Milliseconds 20
+		}
+	}
+	[System.Runtime.ProfileOptimization]::StartProfile($null)
+	if ($Lock) { $Lock.Dispose() }
+	exit 0
+}
+
 while ($null -ne ($Line = [Console]::In.ReadLine()))
 {
 	if (!$Line) { continue }
@@ -163,7 +201,8 @@ while ($null -ne ($Line = [Console]::In.ReadLine()))
 		'init' { Write-Event @{} }
 		'download' { Receive-LfsObject $Request }
 		'upload' { Send-LfsObject $Request }
-		'terminate' { exit 0 }
+		'terminate' { Exit-LfsAgent }
 		default { [Console]::Error.WriteLine("lfs-b2: an event it doesn't know: $($Request.event)") }
 	}
 }
+Exit-LfsAgent
