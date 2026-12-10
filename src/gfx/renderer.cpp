@@ -1514,6 +1514,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					builder.Use(image, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				for (auto image : myGiNearShown) // (with the final gather, what it shows: see GiNearAtFragment)
 					builder.Use(image, ResourceUse::Sampled(PipelineStage::kFragmentShader));
+				// (and the pixels' surfaces where a traced hit is on the screen takes what that shows, see TracedIndirectSeen)
+				for (auto image : myGiNearHistoryDistance)
+					builder.Use(image, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.Use(myGiSides, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 				// the emitters' light, and the pixels' surfaces a traced hit's lookup of it checks (see TracedEmitterSeen), and
 				// the traced pixels' points and surfaces the untraced specular takes their highlights of (EmitterSpecular)

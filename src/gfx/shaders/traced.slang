@@ -682,11 +682,33 @@ void TracedIndirect(
 	// where the reflection's is: the glTF research set's coffee-maker 0.371 blurred from its reference for 0.281, dragon
 	// 0.133 for 0.110; this 0.280 and 0.110, as the lookup's specular, at a Reflection Trace in Bistro of 1.99 ms a frame
 	// for that one's 2.08. the Reflection Trace pass's hits)
-	if (TracedGlossyHere() && TracedIndirectSeen(position, normal, indirect))
+	if (TracedIndirectSeen(position, normal, indirect))
 	{
 		float3 luminance = float3(0.2126, 0.7152, 0.0722);
 		float seen = saturate(dot(indirect, luminance) / max(dot(EnvironmentIrradiance(environment, normal), luminance), 1e-4));
 		specularRadiance = lerp(specularRadiance * seen, indirect, smoothstep(0.2, 0.9, roughness));
+		if (TracedGlossyHere())
+			return;
+		// (the fragments' hits, the sharp reflections' and the refractions': the specular the probes' light along the
+		// reflection of the one voxel half a voxel off the hit along its normal, in the finest clip that holds it, which
+		// the cache's entries light from the surface (see GiSurfaceBias); the prediction where that voxel holds none. the
+		// prediction alone, or that light itself, left out the probes' light these hits reflect: the glTF research set's
+		// glass-of-water, its table seen through the puddles darker, 0.288 blurred from its reference for 0.281, crown
+		// 0.361 or 0.359 for 0.357; this 0.281 and 0.358. the lookup's 8 voxels for it, without their masks, cost what the
+		// rest saves: Main Transmissive at 1440p in crown 7.05 ms a frame for 6.97, vintage-car 3.98 for 4.07; the one
+		// voxel 6.54 for 6.79 and 3.87 for 4.04, as no read at all)
+		uint clipCount = GiClip(0).clipCount;
+		for (uint clipIt = 0; clipIt < clipCount; clipIt++)
+		{
+			GiData clip = GiClip(clipIt);
+			int3 at = int3(floor(GiVoxelCoordinate(clip, position + normal * (0.5 * clip.volumeOrigin.w), 0)));
+			if (!GiInside(at, GiLevelSize(clip, 0)))
+				continue;
+			GiSample held = GiSampleVoxel(GiClipViewAt(clipIt), at);
+			if (held.valid)
+				specularRadiance = GiEvaluate(held, reflected);
+			break;
+		}
 		return;
 	}
 	GiData gi = GiClip(0);
