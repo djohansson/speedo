@@ -5865,6 +5865,11 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	bool composite = upscale || lens;
 	myGraph.SetEnabled(myComputeMainPass, !composite);
 	myGraph.SetEnabled(myCompositePass, composite);
+	// (which frame's picture the composite holds: the passes before the Composite pass read the last one it made, which is
+	// no picture where a debug view's, and the frames' where the pass stopped running)
+	myCompositeReadFrame = myCompositeMadeFrame;
+	if (composite)
+		myCompositeMadeFrame = frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE ? myFrameCount : 0;
 	for (auto pass : myUpscalePasses)
 		myGraph.SetEnabled(pass, upscale);
 	myGraph.SetEnabled(myLensPass, lens);
@@ -7420,8 +7425,11 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		// (and whether the composite holds the last frame's, SHADER_TYPES_GI_NEAR_GATHER_SCREEN: it does once a frame has made it since
 		// the graph (re)created it, and not in a debug view, where it holds what the view shows: the indirect diffuse view's, a
 		// white surface's light, went back into what the rays met at an albedo of 1, a glow at contacts over ten times the surface
-		// reference's light by a pillar's foot in Sponza's corridor)
-		bool screen = myGraph.IsPersistentValid(myComposite) && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE;
+		// reference's light by a pillar's foot in Sponza's corridor. made the frame before (see myCompositeReadFrame), and not
+		// across a reset: the picture is the light of what the reset dropped, and the rays that take it put it back on the
+		// screen, frame after frame, so that it outlived the reset, the surface cache's and SPEEDO_REPEATABLE's restart)
+		bool screen = myGraph.IsPersistentValid(myComposite) && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE &&
+					  myCompositeReadFrame + 1 == myFrameCount && !myGiReset;
 		clip.nearGather = myGiPathReferenceOn ? SHADER_TYPES_GI_NEAR_GATHER_ON | SHADER_TYPES_GI_NEAR_GATHER_REFERENCE
 						  : myGiGatherOn      ? SHADER_TYPES_GI_NEAR_GATHER_ON | (screen ? SHADER_TYPES_GI_NEAR_GATHER_SCREEN : 0U) |
 													(myGiGatherFarApart ? SHADER_TYPES_GI_NEAR_GATHER_FAR_APART : 0U) |

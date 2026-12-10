@@ -1397,6 +1397,10 @@ private:
 	std::vector<SmoothedTiming> mySmoothedTimings; // in the order the passes were first timed
 	uint64_t myRecordCount = 0; // of the frames that timed passes (see GetPassTimings)
 	uint64_t myFrameCount = 0; // Records, every one
+	// the frame whose picture the composite holds, made by the Composite pass outside a debug view (0: none), and the one
+	// it held as this frame's passes before that pass read it (see SHADER_TYPES_GI_NEAR_GATHER_SCREEN)
+	uint64_t myCompositeMadeFrame = 0;
+	uint64_t myCompositeReadFrame = 0;
 	uint64_t mySequenceStart = 0; // myFrameCount at the last RestartSequences, which the frames' sequences count from
 	uint32_t myStaleStatisticsCount = 0; // the frame indices' statistics left to skip after RestartSequences (see Record)
 	core::ConcurrentAccess<LightCapture> myLightCapture;
