@@ -284,7 +284,7 @@ float3 TransmittedLight(
 	{
 		float3 fogLight;
 		float3 fogTransmittance;
-		FogToSky(aerial, ray, position.y, roughness, fogLight, fogTransmittance);
+		FogToSky(aerial, ray, position.y, roughness, 1.0, fogLight, fogTransmittance);
 		environment = environment * fogTransmittance + fogLight;
 	}
 	seen += (1.0 - behind.a) * environment;

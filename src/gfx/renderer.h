@@ -1164,6 +1164,10 @@ private:
 	std::array<AerialPerspectiveVolume, 2> myAerialPerspectiveHistoryImages;
 	std::array<FrameGraph::ImageId, 2> myAerialPerspectiveHistory{};
 	bool myAerialPerspectiveHistoryValid = false;
+	// and what its shadows take of the backdrop (gTextures' SHADER_TYPES_BACKDROP_SHADOWS_TEXTURE): a texel per cell, the
+	// views' stacked along y, written with it
+	AerialPerspectiveVolume myBackdropShadowsImage;
+	FrameGraph::ImageId myBackdropShadows{};
 	// the fog's near volume (gFogVolume, see AerialPerspectiveData::fogVolume) and its cells over frames (gFogScattering:
 	// the frame's and the last's, by the frame's parity, valid where the passes ran last frame), and the views' reaches
 	// the last frame's were made to (meters)

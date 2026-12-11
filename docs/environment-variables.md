@@ -195,7 +195,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_YEAR` | 1900 to 2200. Current year. | Scene. The year for the moon's place and phase. |
 | `SPEEDO_VISIBILITY` | km, 1 to 288.5. 217.4. | Scene. Air clarity: sky, sun light, haze, light shafts. Not the visibility buffer. |
 | `SPEEDO_AERIAL_PERSPECTIVE` | `0` off. On. | Scene. The physical sky's air: distant haze. The fog is apart. |
-| `SPEEDO_LIGHT_SHAFTS` | `0` off. On. | Scene. Shadows in the air and the fog of the sun (at night the moon), or without the physical sky of the strongest directional light. Needs the aerial perspective or the fog, and shadows. |
+| `SPEEDO_LIGHT_SHAFTS` | `0` off. On. | Scene. Shadows in the air and the fog of the sun (at night the moon), or without the physical sky of the strongest directional light: the scene's (with shadows) and the clouds' (with `SPEEDO_CLOUD_SHADOWS`), these also in the sky behind. Needs the aerial perspective or the fog. |
 | `SPEEDO_FOG` | `0` off, `1` on. On with the physical sky, off without it. | Scene. Ground haze, with any environment: without the physical sky (a panorama, the model's own lights) it is lit by the strongest directional light and the light around. |
 | `SPEEDO_FOG_VISIBILITY` | km, 0.05 to 1000. 30. | Scene. Visibility at the ground: 30 clear, 2 mist, 0.2 fog. |
 | `SPEEDO_FOG_HEIGHT` | m, 1 to 5000. 200. | Scene. Height at which fog is about a third as dense as at the ground. |
@@ -224,7 +224,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_CLOUD_BILLOW_SIZE` | km, 0.3 to 6. 1.5. | Scene. The size at which the billows' pattern repeats, the largest about a third of it. |
 | `SPEEDO_CLOUD_DETAIL` | 0 to 1. 0.6. | Scene. How much the fine noise erodes the clouds' surfaces. |
 | `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.2. | Scene. How gradually a cloud's edge fades in. |
-| `SPEEDO_CLOUD_SHADOWS` | `0` off. On. | Scene. The clouds shade the sun's (or the moon's) light on the scene and in the fog and the air under them. |
+| `SPEEDO_CLOUD_SHADOWS` | `0` off. On. | Scene. The clouds shade the sun's (or the moon's) light on the scene, and with `SPEEDO_LIGHT_SHAFTS` in the fog and the air under them: shafts between them. |
 | `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
 
 ## Lighting, shadows and ray tracing

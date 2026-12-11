@@ -266,6 +266,11 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// the sky's view of itself from each split view's eye, at its altitude (see ComputeSkyEyeView: the views' tables
 	// stacked along y), which the backdrop and mirror reflections sample where the sky is the environment (see SkyRadiance)
 	SHADER_TYPES_SKY_EYE_VIEW_TEXTURE,
+	// what the shadows take of the backdrop along each of the aerial perspective volume's cells' rays (see
+	// ComputeAerialPerspective; the views' stacked along y): rgb the air's light they take, which the composite takes off
+	// the sky (its shafts), a the share they leave of the sun's light the fog scatters past its near volume (the backdrop's
+	// fog's sunShade, see FogToSky)
+	SHADER_TYPES_BACKDROP_SHADOWS_TEXTURE,
 	// the sky's view of itself lit by the moon (see EnvironmentSkyView: as the sun's, per unit of the moon's illuminance,
 	// from the ground), which the backdrop and mirrors add to the sun's (SkyRadiance)
 	SHADER_TYPES_SKY_MOON_VIEW_TEXTURE,
@@ -421,6 +426,7 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_REFLECTION_RAY_RW_TEXTURE,
 	SHADER_TYPES_REFLECTION_COAT_RW_TEXTURE,
 	SHADER_TYPES_SKY_EYE_VIEW_RW_TEXTURE,
+	SHADER_TYPES_BACKDROP_SHADOWS_RW_TEXTURE,
 	SHADER_TYPES_LENSED_RW_TEXTURE,
 	SHADER_TYPES_DOF_RW_TEXTURE,
 	SHADER_TYPES_DOF_HALF_RW_TEXTURE,
@@ -879,7 +885,9 @@ struct AerialPerspectiveData
 	// the frames the clouds' path traced reference has accumulated in their image (SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE,
 	// see ComputeCloudReference): those it has shown in a row with their settings as they are, 0 the first
 	alignas(4) UINT1(cloudReferenceFrameCount);
-	alignas(4) UINT1(padding5); // to fogReach's 16 byte alignment, explicit (see the top of the file)
+	// whether the clouds' shadow shades the air's light in the air and the fog, their shafts (see CloudShaftAt): where they
+	// shade it (cloudShadow's x) and Light Shafts are on; the scene's surfaces take it by cloudShadow's x alone
+	alignas(4) UINT1(cloudShafts);
 	// per view, how far along its rays it goes (meters: the scene's reach, sceneDepths', at most
 	// SHADER_TYPES_FOG_VOLUME_FAR; 0 where it isn't made), the aerial perspective's volume holding the fog past it, and the
 	// last frame's (its cells' history is where they were then)

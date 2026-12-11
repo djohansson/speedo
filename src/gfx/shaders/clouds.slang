@@ -746,6 +746,14 @@ float CloudShadowAt(AerialPerspectiveData data, float3 position, float3 toLight)
 	return gTextures[SHADER_TYPES_CLOUD_SHADOW_TEXTURE + last].SampleLevel(wrap, place / SHADER_TYPES_CLOUD_WEATHER_TILE, 0.0).r;
 }
 
+// the clouds' shadow in the air and the fog, their shafts (and the fog's light from the ground under them, see
+// FogAround): CloudShadowAt where Light Shafts are on (AerialPerspectiveData::cloudShafts), else none, as the scene's
+// shadow views' shafts go by them
+float CloudShaftAt(AerialPerspectiveData data, float3 position, float3 toLight)
+{
+	return data.cloudShafts != 0u ? CloudShadowAt(data, position, toLight) : 1.0;
+}
+
 // how many frames the clouds' shadow at a place (the world's, the scene's units) takes to change by
 // kCloudShadowFollowChange of the air's light as the wind takes it over the place (AerialPerspectiveData::cloudMotion,
 // a frame's drift): by what the map holds SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH (km) either side of it along the wind,

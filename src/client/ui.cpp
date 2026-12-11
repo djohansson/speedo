@@ -2806,8 +2806,8 @@ void WindowedApplication::PrepareDraw()
 				if (SmallCheckbox("Light Shafts", &shafts, air))
 					settings.lightShafts.store(shafts, std::memory_order_relaxed);
 				SetItemTooltip(
-					"The shadows in the air and the fog of what lights them (the sun, or the strongest directional light): shafts of "
-					"light where it shines between what casts them. With the aerial perspective or the fog.");
+					"The shadows in the air and the fog of what lights them (the sun, or the strongest directional light), the scene's and "
+					"the clouds': shafts of light where it shines between what casts them. With the aerial perspective or the fog.");
 			}
 			if (CollapsingHeader("Fog##Section"))
 			{
@@ -2972,8 +2972,8 @@ void WindowedApplication::PrepareDraw()
 				if (SmallCheckbox("Cloud Shadows", &cloudShadows))
 					settings.cloudShadows.store(cloudShadows, std::memory_order_relaxed);
 				SetItemTooltip(
-					"The clouds shade the sun's (or the moon's) light: their shadows drift over the scene, and the sun shines in "
-					"shafts between them where there is fog or haze.");
+					"The clouds shade the sun's (or the moon's) light: their shadows drift over the scene, and with Light Shafts the "
+					"sun shines in shafts between them through the air and the fog.");
 				dragBank(
 					"Cloud Coverage",
 					settings.cloudCoverage,

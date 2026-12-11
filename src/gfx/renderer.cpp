@@ -579,6 +579,22 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			device.CreateDeviceObjectCreateDesc(std::format("{} View", name)), *volume.image, Format::kR16G16B16A16Sfloat, ImageAspect::kColor});
 		myAerialPerspectiveHistory[historyIt] = myGraph.ImportImage(name);
 	}
+	// and what its shadows take of the backdrop (SHADER_TYPES_BACKDROP_SHADOWS_TEXTURE): a texel per cell, every split
+	// view's stacked along y
+	{
+		ImageCreateDesc desc{device.CreateDeviceObjectCreateDesc("Backdrop Shadows")};
+		desc.extent = {.width = SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, .height = SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT * SHADER_TYPES_SPLIT_VIEW_COUNT};
+		desc.format = Format::kR16G16B16A16Sfloat;
+		desc.tiling = ImageTiling::kOptimal;
+		desc.usageFlags = ImageUsage::kStorage | ImageUsage::kSampled;
+		desc.memoryFlags = MemoryProperty::kDeviceLocal;
+		desc.imageAspectFlags = ImageAspect::kColor;
+		desc.layout = ImageLayout::kUndefined;
+		myBackdropShadowsImage.image = std::make_unique<Image>(std::move(desc));
+		myBackdropShadowsImage.view = std::make_unique<ImageView>(ImageViewCreateDesc{
+			device.CreateDeviceObjectCreateDesc("Backdrop Shadows View"), *myBackdropShadowsImage.image, Format::kR16G16B16A16Sfloat, ImageAspect::kColor});
+		myBackdropShadows = myGraph.ImportImage("Backdrop Shadows");
+	}
 	// the fog's near volume (gFogVolume, see ComputeFogIntegrate) and its cells, the frame's and the last's (gFogScattering,
 	// see ComputeFogScattering), every split view's slices stacked along z
 	auto createFogVolume = [&device](std::string_view name)
@@ -2490,6 +2506,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			for (auto history : myAerialPerspectiveHistory) // the last frame's read, the frame's written
 				builder.Use(history, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+			builder.Use(myBackdropShadows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
@@ -2974,6 +2991,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // the backdrop's sky
+		builder.Use(myBackdropShadows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and its shafts
 		for (auto clouds : myClouds) // and its clouds, filtered (see CloudsOver)
 			builder.Use(clouds, ResourceUse::Sampled(PipelineStage::kComputeShader));
 		builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
@@ -4198,6 +4216,11 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData(mainLayout, "gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_SKY_EYE_VIEW_TEXTURE);
 		pipeline.SetDescriptorData(mainLayout, "gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_SKY_EYE_VIEW_RW_TEXTURE);
 	}
+	{
+		ImageBinding binding{.sampler = {}, .imageView = *myBackdropShadowsImage.view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData(mainLayout, "gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_BACKDROP_SHADOWS_TEXTURE);
+		pipeline.SetDescriptorData(mainLayout, "gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_BACKDROP_SHADOWS_RW_TEXTURE);
+	}
 	myTransmissionLevelView = std::make_unique<ImageView>(ImageViewCreateDesc{
 		device.CreateDeviceObjectCreateDesc("Transmission Level 0"),
 		myGraph.GetImage(myTransmission),
@@ -5409,6 +5432,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			myCloudShadowBand = whole && went > 0.0 ? static_cast<uint32_t>(std::ceil(went)) + 1 : 0;
 			std::copy_n(
 				glm::value_ptr(glm::vec4(cloudShadow ? 1.0F : 0.0F, whole ? 1.0F : 0.0F, static_cast<float>(myCloudShadowBand), myCloudSpeed)), 4, data.cloudShadow);
+			// (and in the air and the fog with Light Shafts, whatever the scene's shadow views: CloudShaftAt)
+			data.cloudShafts = cloudShadow && frame.shaftLight ? 1U : 0U;
 			// (the clouds' frame's place in the world's, wrapped by the weather's tile, which every level's extent divides:
 			// the same texels, in numbers a float holds to the millimetre however far the wind has gone)
 			double tile = SHADER_TYPES_CLOUD_WEATHER_TILE;
@@ -6103,6 +6128,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myGraph.Bind(myAerialPerspective[volumeIt], *myAerialPerspectiveImages[volumeIt].image);
 	for (uint32_t historyIt = 0; historyIt < myAerialPerspectiveHistoryImages.size(); historyIt++)
 		myGraph.Bind(myAerialPerspectiveHistory[historyIt], *myAerialPerspectiveHistoryImages[historyIt].image);
+	myGraph.Bind(myBackdropShadows, *myBackdropShadowsImage.image);
 	myGraph.Bind(myFogVolume, *myFogVolumeImage.image);
 	for (uint32_t cellsIt = 0; cellsIt < myFogScatteringImages.size(); cellsIt++)
 		myGraph.Bind(myFogScattering[cellsIt], *myFogScatteringImages[cellsIt].image);

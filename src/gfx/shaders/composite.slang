@@ -109,15 +109,22 @@ void ComputeMain(
 			// and the clouds in front of it, where it stands in or past their layer (see CloudsOverSurface)
 			color.rgb = CloudsOverSurface(aerial, pixelView, xy, depth, color.rgb);
 		}
-		else if (aerialOn && aerial.fog.x > 0.0 && gPushConstants.environmentBackdrop != 0u)
+		else if (aerialOn && gPushConstants.environmentBackdrop != 0u)
 		{
-			// the fog near the ground over the backdrop, per pixel's ray (the near volume's, then FogToSky)
+			// the backdrop's air under the shadows, their shafts in the sky (what they take of its light along the pixel's
+			// ray, see ComputeAerialPerspective), then the fog near the ground over it, per pixel's ray (the near volume's,
+			// then FogToSky, the sun's light it scatters past the near volume by the share the shadows leave)
 			float2 local = (float2(xy) + 0.5 - pixelView.viewport.xy) / pixelView.viewport.zw;
-			float3 light;
-			float3 transmittance;
-			FogToSkyFromEye(aerial, pixelView, pixelViewIndex, local, ViewRay(pixelView, local * 2.0 - 1.0), light, transmittance);
-			color.rgb = color.rgb * transmittance + light;
-			disks *= transmittance;
+			float4 shadows = BackdropShadowsAt(local, pixelViewIndex);
+			color.rgb = max(color.rgb - shadows.rgb, 0.0);
+			if (aerial.fog.x > 0.0)
+			{
+				float3 light;
+				float3 transmittance;
+				FogToSkyFromEye(aerial, pixelView, pixelViewIndex, local, ViewRay(pixelView, local * 2.0 - 1.0), shadows.a, light, transmittance);
+				color.rgb = color.rgb * transmittance + light;
+				disks *= transmittance;
+			}
 		}
 		// and the clouds over the backdrop (see ComputeCloudsResolve), after its fog: they have the air and the fog in front of
 		// them already (see CloudMarch)

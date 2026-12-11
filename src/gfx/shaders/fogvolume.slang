@@ -163,14 +163,16 @@ void FogVolumeAt(AerialPerspectiveData data, float2 local, uint viewIndex, float
 }
 
 // the fog over the backdrop along a pixel's ray (ray, from the eye): the near volume's to its reach, then the fog past it
-// in closed form (FogToSky, from where the ray leaves the volume)
-void FogToSkyFromEye(AerialPerspectiveData data, ViewData view, uint viewIndex, float2 local, float3 ray, out float3 light, out float3 transmittance)
+// in closed form (FogToSky, from where the ray leaves the volume), its sun's light by the share the shadows leave of it
+// along the way, sunShade (the aerial perspective's, see BackdropShadowsAt: past a scene tens of metres deep, the fog seen
+// over the ground is nearly all of it this)
+void FogToSkyFromEye(AerialPerspectiveData data, ViewData view, uint viewIndex, float2 local, float3 ray, float sunShade, out float3 light, out float3 transmittance)
 {
 	float3 nearLight;
 	float nearTransmittance;
 	FogVolumeAt(data, local, viewIndex, SHADER_TYPES_FOG_VOLUME_FAR, nearLight, nearTransmittance);
 	float reach = data.fogVolume != 0u ? data.fogReach[min(viewIndex, 3u)] : 0.0;
-	FogToSky(data, ray, view.eyePosition.y + ray.y * (reach / data.metersPerUnit), 0.0, light, transmittance);
+	FogToSky(data, ray, view.eyePosition.y + ray.y * (reach / data.metersPerUnit), 0.0, sunShade, light, transmittance);
 	light = nearLight + nearTransmittance * light;
 	transmittance *= nearTransmittance;
 }
@@ -404,8 +406,9 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	float3 sunLight = data.skyLighting != 0u
 						  ? SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], linear, r, muSun) * SkySunVisible(position, sun)
 						  : data.airColor.rgb;
-	// (under the clouds' shadow: their shafts in the fog)
-	sunLight *= CloudShadowAt(data, point, sun);
+	// (under the clouds' shadow: their shafts in the fog, and the ground's share of the light around, see FogAround)
+	float cloudShade = CloudShaftAt(data, point, sun);
+	sunLight *= cloudShade;
 	// (through the haze above, and the banks: their mean for a hidden cell, else their noise a few steps toward the sun)
 	float bankDepth = hidden ? FogLayerDepthToSky(data.fog.z, data.fog.w, altitude - data.fogBankPlace.w, muSun)
 							 : FogBankDepthToSun(data, point * metersPerUnit, altitude, sun, jitter.z);
@@ -424,7 +427,7 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 			sunLight *= AerialPerspectiveShadow(data.shaftLight, point);
 		float3 light = sunLight * sunScattering;
 		float4 ambient = AerialPerspectiveAmbient(point);
-		light += ambient.rgb + (1.0 - ambient.a) * FogAround(gEnvironment[0], ray, data.fogForwardShare);
+		light += ambient.rgb + (1.0 - ambient.a) * FogAroundShaded(gEnvironment[0], ray, data.fogForwardShare, cloudShade);
 		// the lights', no nearer than half the cell's width
 		float width = length(ViewRay(view, ndc + float2(2.0 / size.x, 0.0)) - ray) * at;
 		float nearest = 0.5 * max(width, 1e-3) / metersPerUnit;

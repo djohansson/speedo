@@ -196,7 +196,7 @@ float3 BackdropHorizon(EnvironmentData environment, float3 direction, float y)
 	glow *= gPushConstants.environmentIntensity;
 	float3 fogLight;
 	float3 fogTransmittance;
-	FogToSky(gAerialPerspectiveData[gPushConstants.frameIndex][0], horizon, y, 0.0, fogLight, fogTransmittance);
+	FogToSky(gAerialPerspectiveData[gPushConstants.frameIndex][0], horizon, y, 0.0, 1.0, fogLight, fogTransmittance);
 	return glow * fogTransmittance + fogLight;
 }
 
@@ -288,7 +288,7 @@ float3 EnvironmentRadianceSeenFrom(EnvironmentData environment, float3 r, float 
 {
 	float3 fogLight;
 	float3 fogTransmittance;
-	FogToSky(gAerialPerspectiveData[gPushConstants.frameIndex][0], r, y, 0.0, fogLight, fogTransmittance);
+	FogToSky(gAerialPerspectiveData[gPushConstants.frameIndex][0], r, y, 0.0, 1.0, fogLight, fogTransmittance);
 	return EnvironmentRadianceWithoutLights(environment, r) * fogTransmittance + fogLight;
 }
 
