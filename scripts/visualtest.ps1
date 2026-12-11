@@ -200,6 +200,7 @@ $pinned = [ordered]@{
 	SPEEDO_YEAR = '2026'
 	SPEEDO_DAY_OF_YEAR = '172'
 	SPEEDO_TIME_OF_DAY = '10:30'
+	SPEEDO_TIME_SPEED = '0' # (the time stood still: it advances by default)
 	SPEEDO_LATITUDE = '57.7'
 	# (the pinhole, the default, pinned, without its glare's bloom: a prime has a focal length, vignetting, distortion and
 	# depth of field the references' expectations don't have, and neither has the bloom; and balanced upscaling, at which

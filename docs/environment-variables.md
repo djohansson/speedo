@@ -188,19 +188,19 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_ENVIRONMENT_INTENSITY` | Multiplier, 0 or more. 1. | Scene. Scales sky or panorama, sun or moon, and air light. |
 | `SPEEDO_SKY_WITH_MODEL_LIGHTS` | Not `0` on. Off. | Scene. Keeps the physical sky where the model has its own directional light (which otherwise replaces it). |
 | `SPEEDO_ENVIRONMENT_ROTATION` | Degrees. 0. | Scene. Turns the environment and its sun about the vertical axis. |
-| `SPEEDO_TIME_OF_DAY` | Hours (`18.5`) or `h:m` (`18:30`), 0 to 24. 10.5. | Scene. Local solar time: sun, moon, stars. |
-| `SPEEDO_TIME_SPEED` | Times real time, negative backwards. Stands still. | Scene. Advances the time of day (60 is an hour a minute), and the winds (`SPEEDO_CLOUD_WIND`, `SPEEDO_FOG_BANK_WIND`) carry the clouds and the fog's banks as many times as fast; without it they stand still with the time. |
+| `SPEEDO_TIME_OF_DAY` | Hours (`18.5`) or `h:m` (`18:30`), 0 to 24. 7.5. | Scene. Local solar time: sun, moon, stars. |
+| `SPEEDO_TIME_SPEED` | Times real time, negative backwards, `0` stands still. 5. | Scene. Advances the time of day (60 is an hour a minute), and the winds (`SPEEDO_CLOUD_WIND`, `SPEEDO_FOG_BANK_WIND`) carry the clouds and the fog's banks as many times as fast; at `0` they stand still with the time. |
 | `SPEEDO_LATITUDE` | Degrees, -90 to 90. 48.86. | Scene. Where on Earth the sky is seen from. |
 | `SPEEDO_DAY_OF_YEAR` | 1 to 365. 172. | Scene. The date: sun height and moon place. |
 | `SPEEDO_YEAR` | 1900 to 2200. Current year. | Scene. The year for the moon's place and phase. |
-| `SPEEDO_VISIBILITY` | km, 1 to 288.5. 217.4. | Scene. Air clarity: sky, sun light, haze, light shafts. Not the visibility buffer. |
+| `SPEEDO_VISIBILITY` | km, 1 to 288.5. 40. | Scene. Air clarity: sky, sun light, haze, light shafts. Not the visibility buffer. |
 | `SPEEDO_AERIAL_PERSPECTIVE` | `0` off. On. | Scene. The physical sky's air: distant haze. The fog is apart. |
 | `SPEEDO_LIGHT_SHAFTS` | `0` off. On. | Scene. Shadows in the air and the fog of the sun (at night the moon), or without the physical sky of the strongest directional light: the scene's (with shadows) and the clouds' (with `SPEEDO_CLOUD_SHADOWS`), these also in the sky behind. Needs the aerial perspective or the fog. |
 | `SPEEDO_FOG` | `0` off, `1` on. On with the physical sky, off without it. | Scene. Ground haze, with any environment: without the physical sky (a panorama, the model's own lights) it is lit by the strongest directional light and the light around. |
 | `SPEEDO_FOG_VISIBILITY` | km, 0.05 to 1000. 30. | Scene. Visibility at the ground: 30 clear, 2 mist, 0.2 fog. |
-| `SPEEDO_FOG_HEIGHT` | m, 1 to 5000. 200. | Scene. Height at which fog is about a third as dense as at the ground. |
+| `SPEEDO_FOG_HEIGHT` | m, 1 to 5000. 150. | Scene. Height at which fog is about a third as dense as at the ground. |
 | `SPEEDO_FOG_COLOR` | `r,g,b`, each 0 to 1, or one value for a grey. 1. | Scene. What the fog scatters of the light it takes, per channel: darker for smoke, tinted for coloured haze. Its visibility stays the same. |
-| `SPEEDO_FOG_ANISOTROPY` | 0 to 0.95. 0.6. | Scene. How much more the fog scatters forward than sideways: 0 alike every way, 0.6 haze, 0.9 droplets. |
+| `SPEEDO_FOG_ANISOTROPY` | 0 to 0.95. 0.9. | Scene. How much more the fog scatters forward than sideways: 0 alike every way, 0.6 haze, 0.9 droplets. |
 | `SPEEDO_FOG_QUALITY` | `low`, `medium`, `high`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). How finely a thick fog's near volume is cut: 160x90 cells across a view and 64 slices, 200x112 and 96, 240x135 and 128. Finer for sharper shafts and tighter halos about the lamps; the Fog Scattering pass's time goes by the cells' count. |
 | `SPEEDO_FOG_BANKS` | `1` on. Off. | Scene. A second layer of fog, low and dense, in banks and wisps drifting with the wind. With the fog on. |
 | `SPEEDO_FOG_BANK_VISIBILITY` | km, 0.01 to 1000. 0.1. | Scene. Visibility within a bank at the ground. |
@@ -210,7 +210,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FOG_BANK_WIND` | m/s, 0 to 30. 1.5. | Scene. How fast the banks drift, in the scene's time (`SPEEDO_TIME_SPEED`). |
 | `SPEEDO_FOG_BANK_WIND_DIRECTION` | degrees, -360 to 360. 0. | Scene. Which way the banks drift: from the scene's +x toward its +z. |
 | `SPEEDO_CLOUDS` | `0` off. On. | Scene. A layer of clouds in the sky, where the physical sky lights the scene and its aerial perspective or the fog is on. |
-| `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.28. | Scene. How much of the sky they cover. |
+| `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.26. | Scene. How much of the sky they cover. |
 | `SPEEDO_CLOUD_BASE` | km, 0.1 to 12. 1.5. | Scene. The layer's base over the ground. |
 | `SPEEDO_CLOUD_THICKNESS` | km, 0.1 to 10. 1.5. | Scene. The layer's depth, to the tallest clouds' tops. |
 | `SPEEDO_CLOUD_VISIBILITY` | m, 5 to 5000. 30. | Scene. Visibility within a cloud where it is densest. |

@@ -1433,7 +1433,7 @@ Report CheckSky(core::TaskExecutor& executor)
 		return sum;
 	};
 
-	auto sun = sunAt(kSkyDefaultTimeOfDay);
+	auto sun = sunAt(kSkyReferenceTimeOfDay);
 	auto sky = draw(sun);
 	auto panorama = sky.panorama;
 	auto skySun = SkySun(sun);

@@ -59,11 +59,17 @@ constexpr float kSkySunRadius = 0.00465F;
 // the sky, the default environment where no file is loaded: Earth's atmosphere lit by the sun (see shaders/sky.h; the gpu
 // draws it, its panorama kSkyWidth wide: what lights the scene is blurry, the prefiltered levels and the irradiance, and
 // the shader draws what is seen sharply itself), the sun where the time of day puts it, at a latitude on a day of the
-// year. the defaults: Paris (Bistro's), the 21st of June, half past ten in the morning (local solar time): 59 degrees up
-// in the south east, where the sky's sun was before it moved
+// year. the defaults: Paris (Bistro's), the 21st of June, half past seven in the morning (local solar time): 32 degrees up
+// in the east, a low morning sun (the user's call, 2026-12-11, for 10:30). the sun's light was set where the sky's sun was
+// before it moved, half past ten, 59 degrees up in the south east (kSkyReferenceTimeOfDay, see
+// SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE)
 constexpr float kSkyDefaultLatitude = 48.86F; // degrees, north positive
 constexpr float kSkyDefaultDayOfYear = 172.0F; // 1 the 1st of January
-constexpr float kSkyDefaultTimeOfDay = 10.5F; // hours of local solar time: 12 the sun highest
+constexpr float kSkyDefaultTimeOfDay = 7.5F; // hours of local solar time: 12 the sun highest
+constexpr float kSkyReferenceTimeOfDay = 10.5F;
+// how many times as fast as real time the time of day advances by default, and the winds carry the clouds and the fog's
+// banks: five (the user's call, 2026-12-11, for standing still), an hour in twelve minutes
+constexpr float kSkyDefaultTimeSpeed = 5.0F;
 
 // toward the sun (a unit vector in the panorama's space: +x east, +y up, -z north, where the cameras look by default),
 // at a latitude (degrees), a day of the year and a time of day (hours): the declination by the day (Cooper's), the hour
@@ -72,31 +78,38 @@ constexpr float kSkyDefaultTimeOfDay = 10.5F; // hours of local solar time: 12 t
 
 // how clear the sky's air is: how far one sees through it at the ground, its meteorological visibility in km (where a
 // dark object against the horizon keeps 2% of its contrast: Koschmieder's 3.912 over the extinction, at 550 nm, the
-// green channel's), which sets how much of the aerosols it has: Hillaire's at kSkyDefaultVisibility (a very clear day),
-// none from kSkyClearestVisibility (the air's own scattering alone), more the hazier (20 km a hazy day, 2 km mist)
-constexpr float kSkyDefaultVisibility =
+// green channel's), which sets how much of the aerosols it has: Hillaire's at kSkyHillaireVisibility (217 km, a very
+// clear day), none from kSkyClearestVisibility (the air's own scattering alone), more the hazier (20 km a hazy day, 2 km
+// mist). by default a light haze, 40 km (the user's call, 2026-12-11, for Hillaire's): enough aerosols under the clouds'
+// base that their shafts show in the sky, where Hillaire's took a few percent of its light
+constexpr float kSkyHillaireVisibility =
 	static_cast<float>(3.912 / (SHADER_TYPES_ATMOSPHERE_RAYLEIGH_G + SHADER_TYPES_ATMOSPHERE_MIE_EXTINCTION));
+constexpr float kSkyDefaultVisibility = 40.0F;
 constexpr float kSkyClearestVisibility = static_cast<float>(3.912 / SHADER_TYPES_ATMOSPHERE_RAYLEIGH_G);
 // the aerosols for a visibility, times Hillaire's (EnvironmentData::skyAtmosphere's x)
 [[nodiscard]] float SkyAerosols(float visibility);
 
 // the fog near the ground (see AerialPerspectiveData::fog), a layer of haze and droplets on top of the sky's air, densest
 // at the ground: a clear day's by default, 30 km of visibility at the ground (a clear day's is 20 to 40, the sky's own air
-// very clear above it, see kSkyDefaultVisibility) in a layer of 200 m scale height (the air near the surface, where the
-// day's haze and moisture gather: an optical depth of 0.03 up through it, a clean day's aerosols), which hazes what is far
-// along the ground and the horizon's lowest degrees, and leaves the sky above and the sun clear (5% of it taken at 30
-// degrees up). 50 m drew its horizon a line a pixel thick, darker than the sky above and the ground below. mist and fog
-// are hundreds of metres of visibility, and layers of tens of metres what the light shafts of a building's scale shine
-// through
+// above it, see kSkyDefaultVisibility) in a layer of 150 m scale height (the air near the surface, where the day's haze
+// and moisture gather: an optical depth of 0.02 up through it, a clean day's aerosols; the user's call, 2026-12-11, for
+// 200 m), which hazes what is far along the ground and the horizon's lowest degrees, and leaves the sky above and the sun
+// clear (4% of it taken at 30 degrees up). 50 m drew its horizon a line a pixel thick, darker than the sky above and the
+// ground below. mist and fog are hundreds of metres of visibility, and layers of tens of metres what the light shafts of a
+// building's scale shine through
 constexpr float kFogDefaultVisibility = 30.0F; // km
-constexpr float kFogDefaultHeight = 200.0F; // m
+constexpr float kFogDefaultHeight = 150.0F; // m
 // and what it scatters of what it takes, per channel (its colour: white, water droplets' and haze's, by default), and its
-// phase's asymmetry (Cornette-Shanks' g, toward 1 forward): haze's by default (0.6 to 0.7) rather than a droplet's alone
-// (0.85), whose light the fog scatters again, broader than the aerosols' (SHADER_TYPES_ATMOSPHERE_MIE_G). by the
-// aerosols' 0.8, which scatters a tenth of what Rayleigh's does sideways, a fog thick along the ground but not above it
-// gave the horizon away from the sun half the clear air's light: a dark line between the sky and the lit ground
+// phase's asymmetry (Cornette-Shanks' g, toward 1 forward): by default 0.9, a droplet's and more (the user's call,
+// 2026-12-11, for haze's 0.6, which the light around it is still set at: kFogForwardShareAnisotropy). the more forward,
+// the less it scatters sideways: away from the sun the horizon, where a ray goes farthest through the fog, is a band
+// darker than the sky above and the lit ground below, the deeper the more forward (by the aerosols' 0.8, which scatters a
+// tenth of what Rayleigh's does sideways, half the clear air's light before the light around the fog took the
+// environment's along the way, see FogForwardShare)
 constexpr float kFogDefaultAlbedo = 1.0F;
-constexpr float kFogDefaultAnisotropy = 0.6F;
+constexpr float kFogDefaultAnisotropy = 0.9F;
+// the asymmetry the light around the fog's forward share was set at (three quarters, see FogForwardShare): haze's
+constexpr float kFogForwardShareAnisotropy = 0.6F;
 constexpr float kFogMostAnisotropy = 0.95F;
 
 // the fog's banks (see AerialPerspectiveData::fogBanks; docs/volumetrics-plan.md, step 6): a second layer, low and dense,
@@ -115,10 +128,11 @@ constexpr float kFogBankDefaultWindDirection = 0.0F;
 // altitudes, on by default (Scene::Settings::clouds). how much of the sky they cover (0 to 1), their base's altitude and
 // the layer's thickness (km), their visibility within a cloud (m: a cumulus's tens of metres), and the wind aloft (m/s,
 // the direction it blows toward in degrees from +x toward +z, the scene's), by default fair weather's cumulus in a light
-// breeze, over a little more than a quarter of the sky, the layer's top 1.5 km over their base capping the taller heaps
-// (the user's call; the visibility, with the edges' softness below, denser and crisper than they were, 60 m and 0.4, the
-// user's call between those and 20 m and 0.1 lit as their reference is: billows and shaded sides as a cumulus's)
-constexpr float kCloudDefaultCoverage = 0.28F;
+// breeze, over about a quarter of the sky (0.26, the user's call, 2026-12-11, for 0.28), the layer's top 1.5 km over
+// their base capping the taller heaps (the user's call; the visibility, with the edges' softness below, denser and
+// crisper than they were, 60 m and 0.4, the user's call between those and 20 m and 0.1 lit as their reference is: billows
+// and shaded sides as a cumulus's)
+constexpr float kCloudDefaultCoverage = 0.26F;
 constexpr float kCloudDefaultBase = 1.5F;
 constexpr float kCloudDefaultThickness = 1.5F;
 constexpr float kCloudDefaultVisibility = 30.0F;

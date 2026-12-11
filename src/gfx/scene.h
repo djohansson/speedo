@@ -296,15 +296,16 @@ public:
 		// the sky's time of day (hours of local solar time, 0 to 24), latitude (degrees, north positive) and day of the
 		// year, which put its sun (see environment::SunDirection; View > Environment..., SPEEDO_TIME_OF_DAY,
 		// SPEEDO_LATITUDE, SPEEDO_DAY_OF_YEAR), and whether the time advances, and how fast, in multiples of real time
-		// (View > Environment... > Advance Time and Time Speed, SPEEDO_TIME_SPEED); the draw thread advances it
+		// (View > Environment... > Advance Time and Time Speed, SPEEDO_TIME_SPEED: by default it advances, see
+		// environment::kSkyDefaultTimeSpeed); the draw thread advances it
 		std::atomic<float> timeOfDay = environment::kSkyDefaultTimeOfDay;
 		std::atomic<float> latitude = environment::kSkyDefaultLatitude;
 		std::atomic<float> dayOfYear = environment::kSkyDefaultDayOfYear;
 		// and the year, which the moon's place and phase go by (and the stars' a little): this one by default, the user's
 		// call (View > Environment... > Year, SPEEDO_YEAR, which Copy Scene always writes)
 		std::atomic<int> year = environment::CurrentYear();
-		std::atomic<bool> advanceTime = false;
-		std::atomic<float> timeSpeed = 1.0F;
+		std::atomic<bool> advanceTime = true;
+		std::atomic<float> timeSpeed = environment::kSkyDefaultTimeSpeed;
 		// how clear the sky's air is: how far one sees through it, km (see environment::SkyAerosols;
 		// View > Environment... > Visibility, SPEEDO_VISIBILITY): the sky, its sun's light and the aerial perspective go
 		// by it

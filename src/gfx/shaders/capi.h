@@ -499,9 +499,9 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #define SHADER_TYPES_ATMOSPHERE_OZONE_HALF_WIDTH 15.0
 // the ground's albedo (the planet's, below the horizon: what the scene's own ground doesn't cover)
 #define SHADER_TYPES_ATMOSPHERE_GROUND_ALBEDO 0.3
-// the sun's illuminance at the top of the atmosphere, white, in the renderer's lux: its light at the ground at the
-// default time of day (59 degrees up, see gfx::environment::kSkyDefaultTimeOfDay) is the 2.2 the directional light of the
-// sky before it gave (the real sun's is about 120000: the renderer's light is scaled down, the exposure with it)
+// the sun's illuminance at the top of the atmosphere, white, in the renderer's lux: its light at the ground at half past
+// ten (59 degrees up, see gfx::environment::kSkyReferenceTimeOfDay) is the 2.2 the directional light of the sky before it
+// gave (the real sun's is about 120000: the renderer's light is scaled down, the exposure with it)
 #define SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE 2.6
 // the sky's tables: the transmittance to the top of the atmosphere (by altitude and angle), the light scattered more than
 // once (by altitude and the sun's angle), and the sky's view of itself (SHADER_TYPES_SKY_VIEW_TEXTURE)

@@ -157,13 +157,13 @@ $sceneTable = @{
 	bistro = @{
 		Model = Join-Path $root 'resources/test-assets/mcguire/bistro/Exterior/exterior.obj'
 		Variables = @{
-			SPEEDO_CAMERA = '-1122.2737,425.1437,158.7027,6.360,77.584'; SPEEDO_TIME_OF_DAY = '10.500'; SPEEDO_UNITS = 'cm'
+			SPEEDO_CAMERA = '-1122.2737,425.1437,158.7027,6.360,77.584'; SPEEDO_TIME_OF_DAY = '10.500'; SPEEDO_TIME_SPEED = '0'; SPEEDO_UNITS = 'cm'
 			SPEEDO_FOG_VISIBILITY = '1'; SPEEDO_QUALITY = 'device'; SPEEDO_AUTO_EXPOSURE = '0'; SPEEDO_EXPOSURE = '2.57'
 		}
 	}
 	sponza = @{
 		Model = Join-Path $root 'resources/test-assets/glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf'
-		Variables = @{ SPEEDO_CAMERA = '-8.6117,0.7801,3.0412,0.609,-269.373'; SPEEDO_TIME_OF_DAY = '10.500' }
+		Variables = @{ SPEEDO_CAMERA = '-8.6117,0.7801,3.0412,0.609,-269.373'; SPEEDO_TIME_OF_DAY = '10.500'; SPEEDO_TIME_SPEED = '0' }
 	}
 }
 

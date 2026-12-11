@@ -597,7 +597,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	// the sky kept under a model's directional light, which replaces it otherwise (see gfx::Scene::Settings)
 	apply(settings.skyWithModelLights, kDefaults.skyWithModelLights, "SPEEDO_SKY_WITH_MODEL_LIGHTS", unless("0"));
 	// the sky's sun (as View > Environment... sets it): the time of day (hours of local solar time, or hours:minutes), the
-	// latitude (degrees) and the day of the year, and the time advancing, as many times as fast as real time (0: still)
+	// latitude (degrees) and the day of the year, and the time advancing, as many times as fast as real time (0: still,
+	// its speed left the default's for Advance Time to take up)
 	apply(
 		settings.timeOfDay,
 		kDefaults.timeOfDay,
@@ -617,7 +618,15 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		kDefaults.year,
 		"SPEEDO_YEAR",
 		[](const char* value) { return std::optional<int>(std::clamp(static_cast<int>(std::strtol(value, nullptr, 10)), kMinYear, kMaxYear)); });
-	apply(settings.timeSpeed, kDefaults.timeSpeed, "SPEEDO_TIME_SPEED", number(-kAny, kAny));
+	apply(
+		settings.timeSpeed,
+		kDefaults.timeSpeed,
+		"SPEEDO_TIME_SPEED",
+		[](const char* value)
+		{
+			float speed = std::strtof(value, nullptr);
+			return std::optional<float>(speed != 0.0F ? speed : gfx::environment::kSkyDefaultTimeSpeed);
+		});
 	apply(
 		settings.advanceTime,
 		kDefaults.advanceTime,
@@ -1371,8 +1380,10 @@ void WindowedApplication::InternalCopyScene()
 		if (float day = settings.dayOfYear.load(std::memory_order_relaxed); day != gfx::environment::kSkyDefaultDayOfYear)
 			text += std::format(" SPEEDO_DAY_OF_YEAR={:.0f}", static_cast<double>(day));
 		text += std::format(" SPEEDO_YEAR={}", settings.year.load(std::memory_order_relaxed)); // always: the default is this year's
-		if (settings.advanceTime.load(std::memory_order_relaxed))
-			text += std::format(" SPEEDO_TIME_SPEED={:.4g}", static_cast<double>(settings.timeSpeed.load(std::memory_order_relaxed)));
+		if (!settings.advanceTime.load(std::memory_order_relaxed))
+			text += " SPEEDO_TIME_SPEED=0";
+		else if (float speed = settings.timeSpeed.load(std::memory_order_relaxed); speed != gfx::environment::kSkyDefaultTimeSpeed)
+			text += std::format(" SPEEDO_TIME_SPEED={:.4g}", static_cast<double>(speed));
 		if (float visibility = settings.visibility.load(std::memory_order_relaxed); visibility != gfx::environment::kSkyDefaultVisibility)
 			text += std::format(" SPEEDO_VISIBILITY={:.4g}", static_cast<double>(visibility));
 		if (!settings.aerialPerspective.load(std::memory_order_relaxed))

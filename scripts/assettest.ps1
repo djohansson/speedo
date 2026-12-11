@@ -431,6 +431,8 @@ if ($Client)
 			# frame, CesiumMan's walk was at another place in its stride now and then, a difference in every A/B run)
 			SPEEDO_ANIMATION_TIME = '0.5'
 			SPEEDO_YEAR = '2026'; SPEEDO_DAY_OF_YEAR = '172'; SPEEDO_TIME_OF_DAY = '10:30'; SPEEDO_LATITUDE = '57.7'
+			# (the time stood still: it advances by default, and the sun, the clouds and the fog's banks with it)
+			SPEEDO_TIME_SPEED = '0'
 			SPEEDO_GRAIN = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_LENS_GLARE = '0'
 			# (the pinhole, the default, pinned as visualtest.ps1's: a prime has depth of field, vignetting and distortion)
 			SPEEDO_LENS = 'pinhole'

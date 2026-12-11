@@ -206,10 +206,10 @@ double FogPhaseForwardShare(double anisotropy)
 
 float FogForwardShare(float anisotropy)
 {
-	// (FogAround's three quarters at the default asymmetry, as it was before the asymmetry was a setting, scaled by the
+	// (FogAround's three quarters at haze's asymmetry, the default before the asymmetry was a setting, scaled by the
 	// phase's own share at others: 0.28 at 0, 0.87 at 0.8)
-	static const double kDefaultShare = FogPhaseForwardShare(kFogDefaultAnisotropy);
-	return static_cast<float>(std::min(0.75 * FogPhaseForwardShare(anisotropy) / kDefaultShare, 1.0));
+	static const double kHazeShare = FogPhaseForwardShare(kFogForwardShareAnisotropy);
+	return static_cast<float>(std::min(0.75 * FogPhaseForwardShare(anisotropy) / kHazeShare, 1.0));
 }
 
 float SkyAerosols(float visibility)

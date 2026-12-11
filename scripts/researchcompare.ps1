@@ -246,7 +246,7 @@ function Start-Scene($Scene, [int] $Slot, [switch] $Timing)
 		SPEEDO_HEADLESS = '1'; SPEEDO_UI = '0'; SPEEDO_SHADER_RELOAD = '0'; SPEEDO_REPEATABLE = '1'; SPEEDO_QUALITY = 'device'
 		SPEEDO_WINDOW_SIZE = "$($reference.Width)x$($reference.Height)"
 		SPEEDO_AUTOLOAD_MODEL = $Scene.Model; SPEEDO_AUTOLOAD_EXIT = "$Frames"; SPEEDO_CAPTURE = $capture
-		SPEEDO_TIME_FRAME_SECONDS = '0.0166667'
+		SPEEDO_TIME_FRAME_SECONDS = '0.0166667'; SPEEDO_TIME_SPEED = '0' # (the time stood still: it advances by default)
 		SPEEDO_LENS = 'pinhole'; SPEEDO_LENS_GLARE = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_GRAIN = '0'; SPEEDO_UPSCALING = 'native'
 	}
 	if ($Timing)
