@@ -45,5 +45,6 @@ The look the user is after: the reference pictures in `temp/inspiration/volumetr
    - 7a, the layer in the sky: done (docs/notes/sky.md, "Clouds"), a ray a block of 4x4 pixels a frame kept at every pixel over frames, the light diffused through a thick cloud besides Wrenninge's octaves.
    - 7b, their shadows: done (docs/notes/sky.md, "Clouds"): a map over the ground of what the layer lets through of the sun's light, read by the lights' falloff (surfaces, traced hits, the indirect lighting, relit as the shadow drifts) and by the fog's and the air's sun (their shafts).
    - 7c, in the environment: done (docs/notes/sky.md, "Clouds"): a map of the clouds over the sky from the eye, a share of it marched a frame, which the environment's lookups lay over its radiance (reflections, the indirect lighting's rays, the fog), and what they change of its irradiance.
+   - 7d, their lighting fitted to a path traced reference (the Clouds (reference) debug view): done (docs/notes/sky.md, "Clouds"): the light diffused through the cloud about each point by the cloud toward the sun, away from it, above and below, the last three from a volume of the clouds' density and depths about the eye.
    - Later: rain curtains and lightning.
 8. **Later**: Volumetric ReSTIR (Lin et al. 2021) if the scattering of many lights stays noisy.

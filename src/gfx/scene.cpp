@@ -179,14 +179,14 @@ static std::vector<DescriptorPoolSize> DescriptorPoolSizes()
 		{.type = rhi::DescriptorType::kCombinedImageSampler, .count = kGlobalResourceBaseCount * SHADER_TYPES_GLOBAL_SAMPLER_COUNT},
 		{.type = rhi::DescriptorType::kSampledImage,
 		 // gTextures, gMainStencil, gGiVolumes, gVisibility, gAerialPerspective, gAerialPerspectiveHistory, gFogVolume,
-		 // gFogScattering and gCloudNoise
-		 .count = kGlobalResourceBaseCount * (SHADER_TYPES_GLOBAL_TEXTURE_COUNT + 1 + SHADER_TYPES_GI_VOLUME_COUNT + 1 + 2 + 2 + 1 + 2 + 2)},
+		 // gFogScattering, gCloudNoise and gCloudVolume
+		 .count = kGlobalResourceBaseCount * (SHADER_TYPES_GLOBAL_TEXTURE_COUNT + 1 + SHADER_TYPES_GI_VOLUME_COUNT + 1 + 2 + 2 + 1 + 2 + 2 + 1)},
 		{.type = rhi::DescriptorType::kStorageImage,
 		 // gRWTextures, gDepthPyramid, gShadowDepthPyramid, gGiVolumeImages, gMainColor, gShadowTransmittanceImage,
-		 // gAerialPerspectiveImages, gAerialPerspectiveHistoryImages, gFogVolumeImage, gFogScatteringImages and
-		 // gCloudNoiseImages
+		 // gAerialPerspectiveImages, gAerialPerspectiveHistoryImages, gFogVolumeImage, gFogScatteringImages,
+		 // gCloudNoiseImages and gCloudVolumeImage
 		 .count = kGlobalResourceBaseCount * (SHADER_TYPES_GLOBAL_RW_TEXTURE_COUNT + SHADER_TYPES_DEPTH_PYRAMID_LEVEL_COUNT +
-											  SHADER_TYPES_SHADOW_DEPTH_PYRAMID_LEVEL_COUNT + SHADER_TYPES_GI_VOLUME_COUNT + 2 + 2 + 2 + 1 + 2 + 2)},
+											  SHADER_TYPES_SHADOW_DEPTH_PYRAMID_LEVEL_COUNT + SHADER_TYPES_GI_VOLUME_COUNT + 2 + 2 + 2 + 1 + 2 + 2 + 1)},
 		{.type = rhi::DescriptorType::kUniformTexelBuffer, .count = kBufferBaseCount},
 		{.type = rhi::DescriptorType::kStorageTexelBuffer, .count = kBufferBaseCount},
 		{.type = rhi::DescriptorType::kUniformBuffer, .count = kBufferBaseCount},
@@ -489,6 +489,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeGiNearReference", SLANG_STAGE_COMPUTE}, // see the GI Near pass (the path traced reference's view)
 			{"ComputeGiNearReuse", SLANG_STAGE_COMPUTE}, // see the GI Near Reuse pass
 			{"ComputeCloudReference", SLANG_STAGE_COMPUTE}, // see the Cloud Reference pass (the clouds' path traced reference's view)
+			{"ComputeCloudVolume", SLANG_STAGE_COMPUTE}, // see the Cloud Volume pass
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,

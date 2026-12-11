@@ -1188,6 +1188,16 @@ private:
 	AerialPerspectiveVolume myCloudWeatherImage;
 	std::array<FrameGraph::ImageId, 2> myCloudNoise{};
 	FrameGraph::ImageId myCloudWeather{};
+	// and their volume about the eye (gCloudVolume, see ComputeCloudVolume): whether it was made, and for what (their
+	// settings, the texel of its finest level the eye was in, and the eye's place it was made about: the clouds' frame's,
+	// km; AerialPerspectiveData::cloudVolume)
+	AerialPerspectiveVolume myCloudVolumeImage;
+	FrameGraph::ImageId myCloudVolume{};
+	FrameGraph::PassId myCloudVolumePass;
+	bool myCloudVolumeMade = false;
+	std::array<float, 16> myCloudVolumeSettings{};
+	glm::dvec2 myCloudVolumeTexel{0.0};
+	glm::dvec2 myCloudVolumeMiddle{0.0};
 	std::array<FrameGraph::ImageId, 2> myCloudRays{};
 	std::array<FrameGraph::ImageId, 2> myClouds{};
 	FrameGraph::PassId myCloudNoisePass;

@@ -281,32 +281,71 @@ float CloudPhase(float cosine, float share)
 }
 
 // the sun's light a cloud scatters toward the eye at a point, per unit of the sun's light there and of what the cloud
-// scatters, through an optical depth of cloud toward the sun: once, and kCloudScatteringOctaveCount - 1 times more, each
-// half as strong, through half the depth and by half the phase's asymmetries (Wrenninge's octaves): a cloud's inside is
-// lit by its light scattered on, rather than black past its edge
+// scatters, by the optical depths of cloud from the point toward the sun (toSun), away from it (away), above it (up) and
+// below it (down), the sun's height (sunHeight: the sine of its elevation) and the cosine between the eye's ray and the
+// sun: once, and kCloudScatteringOctaveCount - 1 times more, each half as strong, through half the depth toward the sun
+// and by half the phase's asymmetries (Wrenninge's octaves): a cloud's inside is lit by its light scattered on, rather
+// than black past its edge
 static const uint kCloudScatteringOctaveCount = 3u;
 // and the light diffused through it, which their exponentials lose in a thick cloud though it scatters without
-// absorbing: at its lit edge, all it takes in, as a white diffuse surface sends back (1/pi of it per steradian, 4 times
-// the isotropic phase's: kCloudDiffuseEdge), and deeper, through an optical depth, its transmittance 1 / (1 + 3/4 (1 - g)
-// depth) (a thick layer's, by the diffusion approximation; droplets' g 0.85), isotropic, as much more as it holds over
-// what the octaves do. (with the octaves alone, a cumulus's sides at noon were darker than the sky about them)
-static const float kCloudDiffuseEdge = 4.0;
-static const float kCloudDiffusion = 0.75 * (1.0 - 0.85);
+// absorbing, as much more as it holds over what the octaves do: the diffusion approximation's, in transport depths
+// (optical depths times 1 - g, kCloudTransport, g the phase's mean cosine: CloudPhase's lobes', 0.7 0.8 - 0.3 0.3. by
+// droplets', 0.85, as it was, the light diffused three and a half times as deep, and the clouds were brighter than
+// their path traced reference, ComputeCloudReference, by a third and more). the cloud about the point as a layer across the
+// sun's way, lit on its face toward the sun, the point s deep from it and a from the other: with Marshak's boundaries,
+// its fluence there is 4 E (a + 2/3) / (s + a + 4/3) and its flux on, away from the sun, E (4/3) / (s + a + 4/3), the
+// radiance toward the eye (fluence + 3 flux cosine) / (4 pi), the flux's part only what is scattered (what comes
+// straight from the sun, exp(-depth), is the octaves'): a thin cloud's edge lit from behind the eye sends back less than
+// a thick body's, and the light falls across a cloud from its lit side to the other. the layer is no wider across the
+// sun's way than the cloud from its top to its base (the width: theirs over the cosine of the sun's elevation), through
+// which the light leaks out as it goes in: the fundamental mode across it, the fluence 4 sinh(k (a + 2/3)) / sinh(k (s +
+// a + 4/3)), k pi over the width and its boundaries' 4/3 (by the layer alone, the light of a low sun went kilometres
+// into a cloud, and the sun's light on the clouds was half again the reference's). and no less than the light its top
+// takes (the sun's height of it) diffused down to the point, a layer's lit from above, 4 (d + 2/3) / (u + d + 4/3): deep
+// in a wide cloud under a low sun, where the light from its side is gone, it is lit from above (by the side's alone,
+// near black)
+static const float kCloudTransport = 1.0 - 0.47;
 
-float CloudSunScattering(float cosine, float depth)
+float CloudSunScattering(float cosine, float toSun, float away, float up, float down, float sunHeight)
 {
 	float scattering = 0.0;
 	float octaves = 0.0;
 	float share = 1.0;
 	for (uint octaveIt = 0; octaveIt < kCloudScatteringOctaveCount; octaveIt++)
 	{
-		float through = share * exp(-depth * share);
+		float through = share * exp(-toSun * share);
 		scattering += CloudPhase(cosine, share) * through;
 		octaves += through;
 		share *= 0.5;
 	}
-	float diffused = kCloudDiffuseEdge / (1.0 + kCloudDiffusion * depth);
+	float s = kCloudTransport * toSun;
+	float a = kCloudTransport * away;
+	float u = kCloudTransport * up;
+	float d = kCloudTransport * down;
+	float width = (u + d) / max(sqrt(max(1.0 - sunHeight * sunHeight, 0.0)), 0.05);
+	float k = max(kPi / (width + 4.0 / 3.0), 1e-3);
+	// (the sinhs' ratios by exponentials that fall, which a float holds however wide the cloud)
+	float x = a + 2.0 / 3.0;
+	float across = s + a + 4.0 / 3.0;
+	float fall = exp(k * (x - across)) / (1.0 - exp(-2.0 * k * across));
+	float fluence = 4.0 * fall * (1.0 - exp(-2.0 * k * x));
+	float flux = max(4.0 / 3.0 * k * fall * (1.0 + exp(-2.0 * k * x)) - exp(-toSun), 0.0);
+	float diffused = max(fluence + 3.0 * flux * cosine, max(sunHeight, 0.0) * 4.0 * (d + 2.0 / 3.0) / (u + d + 4.0 / 3.0));
 	return scattering + max(diffused - octaves, 0.0) / (4.0 * kPi);
+}
+
+// the sky's light a cloud scatters toward the eye at a point, per unit of what it scatters, by the optical depths of
+// cloud above the point (up) and below it (down): the diffusion approximation's in a layer lit on both faces, by the
+// sky's upper half (above: its light's mean, cosine weighted) and its lower (below: the ground's), each by its share of
+// the fluence as the sun's ((d + 2/3) / (u + d + 4/3) the upper's, the two shares together all of it), isotropic. a thin
+// cloud has the sky's mean, as the light around was; a thick one's top the sky's above, and its base the ground's. (by
+// the height in the layer, as it was, a cloud darkened toward its base whatever stood over it, and a billow's underside
+// was lit as its top)
+float3 CloudSkyScattering(float3 above, float3 below, float up, float down)
+{
+	float u = kCloudTransport * up;
+	float d = kCloudTransport * down;
+	return lerp(below, above, (d + 2.0 / 3.0) / (u + d + 4.0 / 3.0));
 }
 
 // the steps along a ray through the layer, as fine as the clouds' quality (AerialPerspectiveData::cloudQuality): looking
@@ -357,6 +396,176 @@ float CloudDepthToSun(AerialPerspectiveData data, float3 p, float3 shift, float3
 		previous = along;
 	}
 	return depth * data.clouds.w;
+}
+
+// the clouds' volume (gCloudVolume): their density about the first view's eye and their columns' depths through it, for
+// the light's lookups that reach farther than the billows (CloudLightAt: the cloud above a point and below it, and away
+// from the sun), each a texture's lookup where the density's takes several of the noises'. in
+// SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT levels about the eye, the finest first (their texels SHADER_TYPES_CLOUD_VOLUME_TEXEL
+// km), each SHADER_TYPES_CLOUD_VOLUME_SIZE texels each way over the ground and SHADER_TYPES_CLOUD_VOLUME_LEVEL_SCALE times
+// as far across as the one before, and SHADER_TYPES_CLOUD_VOLUME_BAND_COUNT bands up through the layer. its texels are the
+// clouds' frame's (the world's less AerialPerspectiveData::cloudShadowPlace's xy, which the wind takes along), a level's
+// those about the eye's place in it (cloudVolume's xy) snapped to its texels. a texel holds the density at its middle
+// with the detail as fine as the texel resolves (see CloudDensity's reach), and the column's depths from the layer's base
+// to the middle and from there to its top (km of density: optical depths over AerialPerspectiveData::clouds' w). a level
+// is read to kCloudVolumeLevelReach of its half extent from the eye, blending into the next from kCloudVolumeLevelBlend
+static const float kCloudVolumeLevelBlend = 0.7;
+static const float kCloudVolumeLevelReach = 0.9;
+
+// a level's texels (km across: the finest's times the scale's power, by products, which are exact, so that the kernel
+// that makes the volume and the lookups take the same texels however their compilers fold them)
+float CloudVolumeTexel(uint level)
+{
+	float texel = SHADER_TYPES_CLOUD_VOLUME_TEXEL;
+	for (uint levelIt = 0; levelIt < level; levelIt++)
+		texel *= SHADER_TYPES_CLOUD_VOLUME_LEVEL_SCALE;
+	return texel;
+}
+
+// where a level's first texel's corner is in the clouds' frame (km)
+float2 CloudVolumeCorner(AerialPerspectiveData data, uint level)
+{
+	float texel = CloudVolumeTexel(level);
+	return (floor(data.cloudVolume.xy / texel) - float(SHADER_TYPES_CLOUD_VOLUME_SIZE / 2u)) * texel;
+}
+
+// a thread per column of the volume's levels (the levels side by side along x), made all of it when what it holds changes
+// (the settings, the weather made again, the eye in another of the finest texels: the renderer's Cloud Volume pass): the
+// density at the middle of each of its bands, from the layer's base up, at the place the march from the first view's eye
+// looks it up (see CloudMarchFrom: the planet's frame keeps the eye over its pole, the noises are the world's), and the
+// column's depths below and above each middle
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeCloudVolume(uint3 id : SV_DispatchThreadID)
+{
+	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	const uint size = SHADER_TYPES_CLOUD_VOLUME_SIZE;
+	const uint bandCount = SHADER_TYPES_CLOUD_VOLUME_BAND_COUNT;
+	uint level = id.x / size;
+	uint2 texel = uint2(id.x % size, id.y);
+	if (level >= SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT || texel.y >= size)
+		return;
+	float side = CloudVolumeTexel(level);
+	float2 place = CloudVolumeCorner(data, level) + (float2(texel) + 0.5) * side;
+	float2 fromEye = place - data.cloudVolume.xy;
+	float2 world = place + data.cloudShadowPlace.xy;
+	float bottom = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + data.clouds.y;
+	float band = data.clouds.z / float(bandCount);
+	float densities[bandCount];
+	float sum = 0.0;
+	[unroll]
+	for (uint bandIt = 0; bandIt < bandCount; bandIt++)
+	{
+		float r = bottom + (float(bandIt) + 0.5) * band;
+		float3 at = float3(world.x, sqrt(max(r * r - dot(fromEye, fromEye), 0.0)), world.y);
+		densities[bandIt] = CloudDensity(data, at, (float(bandIt) + 0.5) / float(bandCount), true, side);
+		sum += densities[bandIt];
+	}
+	float under = 0.0;
+	[unroll]
+	for (uint bandIt = 0; bandIt < bandCount; bandIt++)
+	{
+		float within = 0.5 * densities[bandIt] * band;
+		under += within;
+		gCloudVolumeImage[uint3(texel, level * bandCount + bandIt)] = float4(densities[bandIt], under, sum * band - under, 0.0);
+		under += within;
+	}
+}
+
+// the volume's level at a place (the clouds' frame, km) and a height in the layer (0 at its base, 1 at its top): the
+// density, and the depths below and above (km of density), trilinearly; past the first band's middle or the last's,
+// the depths go on by its density
+float3 CloudVolumeLevel(AerialPerspectiveData data, uint level, float2 place, float height)
+{
+	const float bandCount = float(SHADER_TYPES_CLOUD_VOLUME_BAND_COUNT);
+	float2 uv = (place - CloudVolumeCorner(data, level)) / (CloudVolumeTexel(level) * float(SHADER_TYPES_CLOUD_VOLUME_SIZE));
+	float band = clamp(height * bandCount, 0.5, bandCount - 0.5);
+	float w = (float(level) * bandCount + band) / (bandCount * float(SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT));
+	float3 volume = gCloudVolume.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], float3(uv, w), 0.0).rgb;
+	float beyond = (height * bandCount - band) * (data.clouds.z / bandCount);
+	return float3(volume.x, max(volume.y + volume.x * beyond, 0.0), max(volume.z - volume.x * beyond, 0.0));
+}
+
+// the volume at a point (km from the planet's center; shift: the eye's place across the ground, km, see CloudMarch): the
+// finest level that holds it, blended into the next toward its edge
+float3 CloudVolumeAt(AerialPerspectiveData data, float3 p, float3 shift, float bottom, float top)
+{
+	float2 place = (p + shift).xz - data.cloudShadowPlace.xy;
+	float height = (length(p) - bottom) / (top - bottom);
+	float2 fromEye = abs(place - data.cloudVolume.xy);
+	float away = max(fromEye.x, fromEye.y);
+	const uint last = SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT - 1u;
+	for (uint level = 0; level < last; level++)
+	{
+		float reach = 0.5 * CloudVolumeTexel(level) * float(SHADER_TYPES_CLOUD_VOLUME_SIZE);
+		if (away < reach * kCloudVolumeLevelReach)
+		{
+			float3 volume = CloudVolumeLevel(data, level, place, height);
+			float next = smoothstep(reach * kCloudVolumeLevelBlend, reach * kCloudVolumeLevelReach, away);
+			if (next > 0.0)
+				volume = lerp(volume, CloudVolumeLevel(data, level + 1u, place, height), next);
+			return volume;
+		}
+	}
+	return CloudVolumeLevel(data, last, place, height);
+}
+
+// the optical depth of the clouds from a point (km from the planet's center) along a direction (a unit vector) to where
+// it leaves their layer, no farther than reach (km), by count steps growing as the cubes, as CloudDepthToSun's, by the
+// volume's density
+float CloudVolumeDepthAlong(AerialPerspectiveData data, float3 p, float3 shift, float3 direction, float bottom, float top, uint count, float reach)
+{
+	float near;
+	float far;
+	if (!CloudSphere(p, direction, top, near, far) || !(far > 0.0))
+		return 0.0;
+	float way = far;
+	if (CloudSphere(p, direction, bottom, near, far) && near > 0.0)
+		way = near;
+	way = min(way, reach);
+	float depth = 0.0;
+	float previous = 0.0;
+	for (uint stepIt = 0; stepIt < count; stepIt++)
+	{
+		float share = float(stepIt + 1u) / float(count);
+		float along = way * share * share * share;
+		float3 at = p + direction * (0.5 * (previous + along));
+		float height = (length(at) - bottom) / (top - bottom);
+		if (height >= 0.0 && height <= 1.0)
+			depth += CloudVolumeAt(data, at, shift, bottom, top).x * (along - previous);
+		previous = along;
+	}
+	return depth * data.clouds.w;
+}
+
+// from each point lit the steps away from the sun through the volume (for the light diffused through the cloud, see
+// CloudSunScattering), no farther than kCloudDiffusionReach (km): the light diffuses over a few transport depths, a
+// kilometre or two of cloud
+static const uint kCloudAwayStepCount = 3u;
+static const float kCloudDiffusionReach = 2.0;
+
+// the light a point of cloud (km from the planet's center) scatters toward the eye (cosine: between the eye's ray and the
+// sun), per unit of what it scatters: the sun's (or the moon's) through the atmosphere and the cloud (CloudSunScattering:
+// the cloud toward it by the density's steps, CloudDepthToSun, for the billows' shade; away from it, above and below by
+// the volume, CloudVolumeAt) and the sky's (CloudSkyScattering, by the cloud above and below; above and below the sky's
+// halves' light)
+float3 CloudLightAt(AerialPerspectiveData data, float3 p, float3 shift, float cosine, float bottom, float top, float3 above, float3 below)
+{
+	float3 sun = data.sun.xyz;
+	float r = length(p);
+	float3 up = p / r;
+	float3 volume = CloudVolumeAt(data, p, shift, bottom, top);
+	float upDepth = volume.z * data.clouds.w;
+	float downDepth = volume.y * data.clouds.w;
+	float3 light = CloudSkyScattering(above, below, upDepth, downDepth);
+	float3 sunLight = SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], gSamplers[SHADER_TYPES_CLAMP_SAMPLER], r, dot(up, sun)) * SkySunVisible(p, sun) * data.sun.w;
+	if (any(sunLight > 0.0))
+	{
+		float toSun = CloudDepthToSun(data, p, shift, sun, bottom, top);
+		float away = CloudVolumeDepthAlong(data, p, shift, -sun, bottom, top, kCloudAwayStepCount, kCloudDiffusionReach);
+		light += sunLight * CloudSunScattering(cosine, toSun, away, upDepth, downDepth, dot(up, sun));
+	}
+	return light;
 }
 
 // the clouds' shadow (docs/volumetrics-plan.md, step 7b): a map over the ground (SHADER_TYPES_CLOUD_SHADOW_TEXTURE) of what
@@ -650,12 +859,11 @@ float CloudSurfaceDistance(AerialPerspectiveData data, ViewData view, float2 loc
 // x), lit several together at a point of one of them (by offset's y: a step as likely as what it adds, and within it as
 // likely as the light it adds comes from there, deeper in a dense step, less; at its start, a step deep in a dense cloud
 // would take the light of its inside for its edge's; the march toward the sun is most of a step's cost) by the sun's
-// light (the sun's or the moon's through the atmosphere and the cloud toward it: CloudDepthToSun, CloudSunScattering)
-// and the sky's around (the environment's mean, brighter toward the layer's top), as finely as quality (as
-// AerialPerspectiveData::cloudQuality); nothing below the horizon. what was drawn (surface: its distance, km) within the
-// layer or past where the ray enters it ends the march there (pixelAngle: the angle between the view's neighbouring
-// pixels' rays there, radians); what stands nearer is in front of the clouds, which the composite doesn't lay over it
-// (CloudsOverSurface)
+// light (the sun's or the moon's through the atmosphere and the cloud about the point) and the sky's above and below
+// (CloudLightAt), as finely as quality (as AerialPerspectiveData::cloudQuality); nothing below the horizon. what was
+// drawn (surface: its distance, km) within the layer or past where the ray enters it ends the march there (pixelAngle:
+// the angle between the view's neighbouring pixels' rays there, radians); what stands nearer is in front of the clouds,
+// which the composite doesn't lay over it (CloudsOverSurface)
 float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray, float2 offset, float surface, float pixelAngle, float4 quality, out float distance)
 {
 	distance = 0.0;
@@ -670,10 +878,15 @@ float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray
 		end = min(end, surface);
 	// (the clouds are where the eye is across the ground: km)
 	float3 shift = float3(eyePosition.x, 0.0, eyePosition.z) * (data.metersPerUnit * 1e-3);
-	float3 sun = data.sun.xyz;
-	float cosine = dot(ray, sun);
-	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
-	float3 around = max(gEnvironment[0].irradiance[0].rgb * 0.282095, 0.0) * gPushConstants.environmentIntensity;
+	float cosine = dot(ray, data.sun.xyz);
+	// (the sky's light from above and below: the irradiance a white surface facing up or down reflects, the halves'
+	// cosine weighted means, by the clear sky's coefficients, without what the clouds change of them, see
+	// ComputeCloudIrradiance; the basis at the zenith and the nadir, which the environment's turning about the vertical
+	// keeps)
+	float3 even = gEnvironment[0].irradiance[0].rgb * 0.282095 - gEnvironment[0].irradiance[6].rgb * 0.315392 - gEnvironment[0].irradiance[8].rgb * 0.546274;
+	float3 odd = gEnvironment[0].irradiance[1].rgb * 0.488603;
+	float3 above = max(even + odd, 0.0) * gPushConstants.environmentIntensity;
+	float3 below = max(even - odd, 0.0) * gPushConstants.environmentIntensity;
 	float3 light = 0.0;
 	float transmittance = 1.0;
 	float distanceSum = 0.0;
@@ -761,10 +974,7 @@ float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray
 		}
 		if (groupCount > 0u && (groupCount >= litStepCount || opaque || !inside))
 		{
-			float r = length(groupAt);
-			float3 sunLight = SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], linear, r, dot(groupAt / r, sun)) * SkySunVisible(groupAt, sun) * data.sun.w;
-			light += groupWeight * (sunLight * CloudSunScattering(cosine, CloudDepthToSun(data, groupAt, shift, sun, bottom, top)) +
-									around * lerp(0.4, 1.0, saturate((r - bottom) / (top - bottom))));
+			light += groupWeight * CloudLightAt(data, groupAt, shift, cosine, bottom, top, above, below);
 			groupWeight = 0.0;
 			groupCount = 0u;
 		}
@@ -780,10 +990,7 @@ float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray
 	// (the steps not yet lit, where the way or the steps ended)
 	if (groupCount > 0u)
 	{
-		float r = length(groupAt);
-		float3 sunLight = SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], linear, r, dot(groupAt / r, sun)) * SkySunVisible(groupAt, sun) * data.sun.w;
-		light += groupWeight * (sunLight * CloudSunScattering(cosine, CloudDepthToSun(data, groupAt, shift, sun, bottom, top)) +
-								around * lerp(0.4, 1.0, saturate((r - bottom) / (top - bottom))));
+		light += groupWeight * CloudLightAt(data, groupAt, shift, cosine, bottom, top, above, below);
 	}
 	if (!(weightSum > 0.0))
 		return float4(0.0, 0.0, 0.0, 1.0);

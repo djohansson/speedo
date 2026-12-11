@@ -564,6 +564,14 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #define SHADER_TYPES_CLOUD_ENVIRONMENT_TURN 4u
 #define SHADER_TYPES_CLOUD_IRRADIANCE_LEVEL 5u
 #define SHADER_TYPES_CLOUD_IRRADIANCE_SIZE 16u
+// the clouds' volume (gCloudVolume): a level's texels each way across the ground, its bands through the layer, its
+// levels (stacked along z, the finest first), how many times as far across each level is as the one before, and the
+// finest's texels (km: 8 km of them, the last level 128 km)
+#define SHADER_TYPES_CLOUD_VOLUME_SIZE 128u
+#define SHADER_TYPES_CLOUD_VOLUME_BAND_COUNT 32u
+#define SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT 5u
+#define SHADER_TYPES_CLOUD_VOLUME_LEVEL_SCALE 2.0
+#define SHADER_TYPES_CLOUD_VOLUME_TEXEL 0.0625
 
 // order independent transparency: the blended fragments, in a list per pixel (gOitHeads: the first node of each pixel's,
 // row by row, PushConstants::framebufferWidth wide; SHADER_TYPES_OIT_NONE ends a list), of nodes in gOitNodes (taken in
@@ -920,6 +928,9 @@ struct AerialPerspectiveData
 	// them (1: there are clouds, and the map was made), y the texels each way of the blocks a texel of which is made
 	// this frame (SHADER_TYPES_CLOUD_ENVIRONMENT_TURN, or fewer where the clouds drift fast; 1: every texel)
 	alignas(16) FLOAT4(cloudEnvironment);
+	// the clouds' volume (gCloudVolume, see ComputeCloudVolume): xy its levels' middle, the first view's eye's place in the
+	// clouds' frame (km, the world's less cloudShadowPlace's xy); zw unused
+	alignas(16) FLOAT4(cloudVolume);
 };
 
 // a view's camera's lens (the camera popup > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each

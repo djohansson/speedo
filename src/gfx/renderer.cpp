@@ -249,8 +249,9 @@ constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
 // was 53, the lens's, once entry points were added before it, 79, the Glass History's, once that was, and 92 while the
-// GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92)
-constexpr uint8_t kRayQueryReplayEntryPoint = 93;
+// GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92, and 93 until the Cloud
+// Volume's took it)
+constexpr uint8_t kRayQueryReplayEntryPoint = 94;
 // the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
 // view shows
 constexpr uint8_t kGiNearReferenceEntryPoint = 90;
@@ -259,6 +260,8 @@ constexpr uint8_t kGiNearReuseEntryPoint = 91;
 // the clouds' path traced reference (see ComputeCloudReference), in the Clouds and Clouds Resolve passes' place while
 // its view shows
 constexpr uint8_t kCloudReferenceEntryPoint = 92;
+// the clouds' volume about the eye (see ComputeCloudVolume)
+constexpr uint8_t kCloudVolumeEntryPoint = 93;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -646,6 +649,14 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myCloudNoise[0] = myGraph.ImportImage("Cloud Shape");
 	myCloudNoise[1] = myGraph.ImportImage("Cloud Detail");
 	myCloudWeather = myGraph.ImportImage("Cloud Weather");
+	// (their volume about the eye, its levels stacked along z: see ComputeCloudVolume)
+	myCloudVolumeImage = createCloudImage(
+		"Cloud Volume",
+		{.width = SHADER_TYPES_CLOUD_VOLUME_SIZE,
+		 .height = SHADER_TYPES_CLOUD_VOLUME_SIZE,
+		 .depth = SHADER_TYPES_CLOUD_VOLUME_BAND_COUNT * SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT},
+		Format::kR16G16B16A16Sfloat);
+	myCloudVolume = myGraph.ImportImage("Cloud Volume");
 	// (and in the environment: their map of the sky with its mips, a share of whose first level is made a frame, so kept,
 	// and what they change of the environment's irradiance: see ComputeCloudEnvironment, ComputeCloudIrradiance)
 	myCloudEnvironment = myGraph.CreateImage(
@@ -1652,6 +1663,26 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT * 4 * myCloudShadowBand,
 					SHADER_TYPES_CLOUD_SHADOW_SIZE);
 		});
+	// and their volume about the eye (see ComputeCloudVolume), all of it in the frames that make it again (see Record),
+	// before the passes that light them (Cloud Environment, Clouds)
+	myCloudVolumePass = myGraph.AddPass(
+		"Cloud Volume",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto noise : myCloudNoise)
+				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[this, kernel](FrameGraph::PassContext& context)
+		{
+			// (a thread per column of each level, the levels side by side along x)
+			kernel(
+				context,
+				ComputePipelineVariant{.entryPoint = kCloudVolumeEntryPoint},
+				SHADER_TYPES_CLOUD_VOLUME_SIZE * SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT,
+				SHADER_TYPES_CLOUD_VOLUME_SIZE);
+		});
 	// the buffers made for a clipmap hold whatever their memory held before: zero before anything reads them (the
 	// kernels guard against what isn't finite, but a finite value that is wrong is light; made over Bistro's, the
 	// volumes of the square were cyan and red for a while)
@@ -2410,6 +2441,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			for (auto noise : myCloudNoise)
 				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // (their light: see CloudLightAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myCloudEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 		},
@@ -2544,6 +2576,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			for (auto noise : myCloudNoise)
 				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // (their light: see CloudLightAt)
 			for (auto volume : myAerialPerspective)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -4103,6 +4136,11 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData(mainLayout, "gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_CLOUD_WEATHER_TEXTURE);
 		pipeline.SetDescriptorData(mainLayout, "gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE);
 	}
+	{
+		ImageBinding binding{.sampler = {}, .imageView = *myCloudVolumeImage.view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData(mainLayout, "gCloudVolume", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+		pipeline.SetDescriptorData(mainLayout, "gCloudVolumeImage", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
+	}
 	// (the clouds' map in the environment: its mips for the lookups, its first level for the kernel that makes it; and
 	// what they change of its irradiance)
 	myCloudEnvironmentLevelView = std::make_unique<ImageView>(ImageViewCreateDesc{
@@ -5379,6 +5417,22 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			// (the levels' middle in the clouds' frame as the shaders have it, the world's less the wrapped place)
 			glm::dvec2 middle = eye + glm::dvec2(frame.cloudDrift.x, frame.cloudDrift.z) - place;
 			std::copy_n(glm::value_ptr(glm::vec4(glm::vec2(middle), 0.0F, 0.0F)), 4, data.cloudShadowMiddle);
+			// and their volume about the eye (see ComputeCloudVolume), in the same frame, about the eye's own place in it.
+			// what it holds is the clouds' as they stand in their frame, which the wind carries: made again only where
+			// that changes (their settings, their weather made again) or the eye goes into another texel of its finest
+			// level (the eye's place it was made about is the lookups')
+			glm::dvec2 volumeMiddle = glm::dvec2(eyeWorld.x, eyeWorld.z) - place;
+			glm::dvec2 volumeTexel = glm::floor(volumeMiddle / SHADER_TYPES_CLOUD_VOLUME_TEXEL);
+			bool volume = clouds && !(myCloudVolumeMade && !cloudNoise && cloudSettings == myCloudVolumeSettings && volumeTexel == myCloudVolumeTexel);
+			myGraph.SetEnabled(myCloudVolumePass, volume);
+			if (volume)
+			{
+				myCloudVolumeMade = true;
+				myCloudVolumeSettings = cloudSettings;
+				myCloudVolumeTexel = volumeTexel;
+				myCloudVolumeMiddle = volumeMiddle;
+			}
+			std::copy_n(glm::value_ptr(glm::vec4(glm::vec2(myCloudVolumeMiddle), 0.0F, 0.0F)), 4, data.cloudVolume);
 			// the turns rest once every texel is the light's as it is, while the clouds stand still (the scene's time,
 			// SPEEDO_TIME_SPEED: by default): a turn then makes again exactly what its texels hold (the kernel's steps
 			// are the texel's own, the map is in the clouds' frame). every texel is the light's when all were made in
@@ -6055,6 +6109,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	for (uint32_t noiseIt = 0; noiseIt < myCloudNoiseImages.size(); noiseIt++)
 		myGraph.Bind(myCloudNoise[noiseIt], *myCloudNoiseImages[noiseIt].image);
 	myGraph.Bind(myCloudWeather, *myCloudWeatherImage.image);
+	myGraph.Bind(myCloudVolume, *myCloudVolumeImage.image);
 	myGraph.Bind(myCloudIrradiance, *myCloudIrradianceImage.image);
 	for (uint32_t levelIt = 0; levelIt < myCloudShadow.size(); levelIt++)
 		myGraph.Bind(myCloudShadow[levelIt], *myCloudShadowImages[levelIt].image);
