@@ -748,24 +748,71 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	return std::nullopt;
 }
 
-// a camera drawn in the box from min to max (points): a body with a viewfinder's bump and a lens, white at alpha, outlined
-// in black so that it shows over a bright view too (each view's camera icon)
+// a camera drawn in the box from min to max (points): a body with a viewfinder's hump and a lens, white at alpha, outlined
+// in black so that it shows over a bright view too (each view's camera icon). the body and the hump are one silhouette,
+// filled once and outlined once, and the lens a ring over it: drawn as shapes laid over each other, each at alpha, the
+// icon showed where they overlapped (a band where the hump met the body, the body's outline across the hump's foot)
 void DrawCameraIcon(ImDrawList& drawList, ImVec2 min, ImVec2 max, float alpha)
 {
-	float width = max.x - min.x;
-	float height = max.y - min.y;
+	constexpr float kOutlineThickness = 1.0F;
+	// (inside the box by the outline's thickness: it is drawn about the silhouette's edge, with its anti-aliasing beyond)
+	float left = min.x + kOutlineThickness;
+	float right = max.x - kOutlineThickness;
+	float top = min.y + kOutlineThickness;
+	float bottom = max.y - kOutlineThickness;
+	float width = right - left;
+	float height = bottom - top;
+	float bodyTop = top + (0.25F * height);
+	float middle = 0.5F * (left + right);
+	// the silhouette's corners, clockwise from the body's top left (as anti-aliased fills take them), and how far each is
+	// rounded along its edges (points): the body's, the hump's feet on it, its slanted sides' tops
+	struct Corner
+	{
+		ImVec2 at;
+		float radius = 0.0F;
+	};
+	float bodyRadius = 0.2F * height;
+	float footRadius = 0.06F * height;
+	float humpRadius = 0.1F * height;
+	const std::array<Corner, 8> corners{{
+		{.at = ImVec2(left, bodyTop), .radius = bodyRadius},
+		{.at = ImVec2(middle - (0.21F * width), bodyTop), .radius = footRadius},
+		{.at = ImVec2(middle - (0.13F * width), top), .radius = humpRadius},
+		{.at = ImVec2(middle + (0.13F * width), top), .radius = humpRadius},
+		{.at = ImVec2(middle + (0.21F * width), bodyTop), .radius = footRadius},
+		{.at = ImVec2(right, bodyTop), .radius = bodyRadius},
+		{.at = ImVec2(right, bottom), .radius = bodyRadius},
+		{.at = ImVec2(left, bottom), .radius = bodyRadius},
+	}};
+	// each corner a quadratic Bézier from its radius along the edge before it to its radius along the edge after it
+	constexpr size_t kCornerPointCount = 5;
+	std::array<ImVec2, corners.size() * kCornerPointCount> points{};
+	for (size_t cornerIt = 0; cornerIt < corners.size(); cornerIt++)
+	{
+		const auto& corner = corners[cornerIt];
+		auto along = [&corner](ImVec2 toward)
+		{
+			ImVec2 edge(toward.x - corner.at.x, toward.y - corner.at.y);
+			float length = std::sqrt((edge.x * edge.x) + (edge.y * edge.y));
+			float share = std::min(corner.radius, 0.5F * length) / length;
+			return ImVec2(corner.at.x + (edge.x * share), corner.at.y + (edge.y * share));
+		};
+		ImVec2 from = along(corners[(cornerIt + corners.size() - 1) % corners.size()].at);
+		ImVec2 to = along(corners[(cornerIt + 1) % corners.size()].at);
+		for (size_t pointIt = 0; pointIt < kCornerPointCount; pointIt++)
+		{
+			float t = static_cast<float>(pointIt) / static_cast<float>(kCornerPointCount - 1);
+			float s = 1.0F - t;
+			points[(cornerIt * kCornerPointCount) + pointIt] = ImVec2(
+				(s * s * from.x) + (2.0F * s * t * corner.at.x) + (t * t * to.x), (s * s * from.y) + (2.0F * s * t * corner.at.y) + (t * t * to.y));
+		}
+	}
 	ImU32 fill = ImGui::ColorConvertFloat4ToU32(ImVec4(1.0F, 1.0F, 1.0F, alpha));
 	ImU32 shade = ImGui::ColorConvertFloat4ToU32(ImVec4(0.0F, 0.0F, 0.0F, 0.6F * alpha));
-	ImVec2 bodyMin(min.x, min.y + (0.22F * height));
-	float rounding = 0.15F * height;
-	drawList.AddRectFilled(
-		ImVec2(min.x + (0.32F * width), min.y), ImVec2(min.x + (0.68F * width), bodyMin.y + rounding), fill, 0.1F * height, ImDrawFlags_RoundCornersTop);
-	drawList.AddRectFilled(bodyMin, max, fill, rounding);
-	drawList.AddRect(bodyMin, max, shade, rounding, ImDrawFlags_None, 1.0F);
-	ImVec2 center(0.5F * (min.x + max.x), 0.5F * (bodyMin.y + max.y));
-	float radius = 0.34F * (max.y - bodyMin.y);
-	drawList.AddCircleFilled(center, radius, shade);
-	drawList.AddCircle(center, 0.55F * radius, fill, 0, 1.5F);
+	drawList.AddConcavePolyFilled(points.data(), static_cast<int>(points.size()), fill);
+	drawList.AddPolyline(points.data(), static_cast<int>(points.size()), shade, kOutlineThickness, ImDrawFlags_Closed);
+	// the lens, a ring in the outline's colour about the body's middle
+	drawList.AddCircle(ImVec2(middle, 0.5F * (bodyTop + bottom)), 0.3F * (bottom - bodyTop), shade, 0, 1.5F * kOutlineThickness);
 }
 
 // the local date and time, yyyymmdd-hhmmss (a view's capture's file name), empty where it can't be had
