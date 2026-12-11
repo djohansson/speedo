@@ -173,17 +173,24 @@ void Device<kVk>::InternalCreateQueues()
 				CreateDeviceObjectCreateDesc(std::format("{} Queue", name)), 0, family, static_cast<uint32_t>(supportsProfiling)}));
 	}
 
-	// queue types without a dedicated queue have another type's
+	// queue types without a dedicated queue have another type's, copied before it is added: a key added to the map may
+	// move its values (unordered_dense keeps them in a vector), the one copied too
 
 	// Alias compute to graphics queue if no dedicated compute queue is found.
 	// This is valid as long as the graphics queue family supports compute operations, which is guaranteed by the Vulkan spec.
 	if (families[1] == UINT32_MAX)
-		queues[kQueueTypeCompute] = queues[kQueueTypeGraphics];
+	{
+		auto graphics = queues.at(kQueueTypeGraphics);
+		queues.emplace(kQueueTypeCompute, std::move(graphics));
+	}
 
 	// Alias transfer to compute queue if no dedicated transfer queue is found.
 	// This is valid as long as the compute queue family supports transfer operations, which is guaranteed by the Vulkan spec.
 	if (families[2] == UINT32_MAX)
-		queues[kQueueTypeTransfer] = queues[kQueueTypeCompute];
+	{
+		auto compute = queues.at(kQueueTypeCompute);
+		queues.emplace(kQueueTypeTransfer, std::move(compute));
+	}
 }
 
 template <>
