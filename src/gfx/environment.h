@@ -116,11 +116,12 @@ constexpr float kFogBankDefaultWindDirection = 0.0F;
 // the layer's thickness (km), their visibility within a cloud (m: a cumulus's tens of metres), and the wind aloft (m/s,
 // the direction it blows toward in degrees from +x toward +z, the scene's), by default fair weather's cumulus in a light
 // breeze, over a little more than a quarter of the sky, the layer's top 1.5 km over their base capping the taller heaps
-// (the user's call)
+// (the user's call; the visibility, with the edges' softness below, denser and crisper than they were, 60 m and 0.4, the
+// user's call between those and 20 m and 0.1 lit as their reference is: billows and shaded sides as a cumulus's)
 constexpr float kCloudDefaultCoverage = 0.28F;
 constexpr float kCloudDefaultBase = 1.5F;
 constexpr float kCloudDefaultThickness = 1.5F;
-constexpr float kCloudDefaultVisibility = 60.0F;
+constexpr float kCloudDefaultVisibility = 30.0F;
 constexpr float kCloudDefaultWind = 10.0F;
 constexpr float kCloudDefaultWindDirection = 30.0F;
 // and their shape (see clouds.slang's CloudShape): how far their formations are separate heaps rather than masses
@@ -134,7 +135,7 @@ constexpr float kCloudDefaultIrregularity = 0.7F;
 constexpr float kCloudDefaultBillows = 0.35F;
 constexpr float kCloudDefaultBillowSize = 1.5F;
 constexpr float kCloudDefaultDetail = 0.6F;
-constexpr float kCloudDefaultSoftness = 0.4F;
+constexpr float kCloudDefaultSoftness = 0.2F;
 // how finely the clouds are marched (Scene::Settings::cloudQuality; Clouds > Cloud Quality, SPEEDO_CLOUD_QUALITY=low|
 // medium|high|ultra; by default the rendering's quality's, CloudQualityOf): a march's steps as a share of the distance from the eye (stepRate) and no shorter than nearStep
 // (km), the steps a ray takes at most, and how many are lit together (see clouds.slang's CloudMarch). finer steps and

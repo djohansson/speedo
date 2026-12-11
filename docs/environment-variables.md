@@ -213,7 +213,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.28. | Scene. How much of the sky they cover. |
 | `SPEEDO_CLOUD_BASE` | km, 0.1 to 12. 1.5. | Scene. The layer's base over the ground. |
 | `SPEEDO_CLOUD_THICKNESS` | km, 0.1 to 10. 1.5. | Scene. The layer's depth, to the tallest clouds' tops. |
-| `SPEEDO_CLOUD_VISIBILITY` | m, 5 to 5000. 60. | Scene. Visibility within a cloud where it is densest. |
+| `SPEEDO_CLOUD_VISIBILITY` | m, 5 to 5000. 30. | Scene. Visibility within a cloud where it is densest. |
 | `SPEEDO_CLOUD_WIND` | m/s, 0 to 60. 10. | Scene. How fast the clouds drift, in the scene's time (`SPEEDO_TIME_SPEED`). |
 | `SPEEDO_CLOUD_WIND_DIRECTION` | degrees, -360 to 360. 30. | Scene. Which way they drift: from the scene's +x toward its +z. |
 | `SPEEDO_CLOUD_FORMATION` | 0 to 1. 0.4. | Scene. From masses kilometres across (0) to separate cumulus heaps (1). |
@@ -223,7 +223,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_CLOUD_BILLOWS` | 0 to 1. 0.35. | Scene. How deep the billows cut into a heap: 0 a smooth dome, 1 separate puffs. |
 | `SPEEDO_CLOUD_BILLOW_SIZE` | km, 0.3 to 6. 1.5. | Scene. The size at which the billows' pattern repeats, the largest about a third of it. |
 | `SPEEDO_CLOUD_DETAIL` | 0 to 1. 0.6. | Scene. How much the fine noise erodes the clouds' surfaces. |
-| `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.4. | Scene. How gradually a cloud's edge fades in. |
+| `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.2. | Scene. How gradually a cloud's edge fades in. |
 | `SPEEDO_CLOUD_SHADOWS` | `0` off. On. | Scene. The clouds shade the sun's (or the moon's) light on the scene and in the fog and the air under them. |
 | `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
 
