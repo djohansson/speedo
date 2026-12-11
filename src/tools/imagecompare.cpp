@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -280,9 +281,7 @@ struct Thresholds
 	return failures == 0 ? 0 : 1;
 }
 
-} // namespace
-
-int main(int argc, char** argv)
+int Run(int argc, char** argv)
 {
 	if (argc == 2 && std::string_view(argv[1]) == "--self-test")
 		return SelfTest();
@@ -373,4 +372,16 @@ int main(int argc, char** argv)
 	if (diffPath && !capture::Save(*diffPath, Differences(measures, *reference, *image)))
 		return 2;
 	return Within(measures, thresholds) ? 0 : 1;
+}
+
+} // namespace
+
+// what the tool printed flushed before main returns: left to the C runtime as the process ended, its output (printed
+// last, all of it) now and then never reached a pipe reading it, the scripts' (imagesheet size printed nothing and
+// exited 0 in 13 of 1000 runs, flushed here in none of 1500), though a file always had it
+int main(int argc, char** argv)
+{
+	int result = Run(argc, argv);
+	std::fflush(stdout);
+	return result;
 }

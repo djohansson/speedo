@@ -42,6 +42,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -355,9 +356,7 @@ int Usage()
 	return 2;
 }
 
-} // namespace
-
-int main(int argc, char* argv[])
+int Run(int argc, char** argv)
 {
 	std::vector<std::string_view> args(argv + 1, argv + argc);
 	if (args.empty())
@@ -444,4 +443,16 @@ int main(int argc, char* argv[])
 		if (!SaveImage(out, canvas, quality))
 			return 2;
 	return 0;
+}
+
+} // namespace
+
+// what the tool printed flushed before main returns: left to the C runtime as the process ended, its output (printed
+// last, all of it) now and then never reached a pipe reading it, the scripts' (imagesheet size printed nothing and
+// exited 0 in 13 of 1000 runs, flushed here in none of 1500), though a file always had it
+int main(int argc, char** argv)
+{
+	int result = Run(argc, argv);
+	std::fflush(stdout);
+	return result;
 }
