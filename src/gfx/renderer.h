@@ -1193,6 +1193,11 @@ private:
 	FrameGraph::PassId myCloudNoisePass;
 	FrameGraph::PassId myCloudsPass;
 	FrameGraph::PassId myCloudsResolvePass;
+	// the clouds' path traced reference (see ComputeCloudReference): its pass, whether it ran last frame, and the frames
+	// it has accumulated (AerialPerspectiveData::cloudReferenceFrameCount)
+	FrameGraph::PassId myCloudReferencePass;
+	bool myCloudReferenceOn = false;
+	uint32_t myCloudReferenceFrameCount = 0;
 	bool myCloudNoiseMade = false;
 	float myCloudNoiseIrregularity = 0.0F; // the shape's the weather was made with
 	bool myCloudHistoryValid = false;

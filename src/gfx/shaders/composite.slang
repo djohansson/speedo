@@ -95,9 +95,10 @@ void ComputeMain(
 		}
 
 		// the aerial perspective (see AerialPerspectiveData): the air between the eye and what was drawn, which the sky's
-		// own (the backdrop) has already but for the fog near the ground; the light alone, not the debug views
+		// own (the backdrop) has already but for the fog near the ground; the light alone, not the debug views (but the
+		// clouds' reference, the light with its clouds path traced)
 		AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
-		bool aerialOn = aerial.enabled != 0u && inView && debugView == SHADER_TYPES_DEBUG_VIEW_NONE && !voxelWorld;
+		bool aerialOn = aerial.enabled != 0u && inView && (debugView == SHADER_TYPES_DEBUG_VIEW_NONE || debugView == SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE) && !voxelWorld;
 		if (aerialOn && color.a != 0.0)
 		{
 			float3 light;

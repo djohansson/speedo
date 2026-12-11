@@ -249,13 +249,16 @@ constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
 // was 53, the lens's, once entry points were added before it, 79, the Glass History's, once that was, and 92 while the
-// GI Near Behind's was 91, as the GI Near Reuse's is)
-constexpr uint8_t kRayQueryReplayEntryPoint = 92;
+// GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92)
+constexpr uint8_t kRayQueryReplayEntryPoint = 93;
 // the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
 // view shows
 constexpr uint8_t kGiNearReferenceEntryPoint = 90;
 // the final gather's resampled rays' reuse (see ComputeGiNearReuse)
 constexpr uint8_t kGiNearReuseEntryPoint = 91;
+// the clouds' path traced reference (see ComputeCloudReference), in the Clouds and Clouds Resolve passes' place while
+// its view shows
+constexpr uint8_t kCloudReferenceEntryPoint = 92;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -2570,6 +2573,28 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			auto extent = myGraph.GetExtent();
 			kernel(context, ComputePipelineVariant{.entryPoint = kCloudsResolveEntryPoint}, extent.width, extent.height);
+		});
+	// and their path traced reference in those two passes' place while its view shows (see ComputeCloudReference): a
+	// path a pixel a frame into their image, the mean of the frames the view holds still
+	myCloudReferencePass = myGraph.AddPass(
+		"Cloud Reference",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto noise : myCloudNoise)
+				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto volume : myAerialPerspective)
+				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // (the sky where a path leaves them, see SkyGlow)
+			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader)); // where a path meets what is drawn
+			for (auto clouds : myClouds) // the last frame's read, the frame's written
+				builder.Use(clouds, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+		},
+		[this, kernel](FrameGraph::PassContext& context)
+		{
+			auto extent = myGraph.GetExtent();
+			kernel(context, ComputePipelineVariant{.entryPoint = kCloudReferenceEntryPoint}, extent.width, extent.height);
 		});
 
 	// the visibility buffer's shading (see ComputeMainVisibility): the opaque triangles' pixels shaded from what the
@@ -5282,8 +5307,11 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			myCloudNoiseMade = true;
 			myCloudNoiseIrregularity = data.cloudShape[3];
 		}
-		myGraph.SetEnabled(myCloudsPass, clouds);
-		myGraph.SetEnabled(myCloudsResolvePass, clouds);
+		// (or their path traced reference in those passes' place, while its view shows: see ComputeCloudReference)
+		bool cloudReference = clouds && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE;
+		myGraph.SetEnabled(myCloudsPass, clouds && !cloudReference);
+		myGraph.SetEnabled(myCloudsResolvePass, clouds && !cloudReference);
+		myGraph.SetEnabled(myCloudReferencePass, cloudReference);
 		// (their image's history where the passes ran last frame, the graph kept it, and their settings are as they were
 		// then: a still view's pixels keep theirs as it is (see ComputeCloudsResolve), so a change starts the image over)
 		std::array<float, 16> cloudSettings{};
@@ -5291,9 +5319,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		std::copy_n(data.cloudShape, 4, cloudSettings.data() + 4);
 		std::copy_n(data.cloudDetail, 4, cloudSettings.data() + 8);
 		std::copy_n(data.cloudQuality, 4, cloudSettings.data() + 12);
-		bool cloudHistory =
-			clouds && myCloudHistoryValid && cloudSettings == myCloudSettings && myGraph.IsPersistentValid(myClouds[(myFrameCount & 1) ^ 1]);
+		// (and none the frame the reference's view comes or goes: neither image is the other's history)
+		bool cloudHistory = clouds && myCloudHistoryValid && cloudSettings == myCloudSettings && cloudReference == myCloudReferenceOn &&
+			myGraph.IsPersistentValid(myClouds[(myFrameCount & 1) ^ 1]);
 		std::copy_n(glm::value_ptr(glm::vec4(glm::vec3(frame.cloudDrift), cloudHistory ? 1.0F : 0.0F)), 4, data.cloudPlace);
+		myCloudReferenceFrameCount = cloudReference && cloudHistory ? myCloudReferenceFrameCount + 1 : 0;
+		myCloudReferenceOn = cloudReference;
+		data.cloudReferenceFrameCount = myCloudReferenceFrameCount;
 		// how far the wind has taken them since the last frame (km), and whether what keeps them over frames follows it
 		// (AerialPerspectiveData::cloudMotion): where it turns them about the eye by kCloudFollowAngle or more a frame at
 		// their base overhead, half a pixel or so (a time lapse's drift, or a storm's); slower, their image holds them

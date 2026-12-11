@@ -977,6 +977,219 @@ void ComputeCloudsResolve(uint3 id : SV_DispatchThreadID)
 	image[pixel] = clouds;
 }
 
+// the clouds' path traced reference (SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE): what their lighting should come to, to
+// fit the march's against (CloudMarchFrom's) at the same pose. in the Clouds and Clouds Resolve passes' place while its view
+// shows, a path a pixel a frame through the clouds' density as the march resolves it at the pixel (its steps' and
+// kCloudPixelReach pixels' reach where the path first meets cloud, the same for the rest of the path), by delta
+// tracking (Woodcock's: free flights by the densest extinction, AerialPerspectiveData::clouds' w, each a collision as
+// likely as the density there over its densest, else passed), the space between clouds passed in steps of
+// kCloudReferenceSearch where the density without its detail and with a fuller cover finds none (as the march's
+// search: its fringes thinner than a step may be missed). at each collision, the sun's light (or the moon's) by the
+// phase (CloudPhase) where a shadow ray toward it meets no cloud to the layer's top; then on in a direction by the
+// phase (its two lobes sampled by their shares), the cloud scattering without absorbing, until the path leaves the
+// layer, where it takes the clear sky's light along its way (SkyGlow: the sky without its disks, the sun's light
+// being the shadow rays'; the ground's below the horizon). the air in front of the cloud where the path first met it
+// (AerialPerspectiveAt), as the march takes it at the clouds' mean distance. the paths' lookups of the density are
+// kCloudReferenceLookupCount at most (a dense cloud's paths scatter hundreds of times): one that runs out is magenta
+static const float kCloudReferenceSearch = 0.05; // km
+static const uint kCloudReferenceLookupCount = 8192u;
+
+// a random number, 0 to 1, from a state that moves on (pcg)
+float CloudRandom(inout uint state)
+{
+	state = state * 747796405u + 2891336453u;
+	uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+	return float(((word >> 22u) ^ word) >> 8u) * (1.0 / 16777216.0);
+}
+
+// a direction (a unit vector) scattered from a path's (the way it went, a unit vector) by the clouds' phase
+// (CloudPhase's: its forward lobe 0.7 of the time, its back one 0.3, each a Henyey-Greenstein's sampled by its
+// inverse)
+float3 CloudReferenceScatter(float3 direction, inout uint state)
+{
+	float g = CloudRandom(state) < 0.7 ? 0.8 : -0.3;
+	float u = CloudRandom(state);
+	float square = (1.0 - g * g) / (1.0 - g + 2.0 * g * u);
+	float cosine = clamp((1.0 + g * g - square * square) / (2.0 * g), -1.0, 1.0);
+	float sine = sqrt(max(1.0 - cosine * cosine, 0.0));
+	float angle = 2.0 * kPi * CloudRandom(state);
+	float3 side = normalize(abs(direction.y) < 0.9 ? cross(direction, float3(0.0, 1.0, 0.0)) : cross(direction, float3(1.0, 0.0, 0.0)));
+	float3 other = cross(direction, side);
+	return normalize(direction * cosine + (side * cos(angle) + other * sin(angle)) * sine);
+}
+
+// how far a path from a point (km from the planet's center) along a direction (a unit vector) goes through the clouds to
+// where it first collides with one (t, km), within way km, by delta tracking through their density as fine as reach
+// (km, for along: from alongStart km on, the larger of alongStart + t times reachRate and reachLeast); false where it
+// meets none, or its lookups (the path's left) run out
+bool CloudReferenceTrack(
+	AerialPerspectiveData data, float3 p, float3 direction, float3 shift, float bottom, float top, float way, float reachRate, float reachLeast, float alongStart,
+	inout uint state, inout uint lookups, out float t)
+{
+	float densest = data.clouds.w; // per km
+	float wider = kCloudSearchWider * kCloudReferenceSearch / data.cloudDetail.y;
+	t = 0.0;
+	float searched = 0.0; // (as far as the search found cloud about the path)
+	while (lookups > 0u)
+	{
+		if (t >= searched)
+		{
+			// (the space between clouds, a search step at a time)
+			float3 at = p + direction * t;
+			float height = (length(at) - bottom) / (top - bottom);
+			lookups--;
+			if (!(height >= 0.0 && height <= 1.0 && CloudDensity(data, at + shift, height, false, kCloudReferenceSearch, wider) > 0.0))
+			{
+				t += kCloudReferenceSearch;
+				if (t >= way)
+					return false;
+				continue;
+			}
+			searched = t + kCloudReferenceSearch;
+		}
+		t -= log(1.0 - CloudRandom(state)) / densest;
+		if (t >= way)
+			return false;
+		float3 at = p + direction * t;
+		float height = (length(at) - bottom) / (top - bottom);
+		lookups--;
+		float reach = max((alongStart + t) * reachRate, reachLeast);
+		if (height >= 0.0 && height <= 1.0 && CloudRandom(state) < CloudDensity(data, at + shift, height, true, reach))
+			return true;
+	}
+	return false;
+}
+
+// how far a path from a point (km from the planet's center) goes along a direction (a unit vector) before it leaves the
+// clouds' layer: out through its top, or its base where it goes down to it; no farther than kCloudFarthestPath / 4 (a
+// path along the layer, as the sun's steps, CloudDepthToSun)
+float CloudReferenceWay(float3 p, float3 direction, float bottom, float top)
+{
+	float near;
+	float far;
+	if (!CloudSphere(p, direction, top, near, far))
+		return 0.0;
+	float way = far;
+	if (CloudSphere(p, direction, bottom, near, far) && near > 0.0)
+		way = near;
+	return clamp(way, 0.0, kCloudFarthestPath * 0.25);
+}
+
+// a path from an eye (its position the scene's) along a pixel's ray (a unit direction) through the clouds: the light it
+// brings (rgb, without the air in front of the clouds) and whether it went through them unscattered (a: 1, else 0), and
+// where it first met them (distance, km; 0 where it didn't), as the march (CloudMarchFrom: surface, pixelAngle and
+// quality as its); a: -1 where its lookups ran out
+float4 CloudReferencePath(AerialPerspectiveData data, float3 eyePosition, float3 ray, float surface, float pixelAngle, float4 quality, inout uint state, out float distance)
+{
+	distance = 0.0;
+	float3 origin;
+	float bottom;
+	float top;
+	float start;
+	float end;
+	if (!CloudSpan(data, eyePosition, ray, origin, bottom, top, start, end))
+		return float4(0.0, 0.0, 0.0, 1.0);
+	if (surface > start)
+		end = min(end, surface);
+	float3 shift = float3(eyePosition.x, 0.0, eyePosition.z) * (data.metersPerUnit * 1e-3);
+	uint lookups = kCloudReferenceLookupCount;
+	// (the density as the march's at the pixel: its steps' reach, and kCloudPixelReach pixels')
+	float reachRate = max(quality.x, pixelAngle * kCloudPixelReach);
+	float t;
+	if (!CloudReferenceTrack(data, origin + ray * start, ray, shift, bottom, top, end - start, reachRate, quality.y, start, state, lookups, t))
+		return float4(0.0, 0.0, 0.0, lookups > 0u ? 1.0 : -1.0);
+	distance = start + t;
+	float reach = max(distance * reachRate, quality.y);
+	float3 p = origin + ray * distance;
+	float3 direction = ray;
+	float3 sun = data.sun.xyz;
+	float3 light = 0.0;
+	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
+	while (lookups > 0u)
+	{
+		float r = length(p);
+		float3 sunLight = SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], linear, r, dot(p / r, sun)) * SkySunVisible(p, sun) * data.sun.w;
+		float shadow;
+		if (any(sunLight > 0.0) &&
+			!CloudReferenceTrack(data, p, sun, shift, bottom, top, CloudReferenceWay(p, sun, bottom, top), 0.0, reach, 0.0, state, lookups, shadow))
+			light += sunLight * CloudPhase(dot(direction, sun), 1.0);
+		direction = CloudReferenceScatter(direction, state);
+		float s;
+		if (!CloudReferenceTrack(data, p, direction, shift, bottom, top, CloudReferenceWay(p, direction, bottom, top), 0.0, reach, 0.0, state, lookups, s))
+		{
+			if (lookups == 0u)
+				break;
+			light += SkyGlow(gEnvironment[0], EnvironmentDirection(direction)) * gPushConstants.environmentIntensity;
+			return float4(light, 0.0);
+		}
+		p += direction * s;
+	}
+	return float4(light, -1.0);
+}
+
+// a value (each of a vector's) rounded to one of the two half floats about it, each as likely as the value is near it:
+// its float's mantissa past a half float's 10 bits, 13, cleared after a number under them at random is added (which
+// carries into the bits kept as likely as they are worth). for a half float's normal values (from 2^-14), which a
+// smaller one is in any case
+float4 CloudRoundHalf(float4 value, uint random)
+{
+	return asfloat((asuint(value) + (random & 0x1FFFu)) & ~0x1FFFu);
+}
+
+// a thread per pixel of the frame: a path through a point of the pixel at random (CloudReferencePath, as finely as the
+// clouds' quality), with the air in front of the clouds where it first met them, into the clouds' image, which keeps the
+// mean of the frames its view has held still and the reference shown (AerialPerspectiveData::cloudReferenceFrameCount,
+// ViewData::stillFrameCount; the composite lays it over the backdrop as the march's)
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeCloudReference(uint3 id : SV_DispatchThreadID)
+{
+	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	RWTexture2D<float4> image = gRWTextures[SHADER_TYPES_CLOUD_RW_TEXTURE + data.historySlot];
+	uint2 size;
+	image.GetDimensions(size.x, size.y);
+	if (id.x >= size.x || id.y >= size.y)
+		return;
+	uint2 pixel = id.xy;
+	ViewData view;
+	uint viewIndex;
+	if (!ViewAt(int2(pixel), view, viewIndex))
+	{
+		image[pixel] = float4(0.0, 0.0, 0.0, 1.0);
+		return;
+	}
+	gShadingViewId = viewIndex;
+	float3 hash = NoiseHash(int3(int2(pixel), int(data.frame)));
+	uint state = uint(hash.x * 16777216.0) ^ (uint(hash.y * 16777216.0) << 8u);
+	float2 within = float2(CloudRandom(state), CloudRandom(state));
+	float2 local = (float2(pixel) + within - view.viewport.xy) / view.viewport.zw;
+	// (the view's rays without the upscaler's jitter, as the march's: see ComputeClouds)
+	float3 ray = ViewRay(view, local * 2.0 - 1.0 + view.jitter.xy);
+	float surface = CloudSurfaceDistance(data, view, local, gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r);
+	float pixelAngle = length(ViewRay(view, (local + float2(1.0 / view.viewport.z, 0.0)) * 2.0 - 1.0 + view.jitter.xy) - ray);
+	float distance;
+	float4 clouds = CloudReferencePath(data, view.eyePosition.xyz, ray, surface, pixelAngle, data.cloudQuality, state, distance);
+	if (clouds.a < 0.0)
+		clouds = float4(1.0, 0.0, 1.0, 0.0) * data.sun.w;
+	else if (distance > 0.0)
+	{
+		float3 airLight;
+		float3 airTransmittance;
+		AerialPerspectiveAt(data, local, viewIndex, distance * 1e3 / data.metersPerUnit, airLight, airTransmittance);
+		clouds.rgb = airTransmittance * clouds.rgb + airLight;
+	}
+	uint frames = min(data.cloudReferenceFrameCount, view.stillFrameCount);
+	if (frames > 0u)
+		clouds = lerp(gRWTextures[SHADER_TYPES_CLOUD_RW_TEXTURE + (data.historySlot ^ 1u)][pixel], clouds, 1.0 / float(frames + 1u));
+	// (the image holds half floats, whose steps near 1 are 2^-11: a frame's share of the mean, a few hundredths of a step
+	// after hundreds of frames, was lost rounded to the nearest where it went up and kept where it went down, and the
+	// mean of paths that either pass or meet the cloud drifted to the dark, a tenth after 512 frames. rounded at random,
+	// each way as likely as the mean is near it, the image keeps the frames' mean: exactly so, as the mean takes back
+	// only a frame's share of what a frame's rounding moves it, and so holds hundreds of frames' worth of any lean the
+	// rounding has)
+	image[pixel] = CloudRoundHalf(clouds, uint(CloudRandom(state) * 8192.0));
+}
+
 // what the clouds do to the backdrop at a pixel (of the render target) of view: its color through them, and the light
 // they add. the image is the view's without the upscaler's jitter, the pixel's ray with it: read where the ray is in it,
 // filtered, so that the upscaler gathers the image's detail from its jittered frames as it does the scene's

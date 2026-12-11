@@ -675,7 +675,11 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 // accumulated while the view is still (see GiNearPath): what the indirect lighting should come to there, to compare
 // with what SHADER_TYPES_DEBUG_VIEW_INDIRECT_DIFFUSE shows of it. magenta where it isn't traced
 #define SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE 38u
-#define SHADER_TYPES_DEBUG_VIEW_COUNT 39u
+// the clouds path traced through their density, a path a pixel a frame accumulated while the view is still (see
+// ComputeCloudReference): what their lighting should come to, to compare with the march's (the lit image). magenta
+// where a path ran out of lookups
+#define SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE 39u
+#define SHADER_TYPES_DEBUG_VIEW_COUNT 40u
 #define SHADER_TYPES_EMITTER_REFERENCE_SAMPLE_COUNT 64u
 #define SHADER_TYPES_VIEW_INDEX_BITS 4u
 #define SHADER_TYPES_VIEW_COUNT (1u << SHADER_TYPES_VIEW_INDEX_BITS)
@@ -864,7 +868,9 @@ struct AerialPerspectiveData
 	alignas(4) UINT1(fogVolume);
 	alignas(4) UINT1(fogHistory);
 	alignas(4) FLOAT1(fogHistoryBlend);
-	alignas(4) UINT1(padding4);
+	// the frames the clouds' path traced reference has accumulated in their image (SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE,
+	// see ComputeCloudReference): those it has shown in a row with their settings as they are, 0 the first
+	alignas(4) UINT1(cloudReferenceFrameCount);
 	alignas(4) UINT1(padding5); // to fogReach's 16 byte alignment, explicit (see the top of the file)
 	// per view, how far along its rays it goes (meters: the scene's reach, sceneDepths', at most
 	// SHADER_TYPES_FOG_VOLUME_FAR; 0 where it isn't made), the aerial perspective's volume holding the fog past it, and the
