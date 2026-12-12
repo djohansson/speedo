@@ -75,8 +75,10 @@ float CloudHeapCut(float coverage)
 // fractal sum, 3 cells a tile, four octaves, cut by Worley's: billows), g, b and a Worley's fractal sums at 4, 8 and 16
 // cells a tile; the detail: Worley's at 4, 8 and 16; the weather: r the coverage's regions and g the clouds' type (0 flat,
 // 1 tall), each spread evenly over 0 to 1 (CloudSpread; simplex's fractal sums at 6 cells a tile, five octaves, and at 3,
-// three: simplex's periods are multiples of 3, see SimplexNoise), and b the clouds' heaps (CloudHeaps), pushed by the
-// shape's irregularity (AerialPerspectiveData::cloudShape's w: the weather is made again when it changes)
+// three: simplex's periods are multiples of 3, see SimplexNoise), b the clouds' heaps (CloudHeaps), pushed by the
+// shape's irregularity (AerialPerspectiveData::cloudShape's w: the weather is made again when it changes), and a how far
+// their base is lifted over the layer's (0 to 1, see CloudDensity; simplex's at 12 cells a tile, three octaves, spread
+// as the type's, of as many)
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ComputeCloudNoise(uint3 id : SV_DispatchThreadID)
@@ -117,7 +119,8 @@ void ComputeCloudNoise(uint3 id : SV_DispatchThreadID)
 		float2 push = float2(SimplexFbm<2>(pushed, kCloudPushPeriod), SimplexFbm<2>(pushed + float3(0.0, 0.0, 7.0), kCloudPushPeriod)) - 0.5;
 		float2 at = uv + push * (gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudShape.w * kCloudPush / float(cells));
 		float heaps = max(CloudHeaps(at, cells, 11), kCloudSmallHeapShare * CloudHeaps(at, cells * 2, 13));
-		gRWTextures[SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE][id.xy] = float4(cover, type, heaps, 1.0);
+		float lift = CloudSpread(SimplexFbm<3>(p * 12.0 + 3.1, 12), kCloudTypeSpread);
+		gRWTextures[SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE][id.xy] = float4(cover, type, heaps, lift);
 	}
 }
 
@@ -153,8 +156,14 @@ CloudShape CloudShapeOf(AerialPerspectiveData data)
 }
 
 // the clouds' density at a point (km from the planet's center, the world's frame, +y up) at a height in their layer (0 at
-// its base, 1 at its top), 0 to 1, as Schneider's Nubis's: the shape's billows, by a height's profile that falls from a
-// sharp base to a top (1 - (h / top)^3, so that only a billow's strongest reach high), cut by a cover and scaled by it.
+// its base, 1 at its top), 0 to 1, as Schneider's Nubis's: the shape's billows, by a height's profile that rises about a
+// base over kCloudBaseFade of the layer (as far below it as above) and falls to a top over it (1 - (h / top)^3, so that
+// only a billow's strongest reach high; no higher than the layer), cut by a cover and scaled by it. the base is lifted
+// over the layer's by the weather's a, up to kCloudBaseLift of the layer (kilometers across: clouds near each other have
+// theirs at about one height, those farther apart not); in the profile's rise the strongest billows reach lowest, so that
+// a base undulates with them rather than lying on a plane (over 4% of the layer from its own base, as it rose, the bases
+// of all the clouds in the sky were one plane, seen as a straight line in the distance; a rise from the base up, rather
+// than about it, took off the clouds' lowest band, and with it a few percent of the sky they covered toward the horizon).
 // the cover and the top are between two formations', by the shape's formation:
 // - masses (0): the cover is the coverage (AerialPerspectiveData::clouds' x) from half less to half more over the
 //   weather's regions, the top the clouds' type's there (a share of the layer): formations kilometers across, widest at
@@ -175,6 +184,8 @@ CloudShape CloudShapeOf(AerialPerspectiveData data)
 static const float kCloudCoverRegions = 0.5;
 static const float kCloudHeapSpacing = SHADER_TYPES_CLOUD_WEATHER_TILE / float(kCloudHeapCellCount); // km, as they are made
 static const float kCloudHeapRim = 0.2;
+static const float kCloudBaseLift = 0.15;
+static const float kCloudBaseFade = 0.12;
 
 static const float kCloudFinerDetail = 3.1;
 // (the finer's frame turned from the tile's, about an axis askew: a noise that tiles shows its period where its lattice
@@ -201,7 +212,10 @@ float CloudDensity(AerialPerspectiveData data, float3 p, float height, bool deta
 	float2 place = drifted.xz / SHADER_TYPES_CLOUD_WEATHER_TILE;
 	Texture2D weatherMap = gTextures[SHADER_TYPES_CLOUD_WEATHER_TEXTURE];
 	float4 weather = weatherMap.SampleLevel(wrap, place, 0.0);
-	// the masses' cover and top (a share of the layer)
+	// the base (the middle of the profile's rise) and the point's height over it, shares of the layer
+	float base = 0.5 * kCloudBaseFade + weather.a * kCloudBaseLift;
+	float above = height - base;
+	// the masses' cover and top (a share of the layer over the base)
 	float cover = saturate(data.clouds.x + weather.r - 0.5);
 	float top = lerp(0.25, 1.0, weather.g);
 	// toward the heaps'
@@ -213,12 +227,12 @@ float CloudDensity(AerialPerspectiveData data, float3 p, float height, bool deta
 		// height, so that a heap narrows as it rises and its sides lean in. by the rise alone, the same at every
 		// height, a heap's sides stood straight up from its foot's outline)
 		float tall = settings.heapHeight * lerp(0.5, 2.0, weather.g); // km
-		float under = height * data.clouds.z / tall;
+		float under = max(above, 0.0) * data.clouds.z / tall;
 		cover = lerp(cover, (1.0 - settings.billows) * saturate((rise - under * under) / kCloudHeapRim), settings.formation);
 		top = lerp(top, tall * sqrt(rise) / data.clouds.z, settings.formation);
 	}
-	float rise = saturate(height / max(top, 1e-4));
-	float profile = smoothstep(0.0, 0.04, height) * (1.0 - rise * rise * rise);
+	float rise = saturate(above / max(min(top, 1.0 - base), 1e-4));
+	float profile = smoothstep(-0.5 * kCloudBaseFade, 0.5 * kCloudBaseFade, above) * (1.0 - rise * rise * rise);
 	if (!(cover * profile > 0.0))
 		return 0.0;
 	float4 shape = gCloudNoise[0].SampleLevel(wrap, drifted / settings.billowSize, 0.0);
@@ -241,7 +255,7 @@ float CloudDensity(AerialPerspectiveData data, float3 p, float height, bool deta
 		if (seenFiner.x > 0.0)
 			finest = dot(lerp(kCloudWorleyMean, gCloudNoise[1].SampleLevel(wrap, mul(kCloudFinerTurn, at) * kCloudFinerDetail + 0.37, 0.0).rgb, seenFiner), kCloudOctaves);
 		float erosion = lerp(coarser, finest, kCloudFinerShare);
-		erosion = lerp(erosion, 1.0 - erosion, saturate(height * 4.0));
+		erosion = lerp(erosion, 1.0 - erosion, saturate(above * 4.0));
 		density = saturate(CloudRemap(density, erosion * settings.detail, 1.0, 0.0, 1.0));
 	}
 	density *= cover;
