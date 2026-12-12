@@ -22,7 +22,6 @@ jobs:
     timeout-minutes: 120
     env:
       TRIPLET: arm64-osx-clang
-      SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
       SPEEDO_GRAPHICS_API: vulkan
       SPEEDO_GPU_HANG_TIMEOUT: '1200'
     defaults:
@@ -50,6 +49,8 @@ jobs:
           cmake --build "build/$env:TRIPLET-profile"
 
       - name: Fetch test assets
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
         run: |
           $null = & scripts/fetch-test-assets.ps1 -Minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -72,6 +73,7 @@ jobs:
       - name: Control (master's resolve)
         continue-on-error: true
         env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
           SPEEDO_CAPTURE_COUNT: '32'
         run: |
           git checkout HEAD~2 -- src/gfx/shaders/clouds.slang
@@ -81,6 +83,8 @@ jobs:
           exit $result
 
       - name: Candidate
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
         run: ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/candidate" -TimeoutSeconds 1800 -Jobs 1 -Only emitters, upscaling
 
       - name: Upload images
