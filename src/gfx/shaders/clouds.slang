@@ -1032,24 +1032,94 @@ uint2 CloudTurn(uint frame)
 	return uint2(turn % SHADER_TYPES_CLOUD_DOWNSCALE, turn / SHADER_TYPES_CLOUD_DOWNSCALE);
 }
 
+// the nearest a ray from an eye (its position, the scene's) may enter the clouds' layer (CloudSpan's start), km: the
+// layer's base above it, its top below it; none within it
+float CloudLayerNearest(AerialPerspectiveData data, float3 eyePosition)
+{
+	float altitude = AerialPerspectiveAltitude(data, eyePosition.y);
+	return max(max(data.clouds.y - altitude, altitude - (data.clouds.y + data.clouds.z)), 0.0);
+}
+
+// a ray is marched where a pixel the resolve filters it into (those within kCloudSkipReach pixels of the ray's own each
+// way, see ComputeCloudsResolve) shows what is as far as the clouds' layer may start or past it (CloudLayerNearest, less
+// kCloudSkipMargin of it for the spheres' rounding: or nothing drawn), which only those show the clouds over
+// (CloudsOverSurface); the others, a street's walls and ground below a sky the layer's base is a kilometer or two up, are
+// left out (their distance -1). marched, as each was, they were half of the Clouds pass's time in Bistro: rays for no
+// pixel but the history's, which the resolve now leaves without (see there). the group's rays' pixels and those about them
+// as cells of kCloudSkipCellSide pixels each way, from kCloudSkipReach before its first ray's, a row's in a word's bits
+// (gCloudFarCells): whether any of a cell's shows that far
+static const uint kCloudGroupSide = 8u;
+static const int kCloudSkipReach = 6;
+static const float kCloudSkipMargin = 0.05;
+static const uint kCloudSkipCellSide = 2u;
+static const uint kCloudSkipCellCount =
+	((kCloudGroupSide - 1u) * SHADER_TYPES_CLOUD_DOWNSCALE + 2u * uint(kCloudSkipReach)) / kCloudSkipCellSide; // each way
+groupshared uint gCloudFarCells[kCloudSkipCellCount];
+
+// whether a pixel shows what is as far as the clouds' layer may start or past it (see kCloudSkipReach): false past the
+// frame or the views
+bool CloudPixelFar(AerialPerspectiveData data, int2 pixel, uint2 frameSize)
+{
+	uint index;
+	if (any(pixel < 0) || any(pixel >= int2(frameSize)) || !ViewIndexAt(pixel, index))
+		return false;
+	float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r;
+	if (!(depth > 0.0))
+		return true;
+	ViewData view = gViewData[gPushConstants.frameIndex][index];
+	float2 local = (float2(pixel) + 0.5 - view.viewport.xy) / view.viewport.zw;
+	return CloudSurfaceDistance(data, view, local, depth) >= CloudLayerNearest(data, view.eyePosition.xyz) * (1.0 - kCloudSkipMargin);
+}
+
 // the frame's rays through the clouds (SHADER_TYPES_CLOUD_RAYS_RW_TEXTURE: their light and what they let through, and their
 // mean distance): a thread per block of the frame's pixels, its ray through the pixel whose turn it is (CloudTurn), at a
 // point within it that moves each time its turn comes (the R2 sequence), so that the image's history gathers the pixel
 // rather than a point of it (the upscaler's jitter, 8 points at the output's size, was at the same one every 16th frame),
 // to what was drawn there (the main depth); its steps offset by interleaved gradient noise turned by the golden ratio, and
-// the points they are lit at by the plastic number's (see CloudMarch)
+// the points they are lit at by the plastic number's (see CloudMarch). where no pixel about it shows that far, none
+// (kCloudSkipReach)
 [shader("compute")]
-[numthreads(8, 8, 1)]
-void ComputeClouds(uint3 id : SV_DispatchThreadID)
+[numthreads(kCloudGroupSide, kCloudGroupSide, 1)]
+void ComputeClouds(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_GroupID, uint3 groupThreadId : SV_GroupThreadID, uint groupIndex : SV_GroupIndex)
 {
 	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
 	RWTexture2D<float4> rays = gRWTextures[SHADER_TYPES_CLOUD_RAYS_RW_TEXTURE];
 	RWTexture2D<float4> distances = gRWTextures[SHADER_TYPES_CLOUD_RAYS_RW_TEXTURE + 1u];
 	uint2 size;
 	rays.GetDimensions(size.x, size.y);
+	uint2 frameSize;
+	gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].GetDimensions(frameSize.x, frameSize.y);
+	uint2 turn = CloudTurn(data.frame);
+	// (the cells' far pixels, every thread of the group through the barriers)
+	if (groupIndex < kCloudSkipCellCount)
+		gCloudFarCells[groupIndex] = 0u;
+	GroupMemoryBarrierWithGroupSync();
+	int2 cellOrigin = int2(groupId.xy * kCloudGroupSide * SHADER_TYPES_CLOUD_DOWNSCALE + turn) - kCloudSkipReach;
+	for (uint cellIt = groupIndex; cellIt < kCloudSkipCellCount * kCloudSkipCellCount; cellIt += kCloudGroupSide * kCloudGroupSide)
+	{
+		uint2 cell = uint2(cellIt % kCloudSkipCellCount, cellIt / kCloudSkipCellCount);
+		bool far = false;
+		for (uint pixelIt = 0; pixelIt < kCloudSkipCellSide * kCloudSkipCellSide && !far; pixelIt++)
+			far = CloudPixelFar(data, cellOrigin + int2(cell * kCloudSkipCellSide + uint2(pixelIt % kCloudSkipCellSide, pixelIt / kCloudSkipCellSide)), frameSize);
+		if (far)
+			InterlockedOr(gCloudFarCells[cell.y], 1u << cell.x);
+	}
+	GroupMemoryBarrierWithGroupSync();
 	if (id.x >= size.x || id.y >= size.y)
 		return;
-	uint2 pixel = id.xy * SHADER_TYPES_CLOUD_DOWNSCALE + CloudTurn(data.frame);
+	uint2 pixel = id.xy * SHADER_TYPES_CLOUD_DOWNSCALE + turn;
+	// (the ray's pixels' cells: from its own less the reach to its own plus it, each way)
+	const uint kRayCellCount = 2u * uint(kCloudSkipReach) / kCloudSkipCellSide;
+	uint firstCell = groupThreadId.x * SHADER_TYPES_CLOUD_DOWNSCALE / kCloudSkipCellSide;
+	uint farCells = 0u;
+	for (uint rowIt = 0; rowIt < kRayCellCount; rowIt++)
+		farCells |= gCloudFarCells[groupThreadId.y * SHADER_TYPES_CLOUD_DOWNSCALE / kCloudSkipCellSide + rowIt] >> firstCell;
+	if ((farCells & ((1u << kRayCellCount) - 1u)) == 0u)
+	{
+		rays[id.xy] = float4(0.0, 0.0, 0.0, 1.0);
+		distances[id.xy] = float4(-1.0, 0.0, 0.0, 0.0);
+		return;
+	}
 	ViewData view;
 	uint viewIndex;
 	if (!ViewAt(int2(pixel), view, viewIndex))
@@ -1092,6 +1162,8 @@ void ComputeClouds(uint3 id : SV_DispatchThreadID)
 // half a pixel a frame or more (AerialPerspectiveData::cloudMotion's w: a time lapse's), which the history follows as
 // it does the view's moving: left, each pixel held the clouds of its own last turn, streaks as long as a turn's drift
 static const float kCloudRayShare = 0.25;
+// a pixel's clouds where none of its rays was marched and it has no history (see kCloudSkipReach)
+static const float4 kCloudUnknown = float4(0.0, 0.0, 0.0, -1.0);
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
@@ -1140,22 +1212,27 @@ void ComputeCloudsResolve(uint3 id : SV_DispatchThreadID)
 		for (int x = -1; x <= 1; x++)
 		{
 			int2 texel = nearest + int2(x, y);
-			bool through = all(texel >= first) && all(texel <= last);
 			int2 at = clamp(texel, first, last);
 			float4 ray = rays.Load(int3(at, 0));
+			float distance = distances.Load(int3(at, 0)).r;
+			// (and was marched: see kCloudSkipReach)
+			bool through = all(texel >= first) && all(texel <= last) && distance >= 0.0;
 			low = through ? min(low, ray) : low;
 			high = through ? max(high, ray) : high;
 			float2 tent = max(1.0 - abs(float2(texel) + 0.5 - about), 0.0);
 			float share = through ? tent.x * tent.y : 0.0;
 			raySum += ray * share;
 			tentSum += share;
-			float distance = distances.Load(int3(at, 0)).r;
 			float weight = distance > 0.0 ? share : 0.0;
 			distanceSum += distance * weight;
 			weightSum += weight;
 		}
-	float4 current = own ? rays.Load(int3(pixel / SHADER_TYPES_CLOUD_DOWNSCALE, 0))
-						 : (tentSum > 0.0 ? raySum / tentSum : rays.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], about / float2(raysSize), 0.0));
+	// (the pixel whose turn it is: its own ray, the tent's alone. none: a pixel whose rays were all left out, which shows
+	// what is nearer than the layer, as every pixel within a few of it does (kCloudSkipReach), so that the composite's
+	// filter never reads it; the clouds there are unknown, kept so (kCloudUnknown) where it has no history, which a
+	// pixel's history read from there then isn't either)
+	bool known = tentSum > 0.0;
+	float4 current = known ? raySum / tentSum : kCloudUnknown;
 	float4 clouds = current;
 	if (data.cloudPlace.w > 0.0 && view.previousEyePosition.w > 0.0)
 	{
@@ -1184,22 +1261,28 @@ void ComputeCloudsResolve(uint3 id : SV_DispatchThreadID)
 				int2 base = int2(floor(texel));
 				float2 share = texel - float2(base);
 				float4 kept = 0.0;
+				float keptLeast = 0.0; // (the corners' least of what they let through: below 0 where one is unknown)
 				for (uint cornerIt = 0; cornerIt < 4u; cornerIt++)
 				{
 					uint2 offset = uint2(cornerIt & 1u, cornerIt >> 1u);
 					int2 corner = clamp(base + int2(offset), int2(0, 0), int2(size) - 1);
 					float2 weights = lerp(1.0 - share, share, float2(offset));
-					kept += last[corner] * (weights.x * weights.y);
+					float4 held = last[corner];
+					kept += held * (weights.x * weights.y);
+					keptLeast = min(keptLeast, held.a);
 				}
-				// (within the range of what the rays about see, and half as much either side of it: a range of nine rays is
-				// narrower than what the pixels between them hold of fine shapes, which it cut to blocks 4 pixels across; and
-				// not at all where the view hasn't moved, each pixel's own rays its history then)
-				if ((view.previousEyePosition.w < 2.0 || follows) && all(low <= high))
+				if (keptLeast >= 0.0)
 				{
-					float4 slack = (high - low) * 0.5;
-					kept = clamp(kept, low - slack, high + slack);
+					// (within the range of what the rays about see, and half as much either side of it: a range of nine rays
+					// is narrower than what the pixels between them hold of fine shapes, which it cut to blocks 4 pixels
+					// across; and not at all where the view hasn't moved, each pixel's own rays its history then)
+					if ((view.previousEyePosition.w < 2.0 || follows) && all(low <= high))
+					{
+						float4 slack = (high - low) * 0.5;
+						kept = clamp(kept, low - slack, high + slack);
+					}
+					clouds = own && known ? lerp(kept, current, kCloudRayShare) : kept;
 				}
-				clouds = own ? lerp(kept, current, kCloudRayShare) : kept;
 			}
 		}
 	}
