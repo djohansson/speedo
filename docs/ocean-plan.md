@@ -4,7 +4,7 @@ An open sea in place of the ground plane, opt in: waves of a real sea's size, sh
 
 The user's choices (the planning questions): the waves move in the scene's time and stand still when it does, the time running at real time by default with the clouds' wind three times what it was; the water refracts what is under it, and the eye can go under the surface; the traced rays meet the waves' true shape; quality first, then measured and trimmed; bottomless by default, with a Depth setting that puts a seabed of sand under the water and shapes the waves as a shallow sea's; physical settings with Beaufort presets. On the branch `ocean`, for the release after 1.0.2.
 
-Status: planned; step 0 first.
+Status: step 0 done.
 
 ## What the state of the art does, and what we take
 
@@ -34,7 +34,7 @@ Status: planned; step 0 first.
 
 ## The steps
 
-0. **The clock**, the branch's first commit: the time of day at real time by default (`kSkyDefaultTimeSpeed` 5 to 1) and the clouds' wind three times what it was (`kCloudDefaultWind` 10 to 30 m/s), the outdoor quick tier's references remade and reviewed. The billows' rise (`kCloudRise`) and the fog banks' wind stay, so at real time the clouds change shape and the banks drift five times slower than before.
+0. **The clock**, the branch's first commit: the time of day at real time by default (`kSkyDefaultTimeSpeed` 5 to 1) and the clouds' wind three times what it was (`kCloudDefaultWind` 10 to 30 m/s). No test's pictures change: the quick tier and the visual checks stand the time still (`SPEEDO_TIME_SPEED=0`). The billows' rise (`kCloudRise`) and the fog banks' wind stay, so at real time the clouds change shape and the banks drift five times slower than before.
 1. **The sea's state, simulated.** On the gpu each frame, for 4 cascades of 256 squared (512 measured against it), patches of about 1 km, 260 m, 45 m and 7 m (none a multiple of another), each wave vector in one of them:
    - The spectrum, made when the settings change: JONSWAP by the wind's speed at 10 m and the fetch, TMA's factor by the depth (none when bottomless), the spread by frequency, the swell's own spectrum (its height, period, direction and spread) added; the dispersion with depth and surface tension. Amplitudes by a hash of the wave vector and cascade, so the sea depends on nothing but its settings.
    - Each frame, the spectra of the heights, the horizontal displacements, the slopes and the Jacobian's terms at the sea's time (four complex fields a cascade), the inverse FFT in group shared memory (one pass across, one down, every cascade in each), then images a cascade: the displacement, the derivatives, and the foam, which the surface's folding feeds and which fades over seconds of the sea's time (still while the time is), with mips.

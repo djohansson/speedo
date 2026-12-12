@@ -68,8 +68,9 @@ constexpr float kSkyDefaultDayOfYear = 172.0F; // 1 the 1st of January
 constexpr float kSkyDefaultTimeOfDay = 7.5F; // hours of local solar time: 12 the sun highest
 constexpr float kSkyReferenceTimeOfDay = 10.5F;
 // how many times as fast as real time the time of day advances by default, and the winds carry the clouds and the fog's
-// banks: five (the user's call, 2026-12-11, for standing still), an hour in twelve minutes
-constexpr float kSkyDefaultTimeSpeed = 5.0F;
+// banks: real time (the user's call, 2026-12-13, for five: the ocean's waves move in the scene's time, at their real
+// speed by default)
+constexpr float kSkyDefaultTimeSpeed = 1.0F;
 
 // toward the sun (a unit vector in the panorama's space: +x east, +y up, -z north, where the cameras look by default),
 // at a latitude (degrees), a day of the year and a time of day (hours): the declination by the day (Cooper's), the hour
@@ -127,8 +128,9 @@ constexpr float kFogBankDefaultWindDirection = 0.0F;
 // the clouds (see AerialPerspectiveData::clouds; docs/volumetrics-plan.md, step 7): a layer of the air between two
 // altitudes, on by default (Scene::Settings::clouds). how much of the sky they cover (0 to 1), their base's altitude and
 // the layer's thickness (km), their visibility within a cloud (m: a cumulus's tens of metres), and the wind aloft (m/s,
-// the direction it blows toward in degrees from +x toward +z, the scene's), by default fair weather's cumulus in a light
-// breeze, over about a quarter of the sky (0.26, the user's call, 2026-12-11, for 0.28), the layer's top 1.5 km over
+// the direction it blows toward in degrees from +x toward +z, the scene's), by default fair weather's cumulus, carried at
+// 30 m/s (the user's call, 2026-12-13, for 10 at five times real time: at real time, a little slower than they seemed
+// then), over about a quarter of the sky (0.26, the user's call, 2026-12-11, for 0.28), the layer's top 1.5 km over
 // their base capping the taller heaps (the user's call; the visibility, with the edges' softness below, denser and
 // crisper than they were, 60 m and 0.4, the user's call between those and 20 m and 0.1 lit as their reference is: billows
 // and shaded sides as a cumulus's)
@@ -136,7 +138,7 @@ constexpr float kCloudDefaultCoverage = 0.26F;
 constexpr float kCloudDefaultBase = 1.5F;
 constexpr float kCloudDefaultThickness = 1.5F;
 constexpr float kCloudDefaultVisibility = 30.0F;
-constexpr float kCloudDefaultWind = 10.0F;
+constexpr float kCloudDefaultWind = 30.0F;
 constexpr float kCloudDefaultWindDirection = 30.0F;
 // and their shape (see clouds.slang's CloudShape): how far their formations are separate heaps rather than masses
 // kilometers across (0 to 1), the heaps' size (km between them) and height (km), their outlines' irregularity (0 to 1),
