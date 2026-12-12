@@ -5383,7 +5383,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		// (and none the frame the reference's view comes or goes: neither image is the other's history)
 		bool cloudHistory = clouds && myCloudHistoryValid && cloudSettings == myCloudSettings && cloudReference == myCloudReferenceOn &&
 			myGraph.IsPersistentValid(myClouds[(myFrameCount & 1) ^ 1]);
-		std::copy_n(glm::value_ptr(glm::vec4(glm::vec3(frame.cloudDrift), cloudHistory ? 1.0F : 0.0F)), 4, data.cloudPlace);
+		// (with how far their billows have risen through them as their place's height, which the weather doesn't read: the
+		// noises' lookups take it with the drift; and whether they rose since the last frame, which changes what keeps
+		// them as the wind does)
+		glm::dvec3 cloudPlace(frame.cloudDrift.x, frame.cloudRise, frame.cloudDrift.z);
+		std::copy_n(glm::value_ptr(glm::vec4(glm::vec3(cloudPlace), cloudHistory ? 1.0F : 0.0F)), 4, data.cloudPlace);
+		bool cloudRising = clouds && frame.cloudRise != myCloudRiseLast;
+		myCloudRiseLast = frame.cloudRise;
 		myCloudReferenceFrameCount = cloudReference && cloudHistory ? myCloudReferenceFrameCount + 1 : 0;
 		myCloudReferenceOn = cloudReference;
 		data.cloudReferenceFrameCount = myCloudReferenceFrameCount;
@@ -5444,11 +5450,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			std::copy_n(glm::value_ptr(glm::vec4(glm::vec2(middle), 0.0F, 0.0F)), 4, data.cloudShadowMiddle);
 			// and their volume about the eye (see ComputeCloudVolume), in the same frame, about the eye's own place in it.
 			// what it holds is the clouds' as they stand in their frame, which the wind carries: made again only where
-			// that changes (their settings, their weather made again) or the eye goes into another texel of its finest
-			// level (the eye's place it was made about is the lookups')
+			// that changes (their settings, their weather made again, their billows risen kCloudVolumeRiseTexels of its
+			// finest texel since: the light's lookups no farther behind the shapes than that) or the eye goes into another
+			// texel of its finest level (the eye's place it was made about is the lookups')
+			constexpr double kCloudVolumeRiseTexels = 0.25;
 			glm::dvec2 volumeMiddle = glm::dvec2(eyeWorld.x, eyeWorld.z) - place;
 			glm::dvec2 volumeTexel = glm::floor(volumeMiddle / SHADER_TYPES_CLOUD_VOLUME_TEXEL);
-			bool volume = clouds && !(myCloudVolumeMade && !cloudNoise && cloudSettings == myCloudVolumeSettings && volumeTexel == myCloudVolumeTexel);
+			bool volume = clouds && !(myCloudVolumeMade && !cloudNoise && cloudSettings == myCloudVolumeSettings && volumeTexel == myCloudVolumeTexel &&
+									  std::abs(frame.cloudRise - myCloudVolumeRise) < kCloudVolumeRiseTexels * SHADER_TYPES_CLOUD_VOLUME_TEXEL);
 			myGraph.SetEnabled(myCloudVolumePass, volume);
 			if (volume)
 			{
@@ -5456,18 +5465,20 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 				myCloudVolumeSettings = cloudSettings;
 				myCloudVolumeTexel = volumeTexel;
 				myCloudVolumeMiddle = volumeMiddle;
+				myCloudVolumeRise = frame.cloudRise;
 			}
 			std::copy_n(glm::value_ptr(glm::vec4(glm::vec2(myCloudVolumeMiddle), 0.0F, 0.0F)), 4, data.cloudVolume);
-			// the turns rest once every texel is the light's as it is, while the clouds stand still (the scene's time,
-			// SPEEDO_TIME_SPEED: by default): a turn then makes again exactly what its texels hold (the kernel's steps
-			// are the texel's own, the map is in the clouds' frame). every texel is the light's when all were made in
-			// one frame, or when a round of turns has gone by since it last turned, in frames one after another (the
-			// turns go by the frame's number). the seams' texels are made as before where the eye moves, and the pass
-			// is left out of a frame with neither. with wind the turns go on: their kernel counts the shadow's change
-			// about the eye besides (myCloudShadowRate)
+			// the turns rest once every texel is the light's as it is, while the clouds stand still and their billows don't
+			// rise (the scene's time, SPEEDO_TIME_SPEED: by default): a turn then makes again exactly what its texels
+			// hold (the kernel's steps are the texel's own, the map is in the clouds' frame). every texel is the light's
+			// when all were made in one frame, or when a round of turns has gone by since it last turned, in frames one
+			// after another (the turns go by the frame's number). the seams' texels are made as before where the eye
+			// moves, and the pass is left out of a frame with neither. with wind or rising billows the turns go on;
+			// with wind their kernel counts the shadow's change about the eye besides (myCloudShadowRate: the rise's
+			// is slower, and not counted)
 			constexpr uint32_t kTurnFrameCount = SHADER_TYPES_CLOUD_SHADOW_TURN * SHADER_TYPES_CLOUD_SHADOW_TURN;
 			bool sameLight = whole && light == myCloudShadowLight && data.frame == myCloudShadowTurnFrame + 1;
-			myCloudShadowTurns = !(sameLight && myCloudSpeed <= 0.0F && myCloudShadowLightFrameCount >= kTurnFrameCount);
+			myCloudShadowTurns = !(sameLight && myCloudSpeed <= 0.0F && !cloudRising && myCloudShadowLightFrameCount >= kTurnFrameCount);
 			if (!cloudShadow)
 				myCloudShadowLightFrameCount = 0;
 			else if (!whole)

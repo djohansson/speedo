@@ -837,9 +837,11 @@ struct Scene::Impl
 	// parity: every view's LensData::grainFrame). the draw thread's
 	double myFrameSeconds = 1.0 / 60.0;
 	uint32_t myLensFrame = 0;
-	// where the wind has taken the fog's banks (meters, the world's) and the clouds (km: see UpdateSky). the draw thread's
+	// where the wind has taken the fog's banks (meters, the world's) and the clouds (km: see UpdateSky), and how far the
+	// clouds' billows have risen through them (km). the draw thread's
 	glm::dvec3 myFogBankDrift{0.0};
 	glm::dvec3 myCloudDrift{0.0};
+	double myCloudRise = 0.0;
 
 
 	// the loaded model's textures and their views, by slot (from kModelTextureFirstSlot)
@@ -1407,12 +1409,13 @@ struct Scene::Impl
 			double wind = mySettings.fogBankWind.load(std::memory_order_relaxed);
 			myFogBankDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * sceneElapsed);
 		}
-		// and the clouds with the wind aloft (km)
+		// and the clouds with the wind aloft (km), their billows rising through them as they go
 		if (mySettings.clouds.load(std::memory_order_relaxed))
 		{
 			double direction = glm::radians(static_cast<double>(mySettings.cloudWindDirection.load(std::memory_order_relaxed)));
 			double wind = mySettings.cloudWind.load(std::memory_order_relaxed);
 			myCloudDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * sceneElapsed * 1e-3);
+			myCloudRise += environment::kCloudRise * sceneElapsed * 1e-3;
 		}
 		if (advance)
 		{
@@ -4403,6 +4406,7 @@ struct Scene::Impl
 				.cloudThickness = mySettings.cloudThickness.load(std::memory_order_relaxed),
 				.cloudVisibility = mySettings.cloudVisibility.load(std::memory_order_relaxed),
 				.cloudDrift = myCloudDrift,
+				.cloudRise = myCloudRise,
 				.environmentVersion = myEnvironmentVersion.load(std::memory_order_relaxed),
 				.cloudShape =
 					glm::vec4(

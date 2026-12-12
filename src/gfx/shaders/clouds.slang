@@ -235,6 +235,8 @@ float CloudDensity(AerialPerspectiveData data, float3 p, float height, bool deta
 	float profile = smoothstep(-0.5 * kCloudBaseFade, 0.5 * kCloudBaseFade, above) * (1.0 - rise * rise * rise);
 	if (!(cover * profile > 0.0))
 		return 0.0;
+	// (drifted with how far the billows have risen through the cloud as its height, AerialPerspectiveData::cloudPlace's y:
+	// the noises rise, changing the cloud as they go through what bounds it, the weather's and the profile's)
 	float4 shape = gCloudNoise[0].SampleLevel(wrap, drifted / settings.billowSize, 0.0);
 	float3 worleys = lerp(kCloudWorleyMean, shape.gba, CloudResolved(reach, kCloudShapeCells, settings.billowSize));
 	float billows = CloudRemap(shape.r, dot(worleys, kCloudOctaves) - 1.0, 1.0, 0.0, 1.0);

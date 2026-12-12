@@ -905,14 +905,15 @@ struct AerialPerspectiveData
 	alignas(16) FLOAT4(fogBankPlace);
 	// the clouds (docs/volumetrics-plan.md, step 7; see clouds.slang): x how much of the sky they cover (0 for none), y the
 	// altitude of their base (km over the planet's surface), z their layer's thickness (km), w their extinction within a
-	// cloud (per km); cloudPlace: xyz where the wind has taken them (km, the world's), w whether the last frame's image
-	// is valid (1; it has the clouds' history); and their shape (see clouds.slang's CloudShape): cloudShape x how far their
-	// formations are separate heaps rather than masses (0 to 1), y the heaps' size (km between them), z their height (km),
-	// w their outlines' irregularity (0 to 1); cloudDetail x how deep the billows cut a heap (the share of its height), y
-	// the billows' size (km: the shape's tile), z how much the finer noise erodes their edges (0 to 1), w their edges'
-	// softness (the density under which they fade); and how finely they are marched (cloudQuality, see gfx::environment::
-	// CloudQuality): x a step's length as a share of the distance from the eye, y the shortest (km), z the steps a ray takes
-	// at most, w how many are lit together
+	// cloud (per km); cloudPlace: xz where the wind has taken them (km, the world's), y how far their billows have risen
+	// through them (km, see environment::kCloudRise: the noises' lookups take it with the drift, the weather's are by xz
+	// alone), w whether the last frame's image is valid (1; it has the clouds' history); and their shape (see clouds.slang's
+	// CloudShape): cloudShape x how far their formations are separate heaps rather than masses (0 to 1), y the heaps' size
+	// (km between them), z their height (km), w their outlines' irregularity (0 to 1); cloudDetail x how deep the billows
+	// cut a heap (the share of its height), y the billows' size (km: the shape's tile), z how much the finer noise erodes
+	// their edges (0 to 1), w their edges' softness (the density under which they fade); and how finely they are marched
+	// (cloudQuality, see gfx::environment::CloudQuality): x a step's length as a share of the distance from the eye, y the
+	// shortest (km), z the steps a ray takes at most, w how many are lit together
 	alignas(16) FLOAT4(clouds);
 	alignas(16) FLOAT4(cloudPlace);
 	alignas(16) FLOAT4(cloudShape);

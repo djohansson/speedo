@@ -150,6 +150,12 @@ constexpr float kCloudDefaultBillows = 0.35F;
 constexpr float kCloudDefaultBillowSize = 1.5F;
 constexpr float kCloudDefaultDetail = 0.6F;
 constexpr float kCloudDefaultSoftness = 0.2F;
+// how fast their billows rise through them, with their detail (m/s of the scene's time, see Scene::UpdateSky;
+// AerialPerspectiveData::cloudPlace's y), while the weather that places them and the profile that bounds them stay where
+// the wind takes them: what changes a cloud's shape as it goes, slowly (a convective cloud's updrafts are a few m/s, its
+// billows changing over minutes). (the detail rising faster than the billows, its edges churning, took 4% more of the
+// march: its own offsets in its lookups)
+constexpr double kCloudRise = 1.5;
 // how finely the clouds are marched (Scene::Settings::cloudQuality; Clouds > Cloud Quality, SPEEDO_CLOUD_QUALITY=low|
 // medium|high|ultra; by default the rendering's quality's, CloudQualityOf): a march's steps as a share of the distance from the eye (stepRate) and no shorter than nearStep
 // (km), the steps a ray takes at most, and how many are lit together (see clouds.slang's CloudMarch). finer steps and

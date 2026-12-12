@@ -185,6 +185,7 @@ struct FrameInputs
 	float cloudThickness = environment::kCloudDefaultThickness;
 	float cloudVisibility = environment::kCloudDefaultVisibility;
 	glm::dvec3 cloudDrift{0.0}; // (doubles: a frame's drift is the difference of two, and a time lapse takes them far)
+	double cloudRise = 0.0; // how far their billows have risen through them (km; a double as the drift)
 	// another number whenever the environment's buffer or textures were written (an environment installed, the sky's
 	// fields or tables made again): what is made from them and kept (the clouds in the environment) is made again then
 	uint32_t environmentVersion = 0;
@@ -1193,8 +1194,8 @@ private:
 	std::array<FrameGraph::ImageId, 2> myCloudNoise{};
 	FrameGraph::ImageId myCloudWeather{};
 	// and their volume about the eye (gCloudVolume, see ComputeCloudVolume): whether it was made, and for what (their
-	// settings, the texel of its finest level the eye was in, and the eye's place it was made about: the clouds' frame's,
-	// km; AerialPerspectiveData::cloudVolume)
+	// settings, the texel of its finest level the eye was in, the eye's place it was made about: the clouds' frame's,
+	// km, AerialPerspectiveData::cloudVolume; and how far their billows had risen, FrameInputs::cloudRise)
 	AerialPerspectiveVolume myCloudVolumeImage;
 	FrameGraph::ImageId myCloudVolume{};
 	FrameGraph::PassId myCloudVolumePass;
@@ -1202,6 +1203,7 @@ private:
 	std::array<float, 16> myCloudVolumeSettings{};
 	glm::dvec2 myCloudVolumeTexel{0.0};
 	glm::dvec2 myCloudVolumeMiddle{0.0};
+	double myCloudVolumeRise = 0.0;
 	std::array<FrameGraph::ImageId, 2> myCloudRays{};
 	std::array<FrameGraph::ImageId, 2> myClouds{};
 	FrameGraph::PassId myCloudNoisePass;
@@ -1239,6 +1241,7 @@ private:
 	// where the wind had taken the clouds the frame before (FrameInputs::cloudDrift), and how far it takes them a
 	// frame (km)
 	glm::dvec3 myCloudDriftLast{0.0};
+	double myCloudRiseLast = 0.0; // and how far their billows had risen through them (FrameInputs::cloudRise)
 	float myCloudSpeed = 0.0F; // (a running mean of the frames': their usual pace)
 	bool myCloudFollow = false; // whether what keeps the clouds over frames follows their drift (cloudMotion's w)
 	// the clouds in the environment (see ComputeCloudEnvironment): their map of the sky with its mips, its first level's
