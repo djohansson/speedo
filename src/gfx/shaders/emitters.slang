@@ -521,7 +521,7 @@ bool EmitterGatheredByGlass(float3 origin, float3 direction, float tmax)
 		if (!BvhHitSomething(hit))
 			break;
 		float3 at = from + direction * hit.t;
-		float step = hit.t + max(1e-4, 1e-5 * max(abs(at.x), max(abs(at.y), abs(at.z))));
+		float step = hit.t + GlassRounding(at, from);
 		if (EmitterGlassWalkStep(walk, hit, step, frameIndex))
 			return true;
 		from += direction * step;
@@ -1627,7 +1627,7 @@ void ComputeEmitterCaustics(uint3 dispatchThreadId : SV_DispatchThreadID)
 		emitted = abs(emitted);
 	if (!(emitted > 0.0) || !(density > 0.0))
 		return;
-	float eps = max(1e-4, 1e-5 * max(abs(point.position.x), max(abs(point.position.y), abs(point.position.z))));
+	float eps = GlassRounding(point.position, point.position);
 	GlassPath path;
 	path.origin = point.position + point.normal * (dot(point.normal, direction) > 0.0 ? eps : -eps);
 	path.direction = direction;

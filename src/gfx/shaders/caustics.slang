@@ -99,10 +99,21 @@ struct GlassPath
 	float attenuationDistance;
 };
 
+// how far off a transmissive surface a ray goes on: past the rounding of where it met it (origin + direction t, of the
+// larger of the two points' coordinates), a hundred thousandth of their largest, of a meter at least, and no farther. a
+// tenth of a millimetre at least, the glTF research set's bathroom's bulbs, each a wall 0.06 mm thick between two shells,
+// refracted as solid balls where the reference's are hollow: a ray into the outer shell started past the inner and left
+// by the far side
+float GlassRounding(float3 position, float3 origin)
+{
+	float3 far = max(abs(position), abs(origin));
+	return 1e-5 * max(max(far.x, max(far.y, far.z)), 1.0);
+}
+
 // a transmissive surface a ray met (glass, from origin along direction): where, its normal as interpolated (the
 // triangles' facets drew the caustics as polygons) on the side the ray comes from (the geometry's where they disagree),
 // and the instance that places it (see BvhHit::normalInstance), its material and what it has at the point, its ior and
-// its dielectric's reflectance at normal incidence, and how far off it a ray goes on (its rounding). flat: its triangle's
+// its dielectric's reflectance at normal incidence, and how far off it a ray goes on (GlassRounding). flat: its triangle's
 // corners' normals are one (kGlassFlatCosine: a pane's, a box's face, what moves by skinning), which gathers no light;
 // else the radius it curves by there (see GlassFlat)
 struct GlassSurface
@@ -218,8 +229,7 @@ GlassSurface GlassSurfaceAt(float3 origin, float3 direction, BvhHit glass, uint 
 	surface.ior = max(surface.material.specularColor.a, 1.0);
 	surface.f0 = (surface.ior - 1.0) / (surface.ior + 1.0);
 	surface.f0 *= surface.f0;
-	float3 position = surface.position;
-	surface.eps = max(1e-4, 1e-5 * max(abs(position.x), max(abs(position.y), abs(position.z))));
+	surface.eps = GlassRounding(surface.position, origin);
 	return surface;
 }
 
