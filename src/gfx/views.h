@@ -174,6 +174,9 @@ public:
 	void FollowPath(std::vector<std::pair<glm::vec3, glm::vec3>> poses);
 	// whether poses of the path are left to place. any thread.
 	[[nodiscard]] bool OnPath() const;
+	// the path followed again from its first pose, by the next Upload: its frames drawn again after one drew without a
+	// pipeline (SPEEDO_CAPTURE_PATH's captures). any thread.
+	void RestartPath();
 	// records the first view's pose each frame Upload writes, a line each as FollowPath's poses are read
 	// (SPEEDO_CAMERA_RECORD=<file>, replayed by SPEEDO_CAMERA_PATH=@<file>: what a hand-flown move showed, frame by frame),
 	// to file every kRecordWriteFrameCount frames and as it stops. any thread.

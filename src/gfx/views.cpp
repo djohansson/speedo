@@ -620,6 +620,11 @@ bool Views::OnPath() const
 	return path.Get().next < path.Get().poses.size();
 }
 
+void Views::RestartPath()
+{
+	myPath.Write().Get().next = 0;
+}
+
 std::vector<Camera> Views::Upload(
 	uint32_t frameIndex, glm::vec2 viewportScale, bool jitter, std::span<const float> exposures, std::span<const float> scotopics, std::optional<Solo> solo)
 {

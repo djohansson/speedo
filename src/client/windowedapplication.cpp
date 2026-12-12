@@ -466,39 +466,49 @@ void WindowedApplication::InternalRecord(gfx::FrameQueues& queues, FrameContext&
 			.uiBlurRects = myUiBlurRects,
 			.executor = &GetExecutor()});
 
-	// a repeatable capture's count (SPEEDO_REPEATABLE, see gRepeatableCaptureFrame) is of frames that drew everything: one
-	// whose passes skipped their draws for a graphics pipeline being made (see RequestDrawListPipelines), or that a load's
-	// install hadn't reached yet, starts it over from the next frame, its sequences restarted there as the ui's start of the
-	// count restarts them. the ui starts the count when the scene it reads is settled, which a frame's passes can undo after:
-	// a model's just installed draws ask for their pipelines as they first record, and the count's frames, the capture's
-	// among them, then drew without them (BlendOrder's blended draws, StainedGlassLamp's glass, MeshPrimitiveModes' lines
-	// and points missing in some of the quick tier's captures)
-	if (gRepeatableCaptureFrame && gCaptureState.load(std::memory_order_relaxed) == 0)
-		if (auto [created, count] = myScene->GetGraphicsPipelineProgress(); created < count || myScene->HasPendingInstalls())
-		{
+	// every capture is of a frame that drew everything, however long the shaders' compile took, and so are those before it
+	// that a counted one's histories hold. a frame didn't where its passes skipped their draws for a graphics pipeline being
+	// made (see RequestDrawListPipelines), or a load's install hadn't reached it
+	auto [createdPipelineCount, pipelineCount] = myScene->GetGraphicsPipelineProgress();
+	bool drewEverything = createdPipelineCount >= pipelineCount && !myScene->HasPendingInstalls();
+	// a repeatable capture's count (SPEEDO_REPEATABLE, see gRepeatableCaptureFrame) and a camera path's poses
+	// (SPEEDO_CAMERA_PATH, captured with SPEEDO_CAPTURE_PATH) start over from the next frame after one that didn't, their
+	// sequences restarted there as the ui's start of the count restarts them. the ui starts them when the scene it reads is
+	// settled, which a frame's passes can undo after: a model's just installed draws ask for their pipelines as they first
+	// record, and the count's frames, the capture's among them, then drew without them (BlendOrder's blended draws,
+	// StainedGlassLamp's glass, MeshPrimitiveModes' lines and points missing in some of the quick tier's captures)
+	bool counting = gRepeatableCaptureFrame && gCaptureState.load(std::memory_order_relaxed) == 0;
+	bool onPath = myViews->GetPlacedPose().has_value();
+	if (!drewEverything && (counting || onPath))
+	{
+		if (counting)
 			gRepeatableCaptureFrame.reset();
-			GetRHI().drawCalls.enqueue(
-				[this](QueueRecorder& /*graphics*/)
-				{
-					myScene->RestartSequences();
-					myViews->RestartSequences();
+		GetRHI().drawCalls.enqueue(
+			[this, counting, onPath](QueueRecorder& /*graphics*/)
+			{
+				myScene->RestartSequences();
+				myViews->RestartSequences();
+				if (onPath)
+					myViews->RestartPath();
+				if (counting)
 					gRepeatableCaptureFrame = gDrawnFrameCount.load(std::memory_order_relaxed) + gRepeatableCaptureCountFrames - 1;
-				});
-			// (once for frames in a row)
-			auto drawn = gDrawnFrameCount.load(std::memory_order_relaxed);
-			if (static uint64_t gLastRestart = UINT64_MAX - 1; core::RunTimings() && std::exchange(gLastRestart, drawn) + 1 != drawn)
-				core::RunTiming("the capture's count started over (a frame drew without a pipeline, or before an install)");
-		}
+			});
+		// (once for frames in a row)
+		auto drawn = gDrawnFrameCount.load(std::memory_order_relaxed);
+		if (static uint64_t gLastRestart = UINT64_MAX - 1; core::RunTimings() && std::exchange(gLastRestart, drawn) + 1 != drawn)
+			core::RunTiming(
+				onPath ? "the camera path started over (a frame drew without a pipeline, or before an install)"
+					   : "the capture's count started over (a frame drew without a pipeline, or before an install)");
+	}
 
 	// a view's capture's frames (see InternalPrepareViewCapture): its image read back after the last, saved by the frame's
-	// timeline callback. the window's captures wait for the frames after it
+	// timeline callback, all of them counted again after one that didn't draw everything. the window's captures wait for
+	// the frames after it
 	if (myViewCapture)
 	{
-		if (myViewCapture->frameCount > 0)
-			myViewCapture->frameCount--;
-		else
-			return;
-		if (myViewCapture->frameCount == 0)
+		if (!drewEverything)
+			myViewCapture->frameCount = kViewCaptureFrameCount;
+		else if (myViewCapture->frameCount > 0 && --myViewCapture->frameCount == 0)
 			RecordViewCapture(
 				queues.Graphics(),
 				GetRHI().GetPrimaryDevice(),
@@ -509,17 +519,19 @@ void WindowedApplication::InternalRecord(gfx::FrameQueues& queues, FrameContext&
 		return;
 	}
 
-	// the captures this frame asks for (SPEEDO_CAPTURE, SPEEDO_CAPTURE_PATH), after the scene and the ui (see FrameCapture)
-	RecordFrameCaptures(
-		queues.Graphics(),
-		FrameCaptureTarget{
-			.device = GetRHI().GetPrimaryDevice(),
-			.swapchain = frame.swapchain,
-			.imageOutput = myImageOutput,
-			.extent = myOutput->GetExtent(),
-			.outputIndex = frame.outputIndex,
-			.placedPose = myViews->GetPlacedPose()},
-		frame.callbacks);
+	// the captures this frame asks for (SPEEDO_CAPTURE, SPEEDO_CAPTURE_PATH), after the scene and the ui (see FrameCapture):
+	// none of a frame that didn't draw everything, the ui's asked for left for the next that does
+	if (drewEverything)
+		RecordFrameCaptures(
+			queues.Graphics(),
+			FrameCaptureTarget{
+				.device = GetRHI().GetPrimaryDevice(),
+				.swapchain = frame.swapchain,
+				.imageOutput = myImageOutput,
+				.extent = myOutput->GetExtent(),
+				.outputIndex = frame.outputIndex,
+				.placedPose = myViews->GetPlacedPose()},
+			frame.callbacks);
 }
 
 WindowedApplication::WindowedApplication(
