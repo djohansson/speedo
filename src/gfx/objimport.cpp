@@ -1,4 +1,5 @@
 #include "objimport.h"
+#include "imageimport.h"
 #include "tangents.h"
 
 #include <core/file.h>
@@ -223,6 +224,46 @@ private:
 	std::filesystem::path myDirectory;
 };
 
+// each texture an obj file's material files name (map_*, bump, norm, disp, decal, refl): fn(keyword, name), the name its
+// line's last token (the options before it skipped), as written
+template <typename Fn>
+void ForEachTextureName(const std::filesystem::path& path, Fn&& fn)
+{
+	for (const auto& materialFile : MaterialFiles(path))
+	{
+		auto mapped = core::file::Map(materialFile);
+		if (!mapped)
+			continue;
+		std::string_view text(reinterpret_cast<const char*>(mapped->data()), mapped->size());
+		for (auto line : text | std::views::split('\n'))
+		{
+			std::string_view row(line.begin(), line.end());
+			while (!row.empty() && (row.back() == '\r' || row.back() == ' ' || row.back() == '\t'))
+				row.remove_suffix(1);
+			auto start = row.find_first_not_of(" \t");
+			if (start == std::string_view::npos)
+				continue;
+			row.remove_prefix(start);
+			auto keywordEnd = row.find_first_of(" \t");
+			if (keywordEnd == std::string_view::npos)
+				continue;
+			auto keyword = row.substr(0, keywordEnd);
+			if (!keyword.starts_with("map_") && keyword != "bump" && keyword != "norm" && keyword != "disp" && keyword != "decal" &&
+				keyword != "refl")
+				continue;
+			fn(keyword, row.substr(row.find_last_of(" \t") + 1));
+		}
+	}
+}
+
+// whether a texture (a file found) may hold transparent pixels, by its header (image::Opaque): one that can't be read,
+// as one that may
+[[nodiscard]] bool MayBeTransparent(const std::string& path)
+{
+	auto file = core::file::Map(path);
+	return !file || !image::Opaque(std::span<const std::byte>(file->data(), file->size()));
+}
+
 } // namespace detail
 
 std::expected<Mesh, std::string> Import(const std::filesystem::path& path, core::CancelledFn cancelled)
@@ -299,6 +340,14 @@ std::expected<Mesh, std::string> Import(const std::filesystem::path& path, core:
 		material.dissolve = objMaterial.dissolve;
 		material.diffuseTexture.path = resolveTexture(objMaterial.diffuse_texname, objMaterial.name).string();
 		material.alphaTexture.path = resolveTexture(objMaterial.alpha_texname, objMaterial.name).string();
+		// alpha tested where a texture it names may hold transparent pixels: a map_d, or a map_Kd whose header says it may
+		// (an alpha channel or a transparent color, see image::Opaque); else opaque. an obj material says nothing of it,
+		// and every masked one's triangles are candidates that a ray query's traversal hands back to the shader to read the
+		// texture at, which Bistro's diffuse textures without alpha (93 of its 114) always passed
+		material.alphaCutoff = !material.alphaTexture.path.empty() ||
+				(!material.diffuseTexture.path.empty() && detail::MayBeTransparent(material.diffuseTexture.path))
+			? 0.5F
+			: 0.0F;
 		material.normalTexture.path = resolveTexture(objMaterial.normal_texname, objMaterial.name).string();
 		material.emissive = glm::make_vec3(objMaterial.emission);
 		material.emissiveTexture.path = resolveTexture(objMaterial.emissive_texname, objMaterial.name).string();
@@ -747,34 +796,34 @@ std::vector<std::filesystem::path> MaterialFiles(const std::filesystem::path& pa
 std::vector<std::filesystem::path> TextureFiles(const std::filesystem::path& path)
 {
 	std::vector<std::filesystem::path> files;
-	for (const auto& materialFile : MaterialFiles(path))
-	{
-		auto mapped = core::file::Map(materialFile);
-		if (!mapped)
-			continue;
-		std::string_view text(reinterpret_cast<const char*>(mapped->data()), mapped->size());
-		for (auto line : text | std::views::split('\n'))
+	detail::ForEachTextureName(
+		path,
+		[&files, &path](std::string_view /*keyword*/, std::string_view written)
 		{
-			std::string_view row(line.begin(), line.end());
-			while (!row.empty() && (row.back() == '\r' || row.back() == ' ' || row.back() == '\t'))
-				row.remove_suffix(1);
-			auto start = row.find_first_not_of(" \t");
-			if (start == std::string_view::npos)
-				continue;
-			row.remove_prefix(start);
-			auto keywordEnd = row.find_first_of(" \t");
-			if (keywordEnd == std::string_view::npos)
-				continue;
-			auto keyword = row.substr(0, keywordEnd);
-			if (!keyword.starts_with("map_") && keyword != "bump" && keyword != "norm" && keyword != "disp" && keyword != "decal" &&
-				keyword != "refl")
-				continue;
-			auto nameStart = row.find_last_of(" \t");
-			std::string name(row.substr(nameStart + 1));
+			std::string name(written);
 			std::ranges::replace(name, '\\', '/');
-			files.push_back(materialFile.parent_path() / name);
-		}
-	}
+			files.push_back(path.parent_path() / name);
+		});
+
+	std::ranges::sort(files);
+	files.erase(std::ranges::unique(files).begin(), files.end());
+
+	return files;
+}
+
+std::vector<std::filesystem::path> DiffuseTextureFiles(const std::filesystem::path& path)
+{
+	std::vector<std::filesystem::path> files;
+	detail::TextureResolver textures(path.parent_path());
+	detail::ForEachTextureName(
+		path,
+		[&files, &textures](std::string_view keyword, std::string_view name)
+		{
+			if (keyword != "map_Kd")
+				return;
+			if (auto resolved = textures.Resolve(std::string(name)))
+				files.push_back(std::move(*resolved));
+		});
 
 	std::ranges::sort(files);
 	files.erase(std::ranges::unique(files).begin(), files.end());

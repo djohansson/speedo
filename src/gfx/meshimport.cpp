@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <span>
 #include <string>
@@ -114,7 +115,12 @@ std::vector<std::filesystem::path> Dependencies(const std::filesystem::path& pat
 {
 	switch (detail::FormatOf(path))
 	{
-	case detail::Format::kObj: return obj::MaterialFiles(path);
+	case detail::Format::kObj:
+	{
+		auto files = obj::MaterialFiles(path);
+		std::ranges::move(obj::DiffuseTextureFiles(path), std::back_inserter(files));
+		return files;
+	}
 	case detail::Format::kGltf: return gltf::BufferFiles(path);
 	default: return {};
 	}

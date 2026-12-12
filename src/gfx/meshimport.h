@@ -126,7 +126,8 @@ struct Material
 	TextureRef bumpTexture; // obj map_bump, bump: a height map, or sometimes a normal map
 	float bumpScale = 1.0F; // the bump texture's -bm option
 	// fragments whose diffuse texture alpha (or alpha texture value) is below this are discarded: 0 for opaque
-	// materials (gltf OPAQUE), which ignore the alpha. obj materials are all alpha tested.
+	// materials (gltf OPAQUE), which ignore the alpha. obj materials are alpha tested where a texture they name may hold
+	// transparent pixels (see obj::Import).
 	float alphaCutoff = 0.5F;
 	// gltf doubleSided: its back faces are drawn too (not culled), lit as seen from behind. obj materials are single sided.
 	bool doubleSided = false;
@@ -267,8 +268,8 @@ struct ImportOptions
 // look through as it opens), cheaply: the client opens it with the pinhole lens, at the camera's field of view
 [[nodiscard]] bool HasCameras(const std::filesystem::path& path);
 
-// the other files an import of path reads, which a change to must reimport it: an obj file's material files, a gltf
-// file's external buffers (images are loaded separately)
+// the other files an import of path reads, which a change to must reimport it: an obj file's material files and diffuse
+// textures (their headers, for the materials' alpha test), a gltf file's external buffers (images are loaded separately)
 [[nodiscard]] std::vector<std::filesystem::path> Dependencies(const std::filesystem::path& path);
 
 // at most this many triangles in a chunk (see Chunk). each draw costs about a microsecond of gpu time on KosmicKrisp, so

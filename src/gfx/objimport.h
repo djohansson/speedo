@@ -25,5 +25,8 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::obj
 // the texture files an obj file's material files name (map_*, bump, norm, disp, decal, refl: their last token, the
 // options before it skipped; backslashes as separators), sorted
 [[nodiscard]] std::vector<std::filesystem::path> TextureFiles(const std::filesystem::path& path);
+// the diffuse textures (map_Kd) an obj file's material files name, found as an import finds them, sorted: whether each
+// may hold transparent pixels decides its materials' alpha test (see Import)
+[[nodiscard]] std::vector<std::filesystem::path> DiffuseTextureFiles(const std::filesystem::path& path);
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::obj
