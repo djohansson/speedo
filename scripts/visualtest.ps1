@@ -249,10 +249,17 @@ $checks = @(
 		# pixels, +0.002 stops of light. 2026-12-04, low quality's every 8th pixel traced (through the BVHs; 80x45 of them
 		# at the check's size): 0.094 and -0.016, where every 4th (SPEEDO_EMITTER_STRIDE=4) is 0.084 and -0.000; against
 		# the reference at every pixel the filtered light is -0.014 at the 8th, -0.001 at the 4th, and at 1280x720 the
-		# check's own -0.001 at the 8th: the coarser grid's at so small a picture, not light lost at the sizes it is for
+		# check's own -0.001 at the 8th: the coarser grid's at so small a picture, not light lost at the sizes it is for.
+		# So the 4th pinned, for the devices whose quality is low too (no ray queries, macOS's runner): the picture's
+		# ratio counts the sky over the boxes, the same in both views, so the 8th's deficit came out as large as the sky
+		# was dark. Without ray queries on the RTX 4070 Ti SUPER, the boxes below row 131 alone: -0.047 stops at the 8th
+		# under the sky of 6ad59abf's defaults and under the visibility, fog and clouds before them, the picture's -0.025
+		# and -0.020 (CI's macOS -0.024, and -0.016 at 4f42188c, its sky brighter still); at the 4th -0.0013, the
+		# picture's -0.0007
 		Name = 'emitters'
 		Model = 'test-assets/mcguire/CornellBox.zip'
 		Frames = 32
+		Variables = @{ SPEEDO_EMITTER_STRIDE = '4' }
 		Reference = @{ SPEEDO_DEBUG_VIEW = 'emitters-reference' }
 		Capture = @{ SPEEDO_DEBUG_VIEW = 'emitters' }
 		Thresholds = @('--blur', '24', '--log-blurred', '0.2', '--ratio', '0.02')
