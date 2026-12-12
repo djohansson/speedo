@@ -234,7 +234,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_SHADOWS` | `0` off. On. | Scene. Shadow atlas shadows; off also stops traced shadows. |
 | `SPEEDO_TRACED_SHADOWS` | `0` off, `all` at every pixel. On, where the atlas is unsure. | Scene. Traces the brightest lights' shadows (up to 4) through the BVHs. |
 | `SPEEDO_TRACED_REFLECTIONS` | `0` off. On. | Scene. Traces reflections of smooth and glossy surfaces and clear coats. |
-| `SPEEDO_REFLECTION_STRIDE` | `1`, `2`, `4`. Device's: 1 with ray queries, 4 through BVHs. | Scene (written where set). One reflection ray per n-th pixel each way. |
+| `SPEEDO_REFLECTION_STRIDE` | `1`, `2`, `4`. Device's: 2 with ray queries, 4 through BVHs. | Scene (written where set). One reflection ray per n-th pixel each way. |
 | `SPEEDO_FRAGMENT_REFLECTIONS` | `0` or `1`. Device's: on with ray queries. | Scene (written where set). Traces blended and transmissive surfaces' sharp reflections. |
 | `SPEEDO_TRACED_REFRACTIONS` | `0` off. On. | Scene. Traces what shows behind transmissive surfaces. |
 | `SPEEDO_GLASS_SURFACE_COUNT` | 1 to 15. Device's: 8 with ray queries, 4 through BVHs. | Scene (written where set). Most transmissive surfaces a refraction, a glossy reflection or a caustic photon crosses (a glass's own sharp reflection 2). |

@@ -81,13 +81,15 @@ struct MaterialLayers
 };
 
 // the glossy reflections' stride in effect (see Scene::Settings::reflectionStride): the setting's (1, 2 or 4), or with 0
-// the device's, every pixel with ray queries and every 4th each way through the BVHs, whose rays cost many times theirs
-// (Bistro at night at 1440p balanced, M4 Pro: 64 ms a frame at every pixel)
+// the device's, every 2nd pixel each way with ray queries (Bistro by day at 1440p, device quality, RTX 4070 Ti SUPER:
+// Reflection Trace 6.7 ms at every pixel, 2.1 at every 2nd, the picture alike) and every 4th through the BVHs, whose rays
+// cost many times theirs (Bistro at night at 1440p balanced, M4 Pro: 64 ms a frame at every pixel)
 [[nodiscard]] static uint32_t ReflectionStrideOf(uint32_t setting, bool rayQueries)
 {
+	constexpr uint32_t kRayQueryReflectionStride = 2;
 	constexpr uint32_t kBvhReflectionStride = 4;
 	if (setting == 0)
-		return rayQueries ? 1 : kBvhReflectionStride;
+		return rayQueries ? kRayQueryReflectionStride : kBvhReflectionStride;
 	return std::bit_floor(std::clamp<uint32_t>(setting, 1, 4));
 }
 

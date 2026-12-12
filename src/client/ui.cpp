@@ -3220,7 +3220,7 @@ void WindowedApplication::PrepareDraw()
 				{
 					if (Selectable("The device's default", setting == 0))
 						settings.reflectionStride.store(0, std::memory_order_relaxed);
-					SetItemTooltip("Every pixel with hardware ray queries, 1 in 16 pixels with software.");
+					SetItemTooltip("1 in 4 pixels with hardware ray queries, 1 in 16 pixels with software.");
 					for (auto [label, value, tooltip] : kStrides)
 					{
 						if (Selectable(label, setting == value))

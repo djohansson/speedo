@@ -185,7 +185,7 @@ public:
 		// default for its cost where glass is most of the view
 		std::atomic<bool> glassReflections = false;
 		// the glossy reflections' ray budget: a ray every n-th pixel each way, 1, 2 or 4 (FrameInputs::reflectionStride;
-		// View > Ray Tracing..., SPEEDO_REFLECTION_STRIDE), or 0 for the device's: every pixel with ray queries, every 4th
+		// View > Ray Tracing..., SPEEDO_REFLECTION_STRIDE), or 0 for the device's: every 2nd with ray queries, every 4th
 		// through the BVHs (Scene::GetReflectionStride)
 		std::atomic<uint32_t> reflectionStride = 0;
 		// how the rays are traced: the device's ray queries (1, where it has them: Scene::SupportsHardwareRayQueries), gfx's
@@ -621,7 +621,7 @@ public:
 	// structures of the ray queries' variant switched to, and installs it, switching the shaders with it. call from a load
 	// (see LoadModels). its path, or none where nothing was loaded or it was cancelled
 	std::optional<std::string> LoadModelAgain(std::atomic_uint8_t& progress, core::CancelledFn cancelled = core::NeverCancelled);
-	// the glossy reflections' stride in effect (Settings::reflectionStride, or the device's where that is 0: 1 with ray
+	// the glossy reflections' stride in effect (Settings::reflectionStride, or the device's where that is 0: 2 with ray
 	// queries, 4 through the BVHs)
 	[[nodiscard]] uint32_t GetReflectionStride() const noexcept;
 	// the rendering's quality in effect, an index of quality::kLevels (Settings::quality, or the device's where that is
