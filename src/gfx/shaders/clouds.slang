@@ -1120,45 +1120,70 @@ void ComputeCloudsResolve(uint3 id : SV_DispatchThreadID)
 	uint2 turn = CloudTurn(data.frame);
 	bool own = all(pixel % SHADER_TYPES_CLOUD_DOWNSCALE == turn);
 	float2 about = (float2(pixel) - float2(turn)) / float(SHADER_TYPES_CLOUD_DOWNSCALE) + 0.5;
-	// (the rays about the pixel, 3x3 of them, that went through its view: their light by a tent (the bilinear filter's
-	// weights), the range of what they see, and their clouds' distance, by the tent over those that have some. a view
-	// whose size isn't a multiple of the downscale has rays in its last blocks whose turn's pixel is past its edge,
-	// where no view is (no cloud, all let through) or the next one: filtered with the rest, as the sampler did, they
-	// blended the sky into the pixels at the edge, which the view turning took into the history as lines of a pixel,
-	// fading as the turns came round)
-	int2 nearest = int2(floor(about));
-	// (the texels whose ray's pixel, t * downscale + turn, is in the view, each way: from first to last)
+	// (only the rays that went through the pixel's view: the texels whose ray's pixel, t * downscale + turn, is in it, each
+	// way from first to last. a view whose size isn't a multiple of the downscale has rays in its last blocks whose turn's
+	// pixel is past its edge, where no view is (no cloud, all let through) or the next one: filtered with the rest, as the
+	// sampler did, they blended the sky into the pixels at the edge, which the view turning took into the history as
+	// lines of a pixel, fading as the turns came round)
 	int2 first = max(int2(ceil((view.viewport.xy - float2(turn)) / float(SHADER_TYPES_CLOUD_DOWNSCALE))), int2(0, 0));
 	int2 last = min(int2(ceil((view.viewport.xy + view.viewport.zw - float2(turn)) / float(SHADER_TYPES_CLOUD_DOWNSCALE))) - 1, int2(raysSize) - 1);
-	float4 low = 1e30;
-	float4 high = -1e30;
-	float4 raySum = 0.0;
-	float tentSum = 0.0;
-	float distanceSum = 0.0;
-	float weightSum = 0.0;
-	for (int y = -1; y <= 1; y++)
-		for (int x = -1; x <= 1; x++)
+	// (the rays about the pixel, filtered: the sampler's, but where its texels reach past those, the ones within by the
+	// weights it would have given them, renormalized)
+	float4 current;
+	if (own)
+		current = rays.Load(int3(pixel / SHADER_TYPES_CLOUD_DOWNSCALE, 0));
+	else
+	{
+		float2 corner = about - 0.5;
+		int2 base = int2(floor(corner));
+		if (all(base >= first) && all(base + 1 <= last))
+			current = rays.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], about / float2(raysSize), 0.0);
+		else
 		{
-			int2 texel = nearest + int2(x, y);
-			bool through = all(texel >= first) && all(texel <= last);
-			int2 at = clamp(texel, first, last);
-			float4 ray = rays.Load(int3(at, 0));
-			low = through ? min(low, ray) : low;
-			high = through ? max(high, ray) : high;
-			float2 tent = max(1.0 - abs(float2(texel) + 0.5 - about), 0.0);
-			float share = through ? tent.x * tent.y : 0.0;
-			raySum += ray * share;
-			tentSum += share;
-			float distance = distances.Load(int3(at, 0)).r;
-			float weight = distance > 0.0 ? share : 0.0;
-			distanceSum += distance * weight;
-			weightSum += weight;
+			float2 share = corner - float2(base);
+			float4 sum = 0.0;
+			float weightSum = 0.0;
+			for (uint cornerIt = 0; cornerIt < 4u; cornerIt++)
+			{
+				uint2 offset = uint2(cornerIt & 1u, cornerIt >> 1u);
+				int2 texel = base + int2(offset);
+				float2 weights = lerp(1.0 - share, share, float2(offset));
+				float weight = weights.x * weights.y;
+				if (all(texel >= first) && all(texel <= last) && weight > 0.0)
+				{
+					sum += rays.Load(int3(texel, 0)) * weight;
+					weightSum += weight;
+				}
+			}
+			// (none but where the pixel is a texel's middle and that texel's ray went past the view: the nearest that didn't)
+			current = weightSum > 0.0 ? sum / weightSum : rays.Load(int3(clamp(int2(floor(about)), first, last), 0));
 		}
-	float4 current = own ? rays.Load(int3(pixel / SHADER_TYPES_CLOUD_DOWNSCALE, 0))
-						 : (tentSum > 0.0 ? raySum / tentSum : rays.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], about / float2(raysSize), 0.0));
+	}
 	float4 clouds = current;
 	if (data.cloudPlace.w > 0.0 && view.previousEyePosition.w > 0.0)
 	{
+		// (the rays about the pixel that went through its view: the range of what they see, and their clouds' distance, by
+		// a tent over those that have some)
+		int2 nearest = int2(floor(about));
+		float4 low = 1e30;
+		float4 high = -1e30;
+		float distanceSum = 0.0;
+		float weightSum = 0.0;
+		for (int y = -1; y <= 1; y++)
+			for (int x = -1; x <= 1; x++)
+			{
+				int2 texel = nearest + int2(x, y);
+				bool through = all(texel >= first) && all(texel <= last);
+				int2 at = clamp(texel, int2(0, 0), int2(raysSize) - 1);
+				float4 ray = rays.Load(int3(at, 0));
+				low = through ? min(low, ray) : low;
+				high = through ? max(high, ray) : high;
+				float distance = distances.Load(int3(at, 0)).r;
+				float2 tent = max(1.0 - abs(float2(texel) + 0.5 - about), 0.0);
+				float weight = through && distance > 0.0 ? tent.x * tent.y : 0.0;
+				distanceSum += distance * weight;
+				weightSum += weight;
+			}
 		float2 local = (float2(pixel) + 0.5 - view.viewport.xy) / view.viewport.zw;
 		float3 ray = ViewRay(view, local * 2.0 - 1.0 + view.jitter.xy);
 		// (the clouds' point from the last frame's eye: at infinity, where none are about; and where the wind had it
