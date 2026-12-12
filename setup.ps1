@@ -100,7 +100,11 @@ $global:Env | ConvertTo-Json | Out-File $EnvFile -Force
 # isn't a clone (a source archive, which holds the files themselves)
 if (Test-Path (Join-Path $PSScriptRoot '.git'))
 {
-	$PowerShell = (Get-Process -Id $PID).Path
+	# the agent's PowerShell as the PATH finds it, a name that stays as PowerShell updates: this one's own path can name
+	# its version (a Microsoft Store install's, under WindowsApps), which the next update removes, and every push then
+	# failed with Git LFS's "EOF", no agent starting. this one's where the PATH has none
+	$PowerShell = (Get-Command pwsh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+	if (!$PowerShell) { $PowerShell = (Get-Process -Id $PID).Path }
 	$Agent = Join-Path $PSScriptRoot 'scripts' 'lfs-b2.ps1'
 	git -C $PSScriptRoot lfs install --local
 	if ($LASTEXITCODE -ne 0) { throw "git lfs install failed with exit code ${LASTEXITCODE}: Git LFS is needed (see scripts/platforms)" }
