@@ -1596,7 +1596,8 @@ void WindowedApplication::InternalCopyScene()
 		text += " SPEEDO_SOLID_TRANSMISSION=1";
 	if (auto count = settings.glassSurfaceCount.load(std::memory_order_relaxed); count != 0)
 		text += std::format(" SPEEDO_GLASS_SURFACE_COUNT={}", count);
-	text += settings.indirectLighting.load(std::memory_order_relaxed) ? " SPEEDO_GI=1" : " SPEEDO_GI=0";
+	if (!settings.indirectLighting.load(std::memory_order_relaxed))
+		text += " SPEEDO_GI=0";
 	if (!settings.traceTriangles.load(std::memory_order_relaxed))
 		text += " SPEEDO_GI_TRACE=voxels";
 	if (!settings.giSurfaceCache.load(std::memory_order_relaxed))

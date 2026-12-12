@@ -257,7 +257,7 @@ Variables marked Scene are View settings; the rest is the renderer's tuning ([in
 
 | Variable | Values (default) | What it does |
 |---|---|---|
-| `SPEEDO_GI` | `0` off. On. | Scene (always written). Indirect lighting: irradiance probes over a voxel clipmap. |
+| `SPEEDO_GI` | `0` off. On. | Scene. Indirect lighting: irradiance probes over a voxel clipmap. |
 | `SPEEDO_GI_QUALITY` | `low`, `medium`, `high`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). Sets the resolution (96, 128, 128), the warm-up rays (1, 4, 4), the final gather's stride (4, 4, 2), the emissive lights' stride (8, 4, 4) and the probes' ray budget (250000, 500000, 500000), each where its own variable isn't set. |
 | `SPEEDO_GI_RESOLUTION` | Voxels on the longest axis, 8 to 512. The quality's. | Scene (written where set). Last clip's resolution; finer clips follow. Finer costs steeply. |
 | `SPEEDO_GI_TRACE` | `voxels`, else triangles. Triangles. | Scene. What rays meet: triangles via BVHs (where present) or voxels. Near field needs triangles. |
