@@ -29,8 +29,6 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 3
 
       - name: Restore test assets
         uses: actions/cache/restore@v6
@@ -69,14 +67,18 @@ jobs:
           key: shader-cache-macos-${{ hashFiles('src/gfx/**', 'vcpkg.json', 'vcpkg-configuration.json', 'ports/**') }}
           restore-keys: shader-cache-macos-
 
-      # master's resolve (HEAD~2: this workflow's commit, then the candidate's, on master), each frame of the count saved
+      # master's resolve (cc5ee647's), each frame of the count saved
       - name: Control (master's resolve)
         continue-on-error: true
         env:
           SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
           SPEEDO_CAPTURE_COUNT: '32'
         run: |
-          git checkout HEAD~2 -- src/gfx/shaders/clouds.slang
+          git fetch --no-tags --depth=1 origin cc5ee64757964687e2cc0594bcfef0634653ea0e
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git checkout FETCH_HEAD -- src/gfx/shaders/clouds.slang
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --stat HEAD -- src/gfx/shaders/clouds.slang
           ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/control" -TimeoutSeconds 1800 -Jobs 1 -Only upscaling
           $result = $LASTEXITCODE
           git checkout HEAD -- src/gfx/shaders/clouds.slang
