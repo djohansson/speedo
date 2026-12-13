@@ -399,22 +399,36 @@ float4 OceanCatmullRom(Texture2D image, SamplerState wrap, float2 uv)
 
 // one of a cascade's copies at a pixel (see OceanTiles), at uv in it over the footprint dx, dy: its displacement (and
 // divergence squared), the means of its slopes and derivatives and of its derivative across (Catmull-Rom's as far as smooth
-// says), and the covariance of its slopes the footprint averages away (as far as footprint says)
+// says), the covariance of its slopes among the texels the footprint averages (as far as texels says), and how far its
+// slopes go across the footprint's two sides (xy along dx, zw along dy: the slopes' differences a texel apart each way, by
+// the sides in texels, each at most one; as far as texels leaves), which is what a footprint within a texel averages away
 struct OceanPixelCopy
 {
 	float4 displacement;
 	float4 slopes;
 	float dxz;
 	float3 covariance;
+	float4 across;
 };
 
-OceanPixelCopy OceanPixelCopyAt(uint displacementImage, uint cascade, SamplerState wrap, float2 uv, float2 dx, float2 dy, float footprint, float smooth)
+OceanPixelCopy OceanPixelCopyAt(uint displacementImage, uint cascade, SamplerState wrap, float2 uv, float2 dx, float2 dy, float texels, float smooth)
 {
 	OceanPixelCopy copy;
 	copy.displacement = gTextures[displacementImage].SampleGrad(wrap, uv, dx, dy);
 	float4 slopes = gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
 	float4 moments = gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
-	copy.covariance = footprint * float3(max(moments.x - slopes.x * slopes.x, 0.0), max(moments.y - slopes.y * slopes.y, 0.0), moments.z - slopes.x * slopes.y);
+	copy.covariance = texels * float3(max(moments.x - slopes.x * slopes.x, 0.0), max(moments.y - slopes.y * slopes.y, 0.0), moments.z - slopes.x * slopes.y);
+	copy.across = 0.0;
+	if (texels < 1.0)
+	{
+		const float size = float(SHADER_TYPES_OCEAN_SIZE);
+		Texture2D image = gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade];
+		float2 alongX = image.SampleLevel(wrap, uv + float2(0.5 / size, 0.0), 0.0).xy - image.SampleLevel(wrap, uv - float2(0.5 / size, 0.0), 0.0).xy;
+		float2 alongZ = image.SampleLevel(wrap, uv + float2(0.0, 0.5 / size), 0.0).xy - image.SampleLevel(wrap, uv - float2(0.0, 0.5 / size), 0.0).xy;
+		float2 sideX = dx * size / max(length(dx) * size, 1.0);
+		float2 sideY = dy * size / max(length(dy) * size, 1.0);
+		copy.across = sqrt(1.0 - texels) * float4(alongX * sideX.x + alongZ * sideX.y, alongX * sideY.x + alongZ * sideY.y);
+	}
 	copy.slopes = slopes;
 	copy.dxz = moments.w;
 	if (smooth > 0.0)
@@ -428,7 +442,9 @@ OceanPixelCopy OceanPixelCopyAt(uint displacementImage, uint cascade, SamplerSta
 // the sea at a pixel of its surface, at its undisplaced place (m across the sea): its normal by every cascade's slopes over the
 // pixel's footprint there (filtered as the textures are, anisotropically, the view's lod bias taken), so that what the geometry
 // can't hold is in the normals as far as a pixel resolves it; and its lobe by the slopes' covariance the footprint averages
-// away (each cascade's mean squares and product of the slopes, its moments' mips, less the mean slopes'), and the waves' too
+// away (each cascade's mean squares and product of the slopes, its moments' mips, less the mean slopes'; within a texel the
+// slopes' own change across the footprint, so that a glint narrower than a pixel is as bright as the share of the pixel it
+// covers wherever in it a sample falls, and holds still under the upscaler's jitter), and the waves' too
 // short for the finest cascade (OceanData::surface's z, more of it along the wind by its w): Bruneton et al. 2010's seamless
 // sea, its waves geometry near, normals farther and the lobe of a rough mirror toward the horizon, stretched as the slopes are
 // (OceanLobe). and the share of the footprint foam covers, and the bubbles under it: each cascade that breaks into foam its
@@ -453,6 +469,7 @@ OceanPixel OceanPixelAt(float2 place)
 	float2 wind = ocean.wind.xy;
 	float3 covariance = 0.5 * ocean.surface.z * (1.0 - ocean.surface.w) * float3(1.0, 1.0, 0.0) +
 						ocean.surface.z * ocean.surface.w * float3(wind.x * wind.x, wind.y * wind.y, wind.x * wind.y);
+	float4 slopesAcross = 0.0;
 	float denseBare = 1.0;
 	float laceBare = 1.0;
 	float bubblesBare = 1.0;
@@ -466,13 +483,14 @@ OceanPixel OceanPixelAt(float2 place)
 		float2 uv = place / size;
 		float2 dx = derivatives.xy / size;
 		float2 dy = derivatives.zw / size;
-		// (a footprint under a texel across, the footprint's size in texels squared under 1: the bilinear filter's mean square
-		// less its mean squared is then the spread of the texel's corners, not the footprint's, which a smooth field's is a
-		// share of, that size squared; and the slopes and derivatives Catmull-Rom's, from half a texel down, where the
-		// bilinear filter's kinks show)
-		float texels2 = max(dot(dx, dx), dot(dy, dy)) * float(SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE);
-		float footprint = saturate(texels2);
-		float smooth = saturate(2.0 - 2.0 * sqrt(texels2));
+		// (a footprint under a texel across averages no texels: the bilinear filter's mean square less its mean squared is
+		// then the spread of the texel's corners, by where in the texel the place is, none at its center. so the texels'
+		// covariance counts from a texel across, whole from two, where the mips hold it, and what is left of it is the
+		// slopes' own change across the footprint (OceanPixelCopy::across); and the slopes and derivatives are Catmull-Rom's,
+		// from half a texel down, where the bilinear filter's kinks show)
+		float wide = sqrt(max(dot(dx, dx), dot(dy, dy))) * float(SHADER_TYPES_OCEAN_SIZE);
+		float texels = saturate(wide - 1.0);
+		float smooth = saturate(2.0 - 2.0 * wide);
 		// (the triangle's corners' copies blended, the means by the weights and their gradients, the variances by the weights
 		// squared; a copy out of its corner's reach, its weight and gradient 0, not sampled)
 		OceanTiles tiles = OceanTilesAt(place, cascade, size);
@@ -496,11 +514,12 @@ OceanPixel OceanPixelAt(float2 place)
 			float weight = tiles.weights[corner];
 			if (weight <= 0.0)
 				continue;
-			OceanPixelCopy copy = OceanPixelCopyAt(current + cascade, cascade, wrap, uv + tiles.offsets[corner], dx, dy, footprint, smooth);
+			OceanPixelCopy copy = OceanPixelCopyAt(current + cascade, cascade, wrap, uv + tiles.offsets[corner], dx, dy, texels, smooth);
 			float tileDxz;
 			slopes += weight * copy.slopes + OceanTileSlopes(copy.displacement.xyz, float2(tiles.gradientsX[corner], tiles.gradientsZ[corner]), tileDxz);
 			dxz += weight * copy.dxz + tileDxz;
 			covariance += weight * weight * copy.covariance;
+			slopesAcross += weight * copy.across;
 			if (breaks)
 			{
 				// (at the ragged place: the copy's Jacobian there over the whitecaps' footprint, and the variance of its
@@ -530,6 +549,12 @@ OceanPixel OceanPixelAt(float2 place)
 		laceBare *= 1.0 - lace;
 		bubblesBare *= 1.0 - bubbles;
 	}
+	// (the slopes across the footprint, a pixel's two sides: as a field going evenly across each, a twelfth of its change
+	// squared)
+	covariance += float3(
+					  dot(slopesAcross.xz, slopesAcross.xz), dot(slopesAcross.yw, slopesAcross.yw),
+					  slopesAcross.x * slopesAcross.y + slopesAcross.z * slopesAcross.w) /
+				  12.0;
 	OceanPixel pixel;
 	pixel.normal = OceanSurfaceNormal(slopes, dxz, place, ocean.surface.y);
 	float4 lobe = OceanLobe(covariance);

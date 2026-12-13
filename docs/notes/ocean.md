@@ -83,18 +83,27 @@ buffer's shading alike.
   any surface, its roughness the pixel's own (below).
 - **The lobe** (Bruneton et al. 2010): what a pixel doesn't resolve is its roughness, so the waves are geometry near, normals
   farther and a rough mirror toward the horizon, with no seam. Its slopes' covariance (along x and z, and across) is each
-  cascade's the footprint averages away (the moments' mean squares and product of the slopes less the mean slopes', filtered
-  as the slopes are; under a texel that difference is the spread of the texel's corners, not the footprint's, so it is scaled
-  by the footprint's size in texels squared, as a smooth field's variance over it goes) and the waves' shorter than the
-  finest cascade's: Elfouhaily et al. 1997's short waves past the finest band, integrated on the cpu by the wind
-  (`ocean::UnresolvedSlopeVariance`), along the wind and across it by their spreading function (`OceanData::surface`'s z the
-  variance both ways, w how much more of it is along the wind). JONSWAP's tail, which the cascades end on, is too thin there
-  to meet Cox and Munk's measured slopes, the more so the stronger the wind; Elfouhaily's short waves were made to meet them,
-  and a swell has none. Each principal direction's variance makes Beckmann's alpha, taken as GGX's, held as
-  KHR_materials_anisotropy holds a stretched lobe (`OceanLobe`: the roughness across, the strength that stretches it along
-  the larger variance), so the sun's glitter stretches along the wind as Cox and Munk's did. Far off, a rough sea reflects
-  less of the sky at grazing angles than a mirror (the facets it shows face the eye, at steeper angles, and mask each other),
-  as Bruneton's mean Fresnel has it, so the far sea is darker than the sky over it; the sun's glitter widens toward the eye.
+  cascade's the footprint averages away and the waves' shorter than the finest cascade's. A cascade's is its texels' (the
+  moments' mean squares and product of the slopes less the mean slopes', filtered as the slopes are), counted from a
+  footprint a texel across and whole from two: under a texel the filter averages no texels, and that difference is the
+  spread of the texel's corners by where in the texel the place is, none at its center. What a footprint within a texel
+  averages away is the slopes' own change across it: their differences a texel apart each way, by the footprint's two sides
+  in texels (each at most one), every cascade's summed, a twelfth of the change squared (a field going evenly across a
+  pixel). So a glint narrower than a pixel is as bright as the share of the pixel it covers wherever in it a sample falls,
+  and holds still under the upscaler's jitter. The shorter waves' are Elfouhaily et al. 1997's short waves past the finest
+  band, integrated on the cpu by the wind (`ocean::UnresolvedSlopeVariance`), along the wind and across it by their
+  spreading function (`OceanData::surface`'s z the variance both ways, w how much more of it is along the wind). JONSWAP's
+  tail, which the cascades end on, is too thin there to meet Cox and Munk's measured slopes, the more so the stronger the
+  wind; Elfouhaily's short waves were made to meet them, and a swell has none. Each principal direction's variance makes
+  Beckmann's alpha, taken as GGX's, held as KHR_materials_anisotropy holds a stretched lobe (`OceanLobe`: the roughness
+  across, the strength that stretches it along the larger variance), so the sun's glitter stretches along the wind as Cox
+  and Munk's did. The environment is reflected about the normal leaned as the facets the eye sees lean on the mean
+  (`ReflectionNormal`, `OceanSeenSlope`): by the slopes the stretch adds along it, each facet counted by the area it shows
+  the eye. The glTF anisotropy's bend goes by the strength alone, which is whole for a mirror stretched to a hair: it would
+  take a calm sea's reflection's normal a third of the way toward the eye for a lobe a hundredth wide, and turn with the
+  stretch's direction, which under next to no variance is any. Far off, a rough sea reflects less of the sky at grazing
+  angles than a mirror (the facets it shows face the eye, at steeper angles, and mask each other), as Bruneton's mean
+  Fresnel has it, so the far sea is darker than the sky over it; the sun's glitter widens toward the eye.
 - **Under the sky.** Below the horizon the sky's environment is the sea's (docs/notes/sky.md, "The sea under it"): the
   sky mirrored by the mean reflectance of a sea of the whole slope variance (`ocean::SlopeVariance`: the spectrum's,
   integrated on the cpu as the cascades hold it, and the shorter waves'), and the water's light. So what reflects or
