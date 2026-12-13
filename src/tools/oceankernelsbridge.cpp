@@ -10,6 +10,7 @@ void OceanTransformRows(ComputeVaryingInput* varyingInput, void* entryPointParam
 void OceanSurfaceCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanClipmapCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanWaterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanSkyCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 }
 
 namespace oceankernels::bridge
@@ -179,6 +180,33 @@ std::vector<std::array<float, 3>> WaterAngles(const OceanData& ocean, std::span<
 		lights[rayIt] = {light.x, light.y, light.z};
 	}
 	return lights;
+}
+
+std::vector<std::array<float, 3>> WaterSkies(std::span<const float> seenUps)
+{
+	using namespace detail;
+
+	auto count = static_cast<uint32_t>(seenUps.size());
+	UInt4 sizes{0, 0, 0, count};
+	OceanData ocean{};
+	auto globals = Make(ocean, sizes);
+	std::vector<Float4> water(2 * seenUps.size(), Float4{0.0F, 0.0F, 0.0F, 0.0F});
+	for (size_t seenIt = 0; seenIt < seenUps.size(); seenIt++)
+		water[seenIt] = Float4{seenUps[seenIt], 0.0F, 0.0F, 0.0F};
+	globals.water.data = water.data();
+	globals.water.count = water.size();
+	ComputeVaryingInput input{};
+	input.startGroupID = {0, 0, 0};
+	input.endGroupID = {1, 1, 1};
+	OceanSkyCheck(&input, nullptr, &globals);
+
+	std::vector<std::array<float, 3>> parts(seenUps.size());
+	for (size_t seenIt = 0; seenIt < seenUps.size(); seenIt++)
+	{
+		const auto& part = water[seenUps.size() + seenIt];
+		parts[seenIt] = {part.x, part.y, part.w};
+	}
+	return parts;
 }
 
 } // namespace oceankernels::bridge

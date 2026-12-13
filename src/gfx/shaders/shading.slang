@@ -378,6 +378,13 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR)
 		return surface.occlusion * environmentSpecular * environmentRadiance;
 	float3 diffuseEnvironment = surface.diffuseColor * (indirect.x >= 0.0 ? indirect : EnvironmentIrradiance(environment, normal));
+	// (the sea's water, its share of the diffuse: its light under the sky by the eye's angle in place of its color straight
+	// down, as the lights' by their angles, OceanWaterLight)
+	if (surface.sea > 0.0)
+	{
+		OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+		diffuseEnvironment *= 1.0 - surface.sea + surface.sea * OceanWaterSky(ocean.waterPure.rgb, ocean.waterParticles.rgb, surface.normal, surface.seaUp, view);
+	}
 	if (surface.diffuseTransmission > 0.0)
 	{
 		// (without the debug views, which returned above: asked for with them, the kernel held their traced ones a second

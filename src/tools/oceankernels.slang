@@ -189,3 +189,18 @@ void OceanWaterCheck(uint3 dispatchId: SV_DispatchThreadID)
 		gWater[2u * count + i] = float4(light, 0.0);
 	}
 }
+
+// the water's light under a sky alike in every direction (OceanWaterSkyAt) apart: per case (gSizes.w of them, in gWater) the
+// cosine of the eye's way under the surface from the mean surface's normal (x), then (written, after the cases) pure water's
+// part, the particles' and the rest (xyz). one thread
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void OceanSkyCheck(uint3 dispatchId: SV_DispatchThreadID)
+{
+	uint count = gSizes[0].w;
+	for (uint i = 0u; i < count; i++)
+	{
+		float rest = OceanWaterSkyAt(0.0, 0.0, gWater[i].x).x;
+		gWater[count + i] = float4(OceanWaterSkyAt(float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), gWater[i].x) - rest, rest);
+	}
+}
