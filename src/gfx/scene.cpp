@@ -674,6 +674,12 @@ struct Scene::Impl
 	glm::vec3 mySkySunDrawn{0.0F};
 	glm::vec3 mySkyMoonDrawn{0.0F};
 	float mySkyAerosolsDrawn = 1.0F;
+	float mySkySeaDrawn = -1.0F;
+	// the sea's slopes' variance along a direction (see SeaVariance) and the waves it was found for, found again only when
+	// they change
+	mutable std::mutex mySeaMutex;
+	mutable std::optional<ocean::Waves> mySeaWaves;
+	mutable float mySeaVariance = 0.0F;
 	// the moon's illuminance at the top of the atmosphere at its phase as the sky was last drawn, and whether the sun lit
 	// the ground then (above the horizon): the air's light is the sun's else the moon's (FrameInputs::airLight)
 	float mySkyMoonIlluminanceDrawn = 0.0F;
@@ -1247,6 +1253,8 @@ struct Scene::Impl
 		float sidereal = 0.0F;
 		float latitude = 0.0F;
 		float aerosols = 1.0F;
+		// the sea under it (see SeaVariance): its slopes' variance along a direction, below 0 none
+		float sea = -1.0F;
 	};
 	SkyState SkyNow() const
 	{
@@ -1259,7 +1267,41 @@ struct Scene::Impl
 			.moon = environment::MoonAt(latitude, day, time, year),
 			.sidereal = environment::LocalSiderealTime(day, time, year),
 			.latitude = glm::radians(latitude),
-			.aerosols = SkyAerosols()};
+			.aerosols = SkyAerosols(),
+			.sea = SeaVariance()};
+	}
+
+	// the waves the settings ask for (see ocean::Waves)
+	ocean::Waves OceanWaves() const
+	{
+		return {
+			.windSpeed = mySettings.oceanWindSpeed.load(std::memory_order_relaxed),
+			.windDirection = mySettings.oceanWindDirection.load(std::memory_order_relaxed),
+			.fetch = mySettings.oceanFetch.load(std::memory_order_relaxed),
+			.depth = mySettings.oceanDepth.load(std::memory_order_relaxed),
+			.swellHeight = mySettings.oceanSwellHeight.load(std::memory_order_relaxed),
+			.swellPeriod = mySettings.oceanSwellPeriod.load(std::memory_order_relaxed),
+			.swellDirection = mySettings.oceanSwellDirection.load(std::memory_order_relaxed),
+			.swellSpread = mySettings.oceanSwellSpread.load(std::memory_order_relaxed),
+			.choppiness = mySettings.oceanChoppiness.load(std::memory_order_relaxed)};
+	}
+
+	// where the model stands on the ocean, its sea's slopes' variance along a direction (half the whole, see
+	// ocean::SlopeVariance), which the sky's environment draws the sea below the horizon by (EnvironmentData::skySea); else -1
+	float SeaVariance() const
+	{
+		if (!myModel || !myModel->GetOceanMaterial())
+			return -1.0F;
+		auto waves = OceanWaves();
+		std::scoped_lock lock(mySeaMutex);
+		if (mySeaWaves != waves)
+		{
+			OceanData data{};
+			ocean::SetWaves(data, waves);
+			mySeaVariance = static_cast<float>(0.5 * ocean::SlopeVariance(data));
+			mySeaWaves = waves;
+		}
+		return mySeaVariance;
 	}
 
 	// the sky's dominant lights through its air: the sun as a directional light while it is above the horizon, else the
@@ -1299,6 +1341,9 @@ struct Scene::Impl
 		data.skyNight[1] = sky.latitude;
 		data.skyNight[2] = static_cast<float>(SHADER_TYPES_ATMOSPHERE_NIGHT_RADIANCE);
 		data.skyNight[3] = 0.0F;
+		if (sky.sea >= 0.0F)
+			std::ranges::copy(ocean::kWaterColor, data.skySea);
+		data.skySea[3] = std::max(sky.sea, 0.0F);
 	}
 
 	// a model's directional light within this (degrees) of a dominant light's direction is the same light (see SyncLights)
@@ -1445,7 +1490,7 @@ struct Scene::Impl
 		float redraw = core::Cos(glm::radians(kSkyRedrawAngle));
 		float update = core::Cos(glm::radians(kSkyUpdateAngle));
 		bool redrawTables = glm::dot(sky.sun, mySkySunDrawn) < redraw || glm::dot(sky.moon.direction, mySkyMoonDrawn) < redraw ||
-							sky.aerosols != mySkyAerosolsDrawn;
+							sky.aerosols != mySkyAerosolsDrawn || sky.sea != mySkySeaDrawn;
 		if (!redrawTables && glm::dot(sky.sun, mySkySunUploaded) >= update && glm::dot(sky.moon.direction, mySkyMoonUploaded) >= update)
 			return;
 
@@ -1459,8 +1504,9 @@ struct Scene::Impl
 		static_assert(offsetof(EnvironmentData, skyMoon) == offsetof(EnvironmentData, skyAtmosphere) + sizeof(data.skyAtmosphere));
 		static_assert(offsetof(EnvironmentData, skyMoonRadiance) == offsetof(EnvironmentData, skyMoon) + sizeof(data.skyMoon));
 		static_assert(offsetof(EnvironmentData, skyNight) == offsetof(EnvironmentData, skyMoonRadiance) + sizeof(data.skyMoonRadiance));
+		static_assert(offsetof(EnvironmentData, skySea) == offsetof(EnvironmentData, skyNight) + sizeof(data.skyNight));
 		auto first = reinterpret_cast<const std::byte*>(&data) + offsetof(EnvironmentData, skySun);
-		std::span fields(first, offsetof(EnvironmentData, skyNight) + sizeof(data.skyNight) - offsetof(EnvironmentData, skySun));
+		std::span fields(first, offsetof(EnvironmentData, skySea) + sizeof(data.skySea) - offsetof(EnvironmentData, skySun));
 		mySkySunUploaded = sky.sun;
 		mySkyMoonUploaded = sky.moon.direction;
 		myEnvironmentVersion.fetch_add(1, std::memory_order_relaxed);
@@ -1491,6 +1537,7 @@ struct Scene::Impl
 		mySkySunDrawn = sky.sun;
 		mySkyMoonDrawn = sky.moon.direction;
 		mySkyAerosolsDrawn = sky.aerosols;
+		mySkySeaDrawn = sky.sea;
 		mySkyMoonIlluminanceDrawn = sky.moon.illuminance;
 		mySkySunUpDrawn = static_cast<bool>(environment::SkySun(sky.sun, sky.aerosols));
 		mySkySunUploaded = sky.sun;
@@ -4443,17 +4490,7 @@ struct Scene::Impl
 				.cloudShadows = mySettings.cloudShadows.load(std::memory_order_relaxed),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
-				.oceanWaves =
-					ocean::Waves{
-						.windSpeed = mySettings.oceanWindSpeed.load(std::memory_order_relaxed),
-						.windDirection = mySettings.oceanWindDirection.load(std::memory_order_relaxed),
-						.fetch = mySettings.oceanFetch.load(std::memory_order_relaxed),
-						.depth = mySettings.oceanDepth.load(std::memory_order_relaxed),
-						.swellHeight = mySettings.oceanSwellHeight.load(std::memory_order_relaxed),
-						.swellPeriod = mySettings.oceanSwellPeriod.load(std::memory_order_relaxed),
-						.swellDirection = mySettings.oceanSwellDirection.load(std::memory_order_relaxed),
-						.swellSpread = mySettings.oceanSwellSpread.load(std::memory_order_relaxed),
-						.choppiness = mySettings.oceanChoppiness.load(std::memory_order_relaxed)},
+				.oceanWaves = OceanWaves(),
 				.oceanTime = myOceanTime,
 				.oceanTimeStep = static_cast<float>(myOceanTimeStep),
 				.cameras = std::move(shadowCameras),

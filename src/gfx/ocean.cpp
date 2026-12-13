@@ -43,6 +43,38 @@ double Jonswap(double omega, double alpha, double peak, double gamma)
 	return alpha * kGravity * kGravity / core::Pow(omega, 5.0) * core::Exp(-1.25 * p4) * core::Pow(gamma, core::Exp(-0.5 * d * d));
 }
 
+// the surface tension over the water's density (m^3/s^2), as shaders/ocean.h's kOceanSurfaceTension
+constexpr double kSurfaceTension = 7.2e-5;
+
+// the angular frequency of a wave of wave number k over a depth (m; 0: deep) and its derivative along k, as shaders/ocean.h's
+// OceanDispersion
+std::array<double, 2> Dispersion(double k, double depth)
+{
+	double tension = kSurfaceTension * k * k;
+	double bottom = 1.0;
+	double bottomSlope = 0.0;
+	if (depth > 0.0)
+	{
+		double kh = std::min(k * depth, 10.0);
+		bottom = std::tanh(kh);
+		double c = std::cosh(kh);
+		bottomSlope = depth / (c * c);
+	}
+	double omega = std::sqrt(k * (kGravity + tension) * bottom);
+	return {omega, (((kGravity + (3.0 * tension)) * bottom) + (k * (kGravity + tension) * bottomSlope)) / (2.0 * omega)};
+}
+
+// what a depth (m; 0: deep) leaves of a deep sea's spectrum at an angular frequency, as shaders/ocean.h's OceanTma
+double Tma(double omega, double depth)
+{
+	if (depth <= 0.0)
+		return 1.0;
+	double wh = omega * std::sqrt(depth / kGravity);
+	if (wh <= 1.0)
+		return 0.5 * wh * wh;
+	return wh < 2.0 ? 1.0 - (0.5 * (2.0 - wh) * (2.0 - wh)) : 1.0;
+}
+
 } // namespace
 
 double JonswapVariance(double alpha, double peak, double gamma)
@@ -141,6 +173,39 @@ double UnresolvedSlopeVariance(double windSpeed, double finestWaveNumber)
 		variance += 0.5 * equilibrium * (kCapillarySpeed / speed) * core::Exp(-0.25 * (ratio - 1.0) * (ratio - 1.0)) * step;
 	}
 	return variance;
+}
+
+double SlopeVariance(const OceanData& data)
+{
+	// the spectrum over the wave number, its spread a unit integral over the directions: S(omega(k)) TMA d omega / dk, whose
+	// slopes' variance k^2 times it integrates to, by Simpson's rule over log k from a tenth of the lower peak's frequency's
+	// wave number (nothing below, as JonswapVariance has it) to the finest band's end
+	double depth = data.windSpectrum[3];
+	bool wind = data.windSpectrum[0] > 0.0F;
+	bool swell = data.swell[2] > 0.0F;
+	if (!wind && !swell)
+		return data.surface[2];
+	double peak = std::min(wind ? data.windSpectrum[1] : data.swell[3], swell ? data.swell[3] : data.windSpectrum[1]);
+	double lowOmega = 0.1 * peak;
+	constexpr int kStepCount = 2000;
+	double low = core::Log2(lowOmega * lowOmega / kGravity) * std::numbers::ln2;
+	double high = core::Log2(static_cast<double>(data.bandHigh[kCascadeSizes.size() - 1])) * std::numbers::ln2;
+	double step = (high - low) / kStepCount;
+	double sum = 0.0;
+	for (int stepIt = 0; stepIt <= kStepCount; stepIt++)
+	{
+		double k = core::Exp(low + (step * stepIt));
+		auto [omega, slope] = Dispersion(k, depth);
+		double spectrum = 0.0;
+		if (wind)
+			spectrum += Jonswap(omega, data.windSpectrum[0], data.windSpectrum[1], data.windSpectrum[2]);
+		if (swell)
+			spectrum += Jonswap(omega, data.swell[2], data.swell[3], data.swellShape[0]);
+		double weight = stepIt == 0 || stepIt == kStepCount ? 1.0 : (stepIt % 2 == 1 ? 4.0 : 2.0);
+		// (dk = k d log k)
+		sum += weight * k * k * spectrum * Tma(omega, depth) * slope * k;
+	}
+	return (sum * step / 3.0) + data.surface[2];
 }
 
 void SetWaves(OceanData& data, const Waves& waves)

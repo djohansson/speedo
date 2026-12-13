@@ -1637,7 +1637,8 @@ void ComputeCloudEnvironment(uint3 id : SV_DispatchThreadID)
 // alone, as the environment's own levels go (which are prefiltered for it, a level a roughness), a roughness of 0.3 took
 // texels 2 degrees wide for a lobe of 13, and MetalRoughSpheres' rough spheres showed the clouds with sharp edges where
 // what they reflected of each other was a blur. none below the horizon, fading in over as much of it as the roughness (a
-// lobe across the horizon takes its upper part's)
+// lobe across the horizon takes its upper part's); over the sea (EnvironmentData::skySea), there the clouds mirrored about
+// it, by the sea's mean reflectance, their shade on its water's light (see SkySeaRadiance)
 float4 CloudEnvironmentAt(float3 direction, float roughness)
 {
 	Texture2D map = gTextures[SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE];
@@ -1646,6 +1647,12 @@ float4 CloudEnvironmentAt(float3 direction, float roughness)
 	uint levelCount;
 	map.GetDimensions(0u, width, height, levelCount);
 	float level = clamp(log2(max(2.6 * roughness * roughness / kCloudEnvironmentTexelAngle, 1.0)), 0.0, float(levelCount - 1u));
+	EnvironmentData environment = gEnvironment[0];
+	if (SkySeaOn(environment) && direction.y < 0.0)
+	{
+		float4 mirrored = map.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], CloudEnvironmentUv(float3(direction.x, -direction.y, direction.z)), level);
+		return float4(mirrored.rgb * SkySeaReflectance(-direction.y, environment.skySea.w), mirrored.a);
+	}
 	float4 clouds = map.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], CloudEnvironmentUv(direction), level);
 	return lerp(float4(0.0, 0.0, 0.0, 1.0), clouds, saturate(1.0 + direction.y / max(roughness, 0.05)));
 }

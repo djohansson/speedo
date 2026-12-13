@@ -80,6 +80,10 @@ buffer's shading alike.
   isotropic for now. Far off, a rough sea reflects less of the sky at grazing angles than a mirror (the facets it shows face
   the eye, at steeper angles, and mask each other), as Bruneton's mean Fresnel has it, so the far sea is darker than the sky
   over it; the sun's glitter widens toward the eye.
+- **Under the sky.** Below the horizon the sky's environment is the sea's (docs/notes/sky.md, "The sea under it"): the
+  sky mirrored by the mean reflectance of a sea of the whole slope variance (`ocean::SlopeVariance`: the spectrum's,
+  integrated on the cpu as the cascades hold it, and the shorter waves'), and the water's light. So what reflects or
+  scatters light from below sees the sea, the sea's own lobe and its rays that leave downward included.
 
 ## Settings
 
@@ -107,6 +111,7 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the Beaufort presets: each force's sea over the cascades against the table's probable height (or under it, fully
   developed), and each force's winds at its band's edges;
 - the lobe's slope variance (the cascades' and the shorter waves') against Cox and Munk's mean square slope at the presets of
-  5, 10 and 15 m/s, within a quarter;
+  5, 10 and 15 m/s, within a quarter, and the cpu's integral of the spectrum's against the cascades' (the default sea, a
+  swell over shallow water) within 3%;
 - the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands
   whole on the ring's hole's edge's grid points, and those are the ring's own, unmoved.

@@ -845,6 +845,11 @@ struct EnvironmentData
 	alignas(16) FLOAT4(skyMoon);
 	alignas(16) FLOAT4(skyMoonRadiance);
 	alignas(16) FLOAT4(skyNight);
+	// the sea under the sky, where the model stands on the ocean (docs/ocean-plan.md): below the horizon the sky's
+	// environment is the sea's, the sky mirrored by the rough sea's mean reflectance there and the water's light (see
+	// SkySeaRadiance): rgb the water's color (linear: ocean::kWaterColor, its light until the plan's step 3; 0 where there is
+	// no sea, the planet's ground), w its slopes' variance along a direction (half the whole, see ocean::SlopeVariance)
+	alignas(16) FLOAT4(skySea);
 };
 
 // the aerial perspective (see aerialperspective.slang, Hillaire 2020's): the light the sky's atmosphere scatters toward the

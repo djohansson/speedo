@@ -228,11 +228,16 @@ void EnvironmentSky(uint3 id : SV_DispatchThreadID)
 	if (OutputTexel(id.xy, uv))
 	{
 		// the sun's sky, the moon's (where there is one) and the night's glow (the disks and the stars are the backdrop's
-		// alone, see SkyRadiance)
+		// alone, see SkyRadiance); below the horizon over the sea, the sea's (SkySeaRadiance)
 		float3 direction = Direction(uv);
-		float3 radiance = SkyViewRadiance(gSkyView, gSampler, direction, gEnvironment[0].skySun.xyz) + gEnvironment[0].skyNight.z;
-		if (gEnvironment[0].skyMoonRadiance.w > 0.0)
-			radiance += SkyViewRadiance(gSkyMoonView, gSampler, direction, gEnvironment[0].skyMoon.xyz);
+		EnvironmentData environment = gEnvironment[0];
+		bool sea = SkySeaOn(environment) && direction.y < 0.0;
+		float3 seen = sea ? float3(direction.x, -direction.y, direction.z) : direction;
+		float3 radiance = SkyViewRadiance(gSkyView, gSampler, seen, environment.skySun.xyz) + environment.skyNight.z;
+		if (environment.skyMoonRadiance.w > 0.0)
+			radiance += SkyViewRadiance(gSkyMoonView, gSampler, seen, environment.skyMoon.xyz);
+		if (sea)
+			radiance = SkySeaRadiance(environment.skySea, radiance, -direction.y, SkySunIrradiance(environment), environment.skySun.y);
 		gOutput[id.xy] = float4(radiance, 1.0);
 	}
 }

@@ -125,6 +125,9 @@ struct Waves
 [[nodiscard]] double UnresolvedSlopeVariance(double windSpeed, double finestWaveNumber);
 // OceanData's cascades, spectrum, choppiness and foam for the waves (the time, the parity and the history are the frame's)
 void SetWaves(OceanData& data, const Waves& waves);
+// the slope variance (both ways together) of the sea SetWaves made data for: its spectrum's up to the finest band's end, as the
+// cascades hold it, and the shorter waves' (UnresolvedSlopeVariance): what a pixel that sees the sea from afar averages
+[[nodiscard]] double SlopeVariance(const OceanData& data);
 // OceanData's time (see OceanPhase) at the ocean's (s, the scene's: wrapped by SHADER_TYPES_OCEAN_PERIOD, which the sea
 // repeats over), and how far it went since the last frame (s)
 void SetTime(OceanData& data, double time, float step);

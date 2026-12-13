@@ -139,8 +139,9 @@ float3 SkyStars(EnvironmentData environment, float3 d)
 // the sky's glow along a direction (in the panorama's space): its view of itself (see sky.h) lit by the sun (from the
 // shading view's eye at its altitude, where the sky's views from the eyes are made, ComputeSkyEyeView, else from the
 // ground: the environment's own table, half a metre up, which lights the scene), by the moon where it is up (from the
-// ground), and the night's glow; without the sun's and the moon's disks and the stars, which SkyRadiance adds
-float3 SkyGlow(EnvironmentData environment, float3 d)
+// ground), and the night's glow; without the sun's and the moon's disks and the stars, which SkyRadiance adds. as the views
+// show it, the planet's ground below the horizon (see SkyGlow)
+float3 SkyGlowSeen(EnvironmentData environment, float3 d)
 {
 	uint frameIndex = gPushConstants.frameIndex;
 	AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
@@ -158,6 +159,15 @@ float3 SkyGlow(EnvironmentData environment, float3 d)
 	if (environment.skyMoonRadiance.w > 0.0)
 		color += SkyViewRadiance(gTextures[SHADER_TYPES_SKY_MOON_VIEW_TEXTURE], gSamplers[environment.samplerId], d, environment.skyMoon.xyz);
 	return color;
+}
+
+// the same, below the horizon over the sea the sea's (SkySeaRadiance, as the environment's panorama has it: EnvironmentSky)
+float3 SkyGlow(EnvironmentData environment, float3 d)
+{
+	if (!SkySeaOn(environment) || d.y >= 0.0)
+		return SkyGlowSeen(environment, d);
+	float3 mirrored = SkyGlowSeen(environment, float3(d.x, -d.y, d.z));
+	return SkySeaRadiance(environment.skySea, mirrored, -d.y, SkySunIrradiance(environment), environment.skySun.y);
 }
 
 // the sky's radiance in a direction, sun included (see EnvironmentData::skySun): its glow, and the sun's disk through the
