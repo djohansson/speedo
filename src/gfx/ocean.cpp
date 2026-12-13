@@ -458,7 +458,6 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 {
 	data.surface[0] = seaLevel;
 	data.surface[1] = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * 1000.0F;
-	data.surface[3] = 0.0F;
 	uint32_t levelCount = 1;
 	for (uint32_t viewIt = 0; viewIt < SHADER_TYPES_SPLIT_VIEW_COUNT; viewIt++)
 	{
