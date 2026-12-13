@@ -213,6 +213,30 @@ struct OceanPixel
 // Whitlock et al. 1982's 55% too high)
 static const float kOceanFoamAlbedo = 0.4;
 
+// a cascade's image at uv (its own: one a repeat) by Catmull-Rom's bicubic of its finest mip's texels, in five bilinear taps
+// (the four corners' weights, under 0.6% each, left out and the rest's renormalized): smooth across the texels' edges, where
+// the bilinear filter has kinks that a footprint under a texel shows (the foam's edges straight and cornered, the glints'
+// creases), and the texels' own values at their centers, as the bilinear filter's
+float4 OceanCatmullRom(Texture2D image, SamplerState wrap, float2 uv)
+{
+	const float size = float(SHADER_TYPES_OCEAN_SIZE);
+	float2 position = frac(uv) * size;
+	float2 center = floor(position - 0.5) + 0.5;
+	float2 f = position - center;
+	float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+	float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+	float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+	float2 w3 = f * f * (-0.5 + 0.5 * f);
+	float2 w12 = w1 + w2;
+	float2 at0 = (center - 1.0) / size;
+	float2 at12 = (center + w2 / w12) / size;
+	float2 at3 = (center + 2.0) / size;
+	float4 sum = image.SampleLevel(wrap, float2(at12.x, at0.y), 0.0) * (w12.x * w0.y) + image.SampleLevel(wrap, float2(at0.x, at12.y), 0.0) * (w0.x * w12.y) +
+				 image.SampleLevel(wrap, at12, 0.0) * (w12.x * w12.y) + image.SampleLevel(wrap, float2(at3.x, at12.y), 0.0) * (w3.x * w12.y) +
+				 image.SampleLevel(wrap, float2(at12.x, at3.y), 0.0) * (w12.x * w3.y);
+	return sum / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y);
+}
+
 // the sea at a pixel of its surface, at its undisplaced place (m across the sea): its normal by every cascade's slopes over the
 // pixel's footprint there (filtered as the textures are, anisotropically, the view's lod bias taken), so that what the
 // geometry can't hold is in the normals as far as a pixel resolves it; and its lobe by the slopes' covariance the footprint
@@ -248,10 +272,21 @@ OceanPixel OceanPixelAt(float2 place)
 		float4 moments = gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
 		// (a footprint under a texel across, the footprint's size in texels squared under 1: the bilinear filter's mean square
 		// less its mean squared is then the spread of the texel's corners, not the footprint's, which a smooth field's is a
-		// share of, that size squared)
-		float footprint = saturate(max(dot(dx, dx), dot(dy, dy)) * float(SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE));
-		slopes += cascadeSlopes;
-		dxz += moments.w;
+		// share of, that size squared; and the slopes and derivatives Catmull-Rom's, from half a texel down, where the
+		// bilinear filter's kinks show)
+		float texels2 = max(dot(dx, dx), dot(dy, dy)) * float(SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE);
+		float footprint = saturate(texels2);
+		float smooth = saturate(2.0 - 2.0 * sqrt(texels2));
+		if (smooth > 0.0)
+		{
+			slopes += lerp(cascadeSlopes, OceanCatmullRom(gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade], wrap, uv), smooth);
+			dxz += lerp(moments.w, OceanCatmullRom(gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade], wrap, uv).w, smooth);
+		}
+		else
+		{
+			slopes += cascadeSlopes;
+			dxz += moments.w;
+		}
 		covariance += footprint * float3(
 			max(moments.x - cascadeSlopes.x * cascadeSlopes.x, 0.0), max(moments.y - cascadeSlopes.y * cascadeSlopes.y, 0.0), moments.z - cascadeSlopes.x * cascadeSlopes.y);
 		float divergence = cascadeSlopes.z + cascadeSlopes.w;

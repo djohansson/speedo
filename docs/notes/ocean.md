@@ -64,9 +64,11 @@ buffer's shading alike.
   frame's displacement at the same place (the images of the other parity).
 - **Shading.** `texCoord01` carries the undisplaced place (m). The shading's normal is every cascade's slopes and the
   displacement's derivatives over the pixel's footprint there (`OceanPixelAt`, where `MaterialData::ocean` is set), not the
-  vertex's; the displaced surface's, tilted by the planet's curve. The material is a dielectric of water's index of
-  refraction, its base color the water's (below, as the vertex color), lit as any surface, its roughness the pixel's own
-  (below).
+  vertex's; the displaced surface's, tilted by the planet's curve. Where a footprint is under a cascade's texel, the
+  bilinear filter's kinks at the texels' edges would show (the foam's edges straight and cornered, the glints' creases), so
+  from half a texel down the slopes and derivatives are Catmull-Rom's bicubic of the finest mip (`OceanCatmullRom`). The
+  material is a dielectric of water's index of refraction, its base color the water's (below, as the vertex color), lit as
+  any surface, its roughness the pixel's own (below).
 - **The lobe** (Bruneton et al. 2010): what a pixel doesn't resolve is its roughness, so the waves are geometry near, normals
   farther and a rough mirror toward the horizon, with no seam. Its slopes' covariance (along x and z, and across) is each
   cascade's the footprint averages away (the moments' mean squares and product of the slopes less the mean slopes', filtered
