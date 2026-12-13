@@ -5739,7 +5739,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			size_t viewCount = std::min(frame.cameras.size(), heights.size());
 			for (size_t viewIt = 0; viewIt < viewCount; viewIt++)
 				heights[viewIt] = (glm::inverse(frame.cameras[viewIt].view)[3].y - frame.sceneFloor) * metersPerUnit;
-			myOceanLevelCount = ocean::SetSurface(data, frame.sceneFloor, std::span(heights).first(viewCount));
+			myOceanLevelCount = ocean::SetSurface(data, frame.sceneFloor, std::span(heights).first(viewCount), frame.oceanWater);
 			myOceanMaterialSlot = ModelMaterialSlot(static_cast<int32_t>(*oceanMaterial));
 		}
 		std::array<float, 28> spectrum{};

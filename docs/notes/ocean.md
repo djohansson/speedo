@@ -68,8 +68,8 @@ buffer's shading alike.
 - **Shading.** `texCoord01` carries the undisplaced place (m). The shading's normal is every cascade's slopes and the
   displacement's derivatives over the pixel's footprint there (`OceanPixelAt`, where `MaterialData::ocean` is set), not the
   vertex's; the displaced surface's, tilted by the planet's curve. The material is a dielectric of water's index of
-  refraction, its base color the water's (`ocean::kWaterColor`, as the vertex color), lit as any surface (until the water's
-  own light, the plan's step 3), its roughness the pixel's own (below).
+  refraction, its base color the water's (below, as the vertex color), lit as any surface, its roughness the pixel's own
+  (below).
 - **The lobe** (Bruneton et al. 2010): what a pixel doesn't resolve is its roughness, so the waves are geometry near, normals
   farther and a rough mirror toward the horizon, with no seam. Its slope variance (both ways together) is each cascade's the
   footprint averages away (the moments' mean square slopes less the slopes' mean squared, filtered as the slopes are) and
@@ -84,11 +84,20 @@ buffer's shading alike.
   sky mirrored by the mean reflectance of a sea of the whole slope variance (`ocean::SlopeVariance`: the spectrum's,
   integrated on the cpu as the cascades hold it, and the shorter waves'), and the water's light. So what reflects or
   scatters light from below sees the sea, the sea's own lobe and its rays that leave downward included.
+- **The water's light.** The light the water scatters back up from under the surface is its base color, under the
+  specular's share (`ocean::WaterColor`): its remote sensing reflectance (the radiance it sends up over the irradiance on
+  the sea) times pi, by Gordon et al. 1988's from its backscattering over its absorption and backscattering, taken above
+  the surface as Lee et al. 2002 do. The absorption and scattering are its type's, Jerlov's (Solonenko and Mobley 2015,
+  every 25 nm), the backscattering half of pure water's scattering and Petzold's average share of the particles'; the
+  reflectance is made linear sRGB under D65 by the CIE 1931 observer, folded into a weight a wavelength. A type fixes the
+  absorption and scattering but not the backscattering, which depends on the particles' phase function; Petzold's is the
+  forward phase the plan's single scattering takes. It is the light of a deep sea seen from above as one number a color,
+  whatever the sun's and the eye's angles, until the reference fits them.
 
 ## Settings
 
 The Environment window's Ocean section, the `SPEEDO_OCEAN_*` variables and Copy Scene (`Scene::Settings::oceanWindSpeed` and
-the rest, `ocean::Waves`).
+the rest, `ocean::Waves`; `Scene::Settings::oceanWater`).
 
 - **Ocean** loads the installed model again on the ocean, or off on the ground plane (`Scene::LoadModelAgain`'s ground), the
   views kept; where the scene starts or stops reaching the horizon (from no ground), `Views::SetScene` gives the kept
@@ -101,6 +110,9 @@ the rest, `ocean::Waves`).
 - **Time**: the waves' time is the scene's (`Scene::GetOceanTime`). `Settings::oceanTime` asks for a time, which the next
   frame takes (`SPEEDO_OCEAN_TIME`, written by Copy Scene to the millisecond, and the section's Time, to scrub through the
   waves while the time stands still); NaN asks for none, so a pose without it leaves the time going.
+- **Water**: the water's type (`ocean::kWaterTypes`, Jerlov's), whose light the sea gives back (above). Their coastal 3C
+  and 5C are left out: Solonenko and Mobley's red rows for them repeat their ultraviolet's, and the absorption there is
+  lost.
 
 ## Checks
 
@@ -113,5 +125,7 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the lobe's slope variance (the cascades' and the shorter waves') against Cox and Munk's mean square slope at the presets of
   5, 10 and 15 m/s, within a quarter, and the cpu's integral of the spectrum's against the cascades' (the default sea, a
   swell over shallow water) within 3%;
+- the water's color: the default type's against its reflectance made linear sRGB with the CIE's tables at 1 nm (that the
+  folded weights make a flat spectrum white is checked when compiling);
 - the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands
   whole on the ring's hole's edge's grid points, and those are the ring's own, unmoved.

@@ -201,10 +201,12 @@ struct FrameInputs
 	bool sky = false;
 	float skyAerosols = 1.0F;
 	// the ocean's waves (see OceanData, gfx/ocean.h; simulated and drawn where the model stands on the ocean, see
-	// Model::GetOceanMaterial): their settings, and their time (s, the scene's) and how far it went since the last frame
+	// Model::GetOceanMaterial): their settings, and their time (s, the scene's) and how far it went since the last frame; and
+	// the water's type (an index of ocean::kWaterTypes)
 	ocean::Waves oceanWaves;
 	double oceanTime = 0.0;
 	float oceanTimeStep = 0.0F;
+	uint8_t oceanWater = ocean::kDefaultWater;
 	// each view's camera, as the frame draws it: what the shadows are fitted to (see shadows::Plan), and the indirect
 	// lighting's clips follow (the first view's)
 	std::vector<shadows::ShadowCamera> cameras;

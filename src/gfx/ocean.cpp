@@ -24,6 +24,77 @@ constexpr double kDragCoefficient = 1.44e-3;
 // Pierson and Moskowitz's, 0.855 g / U
 constexpr double kFullyDevelopedFetch = (22.0 / 0.855) * (22.0 / 0.855) * (22.0 / 0.855);
 
+// the water types' (kWaterTypes') absorption and scattering (1/m, water's own included) every 25 nm from 400 to 700 nm:
+// Solonenko and Mobley, "Inherent optical properties of Jerlov water types", Applied Optics 54, 5392-5401 (2015), their
+// tables 4 to 8 as printed (I's and IA's scattering is their own Eq. 8's with other parameters than their Table 3 gives them)
+constexpr size_t kWaterSampleCount = 13;
+struct WaterSpectrum
+{
+	std::array<double, kWaterSampleCount> absorption;
+	std::array<double, kWaterSampleCount> scattering;
+};
+constexpr std::array<WaterSpectrum, kWaterTypes.size()> kWaterSpectra{{
+	{.absorption = {0.022, 0.017, 0.018, 0.019, 0.026, 0.046, 0.062, 0.082, 0.228, 0.295, 0.334, 0.434, 0.582},
+	 .scattering = {0.0062, 0.00482, 0.00381, 0.00306, 0.00249, 0.00205, 0.0017, 0.00143, 0.00122, 0.00104, 0.000899, 0.000782, 0.000685}},
+	{.absorption = {0.0295, 0.0225, 0.0221, 0.0216, 0.0282, 0.0468, 0.0622, 0.0821, 0.228, 0.295, 0.334, 0.435, 0.582},
+	 .scattering = {0.0092, 0.00755, 0.00631, 0.00536, 0.00461, 0.00402, 0.00354, 0.00315, 0.00283, 0.00256, 0.00234, 0.00214, 0.00198}},
+	{.absorption = {0.0331, 0.0246, 0.0235, 0.0225, 0.0287, 0.0469, 0.0623, 0.0822, 0.2278, 0.296, 0.334, 0.435, 0.582},
+	 .scattering = {0.0795, 0.0732, 0.068, 0.0635, 0.0597, 0.0565, 0.0536, 0.0511, 0.0488, 0.0468, 0.045, 0.0434, 0.042}},
+	{.absorption = {0.0355, 0.0257, 0.0241, 0.0228, 0.0288, 0.0469, 0.0622, 0.0821, 0.228, 0.296, 0.334, 0.436, 0.582},
+	 .scattering = {0.616, 0.555, 0.504, 0.459, 0.421, 0.387, 0.358, 0.332, 0.309, 0.288, 0.27, 0.253, 0.238}},
+	{.absorption = {0.0615, 0.0449, 0.0388, 0.0335, 0.0358, 0.0507, 0.0646, 0.0838, 0.229, 0.297, 0.336, 0.439, 0.583},
+	 .scattering = {1.69, 1.52, 1.38, 1.26, 1.152, 1.06, 0.98, 0.908, 0.845, 0.788, 0.737, 0.692, 0.65}},
+	{.absorption = {0.227, 0.147, 0.105, 0.077, 0.064, 0.068, 0.076, 0.092, 0.236, 0.304, 0.344, 0.455, 0.586},
+	 .scattering = {0.63, 0.567, 0.514, 0.469, 0.429, 0.395, 0.365, 0.338, 0.314, 0.293, 0.274, 0.257, 0.242}},
+	{.absorption = {1.03, 0.753, 0.542, 0.388, 0.29, 0.233, 0.195, 0.175, 0.301, 0.367, 0.403, 0.559, 0.621},
+	 .scattering = {4.02, 3.63, 3.3, 3.01, 2.76, 2.54, 2.35, 2.18, 2.03, 1.89, 1.77, 1.66, 1.56}},
+	{.absorption = {1.613, 1.242, 0.943, 0.709, 0.543, 0.43, 0.348, 0.291, 0.39, 0.436, 0.456, 0.604, 0.651},
+	 .scattering = {5.36, 4.84, 4.39, 4.01, 3.67, 3.38, 3.12, 2.89, 2.69, 2.51, 2.35, 2.2, 2.07}},
+}};
+// a spectrum at those wavelengths in linear sRGB: each sample's share of red, green and blue, the spectrum taken as linear
+// between the samples and as its ends' past them, under D65, by the CIE 1931 2-degree observer from 380 to 780 nm at 1 nm
+// (the CIE's tables) and IEC 61966-2-1's matrix, so that a flat spectrum is white (each column's sum 1)
+constexpr std::array<std::array<double, 3>, kWaterSampleCount> kSpectrumRgb{{
+	{0.004546, -0.003991, 0.028358},
+	{0.032913, -0.030954, 0.239900},
+	{0.030004, -0.040923, 0.472695},
+	{-0.060093, 0.033630, 0.300576},
+	{-0.160968, 0.167530, 0.068722},
+	{-0.199816, 0.329405, -0.018267},
+	{-0.019724, 0.340469, -0.039129},
+	{0.289896, 0.201418, -0.030638},
+	{0.492770, 0.042747, -0.015192},
+	{0.386116, -0.019849, -0.005320},
+	{0.157005, -0.014499, -0.001368},
+	{0.039264, -0.004108, -0.000282},
+	{0.008089, -0.000875, -0.000055},
+}};
+constexpr bool SpectrumWhite()
+{
+	for (size_t channelIt = 0; channelIt < 3; channelIt++)
+	{
+		double sum = 0.0;
+		for (const auto& sample : kSpectrumRgb)
+			sum += sample[channelIt];
+		if (sum < 1.0 - 1e-5 || sum > 1.0 + 1e-5)
+			return false;
+	}
+	return true;
+}
+static_assert(SpectrumWhite());
+// the scattering of pure water (1/m) at 400 nm and its power of the wavelength (Haltrin 1999, the model under Solonenko and
+// Mobley's scattering), half of it back; the particles' backscattering share, Petzold's average particle phase function's
+// (as Mobley, Sundman and Boss 2002 give it); Gordon et al. 1988's reflectance under the surface by the backscattering's
+// share, u, as l1 u + l2 u^2; and Lee et al. 2002's above it, z r / (1 - g r)
+constexpr double kPureWaterScattering = 0.005826;
+constexpr double kPureWaterScatteringPower = 4.322;
+constexpr double kParticleBackscattering = 0.0183;
+constexpr std::array<double, 2> kGordonReflectance{0.0949, 0.0794};
+constexpr double kAboveSurface = 0.52;
+constexpr double kUnderSurface = 1.7;
+// water's reflectance straight down (its f0), which the specular's share takes off the base color under it
+constexpr double kWaterF0 = 0.02;
+
 // a coarser cascade's texels reach past the band it holds (its Nyquist frequency above the next's start)
 constexpr bool BandsFit()
 {
@@ -284,7 +355,30 @@ uint32_t LevelCount(float height, float finestSpacing)
 	return count;
 }
 
-uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights)
+std::array<float, 3> WaterColor(size_t water)
+{
+	ENSUREF(water < kWaterSpectra.size(), "water type {} is not one of the {} (ocean::kWaterTypes)", water, kWaterSpectra.size());
+	const auto& spectrum = kWaterSpectra[water];
+	std::array<double, 3> reflectance{};
+	for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
+	{
+		double wavelength = 400.0 + (25.0 * static_cast<double>(sampleIt));
+		double pureScattering = kPureWaterScattering * core::Pow(400.0 / wavelength, kPureWaterScatteringPower);
+		double backscattering = (0.5 * pureScattering) + (kParticleBackscattering * std::max(spectrum.scattering[sampleIt] - pureScattering, 0.0));
+		double u = backscattering / (spectrum.absorption[sampleIt] + backscattering);
+		double under = (kGordonReflectance[0] * u) + (kGordonReflectance[1] * u * u);
+		double above = kAboveSurface * under / (1.0 - (kUnderSurface * under));
+		for (size_t channelIt = 0; channelIt < 3; channelIt++)
+			reflectance[channelIt] += kSpectrumRgb[sampleIt][channelIt] * above;
+	}
+	// (the bluest waters' red a little under zero, past sRGB's gamut, taken as none)
+	std::array<float, 3> color{};
+	for (size_t channelIt = 0; channelIt < 3; channelIt++)
+		color[channelIt] = static_cast<float>(std::max(reflectance[channelIt], 0.0) * std::numbers::pi / (1.0 - kWaterF0));
+	return color;
+}
+
+uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights, size_t water)
 {
 	data.surface[0] = seaLevel;
 	data.surface[1] = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * 1000.0F;
@@ -297,7 +391,7 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 		if (viewIt < std::max<size_t>(eyeHeights.size(), 1))
 			levelCount = std::max(levelCount, LevelCount(height, data.finestSpacings[viewIt]));
 	}
-	std::ranges::copy(kWaterColor, data.water);
+	std::ranges::copy(WaterColor(water), data.water);
 	data.water[3] = 0.0F;
 	return levelCount;
 }

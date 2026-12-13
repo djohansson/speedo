@@ -81,9 +81,26 @@ constexpr float kNearestHeight = 1.0F;
 constexpr float kHorizonReach = 1.25F;
 // at most this many levels (the clipmap's from the nearest height reach the horizon in 13)
 constexpr uint32_t kLevelMost = 16;
-// the water's color until its own light (step 3): its surface's base color (linear), a clear deep sea's blue, giving back about
-// a percent of the light that goes in
-constexpr std::array<float, 3> kWaterColor{0.004F, 0.016F, 0.028F};
+// the water's types (the Environment window's Ocean's Water, SPEEDO_OCEAN_WATER): Jerlov's, by their absorption and scattering
+// (see WaterColor), the open ocean's from the clearest (I) to the most turbid (III) and the coastal waters' from the clearest
+// (1C) to the most turbid (9C); the coastal 3C and 5C left out, Solonenko and Mobley's red rows for them their ultraviolet's
+// again (their absorption there lost). the default, IB, between the clearest open ocean's and the turbid
+struct WaterType
+{
+	std::string_view name;
+	std::string_view description;
+};
+constexpr std::array<WaterType, 8> kWaterTypes{{
+	{.name = "I", .description = "Clearest open ocean"},
+	{.name = "IA", .description = "Clear open ocean"},
+	{.name = "IB", .description = "Open ocean"},
+	{.name = "II", .description = "Turbid open ocean"},
+	{.name = "III", .description = "Most turbid open ocean"},
+	{.name = "1C", .description = "Clearest coastal water"},
+	{.name = "7C", .description = "Turbid coastal water"},
+	{.name = "9C", .description = "Most turbid coastal water"},
+}};
+constexpr uint8_t kDefaultWater = 2;
 
 // the waves' settings (the Environment window's Ocean, docs/ocean-plan.md): the wind 10 m over the sea (m/s) and its direction
 // (degrees from +x toward +z, where it blows toward), the fetch (km: how far it has blown over the sea), the water's depth (m;
@@ -134,8 +151,17 @@ void SetTime(OceanData& data, double time, float step);
 // the clipmap's finest spacing (m) for an eye at a height over the sea (m), and how many levels from it reach past the horizon
 [[nodiscard]] float FinestSpacing(float height);
 [[nodiscard]] uint32_t LevelCount(float height, float finestSpacing);
+// the water's color (linear) for its type (an index of kWaterTypes): the light it gives back from under the surface, as the
+// base color of a surface under the specular's share. its remote sensing reflectance (the radiance it sends up over the
+// irradiance on the sea) by Gordon et al. 1988's from its backscattering over its absorption and backscattering, taken
+// above the surface as Lee, Carder and Arnone 2002 do; spectral, from the type's absorption and scattering (Solonenko and
+// Mobley 2015) and its backscattering (water's own half its scattering, the particles' Petzold's average share, 0.0183),
+// made linear sRGB under D65. seen straight down the sea gives back that reflectance times the irradiance (the light the
+// specular reflects there, water's 2%, already out of it)
+[[nodiscard]] std::array<float, 3> WaterColor(size_t water);
 // OceanData's surface: its sea level (world space, the scene's units), the planet's radius (its slope variance is SetWaves'),
 // each view's finest spacing by its eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the
-// first's) and the water's color. returns how many levels the views need (the most any of them does)
-[[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights);
+// first's) and the water's color (WaterColor's for its type). returns how many levels the views need (the most any of them
+// does)
+[[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights, size_t water);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

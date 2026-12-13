@@ -675,6 +675,7 @@ struct Scene::Impl
 	glm::vec3 mySkyMoonDrawn{0.0F};
 	float mySkyAerosolsDrawn = 1.0F;
 	float mySkySeaDrawn = -1.0F;
+	uint8_t mySkyWaterDrawn = ocean::kDefaultWater;
 	// the sea's slopes' variance along a direction (see SeaVariance) and the waves it was found for, found again only when
 	// they change
 	mutable std::mutex mySeaMutex;
@@ -1253,8 +1254,10 @@ struct Scene::Impl
 		float sidereal = 0.0F;
 		float latitude = 0.0F;
 		float aerosols = 1.0F;
-		// the sea under it (see SeaVariance): its slopes' variance along a direction, below 0 none
+		// the sea under it (see SeaVariance): its slopes' variance along a direction, below 0 none; and its water's type (an
+		// index of ocean::kWaterTypes)
 		float sea = -1.0F;
+		uint8_t water = ocean::kDefaultWater;
 	};
 	SkyState SkyNow() const
 	{
@@ -1268,7 +1271,15 @@ struct Scene::Impl
 			.sidereal = environment::LocalSiderealTime(day, time, year),
 			.latitude = glm::radians(latitude),
 			.aerosols = SkyAerosols(),
-			.sea = SeaVariance()};
+			.sea = SeaVariance(),
+			.water = OceanWater()};
+	}
+
+	// the water's type the settings ask for (an index of ocean::kWaterTypes, the default's where it is none of them)
+	uint8_t OceanWater() const
+	{
+		auto water = mySettings.oceanWater.load(std::memory_order_relaxed);
+		return water < ocean::kWaterTypes.size() ? water : ocean::kDefaultWater;
 	}
 
 	// the waves the settings ask for (see ocean::Waves)
@@ -1342,7 +1353,7 @@ struct Scene::Impl
 		data.skyNight[2] = static_cast<float>(SHADER_TYPES_ATMOSPHERE_NIGHT_RADIANCE);
 		data.skyNight[3] = 0.0F;
 		if (sky.sea >= 0.0F)
-			std::ranges::copy(ocean::kWaterColor, data.skySea);
+			std::ranges::copy(ocean::WaterColor(sky.water), data.skySea);
 		data.skySea[3] = std::max(sky.sea, 0.0F);
 	}
 
@@ -1490,7 +1501,7 @@ struct Scene::Impl
 		float redraw = core::Cos(glm::radians(kSkyRedrawAngle));
 		float update = core::Cos(glm::radians(kSkyUpdateAngle));
 		bool redrawTables = glm::dot(sky.sun, mySkySunDrawn) < redraw || glm::dot(sky.moon.direction, mySkyMoonDrawn) < redraw ||
-							sky.aerosols != mySkyAerosolsDrawn || sky.sea != mySkySeaDrawn;
+							sky.aerosols != mySkyAerosolsDrawn || sky.sea != mySkySeaDrawn || sky.water != mySkyWaterDrawn;
 		if (!redrawTables && glm::dot(sky.sun, mySkySunUploaded) >= update && glm::dot(sky.moon.direction, mySkyMoonUploaded) >= update)
 			return;
 
@@ -1538,6 +1549,7 @@ struct Scene::Impl
 		mySkyMoonDrawn = sky.moon.direction;
 		mySkyAerosolsDrawn = sky.aerosols;
 		mySkySeaDrawn = sky.sea;
+		mySkyWaterDrawn = sky.water;
 		mySkyMoonIlluminanceDrawn = sky.moon.illuminance;
 		mySkySunUpDrawn = static_cast<bool>(environment::SkySun(sky.sun, sky.aerosols));
 		mySkySunUploaded = sky.sun;
@@ -4493,6 +4505,7 @@ struct Scene::Impl
 				.oceanWaves = OceanWaves(),
 				.oceanTime = myOceanTime,
 				.oceanTimeStep = static_cast<float>(myOceanTimeStep),
+				.oceanWater = OceanWater(),
 				.cameras = std::move(shadowCameras),
 				.sceneBounds = myModel ? myModel->GetDesc().bounds : Bounds3f{},
 				.sceneFloor = myModel ? myModel->GetDesc().floor : 0.0F,

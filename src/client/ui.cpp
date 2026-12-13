@@ -762,6 +762,19 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.oceanSwellDirection, kDefaults.oceanSwellDirection, "SPEEDO_OCEAN_SWELL_DIRECTION", number(-360.0F, 360.0F));
 	apply(settings.oceanSwellSpread, kDefaults.oceanSwellSpread, "SPEEDO_OCEAN_SWELL_SPREAD", number(0.0F, 1.0F));
 	apply(settings.oceanChoppiness, kDefaults.oceanChoppiness, "SPEEDO_OCEAN_CHOPPINESS", number(0.0F, kMaxOceanChoppiness));
+	// and the water's type (SPEEDO_OCEAN_WATER=I|IA|IB|II|III|1C|7C|9C, Jerlov's, see gfx::ocean::kWaterTypes)
+	apply(
+		settings.oceanWater,
+		kDefaults.oceanWater,
+		"SPEEDO_OCEAN_WATER",
+		[](const char* value) -> std::optional<uint8_t>
+		{
+			for (size_t waterIt = 0; waterIt < gfx::ocean::kWaterTypes.size(); waterIt++)
+				if (gfx::ocean::kWaterTypes[waterIt].name == value)
+					return static_cast<uint8_t>(waterIt);
+			std::println(stderr, "SPEEDO_OCEAN_WATER={} not understood (I, IA, IB, II, III, 1C, 7C or 9C)", value);
+			return std::nullopt;
+		});
 	// and the waves' time to go to (s, the scene's: a moment reproduced; missing, the time goes on from where it is)
 	apply(
 		settings.oceanTime,
@@ -1527,6 +1540,8 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_OCEAN_SWELL_DIRECTION", settings.oceanSwellDirection.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellDirection);
 		append("SPEEDO_OCEAN_SWELL_SPREAD", settings.oceanSwellSpread.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellSpread);
 		append("SPEEDO_OCEAN_CHOPPINESS", settings.oceanChoppiness.load(std::memory_order_relaxed), gfx::ocean::kDefaultChoppiness);
+		if (auto water = settings.oceanWater.load(std::memory_order_relaxed); water != gfx::ocean::kDefaultWater && water < gfx::ocean::kWaterTypes.size())
+			text += std::format(" SPEEDO_OCEAN_WATER={}", gfx::ocean::kWaterTypes[water].name);
 		// (and their time, to the millisecond, always: the moment of the sea seen)
 		text += std::format(" SPEEDO_OCEAN_TIME={:.3f}", scene.GetOceanTime());
 	}
@@ -3333,6 +3348,27 @@ void WindowedApplication::PrepareDraw()
 					"%.2f",
 					ImGuiSliderFlags_None,
 					"How far the water moves sideways with the waves: sharper crests and wider troughs. Drag, or double-click to type.");
+				// the water's type (Jerlov's, see gfx::ocean::WaterColor)
+				{
+					auto water = settings.oceanWater.load(std::memory_order_relaxed);
+					const auto& current = gfx::ocean::kWaterTypes[water < gfx::ocean::kWaterTypes.size() ? water : gfx::ocean::kDefaultWater];
+					auto preview = std::format("{}: {}", current.name, current.description);
+					if (BeginCombo("Water", preview.c_str()))
+					{
+						for (size_t waterIt = 0; waterIt < gfx::ocean::kWaterTypes.size(); waterIt++)
+						{
+							const auto& type = gfx::ocean::kWaterTypes[waterIt];
+							auto label = std::format("{}: {}", type.name, type.description);
+							if (Selectable(label.c_str(), waterIt == water))
+								settings.oceanWater.store(static_cast<uint8_t>(waterIt), std::memory_order_relaxed);
+						}
+						EndCombo();
+					}
+					SetItemTooltip(
+						"The water, by Jerlov's types: what it absorbs and scatters, which colors the light it gives back from under the "
+						"surface. The open ocean's from the clearest (I) to the most turbid (III), navy to a brighter blue; the coastal "
+						"waters' from the clearest (1C) to the most turbid (9C), teal to olive.");
+				}
 				// the waves' time (the scene's: going while the time advances), to scrub through while it stands still
 				{
 					double time = App().GetScene().GetOceanTime();

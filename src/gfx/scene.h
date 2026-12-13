@@ -388,6 +388,9 @@ public:
 		std::atomic<float> oceanSwellDirection = ocean::kDefaultSwellDirection;
 		std::atomic<float> oceanSwellSpread = ocean::kDefaultSwellSpread;
 		std::atomic<float> oceanChoppiness = ocean::kDefaultChoppiness;
+		// and its water's type (an index of ocean::kWaterTypes: the Ocean section's Water, SPEEDO_OCEAN_WATER), whose light it
+		// gives back (ocean::WaterColor)
+		std::atomic<uint8_t> oceanWater = ocean::kDefaultWater;
 		// a time for the waves to go to (s, the scene's), which the next frame takes (SPEEDO_OCEAN_TIME, the Ocean section's
 		// Time: a moment of the sea reproduced, see Scene::GetOceanTime); NaN none
 		std::atomic<double> oceanTime = std::numeric_limits<double>::quiet_NaN();
