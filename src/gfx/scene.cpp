@@ -850,6 +850,7 @@ struct Scene::Impl
 	// the ocean's time (s, the scene's: its waves move in it), and how far it went in the last frame. the draw thread's
 	double myOceanTime = 0.0;
 	double myOceanTimeStep = 0.0;
+	std::atomic<double> myOceanTimeShown = 0.0; // myOceanTime, for the ui (see Scene::GetOceanTime)
 
 
 	// the loaded model's textures and their views, by slot (from kModelTextureFirstSlot)
@@ -1425,9 +1426,13 @@ struct Scene::Impl
 			myCloudDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * sceneElapsed * 1e-3);
 			myCloudRise += environment::kCloudRise * sceneElapsed * 1e-3;
 		}
-		// and the ocean's waves (docs/ocean-plan.md: they freeze while the time stands still)
+		// and the ocean's waves (docs/ocean-plan.md: they freeze while the time stands still), from a time asked for
+		// where one was (Settings::oceanTime)
+		if (double asked = mySettings.oceanTime.exchange(std::numeric_limits<double>::quiet_NaN(), std::memory_order_relaxed); !std::isnan(asked))
+			myOceanTime = asked;
 		myOceanTime += sceneElapsed;
 		myOceanTimeStep = sceneElapsed;
+		myOceanTimeShown.store(myOceanTime, std::memory_order_relaxed);
 		if (advance)
 		{
 			double hours = mySettings.timeOfDay.load(std::memory_order_relaxed) + (elapsed * speed / 3600.0);
@@ -3893,7 +3898,7 @@ struct Scene::Impl
 	}
 
 	// the installed model loaded again as it was last loaded, for the variant switched to (see Scene::LoadModelAgain)
-	std::optional<std::string> LoadModelAgain(std::atomic_uint8_t& progress, core::CancelledFn cancelled)
+	std::optional<std::string> LoadModelAgain(std::atomic_uint8_t& progress, core::CancelledFn cancelled, std::optional<ModelGround> ground)
 	{
 		std::optional<LastModelLoad> last;
 		{
@@ -3902,7 +3907,8 @@ struct Scene::Impl
 		}
 		if (!last)
 			return std::nullopt;
-		return LoadAndInstallModels(myRHI, last->filePaths, progress, last->options, last->arrangement, last->ground, cancelled, last->fileOptions, true);
+		return LoadAndInstallModels(
+			myRHI, last->filePaths, progress, last->options, last->arrangement, ground.value_or(last->ground), cancelled, last->fileOptions, true);
 	}
 
 	// how far the compiles are, 0 to 1 (see Scene::GetShaderProgress): the entry points of the layouts done, or the time
@@ -4643,9 +4649,9 @@ bool Scene::HasRayQueries() const noexcept { return myImpl->myHardwareRayQueries
 bool Scene::SupportsHardwareRayQueries() const noexcept { return myImpl->myRHI.GetPrimaryDevice().GetLimits().rayQuery; }
 bool Scene::IsSwitchingRayQueries() const noexcept { return myImpl->mySwitchingRayQueries.load(std::memory_order_relaxed); }
 bool Scene::TakeModelReload() noexcept { return myImpl->myModelReloadWanted.exchange(false, std::memory_order_acq_rel); }
-std::optional<std::string> Scene::LoadModelAgain(std::atomic_uint8_t& progress, core::CancelledFn cancelled)
+std::optional<std::string> Scene::LoadModelAgain(std::atomic_uint8_t& progress, core::CancelledFn cancelled, std::optional<ModelGround> ground)
 {
-	return myImpl->LoadModelAgain(progress, cancelled);
+	return myImpl->LoadModelAgain(progress, cancelled, ground);
 }
 const gi::Quality& Scene::GetGiQuality() const noexcept
 {
@@ -4670,6 +4676,11 @@ uint8_t Scene::GetFogQuality() const noexcept
 uint8_t Scene::GetCloudQuality() const noexcept
 {
 	return environment::CloudQualityOf(myImpl->mySettings.cloudQuality.load(std::memory_order_relaxed), GetQuality());
+}
+
+double Scene::GetOceanTime() const noexcept
+{
+	return myImpl->myOceanTimeShown.load(std::memory_order_relaxed);
 }
 
 uint32_t Scene::GetGiResolution() const noexcept

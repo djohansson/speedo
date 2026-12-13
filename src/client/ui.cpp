@@ -762,6 +762,17 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.oceanSwellDirection, kDefaults.oceanSwellDirection, "SPEEDO_OCEAN_SWELL_DIRECTION", number(-360.0F, 360.0F));
 	apply(settings.oceanSwellSpread, kDefaults.oceanSwellSpread, "SPEEDO_OCEAN_SWELL_SPREAD", number(0.0F, 1.0F));
 	apply(settings.oceanChoppiness, kDefaults.oceanChoppiness, "SPEEDO_OCEAN_CHOPPINESS", number(0.0F, kMaxOceanChoppiness));
+	// and the waves' time to go to (s, the scene's: a moment reproduced; missing, the time goes on from where it is)
+	apply(
+		settings.oceanTime,
+		kDefaults.oceanTime,
+		"SPEEDO_OCEAN_TIME",
+		[](const char* value) -> std::optional<double>
+		{
+			char* end = nullptr;
+			double time = std::strtod(value, &end);
+			return end != value && std::isfinite(time) ? std::optional(time) : std::nullopt;
+		});
 }
 
 // a shutter's seconds as a camera shows them: a fraction under a second
@@ -1516,6 +1527,8 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_OCEAN_SWELL_DIRECTION", settings.oceanSwellDirection.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellDirection);
 		append("SPEEDO_OCEAN_SWELL_SPREAD", settings.oceanSwellSpread.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellSpread);
 		append("SPEEDO_OCEAN_CHOPPINESS", settings.oceanChoppiness.load(std::memory_order_relaxed), gfx::ocean::kDefaultChoppiness);
+		// (and their time, to the millisecond, always: the moment of the sea seen)
+		text += std::format(" SPEEDO_OCEAN_TIME={:.3f}", scene.GetOceanTime());
 	}
 	// the scene's unit (View > Units): by name where it is one of the units', else the custom meters per unit
 	if (float metersPerUnit = settings.metersPerUnit.load(std::memory_order_relaxed); metersPerUnit != 1.0F)
@@ -2739,6 +2752,14 @@ void WindowedApplication::PrepareDraw()
 		gShowBrowser = !(gShowBrowser && gBrowserPurpose == BrowserPurpose::kEnvironment);
 		gBrowserPurpose = BrowserPurpose::kEnvironment;
 	};
+	// its Ocean switch: the installed model loaded again on the ocean, or on the ground plane, the views kept
+	auto switchOcean = [](bool ocean)
+	{
+		(void)gLoads.Enqueue(
+			"Ocean",
+			[to = ocean ? ModelGround::kOcean : ModelGround::kPlane](std::atomic_uint8_t& progress)
+			{ (void)App().GetScene().LoadModelAgain(progress, core::NeverCancelled, to); });
+	};
 	// (SPEEDO_SHOW_ENVIRONMENT=1 opens it at start, as SPEEDO_SHOW_SKY=1 did the Physical Sky window it replaces)
 	static bool gShowEnvironment = []
 	{
@@ -3180,6 +3201,149 @@ void WindowedApplication::PrepareDraw()
 					"How gradually a cloud's edge fades in: low for crisp edges, high for hazy ones. Drag, or double-click to type.");
 				EndDisabled();
 			}
+			// the ocean in the ground plane's place (docs/ocean-plan.md, step 2): switched by loading the installed model again
+			// on it (or on the ground plane), the views kept; and its waves' settings (Scene::Settings::oceanWindSpeed and the
+			// rest), by a force of the Beaufort scale or each
+			if (CollapsingHeader("Ocean##Section"))
+			{
+				ModelGround ground = ModelGround::kNone;
+				bool installed = false;
+				{
+					auto scenes = App().GetScene().GetScenes().Read();
+					ground = scenes.Get().ground;
+					installed = !scenes.Get().filePaths.empty();
+				}
+				bool ocean = ground == ModelGround::kOcean;
+				BeginDisabled(!installed || !gLoads.Empty());
+				if (SmallCheckbox("Ocean", &ocean))
+					switchOcean(ocean);
+				SetItemTooltip(
+					"The model stands on the open sea in place of the ground plane: waves to the horizon, raised by the wind and a "
+					"swell, moving in the scene's time. Off, it stands on the ground plane. Loads the model again, the views kept.");
+				EndDisabled();
+				BeginDisabled(!ocean);
+				// (the force of the wind's speed; picking one sets the wind and the fetch, see gfx::ocean::BeaufortFetch)
+				{
+					auto force = gfx::ocean::BeaufortOf(settings.oceanWindSpeed.load(std::memory_order_relaxed));
+					auto preview = std::format("{}: {}", force, gfx::ocean::kBeaufort[force].name);
+					if (BeginCombo("Beaufort", preview.c_str()))
+					{
+						for (size_t forceIt = 0; forceIt < gfx::ocean::kBeaufort.size(); forceIt++)
+						{
+							const auto& beaufort = gfx::ocean::kBeaufort[forceIt];
+							auto label = std::format("{}: {}", forceIt, beaufort.name);
+							if (Selectable(label.c_str(), forceIt == force))
+							{
+								settings.oceanWindSpeed.store(beaufort.wind, std::memory_order_relaxed);
+								settings.oceanFetch.store(gfx::ocean::BeaufortFetch(forceIt), std::memory_order_relaxed);
+							}
+							if (forceIt > 0)
+								SetItemTooltip("A wind of %.0f m/s, its probable waves %.1f m high.", static_cast<double>(beaufort.wind), static_cast<double>(beaufort.height));
+						}
+						EndCombo();
+					}
+					SetItemTooltip(
+						"The wind's force on the Beaufort scale. Picking one sets Wind Speed to its mean and Fetch to how far that wind "
+						"blows to raise the scale's probable waves (the open sea's), or a fully developed sea where it can't; the "
+						"swell is kept.");
+				}
+				dragBank(
+					"Wind Speed",
+					settings.oceanWindSpeed,
+					0.05F,
+					0.0F,
+					ui::kMaxOceanWind,
+					"%.3g m/s",
+					ImGuiSliderFlags_None,
+					"The wind 10 m over the sea, which raises its waves: the stronger, the higher, longer and faster. Drag, or double-click to type.");
+				dragBank(
+					"Wind Direction",
+					settings.oceanWindDirection,
+					1.0F,
+					-360.0F,
+					360.0F,
+					"%.0f deg",
+					ImGuiSliderFlags_None,
+					"Which way the wind blows: degrees from the scene's +x toward its +z. Drag, or double-click to type.");
+				dragBank(
+					"Fetch",
+					settings.oceanFetch,
+					1.0F,
+					ui::kMinOceanFetch,
+					ui::kMaxOceanFetch,
+					"%.3g km",
+					ImGuiSliderFlags_Logarithmic,
+					"How far the wind has blown over the sea: the farther, the higher and longer its waves, up to a fully developed "
+					"sea. Drag, or double-click to type.");
+				dragBank(
+					"Depth",
+					settings.oceanDepth,
+					0.5F,
+					0.0F,
+					ui::kMaxOceanDepth,
+					settings.oceanDepth.load(std::memory_order_relaxed) > 0.0F ? "%.3g m" : "Deep",
+					ImGuiSliderFlags_Logarithmic,
+					"How deep the water is: a shallow sea's waves are slower, shorter and lower. 0 deep. Drag, or double-click to type.");
+				dragBank(
+					"Swell",
+					settings.oceanSwellHeight,
+					0.02F,
+					0.0F,
+					ui::kMaxOceanSwellHeight,
+					settings.oceanSwellHeight.load(std::memory_order_relaxed) > 0.0F ? "%.3g m" : "None",
+					ImGuiSliderFlags_None,
+					"The swell's significant height: long waves from a storm far away, beside the wind's own. Drag, or double-click "
+					"to type.");
+				BeginDisabled(settings.oceanSwellHeight.load(std::memory_order_relaxed) <= 0.0F);
+				dragBank(
+					"Swell Period",
+					settings.oceanSwellPeriod,
+					0.05F,
+					ui::kMinOceanSwellPeriod,
+					ui::kMaxOceanSwellPeriod,
+					"%.3g s",
+					ImGuiSliderFlags_None,
+					"The time between the swell's crests: the longer, the longer and faster its waves. Drag, or double-click to type.");
+				dragBank(
+					"Swell Direction",
+					settings.oceanSwellDirection,
+					1.0F,
+					-360.0F,
+					360.0F,
+					"%.0f deg",
+					ImGuiSliderFlags_None,
+					"Which way the swell travels: degrees from the scene's +x toward its +z. Drag, or double-click to type.");
+				dragBank(
+					"Swell Spread",
+					settings.oceanSwellSpread,
+					0.005F,
+					0.0F,
+					1.0F,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How widely the swell's directions spread: 0 long crests from far away, 1 as short as the wind's sea's. Drag, or "
+					"double-click to type.");
+				EndDisabled();
+				dragBank(
+					"Choppiness",
+					settings.oceanChoppiness,
+					0.005F,
+					0.0F,
+					ui::kMaxOceanChoppiness,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How far the water moves sideways with the waves: sharper crests and wider troughs. Drag, or double-click to type.");
+				// the waves' time (the scene's: going while the time advances), to scrub through while it stands still
+				{
+					double time = App().GetScene().GetOceanTime();
+					if (DragScalar("Time", ImGuiDataType_Double, &time, 0.02F, nullptr, nullptr, "%.2f s"))
+						settings.oceanTime.store(time, std::memory_order_relaxed);
+					SetItemTooltip(
+						"The waves' time, the scene's: it goes while the time advances (Advance Time), Time Speed times as fast. Drag "
+						"through the waves' motion, or double-click to type a moment.");
+				}
+				EndDisabled();
+			}
 			PopItemWidth();
 		}
 		End();
@@ -3212,6 +3376,22 @@ void WindowedApplication::PrepareDraw()
 			bool hardware = !App().GetScene().HasRayQueries() && App().GetScene().SupportsHardwareRayQueries();
 			std::println("ray queries: switching to {} (SPEEDO_RAY_QUERY_SWITCH_FRAME)", hardware ? "hardware" : "software");
 			App().GetScene().GetSettings().hardwareRayQueries.store(hardware ? 1 : 0, std::memory_order_relaxed);
+		}
+	}
+	// diagnostic: the Ocean switch flipped once, the n-th frame after the scene is ready with nothing loading
+	// (SPEEDO_OCEAN_SWITCH_FRAME=<n>), to test it without the ui
+	{
+		static const int64_t kSwitchFrame = []
+		{
+			const char* frame = std::getenv("SPEEDO_OCEAN_SWITCH_FRAME");
+			return frame != nullptr && *frame != '\0' ? std::strtoll(frame, nullptr, 10) : int64_t{-1};
+		}();
+		static int64_t gSwitchFrames = 0;
+		if (kSwitchFrame >= 0 && App().GetScene().IsReady() && gLoads.Empty() && !App().GetScene().HasPendingInstalls() && gSwitchFrames++ == kSwitchFrame)
+		{
+			bool ocean = App().GetScene().GetScenes().Read().Get().ground != ModelGround::kOcean;
+			std::println("ocean: switching {} (SPEEDO_OCEAN_SWITCH_FRAME)", ocean ? "on" : "off");
+			switchOcean(ocean);
 		}
 	}
 	if (gShowRayTracing)

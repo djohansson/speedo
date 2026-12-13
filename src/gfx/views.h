@@ -86,7 +86,7 @@ public:
 	// (see ModelDesc::cameras): sets the views to its first camera, or frames them if it has none, from framePitch above
 	// (see FrameBounds; horizon: it reaches the horizon, so no far plane where a camera leaves it out). keepViews: the
 	// views stay where they are, looking through the camera they did (the installed model loaded again, see
-	// Scene::LoadModelAgain). call on the draw thread.
+	// Scene::LoadModelAgain), their far plane following horizon. call on the draw thread.
 	void SetScene(
 		const Bounds3f& bounds,
 		const Bounds3f& framed,

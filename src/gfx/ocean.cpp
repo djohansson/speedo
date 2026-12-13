@@ -14,6 +14,9 @@ namespace
 {
 
 constexpr double kGravity = 9.81;
+// the dimensionless fetch (g F / U^2) of a fully developed sea: where the fetch law's peak, 22 (g^2 / (U F))^(1/3), is
+// Pierson and Moskowitz's, 0.855 g / U
+constexpr double kFullyDevelopedFetch = (22.0 / 0.855) * (22.0 / 0.855) * (22.0 / 0.855);
 
 // a coarser cascade's texels reach past the band it holds (its Nyquist frequency above the next's start)
 constexpr bool BandsFit()
@@ -59,12 +62,54 @@ std::array<double, 2> WindJonswap(double windSpeed, double fetch)
 {
 	if (windSpeed < 0.1 || fetch <= 0.0)
 		return {0.0, 0.0};
-	// the dimensionless fetch, at most where the peak's 22 (g^2 / (U F))^(1/3) is 0.855 g / U
-	constexpr double kFullyDeveloped = (22.0 / 0.855) * (22.0 / 0.855) * (22.0 / 0.855);
-	double dimensionless = std::min(kGravity * fetch / (windSpeed * windSpeed), kFullyDeveloped);
+	// the dimensionless fetch, at most a fully developed sea's
+	double dimensionless = std::min(kGravity * fetch / (windSpeed * windSpeed), kFullyDevelopedFetch);
 	double alpha = 0.076 * core::Pow(dimensionless, -0.22);
 	double peak = 22.0 * kGravity / windSpeed * core::Cbrt(1.0 / dimensionless);
 	return {alpha, peak};
+}
+
+double FullyDevelopedFetch(double windSpeed)
+{
+	return kFullyDevelopedFetch * windSpeed * windSpeed / kGravity;
+}
+
+size_t BeaufortOf(float windSpeed)
+{
+	size_t force = 0;
+	while (force + 1 < kBeaufort.size() && windSpeed >= kBeaufort[force + 1].leastWind)
+		force++;
+	return force;
+}
+
+float BeaufortFetch(size_t force)
+{
+	if (force == 0 || force >= kBeaufort.size())
+		return kDefaultFetch;
+	double wind = kBeaufort[force].wind;
+	auto height = [wind](double fetch)
+	{
+		auto [alpha, peak] = WindJonswap(wind, fetch);
+		return 4.0 * std::sqrt(JonswapVariance(alpha, peak, kGamma));
+	};
+	// the significant height grows with the fetch up to the fully developed sea's: halved over the fetch's log to a
+	// thousandth of a percent
+	double target = kBeaufort[force].height;
+	double low = kLeastFetch * 1e3;
+	double high = FullyDevelopedFetch(wind);
+	if (height(high) <= target)
+		return static_cast<float>(high * 1e-3);
+	if (height(low) >= target)
+		return kLeastFetch;
+	while (high > low * (1.0 + 1e-5))
+	{
+		double middle = std::sqrt(low * high);
+		if (height(middle) < target)
+			low = middle;
+		else
+			high = middle;
+	}
+	return static_cast<float>(std::sqrt(low * high) * 1e-3);
 }
 
 void SetWaves(OceanData& data, const Waves& waves)

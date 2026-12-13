@@ -236,6 +236,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_OCEAN_SWELL_DIRECTION` | degrees, -360 to 360. 75. | Scene. Which way the swell travels. |
 | `SPEEDO_OCEAN_SWELL_SPREAD` | 0 to 1. 0.5. | Scene. How widely its directions spread: 0 a swell from far away, 1 as broad as a wind's sea. |
 | `SPEEDO_OCEAN_CHOPPINESS` | 0 to 1.5. 0.8. | Scene. How far the waves' horizontal motion sharpens their crests and widens their troughs. |
+| `SPEEDO_OCEAN_TIME` | Seconds. Goes on from where it is (0 at start). | Scene. The waves' time to go to: a moment of the sea, which Copy Scene writes; it goes on from there as the scene's time does (`SPEEDO_TIME_SPEED`). |
 
 ## Lighting, shadows and ray tracing
 
@@ -409,6 +410,7 @@ The debug views, by name (and number): `base-color` (1), `normal` (2), `geometry
 | `SPEEDO_GRAPHICS_API` | `vulkan`, `metal` (macOS), `d3d12` (Windows). `vulkan` on Windows and Linux, `metal` on macOS. | The graphics api to run on ([build](notes/build.md)); `metal` and `d3d12` need no `VK_DRIVER_FILES`. An unknown name or another platform's api fails at start. |
 | `SPEEDO_RAY_QUERY` | `1` hardware at start (macOS); `0` none. Hardware where the device has it, software on macOS. | How rays are traced at startup: hardware ray queries or software (shaders traverse BVHs); switchable in Ray Tracing... > Ray Queries. `0` leaves hardware off. Software is macOS's default because Metal's ray tracing restarts the gpu now and then ([indirect lighting](notes/indirect-lighting.md)). |
 | `SPEEDO_RAY_QUERY_SWITCH_FRAME` | Frame count. None. | Diagnostic. Switches ray query mode once, that many frames after the scene is ready. |
+| `SPEEDO_OCEAN_SWITCH_FRAME` | Frame count. None. | Diagnostic. Flips the Environment window's Ocean switch once, that many frames after the scene is ready. |
 | `SPEEDO_EXECUTOR_THREAD_COUNT` | At least 1. Hardware threads less 2. | Task executor workers; `2` reproduces a small machine. |
 | `SPEEDO_GPU_HANG_TIMEOUT` | Seconds; 0 or text never. 20. | How long a gpu wait or the draw thread without heartbeat may last before a hang report (in the profile's `crashes`) and exit. |
 | `SPEEDO_D3D12_VALIDATION` | Exactly `1` on. Off (on in debug builds). | D3D12 debug layer; errors print as `D3D12 Validation Error`. Needs Windows' Graphics Tools (`SPEEDO_D3D12_DEBUG_LAYER`). |
