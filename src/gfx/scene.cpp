@@ -676,11 +676,17 @@ struct Scene::Impl
 	float mySkyAerosolsDrawn = 1.0F;
 	float mySkySeaDrawn = -1.0F;
 	uint8_t mySkyWaterDrawn = ocean::kDefaultWater;
-	// the sea's slopes' variance along a direction (see SeaVariance) and the waves it was found for, found again only when
-	// they change
+	// what the waves make of the sea: its slopes' variance along a direction (see SeaVariance) and the Jacobian under which
+	// its surface is a whitecap (ocean::WhitecapThreshold); with the waves it was found for, found again only when they
+	// change (SeaOf)
+	struct Sea
+	{
+		float variance = 0.0F;
+		float whitecapThreshold = ocean::kNoWhitecaps;
+	};
 	mutable std::mutex mySeaMutex;
 	mutable std::optional<ocean::Waves> mySeaWaves;
-	mutable float mySeaVariance = 0.0F;
+	mutable Sea mySea;
 	// the moon's illuminance at the top of the atmosphere at its phase as the sky was last drawn, and whether the sun lit
 	// the ground then (above the horizon): the air's light is the sun's else the moon's (FrameInputs::airLight)
 	float mySkyMoonIlluminanceDrawn = 0.0F;
@@ -1294,7 +1300,8 @@ struct Scene::Impl
 			.swellPeriod = mySettings.oceanSwellPeriod.load(std::memory_order_relaxed),
 			.swellDirection = mySettings.oceanSwellDirection.load(std::memory_order_relaxed),
 			.swellSpread = mySettings.oceanSwellSpread.load(std::memory_order_relaxed),
-			.choppiness = mySettings.oceanChoppiness.load(std::memory_order_relaxed)};
+			.choppiness = mySettings.oceanChoppiness.load(std::memory_order_relaxed),
+			.foam = mySettings.oceanFoam.load(std::memory_order_relaxed)};
 	}
 
 	// where the model stands on the ocean, its sea's slopes' variance along a direction (half the whole, see
@@ -1303,16 +1310,22 @@ struct Scene::Impl
 	{
 		if (!myModel || !myModel->GetOceanMaterial())
 			return -1.0F;
-		auto waves = OceanWaves();
+		return SeaOf(OceanWaves()).variance;
+	}
+
+	// what the waves make of the sea (see Sea), found on the cpu when they change
+	Sea SeaOf(const ocean::Waves& waves) const
+	{
 		std::scoped_lock lock(mySeaMutex);
 		if (mySeaWaves != waves)
 		{
 			OceanData data{};
 			ocean::SetWaves(data, waves);
-			mySeaVariance = static_cast<float>(0.5 * ocean::SlopeVariance(data));
+			double variance = ocean::SlopeVariance(data);
+			mySea = {.variance = static_cast<float>(0.5 * variance), .whitecapThreshold = ocean::WhitecapThreshold(waves, variance - data.surface[2])};
 			mySeaWaves = waves;
 		}
-		return mySeaVariance;
+		return mySea;
 	}
 
 	// the sky's dominant lights through its air: the sun as a directional light while it is above the horizon, else the
@@ -4503,6 +4516,7 @@ struct Scene::Impl
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
 				.oceanWaves = OceanWaves(),
+				.oceanWhitecapThreshold = SeaOf(OceanWaves()).whitecapThreshold,
 				.oceanTime = myOceanTime,
 				.oceanTimeStep = static_cast<float>(myOceanTimeStep),
 				.oceanWater = OceanWater(),

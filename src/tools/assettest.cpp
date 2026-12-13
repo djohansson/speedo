@@ -1570,6 +1570,81 @@ Report CheckOcean(core::TaskExecutor& executor)
 			report.Fail("the spectrum's slopes' variance integrated is {:.4f}, the cascades' {:.4f}", integrated, resolved);
 	}
 
+	// the whitecaps' threshold (ocean::WhitecapThreshold, from the cpu's integral of the slopes, as the scene finds it) at the
+	// presets of forces 3, 5 and 7: the share of the area of the sea the cascades hold (as the waves move it: each place's
+	// Jacobian's) whose Jacobian is under it, their derivatives a Gaussian of the covariance their amplitudes make (sampled),
+	// against Monahan and O'Muircheartaigh's coverage, within 15% (the threshold's sea alike every way stands for the cascades'
+	// directional one)
+	for (size_t force : {size_t{3}, size_t{5}, size_t{7}})
+	{
+		const auto& beaufort = gfx::ocean::kBeaufort[force];
+		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force)};
+		OceanData data{};
+		gfx::ocean::SetWaves(data, waves);
+		auto amplitudes = Amplitudes(data, forEach);
+		constexpr size_t kTexelCount = SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE;
+		// (Dxx Dxx, Dzz Dzz, Dxz Dxz, Dxx Dzz, Dxx Dxz, Dzz Dxz)
+		std::array<double, 6> covariance{};
+		for (size_t index = 0; index < amplitudes.size(); index++)
+		{
+			double step = 2.0 * std::numbers::pi / data.cascadeSizes[index / kTexelCount];
+			double kx = (static_cast<double>(index % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
+			double kz = (static_cast<double>((index / SHADER_TYPES_OCEAN_SIZE) % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
+			double k2 = (kx * kx) + (kz * kz);
+			if (k2 <= 0.0)
+				continue;
+			double weight = 2.0 * amplitudes[index] * data.choppiness * data.choppiness / k2;
+			covariance[0] += weight * kx * kx * kx * kx;
+			covariance[1] += weight * kz * kz * kz * kz;
+			covariance[2] += weight * kx * kx * kz * kz;
+			covariance[3] += weight * kx * kx * kz * kz;
+			covariance[4] += weight * kx * kx * kx * kz;
+			covariance[5] += weight * kx * kz * kz * kz;
+		}
+		float threshold = gfx::ocean::WhitecapThreshold(waves, gfx::ocean::SlopeVariance(data) - data.surface[2]);
+		// (the covariance's Cholesky factor, rows Dxx, Dzz, Dxz)
+		double l00 = std::sqrt(covariance[0]);
+		double l10 = covariance[3] / l00;
+		double l11 = std::sqrt(covariance[1] - (l10 * l10));
+		double l20 = covariance[4] / l00;
+		double l21 = (covariance[5] - (l20 * l10)) / l11;
+		double l22 = std::sqrt(covariance[2] - (l20 * l20) - (l21 * l21));
+		uint32_t state = 2463534242U;
+		auto uniform = [&state]
+		{
+			state ^= state << 13U;
+			state ^= state >> 17U;
+			state ^= state << 5U;
+			return (static_cast<double>(state) + 1.0) / 4294967297.0;
+		};
+		auto normal = [&uniform]
+		{
+			double radius = std::sqrt(-2.0 * core::Log2(uniform()) * std::numbers::ln2);
+			return radius * core::Cos(2.0 * std::numbers::pi * uniform());
+		};
+		constexpr size_t kSampleCount = size_t{1} << 20U;
+		size_t under = 0;
+		double underArea = 0.0;
+		for (size_t sampleIt = 0; sampleIt < kSampleCount; sampleIt++)
+		{
+			double g0 = normal();
+			double g1 = normal();
+			double g2 = normal();
+			double dxx = l00 * g0;
+			double dzz = (l10 * g0) + (l11 * g1);
+			double dxz = (l20 * g0) + (l21 * g1) + (l22 * g2);
+			double jacobian = ((1.0 + dxx) * (1.0 + dzz)) - (dxz * dxz);
+			under += jacobian < threshold ? 1U : 0U;
+			underArea += jacobian < threshold ? jacobian : 0.0;
+		}
+		double share = static_cast<double>(under) / kSampleCount;
+		double area = underArea / kSampleCount;
+		double monahan = gfx::ocean::kWhitecapCoefficient * core::Pow(static_cast<double>(beaufort.wind), gfx::ocean::kWhitecapPower);
+		report.Info("whitecaps at {} m/s (Beaufort {}): Jacobian under {:.4f}, {:.3f}% of the sea's area ({:.3f}% of it unmoved), Monahan's {:.3f}%", beaufort.wind, force, threshold, 100.0 * area, 100.0 * share, 100.0 * monahan);
+		if (std::abs(area / monahan - 1.0) > 0.15)
+			report.Fail("whitecaps at {} m/s cover {:.3f}% of the sea, Monahan's {:.3f}%", beaufort.wind, 100.0 * area, 100.0 * monahan);
+	}
+
 	// the default water's color (IB) against its reflectance's made linear sRGB with the CIE's tables at 1 nm (the 1931
 	// observer and D65, the spectrum linear between Solonenko and Mobley's wavelengths), within 1%: no red (a little under
 	// zero, past sRGB's gamut), green 0.00518 and blue 0.02081

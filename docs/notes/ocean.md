@@ -33,14 +33,11 @@ functions, which both the gpu's kernels (`ocean.slang`) and the cpu's checks (`s
 - **The FFT.** Stockham's radix 2 (`OceanButterfly`, as Govindaraju et al. lay it out), in group shared memory: `ComputeOceanRows`
   runs a group per row and cascade, `ComputeOceanColumns` a group per column and cascade. The spectrum is centered, so the
   results take (-1)^(x+y) (`OceanResolve`).
-- **Foam.** Where the surface folds (its Jacobian under a threshold) foam is made. What was there fades by 1/e over its life
-  in the sea's time. The texel is a point of the water, so the foam is kept per texel in `gOceanFoam`, read and written by
-  the same thread.
 - **Images.** The storage image slots (`gRWTextures`) are nearly all taken, so `ComputeOceanColumns` writes each cascade's three images'
   texels as half floats into buffers (`gOceanImages`). The Ocean Images pass copies them into the images
   (`SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE` and after) and makes their mips. The displacement has two images by the
-  frame's parity, the last frame's kept for the motion vectors. The slopes' moments are kept besides the slopes, so the
-  mips average them into the slopes' variance.
+  frame's parity, the last frame's kept for the motion vectors. The slopes' moments are kept besides the slopes, and the
+  displacement's w is its divergence squared, so the mips average them into the slopes' and the divergence's variances.
 
 ## The surface
 
@@ -93,6 +90,20 @@ buffer's shading alike.
   absorption and scattering but not the backscattering, which depends on the particles' phase function; Petzold's is the
   forward phase the plan's single scattering takes. It is the light of a deep sea seen from above as one number a color,
   whatever the sun's and the eye's angles, until the reference fits them.
+- **Whitecaps** (Dupuy and Bruneton 2012): the surface is foam where its Jacobian is under a threshold
+  (`OceanData::whitecapThreshold`), which the cpu finds so that whitecaps cover the share of the sea Monahan and
+  O'Muircheartaigh 1980 measured by the wind (3.84e-6 U^3.41, a fraction), times the Foam setting
+  (`ocean::WhitecapThreshold`). A pixel's share (`OceanWhitecaps`) is of the Jacobian its filtered derivatives make plus a
+  sea of the divergence's variance its footprint averages away (the displacement's w through the mips, less the filtered
+  divergence squared). That sea's derivatives are taken as Gaussian and alike every way: its Jacobian is (1 + X/2)^2 - E,
+  X the divergence, normal, and E the rest of the second order, exponential and independent of X, whose share under a
+  threshold has a closed form (`OceanWhitecapShares`); the cpu's threshold is found on that sea, of the divergence variance
+  the cascades resolve (the choppiness squared times their slope variance). The shares are of the surface as the waves move
+  it, each part by its Jacobian, which is what a view from above sees and photographs of the sea measure: whitecaps sit
+  where the surface is squeezed, so their share of the unmoved surface is larger. Near, the surface is foam or not; far
+  off, a pixel's share is the sea's, the same from any height. Foam is lit as a rough diffuse surface of albedo 0.4, flat
+  across the visible (Dierssen 2019's measured whitecaps), with no specular. It lasts only while the surface is squeezed:
+  no trails yet.
 
 ## Settings
 
@@ -110,6 +121,7 @@ the rest, `ocean::Waves`; `Scene::Settings::oceanWater`).
 - **Time**: the waves' time is the scene's (`Scene::GetOceanTime`). `Settings::oceanTime` asks for a time, which the next
   frame takes (`SPEEDO_OCEAN_TIME`, written by Copy Scene to the millisecond, and the section's Time, to scrub through the
   waves while the time stands still); NaN asks for none, so a pose without it leaves the time going.
+- **Foam**: the whitecaps' coverage as a multiple of Monahan's (0 none, 1 theirs).
 - **Water**: the water's type (`ocean::kWaterTypes`, Jerlov's), whose light the sea gives back (above). Their coastal 3C
   and 5C are left out: Solonenko and Mobley's red rows for them repeat their ultraviolet's, and the absorption there is
   lost.
@@ -125,6 +137,9 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the lobe's slope variance (the cascades' and the shorter waves') against Cox and Munk's mean square slope at the presets of
   5, 10 and 15 m/s, within a quarter, and the cpu's integral of the spectrum's against the cascades' (the default sea, a
   swell over shallow water) within 3%;
+- the whitecaps' threshold at the presets of forces 3, 5 and 7: the share of the sea's area (each place's by its Jacobian)
+  whose Jacobian is under it, the cascades' derivatives sampled as a Gaussian of the covariance their amplitudes make,
+  against Monahan's coverage within 15%;
 - the water's color: the default type's against its reflectance made linear sRGB with the CIE's tables at 1 nm (that the
   folded weights make a flat spectrum white is checked when compiling);
 - the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands

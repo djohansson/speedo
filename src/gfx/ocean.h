@@ -37,11 +37,14 @@ constexpr float kDefaultSwellPeriod = 11.0F;
 constexpr float kDefaultSwellDirection = 75.0F;
 constexpr float kDefaultSwellSpread = 0.5F;
 constexpr float kDefaultChoppiness = 0.8F;
-// the foam (see OceanFoam): made where the surface's Jacobian is under the threshold, fading over its life (s). to be calibrated
-// against the whitecaps' coverage by the wind (docs/ocean-plan.md, step 3)
-constexpr float kFoamThreshold = 0.3F;
-constexpr float kFoamGain = 2.0F;
-constexpr float kFoamLife = 3.0F;
+// the whitecaps (see WhitecapThreshold): the share of the sea they cover by the wind 10 m over it (m/s), Monahan and
+// O'Muircheartaigh 1980's W = 3.84e-6 U^3.41 (a fraction: about 1% at 10 m/s, 4% at 15), times the Foam setting (0 none, 1
+// theirs), at most kWhitecapMost; and a threshold under every Jacobian, where there are none
+constexpr double kWhitecapCoefficient = 3.84e-6;
+constexpr double kWhitecapPower = 3.41;
+constexpr double kWhitecapMost = 0.99;
+constexpr float kNoWhitecaps = -1e4F;
+constexpr float kDefaultFoam = 1.0F;
 
 // the Beaufort scale, the Ocean section's presets: each force's name, the least wind of its band (m/s, 10 m over the sea:
 // WMO's), its mean wind (m/s: the Met Office's table; force 12's, which it doesn't give, as far over its band's least as force
@@ -117,6 +120,7 @@ struct Waves
 	float swellDirection = kDefaultSwellDirection;
 	float swellSpread = kDefaultSwellSpread;
 	float choppiness = kDefaultChoppiness;
+	float foam = kDefaultFoam;
 
 	bool operator==(const Waves&) const = default;
 };
@@ -145,6 +149,12 @@ void SetWaves(OceanData& data, const Waves& waves);
 // the slope variance (both ways together) of the sea SetWaves made data for: its spectrum's up to the finest band's end, as the
 // cascades hold it, and the shorter waves' (UnresolvedSlopeVariance): what a pixel that sees the sea from afar averages
 [[nodiscard]] double SlopeVariance(const OceanData& data);
+// the Jacobian under which the surface is a whitecap (OceanData::whitecapThreshold, see OceanWhitecaps), so that they cover
+// the share of the sea its wind makes (kWhitecapCoefficient, times the waves' foam): bisected on the area's share of a sea of
+// Gaussian slopes alike every way (OceanWhitecapShares'), its divergence's variance the choppiness squared times the slope
+// variance the cascades resolve (resolvedSlopeVariance: SlopeVariance's less the shorter waves', which don't move the water
+// sideways)
+[[nodiscard]] float WhitecapThreshold(const Waves& waves, double resolvedSlopeVariance);
 // OceanData's time (see OceanPhase) at the ocean's (s, the scene's: wrapped by SHADER_TYPES_OCEAN_PERIOD, which the sea
 // repeats over), and how far it went since the last frame (s)
 void SetTime(OceanData& data, double time, float step);
