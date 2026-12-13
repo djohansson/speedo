@@ -1418,6 +1418,18 @@ Report CheckOcean(core::TaskExecutor& executor)
 	auto forEach = [&executor](uint32_t count, core::std_extra::function_ref<void(uint32_t)> body)
 	{ executor.ForEach(count, [&body](size_t index) { body(static_cast<uint32_t>(index)); }); };
 
+	// core::Erfc and ErfcScaled (the foam's model's Mills's ratio, see ocean::BandFoamOf) against erfc's values at a
+	// negative, either side of where their series meets their continued fraction and in the tail, within 1e-14 of each
+	{
+		constexpr std::array<std::array<double, 2>, 5> kErfc{{{-1.0, 1.8427007929497149}, {0.5, 0.47950012218695346}, {1.0, 0.15729920705028513}, {2.0, 0.0046777349810472658}, {5.0, 1.5374597944280349e-12}}};
+		for (auto [x, erfc] : kErfc)
+		{
+			double scaled = erfc * core::Exp(x * x);
+			if (std::abs(core::Erfc(x) / erfc - 1.0) > 1e-14 || std::abs(core::ErfcScaled(x) / scaled - 1.0) > 1e-14)
+				report.Fail("erfc({}) is {:.17g} and scaled {:.17g}, not {:.17g} and {:.17g}", x, core::Erfc(x), core::ErfcScaled(x), erfc, scaled);
+		}
+	}
+
 	// the FFT: a row of the gpu's length, of numbers from a hash
 	{
 		constexpr uint32_t kSize = SHADER_TYPES_OCEAN_SIZE;

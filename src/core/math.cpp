@@ -76,4 +76,45 @@ double Pow(double base, double exponent) noexcept { return libc::pow(base, expon
 float Cbrt(float value) noexcept { return libc::cbrtf(value); }
 double Cbrt(double value) noexcept { return libc::cbrt(value); }
 
+namespace
+{
+
+// erfc(x) e^(x^2) for x of 0 and up: below 1.5, e^(x^2) less 2 / sqrt(pi) times erf's series without its e^(-x^2), the sum of
+// 2^n x^(2n+1) / (2n+1)!! (30 terms hold it to 1e-15 there); from 1.5, Laplace's continued fraction 1 / (sqrt(pi) (x + (1/2) /
+// (x + 1 / (x + (3/2) / ...)))), backward from a depth that holds it to 1e-15 (77 at 1.5, 50 at 2, 27 at 3, 15 at 5)
+double ErfcScaledPositive(double value) noexcept
+{
+	constexpr double kTwoOverRootPi = 1.1283791670955126;
+	constexpr double kRootPi = 1.7724538509055160;
+	if (value < 1.5)
+	{
+		double square = value * value;
+		double term = value;
+		double sum = value;
+		for (int termIt = 1; termIt < 30; termIt++)
+		{
+			term *= 2.0 * square / static_cast<double>((2 * termIt) + 1);
+			sum += term;
+		}
+		return Exp(square) - (kTwoOverRootPi * sum);
+	}
+	int depth = value < 2.0 ? 80 : (value < 3.0 ? 52 : (value < 5.0 ? 30 : 16));
+	double fraction = 0.0;
+	for (int termIt = depth; termIt >= 1; termIt--)
+		fraction = 0.5 * static_cast<double>(termIt) / (value + fraction);
+	return 1.0 / (kRootPi * (value + fraction));
+}
+
+} // namespace
+
+double Erfc(double value) noexcept
+{
+	return value >= 0.0 ? ErfcScaledPositive(value) * Exp(-value * value) : 2.0 - (ErfcScaledPositive(-value) * Exp(-value * value));
+}
+
+double ErfcScaled(double value) noexcept
+{
+	return value >= 0.0 ? ErfcScaledPositive(value) : (2.0 * Exp(value * value)) - ErfcScaledPositive(-value);
+}
+
 } // namespace core
