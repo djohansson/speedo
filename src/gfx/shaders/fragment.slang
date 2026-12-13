@@ -48,17 +48,21 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	uint materialId = input.materialId;
 
 	MaterialData material = gMaterialData[materialId];
-	// the sea's surface: its normal and roughness per pixel (see OceanPixelAt)
+	// the sea's surface: its normal, roughness and foam per pixel (see OceanPixelAt)
 	float oceanRoughness = 0.0;
+	float oceanFoam = 0.0;
 	if (material.ocean != 0u)
 	{
 		OceanPixel pixel = OceanPixelAt(v.texCoord01.xy);
 		v.normal = pixel.normal;
 		oceanRoughness = pixel.roughness;
+		oceanFoam = pixel.foam;
 	}
 
 	// linear: the vertex colors hold the materials' diffuse colors, and textures are sampled through srgb formats
 	float4 color = v.color * material.color;
+	// where foam covers the sea, its white instead of the water's light
+	color.rgb = lerp(color.rgb, kOceanFoamAlbedo, oceanFoam);
 	if (material.checker != 0.0)
 		color.rgb *= GroundChecker(v.texCoord01.xy, material.checker);
 
@@ -113,7 +117,8 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	}
 
 	float metallic = material.metallic;
-	float roughness = material.ocean != 0u ? oceanRoughness : material.roughness;
+	// (where foam covers the sea, a heap of bubbles facing every way: rougher, and the specular only the water's it leaves)
+	float roughness = material.ocean != 0u ? lerp(oceanRoughness, 1.0, oceanFoam) : material.roughness;
 	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 	{
 		float2 sample = SampleView(material.metallicRoughnessView, v.texCoord01).rg;
@@ -127,7 +132,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		occlusion = lerp(1.0, SampleView(material.occlusionView, v.texCoord01).r, material.emissive.w);
 
 	// the specular (KHR_materials_specular and KHR_materials_ior, or specular-glossiness)
-	float specular = material.specular;
+	float specular = material.specular * (1.0 - oceanFoam);
 	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_TEXTURE) != 0u)
 		specular *= SampleView(material.specularView, v.texCoord01).r;
 	float4 specularColor = float4(material.specularColor.rgb, 1.0);

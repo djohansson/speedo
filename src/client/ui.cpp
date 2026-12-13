@@ -253,6 +253,7 @@ constexpr float kMaxOceanSwellHeight = 15.0F;
 constexpr float kMinOceanSwellPeriod = 4.0F;
 constexpr float kMaxOceanSwellPeriod = 25.0F;
 constexpr float kMaxOceanChoppiness = 1.5F;
+constexpr float kMaxOceanFoam = 10.0F;
 constexpr float kMinCloudSoftness = 0.01F;
 constexpr float kMaxCloudSoftness = 0.5F;
 // what lights the scene where the physical sky is switched off and it replaced nothing this session (see the Environment
@@ -762,6 +763,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.oceanSwellDirection, kDefaults.oceanSwellDirection, "SPEEDO_OCEAN_SWELL_DIRECTION", number(-360.0F, 360.0F));
 	apply(settings.oceanSwellSpread, kDefaults.oceanSwellSpread, "SPEEDO_OCEAN_SWELL_SPREAD", number(0.0F, 1.0F));
 	apply(settings.oceanChoppiness, kDefaults.oceanChoppiness, "SPEEDO_OCEAN_CHOPPINESS", number(0.0F, kMaxOceanChoppiness));
+	// the whitecaps' share against Monahan's (SPEEDO_OCEAN_FOAM: 0 none, 1 theirs)
+	apply(settings.oceanFoam, kDefaults.oceanFoam, "SPEEDO_OCEAN_FOAM", number(0.0F, kMaxOceanFoam));
 	// and the water's type (SPEEDO_OCEAN_WATER=I|IA|IB|II|III|1C|7C|9C, Jerlov's, see gfx::ocean::kWaterTypes)
 	apply(
 		settings.oceanWater,
@@ -1540,6 +1543,7 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_OCEAN_SWELL_DIRECTION", settings.oceanSwellDirection.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellDirection);
 		append("SPEEDO_OCEAN_SWELL_SPREAD", settings.oceanSwellSpread.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellSpread);
 		append("SPEEDO_OCEAN_CHOPPINESS", settings.oceanChoppiness.load(std::memory_order_relaxed), gfx::ocean::kDefaultChoppiness);
+		append("SPEEDO_OCEAN_FOAM", settings.oceanFoam.load(std::memory_order_relaxed), gfx::ocean::kDefaultFoam);
 		if (auto water = settings.oceanWater.load(std::memory_order_relaxed); water != gfx::ocean::kDefaultWater && water < gfx::ocean::kWaterTypes.size())
 			text += std::format(" SPEEDO_OCEAN_WATER={}", gfx::ocean::kWaterTypes[water].name);
 		// (and their time, to the millisecond, always: the moment of the sea seen)
@@ -3348,6 +3352,17 @@ void WindowedApplication::PrepareDraw()
 					"%.2f",
 					ImGuiSliderFlags_None,
 					"How far the water moves sideways with the waves: sharper crests and wider troughs. Drag, or double-click to type.");
+				dragBank(
+					"Foam",
+					settings.oceanFoam,
+					0.01F,
+					0.0F,
+					ui::kMaxOceanFoam,
+					"%.2f",
+					ImGuiSliderFlags_Logarithmic,
+					"How much of the sea whitecaps cover, against what its wind makes on the open ocean (Monahan's measurements: about "
+					"1% at 10 m/s, 4% at 15): 1 theirs, 0 none. They form where the waves' crests are sharpest. Drag, or double-click "
+					"to type.");
 				// the water's type (Jerlov's, see gfx::ocean::WaterColor)
 				{
 					auto water = settings.oceanWater.load(std::memory_order_relaxed);

@@ -95,6 +95,51 @@ constexpr double kUnderSurface = 1.7;
 // water's reflectance straight down (its f0), which the specular's share takes off the base color under it
 constexpr double kWaterF0 = 0.02;
 
+// the shader's OceanErfcScaled, OceanNormalCdf, OceanNormalPdf and OceanWhitecapShares, as they are there
+double ErfcScaled(double z)
+{
+	double t = 1.0 / (1.0 + (0.3275911 * z));
+	return t * (0.254829592 + (t * (-0.284496736 + (t * (1.421413741 + (t * (-1.453152027 + (t * 1.061405429))))))));
+}
+double NormalCdf(double x)
+{
+	double z = std::abs(x) / std::numbers::sqrt2;
+	double tail = 0.5 * ErfcScaled(z) * core::Exp(-z * z);
+	return x < 0.0 ? tail : 1.0 - tail;
+}
+double NormalPdf(double x)
+{
+	return core::Exp(-0.5 * x * x) / std::sqrt(2.0 * std::numbers::pi);
+}
+struct WhitecapShares
+{
+	double share = 0.0;
+	double area = 0.0;
+};
+WhitecapShares WhitecapSharesOf(double threshold, double variance)
+{
+	double v = std::max(variance, 1e-8);
+	double s = std::sqrt(v);
+	double third = 1.0 / std::numbers::sqrt3;
+	if (threshold <= 0.0)
+	{
+		double tails = core::Exp(((4.0 * threshold) - (4.0 / 3.0)) / v) * third;
+		return {.share = tails, .area = (threshold - (0.25 * v)) * tails};
+	}
+	double r = std::sqrt(threshold);
+	double a = ((-2.0 * r) - 2.0) / s;
+	double b = ((2.0 * r) - 2.0) / s;
+	double inside = NormalCdf(b) - NormalCdf(a);
+	double lower = ((2.0 * r) + (2.0 / 3.0)) * std::numbers::sqrt3 / s;
+	double left = 0.5 * ErfcScaled(lower / std::numbers::sqrt2) * core::Exp(-2.0 * (r + 1.0) * (r + 1.0) / v);
+	double upper = ((2.0 * r) - (2.0 / 3.0)) * std::numbers::sqrt3 / s;
+	double right = upper >= 0.0 ? 0.5 * ErfcScaled(upper / std::numbers::sqrt2) * core::Exp(-2.0 * (r - 1.0) * (r - 1.0) / v)
+								: core::Exp(((4.0 * threshold) - (4.0 / 3.0)) / v) * (1.0 - (0.5 * ErfcScaled(-upper / std::numbers::sqrt2) * core::Exp(-0.5 * upper * upper)));
+	double tails = (left + right) * third;
+	double insideArea = inside + (0.5 * s * (((1.0 - r) * NormalPdf(a)) - ((1.0 + r) * NormalPdf(b))));
+	return {.share = std::clamp(inside + tails, 0.0, 1.0), .area = insideArea + ((threshold - (0.25 * v)) * tails)};
+}
+
 // a coarser cascade's texels reach past the band it holds (its Nyquist frequency above the next's start)
 constexpr bool BandsFit()
 {
@@ -320,9 +365,23 @@ void SetWaves(OceanData& data, const Waves& waves)
 	data.swellShape[3] = 0.0F;
 	data.surface[2] = static_cast<float>(UnresolvedSlopeVariance(waves.windSpeed, data.bandHigh[kCascadeSizes.size() - 1]));
 	data.choppiness = std::max(waves.choppiness, 0.0F);
-	data.foamThreshold = kFoamThreshold;
-	data.foamGain = kFoamGain;
-	data.foamLife = kFoamLife;
+	data.whitecapThreshold = kNoWhitecaps;
+}
+
+float WhitecapThreshold(const Waves& waves, double resolvedSlopeVariance)
+{
+	double coverage = std::min(std::max(static_cast<double>(waves.foam), 0.0) * kWhitecapCoefficient * core::Pow(std::max(static_cast<double>(waves.windSpeed), 0.0), kWhitecapPower), kWhitecapMost);
+	double deviation = std::max(static_cast<double>(waves.choppiness), 0.0) * std::sqrt(std::max(resolvedSlopeVariance, 0.0));
+	if (coverage <= 0.0 || deviation <= 0.0)
+		return kNoWhitecaps;
+	// (the area's share grows with a threshold over 0, by the threshold times the Jacobian's density there: from none at 0, where
+	// the folded surface's is under none, to all far over the Jacobians)
+	double variance = deviation * deviation;
+	double low = 0.0;
+	double high = 3.0;
+	for (int stepIt = 0; stepIt < 64; stepIt++)
+		(WhitecapSharesOf(0.5 * (low + high), variance).area < coverage ? low : high) = 0.5 * (low + high);
+	return static_cast<float>(0.5 * (low + high));
 }
 
 void SetTime(OceanData& data, double time, float step)

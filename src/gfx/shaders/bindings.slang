@@ -328,8 +328,6 @@ struct ModelInstancesSet
 	RWStructuredBuffer<float4> gOceanSpectrum;
 	// the frame's fields transformed along x (see ComputeOceanRows)
 	RWStructuredBuffer<float2> gOceanFft;
-	// the foam at each texel of the cascades, kept from frame to frame (see OceanFoam)
-	RWStructuredBuffer<float> gOceanFoam;
 	// the cascades' images' texels as ComputeOceanColumns writes them (an RGBA16F texel's bytes each), which the renderer copies
 	// into the images
 	RWStructuredBuffer<uint2> gOceanImages[SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT];
@@ -407,7 +405,6 @@ ParameterBlock<ModelInstancesSet> gSetModelInstances;
 #define gOceanData gSetModelInstances.gOceanData
 #define gOceanSpectrum gSetModelInstances.gOceanSpectrum
 #define gOceanFft gSetModelInstances.gOceanFft
-#define gOceanFoam gSetModelInstances.gOceanFoam
 #define gOceanImages gSetModelInstances.gOceanImages
 #if HARDWARE_RAY_QUERY
 #define gBvhScene gSetModelInstances.gBvhScene

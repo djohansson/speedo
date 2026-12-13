@@ -88,9 +88,10 @@ uint2 OceanPackHalf4(float4 value)
 }
 
 // a column of a cascade (a group each: the column, the cascade): transformed along z, its texels' surfaces resolved
-// (OceanResolve) with their foam (OceanFoam, kept in gOceanFoam), into the cascade's images' buffers (gOceanImages, its
-// SHADER_TYPES_OCEAN_IMAGE_COUNT in a row: the displacement and foam, the slopes, their moments; see
-// SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE)
+// (OceanResolve) into the cascade's images' buffers (gOceanImages, its SHADER_TYPES_OCEAN_IMAGE_COUNT in a row: the
+// displacement and its divergence squared, the slopes and the displacement's derivatives along x and z, the slopes' moments
+// and the derivative across; see SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE): the divergence's mean and mean square filtered
+// by the mips are what the whitecaps' coverage takes (OceanWhitecaps)
 [shader("compute")]
 [numthreads(SHADER_TYPES_OCEAN_SIZE / 2, 1, 1)]
 void ComputeOceanColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThreadID)
@@ -98,7 +99,6 @@ void ComputeOceanColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThre
 	const uint size = SHADER_TYPES_OCEAN_SIZE;
 	uint column = groupId.x;
 	uint cascade = groupId.y;
-	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
 	[unroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
@@ -118,12 +118,10 @@ void ComputeOceanColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThre
 		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
 			fft.fields[fieldIt] = gOceanRows[result][fieldIt][texel.y];
 		OceanSurface surface = OceanResolve(texel, fft);
-		uint index = (cascade * size + texel.y) * size + texel.x;
-		float foam = OceanFoam(ocean, OceanJacobian(surface.derivatives), ocean.foamHistory != 0u ? gOceanFoam[index] : 0.0);
-		gOceanFoam[index] = foam;
+		float divergence = surface.derivatives.x + surface.derivatives.y;
 		uint texelIndex = texel.y * size + texel.x;
 		uint image = cascade * SHADER_TYPES_OCEAN_IMAGE_COUNT;
-		gOceanImages[image][texelIndex] = OceanPackHalf4(float4(surface.displacement, foam));
+		gOceanImages[image][texelIndex] = OceanPackHalf4(float4(surface.displacement, divergence * divergence));
 		gOceanImages[image + 1u][texelIndex] = OceanPackHalf4(float4(surface.slope, surface.derivatives.xy));
 		gOceanImages[image + 2u][texelIndex] = OceanPackHalf4(
 			float4(surface.slope.x * surface.slope.x, surface.slope.y * surface.slope.y, surface.slope.x * surface.slope.y, surface.derivatives.z));
@@ -190,7 +188,7 @@ VertexOutput OceanPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 	output.drawRecord = drawRecord;
 	output.visibilityInstance = instance << draw.primitiveBits;
 	output.previousPosition = position;
-	if (vertexStage && ocean.foamHistory != 0u)
+	if (vertexStage && ocean.history != 0u)
 	{
 		output.previousPosition = float3(place.x + lastDisplacement.x, lastDisplacement.y - drop, place.y + lastDisplacement.z) / metersPerUnit;
 		output.previousPosition.y += ocean.surface.x;
@@ -198,19 +196,26 @@ VertexOutput OceanPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 	return output;
 }
 
-// the sea at a pixel of its surface (see MaterialData::ocean): its normal and roughness
+// the sea at a pixel of its surface (see MaterialData::ocean): its normal and roughness, and the share of it foam covers
 struct OceanPixel
 {
 	float3 normal;
 	float roughness;
+	float foam;
 };
+
+// the foam's albedo: whitecaps' reflectance, about 40% and flat across the visible (Dierssen 2019's measurements, which put
+// Whitlock et al. 1982's 55% too high)
+static const float kOceanFoamAlbedo = 0.4;
 
 // the sea at a pixel of its surface, at its undisplaced place (m across the sea): its normal by every cascade's slopes over the
 // pixel's footprint there (filtered as the textures are, anisotropically, the view's lod bias taken), so that what the
 // geometry can't hold is in the normals as far as a pixel resolves it; and its roughness by the slopes' variance the
 // footprint averages away (each cascade's mean square slopes, its moments' mips, less its mean slopes squared) and the
 // waves' too short for the finest cascade (OceanData::surface's z): Bruneton et al. 2010's seamless sea, its waves geometry
-// near, normals farther and the lobe of a rough mirror toward the horizon
+// near, normals farther and the lobe of a rough mirror toward the horizon. and the share of the footprint whitecaps cover
+// (OceanWhitecaps): by the Jacobian of the filtered derivatives and the variance of their divergence the footprint averages
+// away (each cascade's mean square, its displacement image's w at the frame's parity, less its mean squared)
 OceanPixel OceanPixelAt(float2 place)
 {
 	uint frameIndex = gPushConstants.frameIndex;
@@ -220,6 +225,8 @@ OceanPixel OceanPixelAt(float2 place)
 	float4 slopes = 0.0;
 	float dxz = 0.0;
 	float variance = ocean.surface.z;
+	float divergenceVariance = 0.0;
+	uint current = SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + ocean.parity * SHADER_TYPES_OCEAN_CASCADE_COUNT;
 	[unroll]
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
 	{
@@ -227,14 +234,18 @@ OceanPixel OceanPixelAt(float2 place)
 		float2 uv = place / size;
 		float2 dx = derivatives.xy / size;
 		float2 dy = derivatives.zw / size;
+		float divergenceSquare = gTextures[current + cascade].SampleGrad(wrap, uv, dx, dy).w;
 		float4 cascadeSlopes = gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
 		float4 moments = gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
 		slopes += cascadeSlopes;
 		dxz += moments.w;
 		variance += max(moments.x - cascadeSlopes.x * cascadeSlopes.x, 0.0) + max(moments.y - cascadeSlopes.y * cascadeSlopes.y, 0.0);
+		float divergence = cascadeSlopes.z + cascadeSlopes.w;
+		divergenceVariance += max(divergenceSquare - divergence * divergence, 0.0);
 	}
 	OceanPixel pixel;
 	pixel.normal = OceanSurfaceNormal(slopes, dxz, place, ocean.surface.y);
 	pixel.roughness = OceanRoughness(variance);
+	pixel.foam = OceanWhitecaps(ocean.whitecapThreshold, OceanJacobian(float3(slopes.zw, dxz)), divergenceVariance);
 	return pixel;
 }

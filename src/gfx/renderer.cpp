@@ -702,10 +702,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			SHADER_TYPES_OCEAN_CASCADE_COUNT * kTexelCount * 4 * sizeof(float),
 			BufferUsage::kStorage,
 			MemoryProperty::kDeviceLocal});
-		myOceanFoamBuffer = Buffer(BufferCreateDesc{
-			device.CreateDeviceObjectCreateDesc("Ocean Foam"), SHADER_TYPES_OCEAN_CASCADE_COUNT * kTexelCount * sizeof(float), BufferUsage::kStorage, MemoryProperty::kDeviceLocal});
 		myOceanSpectrum = myGraph.ImportBuffer("Ocean Spectrum");
-		myOceanFoam = myGraph.ImportBuffer("Ocean Foam");
 		myOceanFft = myGraph.CreateBuffer(
 			{.name = "Ocean FFT", .size = SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_FIELD_COUNT * kTexelCount * 2 * sizeof(float)});
 		for (uint32_t texelsIt = 0; texelsIt < myOceanTexels.size(); texelsIt++)
@@ -1181,7 +1178,6 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassBuilder& builder)
 		{
 			builder.Use(myOceanFft, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myOceanFoam, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			for (auto texels : myOceanTexels)
 				builder.Use(texels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
@@ -4381,7 +4377,6 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + imageIt);
 	pipeline.SetDescriptorData(mainLayout, "gOceanSpectrum", BufferBinding{.buffer = myOceanSpectrumBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
-	pipeline.SetDescriptorData(mainLayout, "gOceanFoam", BufferBinding{.buffer = myOceanFoamBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	pipeline.SetDescriptorData(
 		mainLayout, "gOceanFft", BufferBinding{.buffer = myGraph.GetBuffer(myOceanFft), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	for (uint32_t texelsIt = 0; texelsIt < myOceanTexels.size(); texelsIt++)
@@ -5733,7 +5728,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			ocean::SetTime(data, frame.oceanTime, frame.oceanTimeStep);
 			myOceanParity ^= 1U;
 			data.parity = myOceanParity;
-			data.foamHistory = myOceanFoamValid ? 1U : 0U;
+			data.history = myOceanHistory ? 1U : 0U;
+			data.whitecapThreshold = frame.oceanWhitecapThreshold;
 			float metersPerUnit = frame.metersPerUnit > 0.0F ? frame.metersPerUnit : 1.0F;
 			std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> heights{};
 			size_t viewCount = std::min(frame.cameras.size(), heights.size());
@@ -5748,7 +5744,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		bool remake = simulated && myOceanSpectrumMade != spectrum;
 		if (remake)
 			myOceanSpectrumMade = spectrum;
-		myOceanFoamValid = simulated;
+		myOceanHistory = simulated;
 		myGraph.SetEnabled(myOceanSpectrumPass, remake);
 		for (auto pass : {myOceanRowsPass, myOceanColumnsPass, myOceanImagesPass})
 			myGraph.SetEnabled(pass, simulated);
@@ -6313,7 +6309,6 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myGraph.Bind(myCullCounts, myCullCountBuffers.buffers[frame.frameIndex]);
 	myGraph.Bind(myCullVisibility, myCullVisibilityBuffer);
 	myGraph.Bind(myOceanSpectrum, myOceanSpectrumBuffer);
-	myGraph.Bind(myOceanFoam, myOceanFoamBuffer);
 	myGraph.Bind(myPreviousDepth, myPreviousDepthBuffer);
 	myGraph.Bind(myCullStatisticsId, myCullStatisticsBuffers[frame.frameIndex]);
 	if (myVisibilityBuffer)

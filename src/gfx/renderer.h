@@ -202,8 +202,10 @@ struct FrameInputs
 	float skyAerosols = 1.0F;
 	// the ocean's waves (see OceanData, gfx/ocean.h; simulated and drawn where the model stands on the ocean, see
 	// Model::GetOceanMaterial): their settings, and their time (s, the scene's) and how far it went since the last frame; and
-	// the water's type (an index of ocean::kWaterTypes)
+	// the water's type (an index of ocean::kWaterTypes); and the Jacobian under which its surface is a whitecap (see
+	// ocean::WhitecapThreshold)
 	ocean::Waves oceanWaves;
+	float oceanWhitecapThreshold = ocean::kNoWhitecaps;
 	double oceanTime = 0.0;
 	float oceanTimeStep = 0.0F;
 	uint8_t oceanWater = ocean::kDefaultWater;
@@ -1161,16 +1163,14 @@ private:
 	std::vector<Buffer> myLensDataBuffers;
 	std::vector<Buffer> myLensGhostBuffers;
 	// the ocean (see OceanData, ocean.slang): the frame's, per frame index (gOceanData, host visible); its cascades' spectra
-	// (gOceanSpectrum) and foam (gOceanFoam), kept, made here; the frame's fields transformed along x (gOceanFft) and its
+	// (gOceanSpectrum), kept, made here; the frame's fields transformed along x (gOceanFft) and its
 	// images' texels (gOceanImages), transient; the cascades' images, kept (gTextures from SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE
 	// in this order: their displacement's, two by the frames' parity, their slopes' and their moments'); its passes; what
-	// the spectrum was made for (OceanData's cascades and spectrum: none yet), the frame's parity, and whether gOceanFoam
-	// holds the last frame's foam
+	// the spectrum was made for (OceanData's cascades and spectrum: none yet), the frame's parity, and whether the other
+	// parity's displacement images hold the last frame's
 	std::vector<Buffer> myOceanDataBuffers;
 	Buffer myOceanSpectrumBuffer;
-	Buffer myOceanFoamBuffer;
 	FrameGraph::BufferId myOceanSpectrum;
-	FrameGraph::BufferId myOceanFoam;
 	FrameGraph::BufferId myOceanFft;
 	std::array<FrameGraph::BufferId, SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT> myOceanTexels{};
 	std::array<FrameGraph::ImageId, (SHADER_TYPES_OCEAN_IMAGE_COUNT + 1) * SHADER_TYPES_OCEAN_CASCADE_COUNT> myOceanImages{};
@@ -1185,7 +1185,7 @@ private:
 	uint32_t myOceanMaterialSlot = 0;
 	std::array<uint32_t, 2> myOceanRecords{};
 	uint32_t myOceanParity = 0;
-	bool myOceanFoamValid = false;
+	bool myOceanHistory = false;
 	struct AerialPerspectiveVolume
 	{
 		std::unique_ptr<Image> image;

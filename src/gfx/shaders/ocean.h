@@ -291,14 +291,72 @@ float OceanJacobian(float3 derivatives)
 	return (1.0 + derivatives.x) * (1.0 + derivatives.y) - derivatives.z * derivatives.z;
 }
 
-// the foam at a texel (0 to 1): made where the surface folds (its Jacobian under OceanData::foamThreshold, foamGain a unit under
-// it), what was there fading over foamLife (by 1/e) as the time goes, whichever is more (still where the time stands still).
-// the texel is a point of the water: the foam goes with it
-float OceanFoam(OceanData ocean, float jacobian, float previous)
+// erfc(z) e^(z^2) for z at least 0 (Abramowitz and Stegun's 7.1.26: erfc within 1.5e-7), so that a tail times an exponential
+// can be taken as one exponential
+float OceanErfcScaled(float z)
 {
-	float made = saturate((ocean.foamThreshold - jacobian) * ocean.foamGain);
-	float kept = previous * exp(-abs(ocean.timeStep) / ocean.foamLife);
-	return max(made, kept);
+	float t = 1.0 / (1.0 + 0.3275911 * z);
+	return t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+}
+
+// the standard normal distribution's cumulative at x
+float OceanNormalCdf(float x)
+{
+	float z = abs(x) * 0.70710678;
+	float tail = 0.5 * OceanErfcScaled(z) * exp(-z * z);
+	return x < 0.0 ? tail : 1.0 - tail;
+}
+
+// the standard normal distribution's density at x
+float OceanNormalPdf(float x)
+{
+	return 0.39894228 * exp(-0.5 * x * x);
+}
+
+// a sea whose slopes are Gaussian and alike every way: its divergence X normal of a variance, its Jacobian (1 + X/2)^2 - E, E
+// the rest of the second order ((Dxx - Dzz)^2 / 4 + Dxz^2), exponential of mean the variance over 4 and independent of X, so
+// that its mean is 1. under a threshold: its share (x, the mean over X of min(1, exp(-4 ((1 + X/2)^2 - threshold) /
+// variance))), and its area's (y, the mean of the Jacobian where it is under the threshold: the share of the surface as the
+// waves move it, which a view from over it sees and photographs of the sea measure), in closed form: X where (1 + X/2)^2 is
+// under the threshold, and the rest a Gaussian of variance / 3 about -4/3 on either side, each tail's exponential folded into
+// its own so that nothing overflows (the area's: where X is inside, the mean of (1 + X/2)^2 less E's; in the tails, the
+// threshold less E's mean, E's tail over what it must reach being E's again)
+float2 OceanWhitecapShares(float threshold, float variance)
+{
+	float v = max(variance, 1e-8);
+	float s = sqrt(v);
+	if (threshold <= 0.0)
+	{
+		float tails = exp((4.0 * threshold - 4.0 / 3.0) / v) * 0.57735027;
+		return float2(tails, (threshold - 0.25 * v) * tails);
+	}
+	float r = sqrt(threshold);
+	float a = (-2.0 * r - 2.0) / s;
+	float b = (2.0 * r - 2.0) / s;
+	float inside = OceanNormalCdf(b) - OceanNormalCdf(a);
+	float lower = (2.0 * r + 2.0 / 3.0) * 1.7320508 / s;
+	float left = 0.5 * OceanErfcScaled(lower * 0.70710678) * exp(-2.0 * (r + 1.0) * (r + 1.0) / v);
+	float upper = (2.0 * r - 2.0 / 3.0) * 1.7320508 / s;
+	float right = upper >= 0.0 ? 0.5 * OceanErfcScaled(upper * 0.70710678) * exp(-2.0 * (r - 1.0) * (r - 1.0) / v)
+							   : exp((4.0 * threshold - 4.0 / 3.0) / v) * (1.0 - 0.5 * OceanErfcScaled(-upper * 0.70710678) * exp(-0.5 * upper * upper));
+	float tails = (left + right) * 0.57735027;
+	float insideArea = inside + 0.5 * s * ((1.0 - r) * OceanNormalPdf(a) - (1.0 + r) * OceanNormalPdf(b));
+	return float2(saturate(inside + tails), insideArea + (threshold - 0.25 * v) * tails);
+}
+
+// the share of a pixel of the sea whitecaps cover (Dupuy and Bruneton 2012): the surface is foam where its Jacobian is under
+// the threshold (OceanData::whitecapThreshold). over the pixel's footprint its Jacobian is the one its filtered derivatives
+// make (jacobian) and what the footprint averages away, OceanWhitecapShares' sea of the variance of the divergence it
+// averages away (each cascade's mean square less its mean squared, from the mips) less its mean, 1. the pixel sees the
+// surface as the waves move it, where each part of the footprint has its Jacobian's share: of that, the share whose
+// Jacobian is under the threshold. near, the surface is foam or not; far off, its coverage is the sea's. a surface folded
+// over, or nearly, is foam where any is
+float OceanWhitecaps(float threshold, float jacobian, float variance)
+{
+	if (jacobian <= 0.05)
+		return jacobian < threshold ? 1.0 : 0.0;
+	float2 shares = OceanWhitecapShares(threshold - jacobian + 1.0, variance);
+	return saturate(((jacobian - 1.0) * shares.x + shares.y) / jacobian);
 }
 
 // the surface's clipmap (docs/ocean-plan.md, step 2; see OceanPlaceVertex): about each view's eye, levels of

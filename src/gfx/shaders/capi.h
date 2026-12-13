@@ -89,8 +89,8 @@ extern "C"
 // the ocean's waves (see ocean.h, ocean.slang, OceanData; docs/ocean-plan.md): SHADER_TYPES_OCEAN_CASCADE_COUNT cascades,
 // square patches of the sea SHADER_TYPES_OCEAN_SIZE texels each way, each holding the waves of a band of wave numbers,
 // made each frame by inverse FFTs of SHADER_TYPES_OCEAN_FIELD_COUNT complex fields (pairs of the real ones the surface is
-// made of, see OceanPack) and resolved into SHADER_TYPES_OCEAN_IMAGE_COUNT images a cascade (its displacement and foam,
-// its slopes, and its slopes' moments: see ComputeOceanColumns)
+// made of, see OceanPack) and resolved into SHADER_TYPES_OCEAN_IMAGE_COUNT images a cascade (its displacement and its
+// divergence squared, its slopes, and its slopes' moments: see ComputeOceanColumns)
 #define SHADER_TYPES_OCEAN_CASCADE_COUNT 4u
 #define SHADER_TYPES_OCEAN_SIZE 256u
 #define SHADER_TYPES_OCEAN_FIELD_COUNT 4u
@@ -379,9 +379,10 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE,
 	SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE,
 	// the ocean's cascades (see ocean.slang, ComputeOceanColumns), SHADER_TYPES_OCEAN_SIZE texels each way over their patch,
-	// repeating, with mips: each cascade's displacement (RGBA16F: along x, up, along z, m; and its foam, 0 to 1), two by the
-	// frame's parity (OceanData::parity: a cascade's at SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + parity times
-	// SHADER_TYPES_OCEAN_CASCADE_COUNT + cascade), the last frame's for the motion and the foam's history; its slopes
+	// repeating, with mips: each cascade's displacement (RGBA16F: along x, up, along z, m; and its divergence squared, which
+	// the mips average for the whitecaps), two by the frame's parity (OceanData::parity: a cascade's at
+	// SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + parity times SHADER_TYPES_OCEAN_CASCADE_COUNT + cascade), the last frame's for
+	// the motion; its slopes
 	// (RGBA16F: the height's along x and z, the horizontal displacement's along x of its x and along z of its z); and their
 	// moments (RGBA16F: the slopes' squares and product, which their mips average for the slopes' variance, and the
 	// horizontal displacement's along z of its x)
@@ -1015,17 +1016,17 @@ struct OceanData
 	// how far the horizontal displacement goes (Tessendorf's lambda: the crests sharpen, the troughs widen)
 	alignas(4) FLOAT1(choppiness);
 	// which of each cascade's two displacement images the frame writes (its parity: the other holds the last frame's), and
-	// whether gOceanFoam holds the last frame's foam (the passes ran then)
+	// whether the other holds the last frame's (the passes ran then)
 	alignas(4) UINT1(parity);
-	alignas(4) UINT1(foamHistory);
-	// the foam (see OceanFoam): made where the surface folds, its Jacobian under foamThreshold, foamGain a unit under it, and
-	// fading over foamLife (s, by 1/e)
-	alignas(4) FLOAT1(foamThreshold);
-	alignas(4) FLOAT1(foamGain);
-	alignas(4) FLOAT1(foamLife);
+	alignas(4) UINT1(history);
+	// the Jacobian under which the surface is a whitecap (see OceanWhitecaps), so that they cover the sea's share by its wind
+	// (ocean::WhitecapThreshold)
+	alignas(4) FLOAT1(whitecapThreshold);
 	alignas(4) UINT1(padding0);
 	alignas(4) UINT1(padding1);
 	alignas(4) UINT1(padding2);
+	alignas(4) UINT1(padding3);
+	alignas(4) UINT1(padding4);
 };
 
 // a view's camera's lens (the camera popup > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each
