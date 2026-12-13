@@ -1505,6 +1505,43 @@ Report CheckOcean(core::TaskExecutor& executor)
 			gfx::ocean::BeaufortOf(beaufort.leastWind - 0.05F) != force - 1)
 			report.Fail("the wind of Beaufort {} ({} to its mean {} m/s) isn't its force", force, beaufort.leastWind, beaufort.wind);
 	}
+	// the slopes' variance the shading's lobe stands for (see OceanPixelAt): the cascades' (twice their texels' mean square
+	// amplitudes times k^2) and the waves' shorter than the finest's (OceanData::surface's z), against Cox and Munk 1954's
+	// mean square slope of the sun's glitter at the wind, 0.003 + 5.12e-3 U (both ways together; clean sea; their scatter
+	// about it +-0.004), within a quarter, for the presets of a gentle breeze, a fresh one and a near gale. their wind was at
+	// mast height, 12.5 m: the wind at 10 m by a logarithmic profile over a roughness length of 0.2 mm, 2% faster
+	for (size_t force : {3U, 5U, 7U})
+	{
+		const auto& beaufort = gfx::ocean::kBeaufort[force];
+		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .swellHeight = 0.0F};
+		OceanData data{};
+		gfx::ocean::SetWaves(data, waves);
+		auto amplitudes = Amplitudes(data, forEach);
+		constexpr size_t kTexelCount = SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE;
+		double resolved = 0.0;
+		for (size_t index = 0; index < amplitudes.size(); index++)
+		{
+			double step = 2.0 * std::numbers::pi / data.cascadeSizes[index / kTexelCount];
+			double kx = (static_cast<double>(index % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
+			double ky = (static_cast<double>((index / SHADER_TYPES_OCEAN_SIZE) % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
+			resolved += 2.0 * amplitudes[index] * ((kx * kx) + (ky * ky));
+		}
+		double unresolved = data.surface[2];
+		constexpr double kRoughnessLength = 2e-4;
+		double mastWind = beaufort.wind * core::Log2(12.5 / kRoughnessLength) / core::Log2(10.0 / kRoughnessLength);
+		double measured = 0.003 + (5.12e-3 * mastWind);
+		double ratio = (resolved + unresolved) / measured;
+		report.Info(
+			"the slopes' variance at {} m/s (Beaufort {}): the cascades' {:.4f} and shorter waves' {:.4f}, {:.2f} times Cox and Munk's {:.4f}",
+			beaufort.wind,
+			force,
+			resolved,
+			unresolved,
+			ratio,
+			measured);
+		if (std::abs(ratio - 1.0) > 0.25)
+			report.Fail("the slopes' variance at {} m/s is {:.2f} times Cox and Munk's", beaufort.wind, ratio);
+	}
 
 	// a wave of amplitude a along k on a patch of 16 texels (16 m), as its mirror's texel holds its conjugate: the height
 	// a cos(k.x - wt), its slopes and its horizontal displacement and derivatives from it (toward the crests), w its

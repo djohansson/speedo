@@ -1168,8 +1168,8 @@ struct GroundPlace
 // the ocean under the model (ModelGround::kOcean, docs/ocean-plan.md): nothing of it drawn here (the renderer draws the sea's
 // surface, see SHADER_TYPES_DRAW_FLAG_OCEAN), its sea level where the plane would be (the model's floor, see PlaceGround), its
 // bounds taking in the plane's patch (the shadows' cascades and the indirect lighting cover what the model casts on the sea
-// about it), and its material (the last, see Model::GetOceanMaterial): water's index of refraction, smooth (its roughness the
-// waves' until step 3's lobe)
+// about it), and its material (the last, see Model::GetOceanMaterial): water's index of refraction, and a roughness that the
+// sea's shading doesn't take (its own per pixel, the waves' slopes the pixel doesn't resolve, see OceanPixelAt)
 static void AddOcean(Staged& staged)
 {
 	constexpr float kRoughness = 0.1F;

@@ -995,7 +995,8 @@ struct OceanData
 	alignas(16) FLOAT4(swell);
 	alignas(16) FLOAT4(swellShape);
 	// the surface (see OceanPlaceVertex): x the sea level (world space, the scene's units: where the ground plane would be), y the
-	// planet's radius (m), which the sea is curved onto about the world's origin, zw unused; per view (to
+	// planet's radius (m), which the sea is curved onto about the world's origin, z the slope variance of the waves shorter than
+	// the finest cascade's (both ways together, see ocean::UnresolvedSlopeVariance), w unused; per view (to
 	// SHADER_TYPES_SPLIT_VIEW_COUNT), its clipmap's finest spacing (m, by its eye's height over the sea); and the water's color
 	// (linear, rgb: what its surface is shaded with until its own light, docs/ocean-plan.md, step 3), a unused
 	alignas(16) FLOAT4(surface);
@@ -1571,8 +1572,8 @@ struct MaterialData
 	// texcoords whose integer parts sum to an even number, 1 - checker on the others, box filtered over the pixel (see
 	// GroundChecker). 0: none
 	alignas(4) FLOAT1(checker);
-	// 1: the ocean's surface (see OceanNormal): its normal per pixel from the cascades at its texcoords, its undisplaced place
-	// (m across the sea), as its footprint there filters them
+	// 1: the ocean's surface (see OceanPixelAt): its normal and roughness per pixel from the cascades at its texcoords, its
+	// undisplaced place (m across the sea), as its footprint there filters them
 	alignas(4) UINT1(ocean);
 	alignas(4) UINT1(padding0); // std430's tail, to the struct's 16 byte alignment, explicit (see the top of the file)
 };

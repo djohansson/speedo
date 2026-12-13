@@ -2775,7 +2775,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myPrepassVisibility, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myColor, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
-			// the sea's cascades, its pixels' corners displaced and their normals (see OceanPlaceVertex, OceanNormal)
+			// the sea's cascades, its pixels' corners displaced and their normals and roughness (see OceanPlaceVertex, OceanPixelAt)
 			for (auto image : myOceanImages)
 				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			// what Main's fragments read

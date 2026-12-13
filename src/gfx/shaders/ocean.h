@@ -379,6 +379,13 @@ float OceanDrop(float distance, float radius)
 	return d2 / (radius + sqrt(max(radius * radius - d2, 0.0)));
 }
 
+// the shading's roughness (GGX's alpha's root) for a slope variance (both ways together): Beckmann's lobe of the same
+// variance, each way's alpha^2 / 2, taken as GGX's
+float OceanRoughness(float slopeVariance)
+{
+	return sqrt(sqrt(max(slopeVariance, 0.0)));
+}
+
 // the surface's normal from the sum of the cascades' slopes (x: the height's along x, y: along z, z and w the horizontal
 // displacement's derivatives along x of its x and along z of its z, see OceanSurface) and the derivative along z of its x:
 // across its tangents along the undisplaced place's x and z (the displaced surface's, Lagrangian), tilted by the planet's

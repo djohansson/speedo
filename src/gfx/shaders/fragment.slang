@@ -48,9 +48,14 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	uint materialId = input.materialId;
 
 	MaterialData material = gMaterialData[materialId];
-	// the sea's surface: its normal per pixel (see OceanNormal)
+	// the sea's surface: its normal and roughness per pixel (see OceanPixelAt)
+	float oceanRoughness = 0.0;
 	if (material.ocean != 0u)
-		v.normal = OceanNormal(v.texCoord01.xy);
+	{
+		OceanPixel pixel = OceanPixelAt(v.texCoord01.xy);
+		v.normal = pixel.normal;
+		oceanRoughness = pixel.roughness;
+	}
 
 	// linear: the vertex colors hold the materials' diffuse colors, and textures are sampled through srgb formats
 	float4 color = v.color * material.color;
@@ -108,7 +113,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	}
 
 	float metallic = material.metallic;
-	float roughness = material.roughness;
+	float roughness = material.ocean != 0u ? oceanRoughness : material.roughness;
 	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 	{
 		float2 sample = SampleView(material.metallicRoughnessView, v.texCoord01).rg;
