@@ -55,6 +55,7 @@ Each rule's reasons and exemptions: docs/notes/core.md.
 - docs/notes/rendering.md: frame graph, views, camera and lenses, upscaling, culling, shadows, ray tracing, visibility buffer, lighting.
 - docs/notes/indirect-lighting.md: probes, voxel clipmap, surface cache, near field, triangle tracing and ray queries, emitters, world cache.
 - docs/notes/sky.md: atmosphere, sun, moon, stars, aerial perspective, fog.
+- docs/notes/ocean.md: the ocean's simulation: cascades, spectra, time, FFT, foam.
 - docs/notes/assets.md: importers, caches, scene unit, exposure and tonemapping, test sets and assettest.
 - docs/notes/build.md: presets, toolchain, setup, vcpkg and the binary cache, FASTBuild, CI, releases.
 - docs/environment-variables.md, docs/visual-testing-plan.md, docs/performance-plan.md, docs/backlog.md; plans: docs/backends-plan.md, docs/shader-compile-plan.md, docs/world-cache-plan.md, docs/research-scenes-plan.md, docs/research-scenes-review-plan.md, docs/regir-plan.md, docs/volumetrics-plan.md, docs/per-view-camera-plan.md, docs/queue-submit-plan.md, docs/ocean-plan.md.

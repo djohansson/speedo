@@ -492,6 +492,9 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeGiNearReuse", SLANG_STAGE_COMPUTE}, // see the GI Near Reuse pass
 			{"ComputeCloudReference", SLANG_STAGE_COMPUTE}, // see the Cloud Reference pass (the clouds' path traced reference's view)
 			{"ComputeCloudVolume", SLANG_STAGE_COMPUTE}, // see the Cloud Volume pass
+			{"ComputeOceanSpectrum", SLANG_STAGE_COMPUTE}, // see the Ocean Spectrum pass
+			{"ComputeOceanRows", SLANG_STAGE_COMPUTE}, // see the Ocean Rows and Ocean Columns passes
+			{"ComputeOceanColumns", SLANG_STAGE_COMPUTE},
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,
@@ -844,6 +847,9 @@ struct Scene::Impl
 	glm::dvec3 myFogBankDrift{0.0};
 	glm::dvec3 myCloudDrift{0.0};
 	double myCloudRise = 0.0;
+	// the ocean's time (s, the scene's: its waves move in it), and how far it went in the last frame. the draw thread's
+	double myOceanTime = 0.0;
+	double myOceanTimeStep = 0.0;
 
 
 	// the loaded model's textures and their views, by slot (from kModelTextureFirstSlot)
@@ -1419,6 +1425,9 @@ struct Scene::Impl
 			myCloudDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * sceneElapsed * 1e-3);
 			myCloudRise += environment::kCloudRise * sceneElapsed * 1e-3;
 		}
+		// and the ocean's waves (docs/ocean-plan.md: they freeze while the time stands still)
+		myOceanTime += sceneElapsed;
+		myOceanTimeStep = sceneElapsed;
 		if (advance)
 		{
 			double hours = mySettings.timeOfDay.load(std::memory_order_relaxed) + (elapsed * speed / 3600.0);
@@ -4426,6 +4435,20 @@ struct Scene::Impl
 				.cloudShadows = mySettings.cloudShadows.load(std::memory_order_relaxed),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
+				.ocean = mySettings.ocean.load(std::memory_order_relaxed),
+				.oceanWaves =
+					ocean::Waves{
+						.windSpeed = mySettings.oceanWindSpeed.load(std::memory_order_relaxed),
+						.windDirection = mySettings.oceanWindDirection.load(std::memory_order_relaxed),
+						.fetch = mySettings.oceanFetch.load(std::memory_order_relaxed),
+						.depth = mySettings.oceanDepth.load(std::memory_order_relaxed),
+						.swellHeight = mySettings.oceanSwellHeight.load(std::memory_order_relaxed),
+						.swellPeriod = mySettings.oceanSwellPeriod.load(std::memory_order_relaxed),
+						.swellDirection = mySettings.oceanSwellDirection.load(std::memory_order_relaxed),
+						.swellSpread = mySettings.oceanSwellSpread.load(std::memory_order_relaxed),
+						.choppiness = mySettings.oceanChoppiness.load(std::memory_order_relaxed)},
+				.oceanTime = myOceanTime,
+				.oceanTimeStep = static_cast<float>(myOceanTimeStep),
 				.cameras = std::move(shadowCameras),
 				.sceneBounds = myModel ? myModel->GetDesc().bounds : Bounds3f{},
 				.sceneFloor = myModel ? myModel->GetDesc().floor : 0.0F,

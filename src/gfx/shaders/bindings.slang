@@ -322,6 +322,17 @@ struct ModelInstancesSet
 	// and their ghosts (see LensGhost), per frame index: a view's LensData::ghostCount from the view times
 	// SHADER_TYPES_LENS_GHOST_COUNT
 	StructuredBuffer<LensGhost> gLensGhosts[SHADER_TYPES_FRAME_COUNT];
+	// the ocean (see OceanData), per frame index
+	StructuredBuffer<OceanData> gOceanData[SHADER_TYPES_FRAME_COUNT];
+	// its cascades' spectra (see ComputeOceanSpectrum), kept while its settings don't change
+	RWStructuredBuffer<float4> gOceanSpectrum;
+	// the frame's fields transformed along x (see ComputeOceanRows)
+	RWStructuredBuffer<float2> gOceanFft;
+	// the foam at each texel of the cascades, kept from frame to frame (see OceanFoam)
+	RWStructuredBuffer<float> gOceanFoam;
+	// the cascades' images' texels as ComputeOceanColumns writes them (an RGBA16F texel's bytes each), which the renderer copies
+	// into the images
+	RWStructuredBuffer<uint2> gOceanImages[SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT];
 #if HARDWARE_RAY_QUERY
 	// where the device's ray queries trace instead (see gfx/accelerationstructures.h), its top level structure per frame index:
 	// what doesn't move (gBvhTriangles' triangles) and what moves (gBvhMovingTriangles[frame]'s), see BvhTraceScene. last, as
@@ -393,6 +404,11 @@ ParameterBlock<ModelInstancesSet> gSetModelInstances;
 #define gAerialPerspectiveData gSetModelInstances.gAerialPerspectiveData
 #define gLensData gSetModelInstances.gLensData
 #define gLensGhosts gSetModelInstances.gLensGhosts
+#define gOceanData gSetModelInstances.gOceanData
+#define gOceanSpectrum gSetModelInstances.gOceanSpectrum
+#define gOceanFft gSetModelInstances.gOceanFft
+#define gOceanFoam gSetModelInstances.gOceanFoam
+#define gOceanImages gSetModelInstances.gOceanImages
 #if HARDWARE_RAY_QUERY
 #define gBvhScene gSetModelInstances.gBvhScene
 #if HARDWARE_RAY_QUERY_WATCH

@@ -243,6 +243,16 @@ constexpr float kMinCloudHeapHeight = 0.2F;
 constexpr float kMaxCloudHeapHeight = 10.0F;
 constexpr float kMinCloudBillowSize = 0.3F;
 constexpr float kMaxCloudBillowSize = 6.0F;
+// the ocean's waves' (see gfx::ocean::Waves): the wind (m/s: Beaufort 12, a hurricane's, from 32.7), the fetch (km: the widest
+// oceans'), the depth (m), the swell's height (m) and period (s), and the choppiness
+constexpr float kMaxOceanWind = 40.0F;
+constexpr float kMinOceanFetch = 1.0F;
+constexpr float kMaxOceanFetch = 3000.0F;
+constexpr float kMaxOceanDepth = 1000.0F;
+constexpr float kMaxOceanSwellHeight = 15.0F;
+constexpr float kMinOceanSwellPeriod = 4.0F;
+constexpr float kMaxOceanSwellPeriod = 25.0F;
+constexpr float kMaxOceanChoppiness = 1.5F;
 constexpr float kMinCloudSoftness = 0.01F;
 constexpr float kMaxCloudSoftness = 0.5F;
 // what lights the scene where the physical sky is switched off and it replaced nothing this session (see the Environment
@@ -740,6 +750,18 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			std::println(stderr, "SPEEDO_CLOUD_QUALITY={} not understood (low, medium, high or ultra)", value);
 			return std::nullopt;
 		});
+	// the ocean's waves (SPEEDO_OCEAN=1 simulated), the wind (m/s, and degrees from +x toward +z), the fetch (km), the depth (m;
+	// 0 deep), the swell's height (m), period (s), direction (degrees) and spread (0 to 1), and the choppiness
+	apply(settings.ocean, kDefaults.ocean, "SPEEDO_OCEAN", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
+	apply(settings.oceanWindSpeed, kDefaults.oceanWindSpeed, "SPEEDO_OCEAN_WIND", number(0.0F, kMaxOceanWind));
+	apply(settings.oceanWindDirection, kDefaults.oceanWindDirection, "SPEEDO_OCEAN_WIND_DIRECTION", number(-360.0F, 360.0F));
+	apply(settings.oceanFetch, kDefaults.oceanFetch, "SPEEDO_OCEAN_FETCH", number(kMinOceanFetch, kMaxOceanFetch));
+	apply(settings.oceanDepth, kDefaults.oceanDepth, "SPEEDO_OCEAN_DEPTH", number(0.0F, kMaxOceanDepth));
+	apply(settings.oceanSwellHeight, kDefaults.oceanSwellHeight, "SPEEDO_OCEAN_SWELL", number(0.0F, kMaxOceanSwellHeight));
+	apply(settings.oceanSwellPeriod, kDefaults.oceanSwellPeriod, "SPEEDO_OCEAN_SWELL_PERIOD", number(kMinOceanSwellPeriod, kMaxOceanSwellPeriod));
+	apply(settings.oceanSwellDirection, kDefaults.oceanSwellDirection, "SPEEDO_OCEAN_SWELL_DIRECTION", number(-360.0F, 360.0F));
+	apply(settings.oceanSwellSpread, kDefaults.oceanSwellSpread, "SPEEDO_OCEAN_SWELL_SPREAD", number(0.0F, 1.0F));
+	apply(settings.oceanChoppiness, kDefaults.oceanChoppiness, "SPEEDO_OCEAN_CHOPPINESS", number(0.0F, kMaxOceanChoppiness));
 }
 
 // a shutter's seconds as a camera shows them: a fraction under a second
@@ -1461,6 +1483,25 @@ void WindowedApplication::InternalCopyScene()
 			text += " SPEEDO_CLOUD_SHADOWS=0";
 		if (auto quality = settings.cloudQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::environment::kCloudQualities.size())
 			text += std::format(" SPEEDO_CLOUD_QUALITY={}", gfx::environment::kCloudQualities[quality - 1].name);
+	}
+	// the ocean, where its waves are simulated, and their settings
+	if (settings.ocean.load(std::memory_order_relaxed))
+	{
+		text += " SPEEDO_OCEAN=1";
+		auto append = [&text](const char* name, float value, float defaultValue)
+		{
+			if (value != defaultValue)
+				text += std::format(" {}={:.4g}", name, static_cast<double>(value));
+		};
+		append("SPEEDO_OCEAN_WIND", settings.oceanWindSpeed.load(std::memory_order_relaxed), gfx::ocean::kDefaultWindSpeed);
+		append("SPEEDO_OCEAN_WIND_DIRECTION", settings.oceanWindDirection.load(std::memory_order_relaxed), gfx::ocean::kDefaultWindDirection);
+		append("SPEEDO_OCEAN_FETCH", settings.oceanFetch.load(std::memory_order_relaxed), gfx::ocean::kDefaultFetch);
+		append("SPEEDO_OCEAN_DEPTH", settings.oceanDepth.load(std::memory_order_relaxed), gfx::ocean::kDefaultDepth);
+		append("SPEEDO_OCEAN_SWELL", settings.oceanSwellHeight.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellHeight);
+		append("SPEEDO_OCEAN_SWELL_PERIOD", settings.oceanSwellPeriod.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellPeriod);
+		append("SPEEDO_OCEAN_SWELL_DIRECTION", settings.oceanSwellDirection.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellDirection);
+		append("SPEEDO_OCEAN_SWELL_SPREAD", settings.oceanSwellSpread.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellSpread);
+		append("SPEEDO_OCEAN_CHOPPINESS", settings.oceanChoppiness.load(std::memory_order_relaxed), gfx::ocean::kDefaultChoppiness);
 	}
 	// the scene's unit (View > Units): by name where it is one of the units', else the custom meters per unit
 	if (float metersPerUnit = settings.metersPerUnit.load(std::memory_order_relaxed); metersPerUnit != 1.0F)

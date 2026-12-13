@@ -30,6 +30,8 @@ __include types;
 #include "fogvolume.slang"
 #include "noise.slang"
 #include "clouds.slang"
+#include "ocean.h"
+#include "ocean.slang"
 #include "uiblur.slang"
 #include "cull.slang"
 #include "bvh.slang"

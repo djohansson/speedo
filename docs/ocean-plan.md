@@ -4,7 +4,7 @@ An open sea in place of the ground plane, opt in: waves of a real sea's size, sh
 
 The user's choices (the planning questions): the waves move in the scene's time and stand still when it does, the time running at real time by default with the clouds' wind three times what it was; the water refracts what is under it, and the eye can go under the surface; the traced rays meet the waves' true shape; quality first, then measured and trimmed; bottomless by default, with a Depth setting that puts a seabed of sand under the water and shapes the waves as a shallow sea's; physical settings with Beaufort presets. On the branch `ocean`, for the release after 1.0.2.
 
-Status: step 0 done.
+Status: steps 0 and 1 done: the sea is simulated (`SPEEDO_OCEAN=1`), nothing draws it yet (docs/notes/ocean.md).
 
 ## What the state of the art does, and what we take
 
@@ -21,7 +21,7 @@ Status: step 0 done.
 - **The scene's time** (`Scene::UpdateSky`): the sea's time in doubles, advanced as the clouds' drift is, so repeatable runs repeat. The phases stay exact over hours: the frequencies are multiples of a long period's, the time is its remainder.
 - **The visibility buffer** (docs/notes/rendering.md): the pre-pass draws the sea as a draw of its own (a draw record flagged as the ocean), so its depth, motion, shadows, traced reflections, upscaling and depth of field are any surface's. Its pixels are shaded by its own function.
 - **Rays** (`bvhtrace.slang`): a patch of the displaced surface about the model joins what `BvhTraceInstances` traces, by either path (below); past the patch, the mean sea's sphere.
-- **Settings**: an Ocean section in the Environment window, `environment::kOcean*` defaults, `SPEEDO_OCEAN_*` variables that Copy Scene writes, `Scene::Settings` fields.
+- **Settings**: an Ocean section in the Environment window, `ocean::kDefault*` defaults (`gfx/ocean.h`), `SPEEDO_OCEAN_*` variables that Copy Scene writes, `Scene::Settings` fields.
 - **Units**: the sea is simulated in meters and placed by the scene's unit (`metersPerUnit`), so its waves keep their real size beside any model.
 
 ## How it is judged
@@ -35,9 +35,9 @@ Status: step 0 done.
 ## The steps
 
 0. **The clock**, the branch's first commit: the time of day at real time by default (`kSkyDefaultTimeSpeed` 5 to 1) and the clouds' wind three times what it was (`kCloudDefaultWind` 10 to 30 m/s). No test's pictures change: the quick tier and the visual checks stand the time still (`SPEEDO_TIME_SPEED=0`). The billows' rise (`kCloudRise`) and the fog banks' wind stay, so at real time the clouds change shape and the banks drift five times slower than before.
-1. **The sea's state, simulated.** On the gpu each frame, for 4 cascades of 256 squared (512 measured against it), patches of about 1 km, 260 m, 45 m and 7 m (none a multiple of another), each wave vector in one of them:
+1. **The sea's state, simulated.** On the gpu each frame, for 4 cascades of 256 squared (512 measured against it), patches of 2 km, 310 m, 53 m and 8.4 m (none a multiple of another; the coarsest holds a 20 s swell's 624 m three times), each wave vector in one of them:
    - The spectrum, made when the settings change: JONSWAP by the wind's speed at 10 m and the fetch, TMA's factor by the depth (none when bottomless), the spread by frequency, the swell's own spectrum (its height, period, direction and spread) added; the dispersion with depth and surface tension. Amplitudes by a hash of the wave vector and cascade, so the sea depends on nothing but its settings.
-   - Each frame, the spectra of the heights, the horizontal displacements, the slopes and the Jacobian's terms at the sea's time (four complex fields a cascade), the inverse FFT in group shared memory (one pass across, one down, every cascade in each), then images a cascade: the displacement, the derivatives, and the foam, which the surface's folding feeds and which fades over seconds of the sea's time (still while the time is), with mips.
+   - Each frame, the spectra of the heights, the horizontal displacements, the slopes and the Jacobian's terms at the sea's time (four complex fields a cascade), the inverse FFT in group shared memory (one pass across, one down, every cascade in each), then images a cascade: the displacement, the derivatives, and the foam, which the surface's folding feeds and which fades over seconds of the sea's time (still while the time is), with mips. (Written as buffers and copied into the images: the storage image slots are nearly all taken.)
    - What the cascades can't hold, the waves shorter than the finest's, is integrated on the cpu into a slope variance for the BRDF (step 3).
    - Tested on the cpu as above; measured as above against the table of heights and periods.
 2. **The surface to the horizon**, the step that shows it:
@@ -69,6 +69,6 @@ Status: step 0 done.
    - The eye under the surface: the water in place of the air's fog, its extinction and light in the near volume (`fogvolume.slang`), lit by the light under the surface with its shafts from the Ocean Light volume; past the near volume, the closed form.
    - The surface from below: total internal reflection outside Snell's window (the water's light from below, traced reflections of what is under the water), and through the window the sky and what is above the water (the layer above the surface, drawn as the layer under is from above), squeezed into its cone.
    - An eye at the surface: each pixel's point on the near plane against the waves' height there, so the picture splits along the waves.
-8. **Measured and trimmed.** The user's eye on the whole; each pass's time as above, trimmed where it shows least; defaults by the device through `Scene::Settings` (the cascades' size, the patch's resolution, the stride of the sea's reflections, the layers' resolution), as the traced features' are.
+8. **Measured and trimmed.** The user's eye on the whole; each pass's time as above, trimmed where it shows least (the cascades' mips first: the Ocean Images pass blits each level of each image, a barrier each, where one compute pass could make them); defaults by the device through `Scene::Settings` (the cascades' size, the patch's resolution, the stride of the sea's reflections, the layers' resolution), as the traced features' are.
 
 Later: no water inside a hull (a mask of the model's inside), wakes and things moving the water, buoyancy, a shore (a seabed of varying depth, waves breaking and bending toward it), spray and the wind's foam streaks at gale force, rain on the sea, second order waves.
