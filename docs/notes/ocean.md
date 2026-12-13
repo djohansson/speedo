@@ -13,14 +13,18 @@ functions, which both the gpu's kernels (`ocean.slang`) and the cpu's checks (`s
   (`OceanData::bandLow`, `bandHigh`). A band ends 6 of the finer cascade's steps up, where its coarse steps would draw its
   longest waves poorly. The finest goes up to its Nyquist frequency; the waves shorter than that are left to the shading's
   slope variance. No size is a multiple of another, so their repeats don't line up.
-- **Repeats.** A cascade's patch still repeats every size, and seen along an axis its repeats line up into lines toward the
-  horizon. So the sea is each cascade's patch and its copy shifted by half the size each way, blended by the cosine and the
-  sine of an angle that value noise varies over the size (`OceanRepeatAt`, by cascade). Any angle's blend of two such seas
-  is a sea of the same spectrum (Heitz and Neyret 2018's variance preserving blend of Gaussian fields, which the linear waves
-  are), so the waves' heights, slopes and whitecaps keep their statistics, and neighboring repeats, in the noise's different
-  cells, are different seas. The vertex blends the displacements; the shading blends the means and takes the angle's
-  gradient into the derivatives (`OceanRepeatTurn`), and the variances by the weights squared: their cross term, which a
-  product of the two repeats' images would give, is left out, so the variances keep a share of the repeats' pattern.
+- **Tiles.** A cascade's patch still repeats every size. The eye follows a line of its repeats toward the horizon, which
+  averages the sea along the line into a profile across it that repeats as the patch does: lines toward the vanishing point.
+  A blend of a fixed few copies keeps such lines (a copy half the size over halves their spacing), so each cascade is tiled
+  stochastically (Heitz and Neyret 2018, Mikkelsen 2022): a lattice of equilateral triangles whose edges are the size, each
+  lattice point an offset into the patch of its own (by hash and cascade), and each place the blend of its triangle's three
+  corners' copies (`OceanTilesAt`). A corner's weight is (1 - (d / reach)^2)^3 at a distance d under its reach, 0.8 of an
+  edge: past the farthest a place is from its nearest corner, short of its triangle's opposite edge, so the weights are
+  smooth across the edges to their second derivatives. Divided by their squares' sum's root, they blend independent seas of
+  one spectrum, so the waves' heights, slopes and whitecaps keep their statistics (the linear waves are Gaussian); a line's
+  repeats are copies at unrelated offsets, and its average flattens. The vertex blends the displacements; the shading
+  blends the means and takes the weights' gradients into the derivatives (`OceanTileSlopes`), and the variances by the
+  weights squared. A copy out of its corner's reach isn't sampled, but in the vertex stage, where the branch costs more.
 - **The spectrum.** The wind's sea is JONSWAP: its alpha and peak come from the wind 10 m over the sea and the fetch
   (Hasselmann et al.), capped where the sea is fully developed. It is spread over directions by Donelan-Banner's sech².
   The swell is a JONSWAP of its own: its alpha is found from its significant height by integrating it numerically
@@ -180,8 +184,9 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the water's light under a sky alike in every direction: the shader's table (`OceanWaterSkyAt`) against the light by
   angle's mean over the sky by quadrature, at the table's cosines and halfway between, each part's error times the largest
   coefficient a water type gives it within 0.5% of the rest;
-- the blend of the cascades' repeats: its weights a unit vector, and its angle's gradient against central differences at
-  places up to a hundred sizes out, for each cascade, within 0.5% of 2 pi over the size;
+- the cascades' tiles: their weights none under 0 and their squares summing to 1, and each weight's gradient against
+  central differences, at places up to a hundred sizes out, on a triangle's edge and by a lattice point, for each cascade,
+  within 0.5% of one over the size;
 - the water's color: the default type's against its reflectance made linear sRGB with the CIE's tables at 1 nm (that the
   folded weights make a flat spectrum white is checked when compiling);
 - the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands

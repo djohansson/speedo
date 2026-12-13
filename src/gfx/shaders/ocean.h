@@ -475,57 +475,79 @@ float3 OceanSurfaceNormal(float4 slopes, float dxz, float2 place, float radius)
 	return normalize(normal + float3(place.x, 0.0, place.y) / radius);
 }
 
-// a cascade's patch repeats every size, and seen along an axis its repeats line up into lines toward the horizon, so the sea is
-// each cascade's patch and its copy shifted by half the size each way (kOceanRepeatShift, in the patch's texture coordinates),
-// blended by the cosine and the sine of an angle that a smooth noise varies over the size (OceanRepeatAt): any angle's blend
-// of two such seas is a sea of the same spectrum, so the waves' heights and slopes keep their statistics (Heitz and Neyret
-// 2018's variance preserving blend of Gaussian fields, which the linear waves are), and neighboring repeats, in the noise's
-// different cells, are different seas. the blend's derivatives take the angle's gradient (OceanRepeatTurn); its variances
-// (the slopes' and the divergence's the footprint averages away) take the weights squared, the two repeats' cross term left
-// out, so they keep a share of the repeats' pattern
-static const float2 kOceanRepeatShift = float2(0.5, 0.5);
-
-struct OceanRepeat
+// a cascade's patch repeats every size, and seen along an axis its repeats line up: the eye follows a line of them toward the
+// horizon, which averages the sea along it into a profile across that repeats as the patch does, and so would any blend of a
+// fixed few copies of it. so each cascade's patch is tiled stochastically (Heitz and Neyret 2018, Mikkelsen 2022's hex
+// tiling): a lattice of triangles whose edges are the size, each of its points an offset into the patch of its own (by
+// hash and cascade), and each place the blend of its triangle's three corners' copies (OceanTilesAt). a corner's weight
+// falls off with its distance, smoothly to nothing short of the triangle's opposite edge, so the weights are smooth (to
+// their second derivatives) across the edges, and they are divided by their squares' sum's root: the blend of independent
+// seas of one spectrum, so the waves' heights, slopes and whitecaps keep their statistics (the linear waves are Gaussian),
+// and the variances (the slopes' and the divergence's the footprint averages away) blend by the weights squared. a line's
+// repeats are then copies at unrelated offsets, which its average flattens. the blend's derivatives take the weights'
+// gradients (OceanTileSlopes)
+struct OceanTiles
 {
-	float2 weights; // the patch's and its copy's: the angle's cosine and sine
-	float2 gradient; // the angle's gradient along the place's x and z (radians a m)
+	int2 corners[3]; // the triangle's lattice points (in the lattice's skewed coordinates)
+	float2 offsets[3]; // each corner's copy's offset into the patch (its texture coordinates)
+	float3 weights; // each copy's weight: their squares sum to 1
+	float3 gradientsX; // each weight's derivative along the place's x (a m)
+	float3 gradientsZ; // and along z
 };
 
-// a noise lattice point's value, from -1 to 1, by cascade
-float OceanRepeatCorner(int2 corner, uint cascade)
+// the lattice: Perlin's simplex skew, its triangles equilateral, their edges the root of 2/3 in its units; a corner's weight
+// (1 - (d / reach)^2)^3 at a distance d under its reach, a share of an edge: over the farthest a place is from its nearest
+// corner (the root of a third), under the nearest a corner is to its triangle's opposite edge (the root of 3/4)
+static const float kOceanTileSkew = 0.36602540378; // (the root of 3 less 1) over 2
+static const float kOceanTileUnskew = 0.21132486540; // (3 less the root of 3) over 6
+static const float kOceanTileEdge = 0.81649658093;
+static const float kOceanTileReach = 0.8;
+
+// the tiles at a place (m across the sea) of the cascade of the given size (m)
+OceanTiles OceanTilesAt(float2 place, uint cascade, float size)
 {
-	return float(OceanPcg3d(uint3(asuint(corner), cascade + 0x9e3779b9u)).x >> 8u) * (2.0 / 16777216.0) - 1.0;
+	float unit = size / kOceanTileEdge;
+	float2 at = place / unit;
+	float2 skewed = at + (at.x + at.y) * kOceanTileSkew;
+	float2 cell = floor(skewed);
+	float2 f = skewed - cell;
+	OceanTiles tiles;
+	tiles.corners[0] = int2(cell);
+	tiles.corners[1] = int2(cell) + (f.x >= f.y ? int2(1, 0) : int2(0, 1));
+	tiles.corners[2] = int2(cell) + int2(1, 1);
+	float reach2 = kOceanTileReach * kOceanTileReach * kOceanTileEdge * kOceanTileEdge;
+	float3 weights;
+	float3 gradientsX;
+	float3 gradientsZ;
+	[unroll]
+	for (uint corner = 0u; corner < 3u; corner++)
+	{
+		float2 lattice = float2(tiles.corners[corner]);
+		float2 d = at - (lattice - (lattice.x + lattice.y) * kOceanTileUnskew);
+		float t = max(1.0 - dot(d, d) / reach2, 0.0);
+		weights[corner] = t * t * t;
+		float2 gradient = (-6.0 * t * t / (reach2 * unit)) * d;
+		gradientsX[corner] = gradient.x;
+		gradientsZ[corner] = gradient.y;
+		uint2 hash = OceanPcg3d(uint3(asuint(tiles.corners[corner]), cascade + 0x9e3779b9u)).xy;
+		tiles.offsets[corner] = float2(hash >> 8u) * (1.0 / 16777216.0);
+	}
+	// (each weight over the root n of the squares' sum: its gradient is the weight's over n less the normalized weight times
+	// n's gradient, the weights' and their gradients' products' sum over n, over n)
+	float n = sqrt(dot(weights, weights));
+	tiles.weights = weights / n;
+	tiles.gradientsX = (gradientsX - tiles.weights * (dot(weights, gradientsX) / n)) / n;
+	tiles.gradientsZ = (gradientsZ - tiles.weights * (dot(weights, gradientsZ) / n)) / n;
+	return tiles;
 }
 
-// the blend at a place (m across the sea) of the cascade of the given size (m): the angle is 2 pi times value noise on a
-// lattice of the size, quintically interpolated (so its gradient is smooth too)
-OceanRepeat OceanRepeatAt(float2 place, uint cascade, float size)
+// what a copy's displacement (along x, up, along z) adds through its weight's gradient (along x and z) to the blend's slopes
+// (as OceanSurface's: the height's along x and z, the displacement's along x of its x and along z of its z), and in w to its
+// derivative across (the mean of the x's along z and the z's along x)
+float4 OceanTileSlopes(float3 displacement, float2 gradient, out float dxz)
 {
-	float spacing = size;
-	float2 at = place / spacing;
-	float2 cell = floor(at);
-	float2 f = at - cell;
-	int2 corner = int2(cell);
-	float v00 = OceanRepeatCorner(corner, cascade);
-	float v10 = OceanRepeatCorner(corner + int2(1, 0), cascade);
-	float v01 = OceanRepeatCorner(corner + int2(0, 1), cascade);
-	float v11 = OceanRepeatCorner(corner + int2(1, 1), cascade);
-	float2 s = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-	float2 ds = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-	float noise = lerp(lerp(v00, v10, s.x), lerp(v01, v11, s.x), s.y);
-	float2 slope = ds * float2(lerp(v10 - v00, v11 - v01, s.y), lerp(v01 - v00, v11 - v10, s.x));
-	OceanRepeat repeat;
-	float angle = 2.0 * kOceanPi * noise;
-	repeat.weights = float2(cos(angle), sin(angle));
-	repeat.gradient = 2.0 * kOceanPi * slope / spacing;
-	return repeat;
-}
-
-// what the blend changes by over its angle, from the patch's and the copy's values: the blend's derivative along an axis is
-// the blend of their derivatives plus this times the angle's gradient along it
-float4 OceanRepeatTurn(OceanRepeat repeat, float4 patch, float4 copy)
-{
-	return repeat.weights.x * copy - repeat.weights.y * patch;
+	dxz = 0.5 * (displacement.x * gradient.y + displacement.z * gradient.x);
+	return float4(displacement.y * gradient, displacement.x * gradient.x, displacement.z * gradient.y);
 }
 
 // seawater's index of refraction (ocean::kSeaWaterIndex)
