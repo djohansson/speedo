@@ -38,5 +38,11 @@ namespace core
 [[nodiscard]] double Pow(double base, double exponent) noexcept;
 [[nodiscard]] float Cbrt(float value) noexcept;
 [[nodiscard]] double Cbrt(double value) noexcept;
+// the complementary error function, and it times e^(x^2) (which holds its tail's digits where erfc's own underflow). LLVM libc
+// has neither in double, so these are core's: below 1.5, 1 less erf's series (its terms all positive), from 1.5 Laplace's
+// continued fraction, from a depth that holds it, each within 2e-15 of the other where they meet; IEEE 754's operations and
+// Exp alone, so alike everywhere too, if not correctly rounded
+[[nodiscard]] double Erfc(double value) noexcept;
+[[nodiscard]] double ErfcScaled(double value) noexcept;
 
 } // namespace core
