@@ -120,11 +120,25 @@ void SurfaceUnderSpecular(inout Surface surface, float3 specular)
 }
 
 // the normal the environment is reflected about, seen from view: anisotropy bends it toward the direction across the
-// stretch (as the Khronos sample viewer)
+// stretch (as the Khronos sample viewer). the sea's lobe is its slopes' (OceanLobe), so its normal leans as the facets the
+// eye sees do on the mean (OceanSeenSlope), by the slopes its stretch adds along it: by how wide the lobe is there, not by
+// its strength alone, which is whole for a mirror stretched to a hair (the sample viewer's bend took a calm sea's reflection's
+// normal a third of the way toward the eye for a lobe a hundredth wide, and turned with its direction texel by texel)
 float3 ReflectionNormal(Surface surface, float3 view)
 {
 	if (surface.anisotropy <= 0.0)
 		return surface.normal;
+	if (surface.sea > 0.0)
+	{
+		float alpha = max(surface.roughness * surface.roughness, 1e-3);
+		float alphaT = lerp(alpha, 1.0, surface.anisotropy * surface.anisotropy);
+		float sigma = sqrt(0.5 * max(alphaT * alphaT - alpha * alpha, 0.0));
+		float along = dot(surface.anisotropyT, view);
+		if (sigma * abs(along) < 1e-6)
+			return surface.normal;
+		float lean = OceanSeenSlope(sigma, max(dot(surface.normal, view), 0.0) / abs(along));
+		return normalize(surface.normal + sign(along) * lean * surface.anisotropyT);
+	}
 	float3 anisotropicTangent = cross(surface.anisotropyB, view);
 	float3 anisotropicNormal = cross(anisotropicTangent, surface.anisotropyB);
 	float bend = 1.0 - surface.anisotropy * (1.0 - surface.roughness);

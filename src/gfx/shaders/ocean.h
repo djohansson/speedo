@@ -691,6 +691,17 @@ float4 OceanLobe(float3 covariance)
 	return float4(sqrt(alphaAcross), strength, along);
 }
 
+// how far the facets the eye sees of a rough sea lean toward it, on the mean (a slope): the facets' slopes along a direction
+// Gaussian of a deviation sigma, each facet counted by the area it shows the eye, whose direction is steepness as far along
+// the surface's normal as along that direction (at least 0). sigma / (c + pdf(c) / cdf(c)) at c = steepness / sigma: sigma^2 /
+// steepness from high over the sea, 1.25 sigma along the horizon
+float OceanSeenSlope(float sigma, float steepness)
+{
+	float c = steepness / sigma;
+	float cdf = OceanNormalCdf(c);
+	return sigma * cdf / (c * cdf + OceanNormalPdf(c));
+}
+
 // the surface's normal from the sum of the cascades' slopes (x: the height's along x, y: along z, z and w the horizontal
 // displacement's derivatives along x of its x and along z of its z, see OceanSurface) and the derivative along z of its x:
 // across its tangents along the undisplaced place's x and z (the displaced surface's, Lagrangian), tilted by the planet's
