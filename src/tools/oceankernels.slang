@@ -115,3 +115,59 @@ void OceanSurfaceCheck(uint3 dispatchId: SV_DispatchThreadID)
 		gSurface[count + texelIt * 3u + 2u] = float4(surface.derivatives, OceanJacobian(surface.derivatives));
 	}
 }
+
+// the clipmap's check (OceanClipmapCheck): an eye (x, y: its place across the sea, m; z: the finest spacing, m) and what the
+// kernel makes of a level about it
+StructuredBuffer<float4> gClipmapEye;
+RWStructuredBuffer<float4> gClipmap;
+
+// the i-th grid point around the edge of a square of side quads (each way from its first: the bottom row, the right column, the
+// top row back, the left column back), 4 side of them
+int2 OceanEdgePoint(uint i, uint side)
+{
+	int n = int(side);
+	int t = int(i % side);
+	switch (i / side)
+	{
+	case 0u: return int2(t, 0);
+	case 1u: return int2(n, t);
+	case 2u: return int2(n - t, n);
+	default: return int2(0, n - t);
+	}
+}
+
+// a level past the finest (gSizes.z) about the eye, as the surface's vertices place it (OceanPlaceVertex): its ring's quads
+// (each's first grid point: x, y each way in its spacing from the world's origin), then the grid points around the edge of the
+// level inside it (in that level's spacing) and around its own hole's edge, each moved toward its coarser level's place (x, y:
+// where it is, in its level's spacing; z: how far). one thread
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void OceanClipmapCheck(uint3 dispatchId: SV_DispatchThreadID)
+{
+	const uint n = SHADER_TYPES_OCEAN_GRID_SIZE;
+	uint level = gSizes[0].z;
+	float2 eye = gClipmapEye[0].xy;
+	float finest = gClipmapEye[0].z;
+	int2 eyeCell = int2(floor(eye / finest));
+	int2 first = OceanLevelFirst(eyeCell, level);
+	int2 hole = OceanLevelHole(eyeCell, level);
+	uint quadCount = n * n * 3u / 4u;
+	for (uint quad = 0u; quad < quadCount; quad++)
+		gClipmap[quad] = float4(float2(first + OceanLevelQuad(quad, true, hole)), 0.0, 0.0);
+	uint next = quadCount;
+	float innerSpacing = finest * exp2(float(level - 1u));
+	int2 innerFirst = OceanLevelFirst(eyeCell, level - 1u);
+	for (uint i = 0u; i < 4u * n; i++)
+	{
+		int2 grid = innerFirst + OceanEdgePoint(i, n);
+		float morph = OceanMorph(float2(grid) * innerSpacing, eye, innerSpacing);
+		gClipmap[next++] = float4(OceanSnap(grid, morph), morph, 0.0);
+	}
+	float spacing = 2.0 * innerSpacing;
+	for (uint i = 0u; i < 2u * n; i++)
+	{
+		int2 grid = first + hole + OceanEdgePoint(i, n / 2u);
+		float morph = OceanMorph(float2(grid) * spacing, eye, spacing);
+		gClipmap[next++] = float4(OceanSnap(grid, morph), morph, 0.0);
+	}
+}

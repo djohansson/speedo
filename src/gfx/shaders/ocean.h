@@ -300,3 +300,93 @@ float OceanFoam(OceanData ocean, float jacobian, float previous)
 	float kept = previous * exp(-abs(ocean.timeStep) / ocean.foamLife);
 	return max(made, kept);
 }
+
+// the surface's clipmap (docs/ocean-plan.md, step 2; see OceanPlaceVertex): about each view's eye, levels of
+// SHADER_TYPES_OCEAN_GRID_SIZE quads each way, level l's spacing the finest's times 2^l, each level leaving out its middle,
+// where the one inside it is. the eye's cell at the finest spacing (its place over that spacing, floored) places them all:
+// level l's cell is that cell shifted right by l (floored), and the level is centered on the even cell at or below it, so
+// that it moves by twice its spacing, where its odd grid points have the next coarser level's places (see OceanSnap) and
+// nothing swims. the level inside it, centered on its cell, then covers its quads from a quarter of the way in, one further
+// where the cell is odd (OceanLevelHole)
+
+// a level's first grid point (each way: in its spacing, from the world's origin), from the eye's cell at the finest spacing
+int2 OceanLevelFirst(int2 eyeCell, uint level)
+{
+	int2 cell = eyeCell >> int(level);
+	return (cell & ~1) - int(SHADER_TYPES_OCEAN_GRID_SIZE / 2u);
+}
+
+// a ring's hole (a level past the finest), the quads the level inside it covers: its first each way (the hole is half the
+// level's quads each way)
+int2 OceanLevelHole(int2 eyeCell, uint level)
+{
+	int2 cell = eyeCell >> int(level);
+	return int(SHADER_TYPES_OCEAN_GRID_SIZE / 4u) + (cell & 1);
+}
+
+// a level's quad (each way, from its first grid point) at an index of its draw: the finest level's whole grid, row by row;
+// a ring's quads row by row with its hole left out (the rows under it, the hole's rows' quads left and right of it, the
+// rows over it), three quarters of the grid's
+int2 OceanLevelQuad(uint quad, bool ring, int2 hole)
+{
+	const uint n = SHADER_TYPES_OCEAN_GRID_SIZE;
+	const uint half = n / 2u;
+	uint below = ring ? uint(hole.y) * n : n * n;
+	if (quad < below)
+		return int2(int(quad % n), int(quad / n));
+	quad -= below;
+	if (quad < half * half)
+	{
+		int x = int(quad % half);
+		return int2(x < hole.x ? x : x + int(half), hole.y + int(quad / half));
+	}
+	quad -= half * half;
+	return int2(int(quad % n), hole.y + int(half) + int(quad / n));
+}
+
+// how far a level's grid point goes toward its place in the next coarser level (0 to 1, see OceanSnap), by how far it is from
+// the eye (the larger of its distances along x and z, over the level's half size): from three quarters of the way out to
+// short of the level's edge, which the eye is at most two of its quads from the middle of, so that each grid point of its
+// edge is the coarser level's (with a margin of a quad) and the levels meet without cracks
+float OceanMorph(float2 place, float2 eye, float spacing)
+{
+	const float half = float(SHADER_TYPES_OCEAN_GRID_SIZE / 2u);
+	float2 distance = abs(place - eye) / (half * spacing);
+	return saturate((max(distance.x, distance.y) - 0.75) / (0.25 - 3.0 / half));
+}
+
+// a level's grid point (each way, in its spacing from the world's origin) moved by morph toward its place in the next coarser
+// level: its odd coordinates toward the even ones under them, the coarser grid's points, which it reaches at 1 (exactly: a
+// level's edge is its neighbor's)
+float2 OceanSnap(int2 grid, float morph)
+{
+	float2 from = float2(grid);
+	return from + (float2(grid & ~1) - from) * morph;
+}
+
+// the corners of a quad's two triangles (each way, from its first), counter-clockwise seen from above: (0, 0), (0, 1), (1, 1)
+// and (0, 0), (1, 1), (1, 0)
+int2 OceanQuadCorner(uint corner)
+{
+	return int2(corner == 2u || corner >= 4u ? 1 : 0, corner == 1u || corner == 2u || corner == 4u ? 1 : 0);
+}
+
+// how far the sea's mean surface is below the plane at its level (m), a horizontal distance (m) from where it touches it (the
+// world's origin): a sphere of radius radius (m; the form with no difference of large numbers)
+float OceanDrop(float distance, float radius)
+{
+	float d2 = distance * distance;
+	return d2 / (radius + sqrt(max(radius * radius - d2, 0.0)));
+}
+
+// the surface's normal from the sum of the cascades' slopes (x: the height's along x, y: along z, z and w the horizontal
+// displacement's derivatives along x of its x and along z of its z, see OceanSurface) and the derivative along z of its x:
+// across its tangents along the undisplaced place's x and z (the displaced surface's, Lagrangian), tilted by the planet's
+// curve at place (m from the world's origin) of the given radius (m)
+float3 OceanSurfaceNormal(float4 slopes, float dxz, float2 place, float radius)
+{
+	float3 alongX = float3(1.0 + slopes.z, slopes.x, dxz);
+	float3 alongZ = float3(dxz, slopes.y, 1.0 + slopes.w);
+	float3 normal = normalize(cross(alongZ, alongX));
+	return normalize(normal + float3(place.x, 0.0, place.y) / radius);
+}

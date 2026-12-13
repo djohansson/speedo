@@ -40,4 +40,16 @@ struct SurfaceTexel
 // texels' initial amplitudes and their mirrors' conjugates (gOceanSpectrum's), as the gpu's passes make it
 [[nodiscard]] std::vector<SurfaceTexel> Surface(const OceanData& ocean, std::span<const std::array<float, 4>> spectrum, uint32_t size);
 
+// a level of the surface's clipmap past the finest about an eye (its place across the sea, m) at a finest spacing (m), as its
+// vertices place it (OceanPlaceVertex): its ring's quads (each's first grid point, each way in the level's spacing from the
+// world's origin), and the grid points around the edge of the level inside it and around its own hole's edge, each moved toward
+// its coarser level's place (x, z in its level's spacing, then how far: OceanMorph)
+struct ClipmapLevel
+{
+	std::vector<std::array<int32_t, 2>> quads;
+	std::vector<std::array<float, 3>> innerEdge;
+	std::vector<std::array<float, 3>> holeEdge;
+};
+[[nodiscard]] ClipmapLevel Clipmap(std::array<float, 2> eye, float finestSpacing, uint32_t level);
+
 } // namespace oceankernels::bridge

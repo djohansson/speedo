@@ -1534,6 +1534,84 @@ Report CheckOcean(core::TaskExecutor& executor)
 				report.Fail("a wave of {} m along ({}, {}) at {} s is off its closed form by {:.2e} m", kAmplitude, kWave[0], kWave[1], time, error);
 		}
 	}
+
+	// the surface's clipmap, its levels past the finest about eyes here and there (by the origin, a level's cell's edges, far
+	// off), as its vertices place them: a ring's quads cover its level but for a square hole of half its size, the grid points
+	// around the edge of the level inside it all go whole to the coarser level's places (even ones), and those lie on the
+	// hole's edge, whose own grid points stay: the levels meet at the same points, without cracks
+	{
+		constexpr int32_t kSize = SHADER_TYPES_OCEAN_GRID_SIZE;
+		constexpr float kFinest = 2.0F * gfx::ocean::kCascadeSizes.back() / SHADER_TYPES_OCEAN_SIZE;
+		constexpr std::array<std::array<float, 2>, 6> kEyes{
+			{{0.0F, 0.0F}, {0.5F * kFinest, 0.25F * kFinest}, {3.999F * kFinest, 7.999F * kFinest}, {-0.001F * kFinest, -4.001F * kFinest}, {12345.67F, -6789.01F}, {-15.999F * kFinest, 31.999F * kFinest}}};
+		constexpr uint32_t kLevelCount = 4;
+		uint32_t checkedCount = 0;
+		for (const auto& eye : kEyes)
+			for (uint32_t level = 1; level <= kLevelCount; level++)
+			{
+				auto clipmap = Clipmap(eye, kFinest, level);
+				auto where = [&] { return std::format("the ocean's level {} about ({:.4f}, {:.4f}) m", level, eye[0], eye[1]); };
+				std::array<int32_t, 2> first{INT32_MAX, INT32_MAX};
+				for (const auto& quad : clipmap.quads)
+					first = {std::min(first[0], quad[0]), std::min(first[1], quad[1])};
+				std::vector<bool> covered(static_cast<size_t>(kSize) * kSize, false);
+				bool fits = true;
+				for (const auto& quad : clipmap.quads)
+				{
+					int32_t x = quad[0] - first[0];
+					int32_t z = quad[1] - first[1];
+					size_t index = (static_cast<size_t>(z) * kSize) + x;
+					fits = fits && x < kSize && z < kSize && !covered[index];
+					if (x < kSize && z < kSize)
+						covered[index] = true;
+				}
+				// the hole: what the ring leaves, a square of half the level each way
+				std::array<int32_t, 2> holeLow{kSize, kSize};
+				std::array<int32_t, 2> holeHigh{-1, -1};
+				int32_t uncoveredCount = 0;
+				for (int32_t z = 0; z < kSize; z++)
+					for (int32_t x = 0; x < kSize; x++)
+						if (!covered[(static_cast<size_t>(z) * kSize) + x])
+						{
+							uncoveredCount++;
+							holeLow = {std::min(holeLow[0], x), std::min(holeLow[1], z)};
+							holeHigh = {std::max(holeHigh[0], x + 1), std::max(holeHigh[1], z + 1)};
+						}
+				if (!fits || uncoveredCount != (kSize / 2) * (kSize / 2) || holeHigh[0] - holeLow[0] != kSize / 2 || holeHigh[1] - holeLow[1] != kSize / 2)
+				{
+					report.Fail("{}: its ring's quads don't cover it around a square hole of half its size", where());
+					continue;
+				}
+				// the hole's edge's grid points (in the level's spacing from the world's origin), each met from both sides
+				auto onEdge = [&](float x, float z)
+				{
+					float low0 = static_cast<float>(first[0] + holeLow[0]);
+					float low1 = static_cast<float>(first[1] + holeLow[1]);
+					float high0 = low0 + (kSize / 2);
+					float high1 = low1 + (kSize / 2);
+					bool inside = x >= low0 && x <= high0 && z >= low1 && z <= high1;
+					return inside && (x == low0 || x == high0 || z == low1 || z == high1) && x == std::floor(x) && z == std::floor(z);
+				};
+				bool inner = std::ranges::all_of(
+					clipmap.innerEdge,
+					[&](const auto& point)
+					{ return point[2] == 1.0F && std::fmod(point[0], 2.0F) == 0.0F && std::fmod(point[1], 2.0F) == 0.0F && onEdge(point[0] / 2.0F, point[1] / 2.0F); });
+				bool hole = std::ranges::all_of(clipmap.holeEdge, [&](const auto& point) { return point[2] == 0.0F && onEdge(point[0], point[1]); });
+				if (!inner)
+					report.Fail("{}: the edge of the level inside it doesn't go whole onto its hole's edge's grid points", where());
+				if (!hole)
+					report.Fail("{}: its hole's edge's grid points move", where());
+				checkedCount++;
+			}
+		report.Info(
+			"the surface's levels 1 to {} about {} eyes: rings of {} quads around a hole of {} each way, the edge of the level inside ({} grid points) on its edge's, {} of {} whole",
+			kLevelCount, kEyes.size(), kSize * kSize * 3 / 4, kSize / 2, 4 * kSize, checkedCount, kEyes.size() * kLevelCount);
+		for (float eyeHeight : {1.0F, 2.0F, 100.0F, 1000.0F})
+		{
+			float spacing = gfx::ocean::FinestSpacing(eyeHeight);
+			report.Info("an eye {} m over the sea: the finest spacing {:.4g} m, {} levels", eyeHeight, spacing, gfx::ocean::LevelCount(eyeHeight, spacing));
+		}
+	}
 	return report;
 }
 

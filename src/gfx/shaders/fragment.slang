@@ -48,6 +48,9 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	uint materialId = input.materialId;
 
 	MaterialData material = gMaterialData[materialId];
+	// the sea's surface: its normal per pixel (see OceanNormal)
+	if (material.ocean != 0u)
+		v.normal = OceanNormal(v.texCoord01.xy);
 
 	// linear: the vertex colors hold the materials' diffuse colors, and textures are sampled through srgb formats
 	float4 color = v.color * material.color;
@@ -582,17 +585,28 @@ void ShadeVisibility(int2 pixel)
 		return;
 	uint primitive = visibility.y & ((1u << draw.primitiveBits) - 1u);
 	uint instanceIndex = visibility.y >> draw.primitiveBits;
-	uint first = draw.firstIndex + 3u * primitive;
-	ModelInstance instance = gModelInstances[frameIndex][draw.modelInstanceId + instanceIndex];
 	float4x4 viewProjection = gViewData[frameIndex][viewId].viewProjection;
 	float4 viewport = gViewData[frameIndex][viewId].viewport;
 	VertexOutput corners[3];
 	float4 clip[3];
-	for (uint cornerIt = 0; cornerIt < 3; cornerIt++)
+	// (the sea's surface: its corners its own, three vertices a triangle, of no model instance, see OceanPlaceVertex)
+	bool ocean = (draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN) != 0u;
+	bool mirrored = false;
+	if (ocean)
 	{
-		corners[cornerIt] = PlaceVertex(draw, record, gIndexBuffer[first + cornerIt], instanceIndex, instance, frameIndex);
-		clip[cornerIt] = mul(viewProjection, float4(corners[cornerIt].vertex.position, 1.0));
+		for (uint cornerIt = 0; cornerIt < 3; cornerIt++)
+			corners[cornerIt] = OceanPlaceVertex(draw, record, 3u * primitive + cornerIt, instanceIndex, viewId, frameIndex, false);
 	}
+	else
+	{
+		uint first = draw.firstIndex + 3u * primitive;
+		ModelInstance instance = gModelInstances[frameIndex][draw.modelInstanceId + instanceIndex];
+		for (uint cornerIt = 0; cornerIt < 3; cornerIt++)
+			corners[cornerIt] = PlaceVertex(draw, record, gIndexBuffer[first + cornerIt], instanceIndex, instance, frameIndex);
+		mirrored = determinant(float3x3(instance.modelTransform[0].xyz, instance.modelTransform[1].xyz, instance.modelTransform[2].xyz)) < 0.0;
+	}
+	for (uint cornerIt = 0; cornerIt < 3; cornerIt++)
+		clip[cornerIt] = mul(viewProjection, float4(corners[cornerIt].vertex.position, 1.0));
 	float2 ndc = (float2(pixel) + 0.5 - viewport.xy) / viewport.zw * 2.0 - 1.0;
 	Barycentrics b = PixelBarycentrics(clip[0], clip[1], clip[2], ndc, viewport.zw);
 
@@ -616,7 +630,6 @@ void ShadeVisibility(int2 pixel)
 	// screen with it
 	float3 geometric = cross(corners[1].vertex.position - corners[0].vertex.position, corners[2].vertex.position - corners[0].vertex.position);
 	bool facing = dot(geometric, gViewData[frameIndex][viewId].eyePosition.xyz - corners[0].vertex.position) > 0.0;
-	bool mirrored = determinant(float3x3(instance.modelTransform[0].xyz, instance.modelTransform[1].xyz, instance.modelTransform[2].xyz)) < 0.0;
 	bool isFrontFace = facing != mirrored;
 
 	gMainColor[pixel] = MainColor(input, isFrontFace, uint2(pixel), viewId);

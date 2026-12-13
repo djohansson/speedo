@@ -160,6 +160,18 @@ VertexMainOutput VertexMain(InputStream input)
 
 	ViewData view = gViewData[frameIndex][gPushConstants.viewId];
 
+	// the sea's surface: its vertices its own (the pre-pass's alone, and the main pass's without the visibility buffer)
+	if ((draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN) != 0u)
+	{
+		VertexOutput ocean = OceanPlaceVertex(draw, input.drawRecord, input.vertexId, input.instanceId, gPushConstants.viewId, frameIndex, true);
+		ocean.hPos = ClipSpace(mul(view.viewProjection, float4(ocean.vertex.position, 1.0)));
+#if defined(SHADER_TARGET_NO_POINT_SIZE)
+		return { ocean };
+#else
+		return { ocean, 1.0 };
+#endif
+	}
+
 	VertexOutput output = PlaceVertex(draw, input.drawRecord, input.vertexId, input.instanceId, frameIndex);
 	float3 worldPosition = output.vertex.position;
 

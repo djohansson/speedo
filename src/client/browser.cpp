@@ -185,7 +185,8 @@ struct State
 	std::optional<size_t> anchor; // the entry last clicked: what is previewed, and where shift-click ranges start
 	std::optional<size_t> scrollTo; // the entry the arrow keys moved to, scrolled into view when drawn
 	bool sideBySide = true;
-	bool ground = true; // the models opened stand on a ground plane (see ModelGround): by default since 2026-11-04
+	// what the models opened stand on (see ModelGround): a ground plane by default (since 2026-11-04), none, or the ocean
+	ModelGround ground = ModelGround::kPlane;
 	// the unit the models opened are in (see gfx::SceneUnit): 0 as remembered for the file or guessed, else 1 + the
 	// unit's index in gfx::kSceneUnits, chosen for them as they install (ChooseSceneUnit) and remembered
 	int unit = 0;
@@ -392,7 +393,7 @@ void WindowedApplication::InternalDrawBrowser()
 			gBrowserPurpose = BrowserPurpose::kEnvironment;
 		// SPEEDO_BROWSE_GROUND=0: the models opened stand on no ground plane
 		if (const char* ground = std::getenv("SPEEDO_BROWSE_GROUND"); ground != nullptr && std::string_view(ground) == "0")
-			state.ground = false;
+			state.ground = ModelGround::kNone;
 		// SPEEDO_BROWSE_RECURSIVE=0: without subfolders, and SPEEDO_BROWSE_KINDS=<models,archives,images,panoramas> the
 		// kinds listed (by default every model and zip archive below the folder)
 		if (const char* recursive = std::getenv("SPEEDO_BROWSE_RECURSIVE"); recursive != nullptr && *recursive != '\0')
@@ -509,7 +510,7 @@ void WindowedApplication::InternalDrawBrowser()
 	// what holds models stands on a ground plane, if asked for
 	auto open = [this, &state]
 	{
-		auto ground = state.ground ? ModelGround::kPlane : ModelGround::kNone;
+		auto ground = state.ground;
 		std::vector<std::string> models;
 		for (size_t entryIt = 0; entryIt < state.entries.size(); entryIt++)
 		{
@@ -950,8 +951,16 @@ void WindowedApplication::InternalDrawBrowser()
 			EndDisabled();
 			SetItemTooltip("Several models: side by side, each scaled to the same size (a set of variants), or as authored, each where it is (the parts of one scene).");
 			SameLine();
-			SmallCheckbox("Ground plane", &state.ground);
-			SetItemTooltip("The models opened stand on a plane of light gray squares, for their shadows and caustics to land on.");
+			// (by ModelGround's order)
+			{
+				constexpr std::array kGroundNames{"No ground", "Ground plane", "Ocean"};
+				static_assert(std::to_underlying(ModelGround::kOcean) + 1 == kGroundNames.size());
+				auto groundIndex = static_cast<int>(std::to_underlying(state.ground));
+				SetNextItemWidth(GetFontSize() * 7.0F);
+				if (Combo("##ground", &groundIndex, kGroundNames.data(), static_cast<int>(kGroundNames.size())))
+					state.ground = static_cast<ModelGround>(groundIndex);
+				SetItemTooltip("What the models opened stand on: nothing, a plane of light gray squares for their shadows and caustics to land on, or the ocean in its place.");
+			}
 			SameLine();
 			// the unit the models opened are in (see State::unit): as remembered for the file or guessed (a gltf's meters, an
 			// obj's by its size), or one chosen, which is then remembered for the file (View > Units changes it later)

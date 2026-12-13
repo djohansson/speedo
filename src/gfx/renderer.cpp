@@ -1202,7 +1202,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(texels, ResourceUse::TransferSource());
 			for (auto image : myOceanImages)
 				builder.Use(image, ResourceUse::TransferDestination());
-			// (nothing draws the sea yet: docs/ocean-plan.md, step 2)
+			// (the next frame's too: the displacement of this frame's parity is its last, the motion's)
 			builder.SideEffects();
 		},
 		[this](FrameGraph::PassContext& context)
@@ -1622,6 +1622,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					builder.ColorAttachment(myPrepassVisibility, load, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
 				builder.DepthAttachment(myDepth, load);
 				builder.Contents(SubpassContents::kSecondaryCommandBuffers);
+				// the sea's cascades, which its vertices are displaced by (see OceanPlaceVertex)
+				for (auto image : myOceanImages)
+					builder.Use(image, ResourceUse::Sampled(PipelineStage::kVertexShader));
 			},
 			[this, late](FrameGraph::PassContext& context)
 			{ InternalDrawViews(context, *myFrame.inputs, ListId::kMain, late, true); });
@@ -1651,6 +1654,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.ColorAttachment(myColor, load, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
+				// (the sea's cascades, where its surface is drawn here: with no visibility buffer to shade it from)
+				if (phase == MainPassPhase::kOpaque && !myVisibilityBuffer)
+					for (auto image : myOceanImages)
+						builder.Use(image, ResourceUse::Sampled(PipelineStage::kVertexShader | PipelineStage::kFragmentShader));
 				// (the transmissive phase's rough glass's light: none where no fragment keeps any)
 				if (phase == MainPassPhase::kTransmissive)
 					builder.ColorAttachment(myGlassLight, LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
@@ -2768,6 +2775,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myPrepassVisibility, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myColor, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			// the sea's cascades, its pixels' corners displaced and their normals (see OceanPlaceVertex, OceanNormal)
+			for (auto image : myOceanImages)
+				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			// what Main's fragments read
 			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -4360,7 +4370,16 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
 	pipeline.SetDescriptorData(
 		mainLayout, "gCausticPhotons", BufferBinding{.buffer = myGraph.GetBuffer(myCausticPhotons), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
-	// the ocean's buffers (see ocean.slang; its images are bound where a pass samples them: docs/ocean-plan.md, step 2)
+	// the ocean's buffers (see ocean.slang), and its cascades' images, in their gTextures slots' order
+	static_assert(SHADER_TYPES_OCEAN_SLOPES_TEXTURE == SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + (2 * SHADER_TYPES_OCEAN_CASCADE_COUNT));
+	static_assert(SHADER_TYPES_OCEAN_MOMENTS_TEXTURE == SHADER_TYPES_OCEAN_SLOPES_TEXTURE + SHADER_TYPES_OCEAN_CASCADE_COUNT);
+	for (uint32_t imageIt = 0; imageIt < myOceanImages.size(); imageIt++)
+		pipeline.SetDescriptorData(
+			mainLayout,
+			"gTextures",
+			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myOceanImages[imageIt]), .layout = ImageLayout::kShaderReadOnly},
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + imageIt);
 	pipeline.SetDescriptorData(mainLayout, "gOceanSpectrum", BufferBinding{.buffer = myOceanSpectrumBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	pipeline.SetDescriptorData(mainLayout, "gOceanFoam", BufferBinding{.buffer = myOceanFoamBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	pipeline.SetDescriptorData(
@@ -5700,11 +5719,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		buffer.Flush(0, sizeof(data));
 		buffer.Unmap();
 	}
-	// the ocean's waves (see OceanData), where they are simulated: their spectrum made again where its settings changed, and
-	// the frame's at its time, into the images of its parity (the last frame's kept for its motion)
+	// the ocean's waves (see OceanData), where the model stands on the ocean: their spectrum made again where its settings
+	// changed, and the frame's at its time, into the images of its parity (the last frame's kept for its motion); and its
+	// surface, at the model's floor, its levels by the views' eyes' heights over it
 	{
 		OceanData data{};
-		bool simulated = frame.ocean;
+		auto oceanMaterial = frame.model != nullptr ? frame.model->GetOceanMaterial() : std::nullopt;
+		bool simulated = oceanMaterial.has_value();
+		myOceanLevelCount = 0;
 		if (simulated)
 		{
 			ocean::SetWaves(data, frame.oceanWaves);
@@ -5712,6 +5734,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			myOceanParity ^= 1U;
 			data.parity = myOceanParity;
 			data.foamHistory = myOceanFoamValid ? 1U : 0U;
+			float metersPerUnit = frame.metersPerUnit > 0.0F ? frame.metersPerUnit : 1.0F;
+			std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> heights{};
+			size_t viewCount = std::min(frame.cameras.size(), heights.size());
+			for (size_t viewIt = 0; viewIt < viewCount; viewIt++)
+				heights[viewIt] = (glm::inverse(frame.cameras[viewIt].view)[3].y - frame.sceneFloor) * metersPerUnit;
+			myOceanLevelCount = ocean::SetSurface(data, frame.sceneFloor, std::span(heights).first(viewCount));
+			myOceanMaterialSlot = ModelMaterialSlot(static_cast<int32_t>(*oceanMaterial));
 		}
 		std::array<float, 28> spectrum{};
 		static_assert(offsetof(OceanData, cascadeSizes) == 0 && offsetof(OceanData, swellShape) + sizeof(data.swellShape) == sizeof(spectrum));
@@ -6024,9 +6053,31 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			count += lists[listIt]->items.size();
 			PlanDrawRuns(*lists[listIt], myDrawStreams[frame.frameIndex].GetMaxDrawCount());
 		}
+		// (and the ocean's two, after them)
+		size_t listRecordCount = count;
+		if (myOceanLevelCount > 0)
+			count += myOceanRecords.size();
 		auto& buffer = InternalReserve(myDrawRecords, pipeline, frame.frameIndex, count);
 		std::vector<DrawRecord> records(count);
-		WriteDrawRecords(lists, records);
+		WriteDrawRecords(lists, std::span(records).first(listRecordCount));
+		if (myOceanLevelCount > 0)
+			for (uint32_t drawIt = 0; drawIt < myOceanRecords.size(); drawIt++)
+			{
+				auto record = static_cast<uint32_t>(listRecordCount + drawIt);
+				ENSUREF(record < SHADER_TYPES_VISIBILITY_EXTENDED, "more than {} draws in a frame (the visibility buffer's record bits)", SHADER_TYPES_VISIBILITY_EXTENDED);
+				// (as WriteDrawRecords lays a draw's primitives and instances out: the finest level alone, then the rings)
+				uint32_t instanceCount = drawIt == 0 ? 1 : myOceanLevelCount - 1;
+				uint32_t primitiveBits = 32 - std::max<uint32_t>(std::bit_width(std::max(instanceCount, 1U) - 1U), 1);
+				uint64_t primitiveCount = (drawIt == 0 ? SHADER_TYPES_OCEAN_CENTER_VERTEX_COUNT : SHADER_TYPES_OCEAN_RING_VERTEX_COUNT) / 3;
+				ENSUREF(primitiveCount <= (uint64_t{1} << primitiveBits), "the ocean's {} levels don't fit the visibility buffer's 32 bits", myOceanLevelCount);
+				myOceanRecords[drawIt] = record;
+				records[record] = DrawRecord{
+					.materialId = myOceanMaterialSlot,
+					.jointBase = SHADER_TYPES_NOT_SKINNED,
+					.flags = SHADER_TYPES_DRAW_FLAG_OCEAN | SHADER_TYPES_DRAW_FLAG_TRIANGLES | SHADER_TYPES_DRAW_FLAG_MOVES,
+					.firstIndex = drawIt,
+					.primitiveBits = primitiveBits};
+			}
 		// the pre-pass's: the main list's, its opaque draws as the pre-pass's fragments, one pipeline a topology
 		myPrepassList = myDrawLists[std::to_underlying(MainPassPhase::kOpaque)];
 		for (auto& item : myPrepassList.items)
@@ -7797,8 +7848,14 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 		include = prepassed;
 	else if (listId == ListId::kMain && myVisibilityBuffer)
 		include = unshaded;
+	// the sea's surface (see SHADER_TYPES_DRAW_FLAG_OCEAN), where the model stands on the ocean: by the pre-pass's first phase
+	// (its depth the occlusion culling's), or by the main pass's where there is no visibility buffer to shade it from
+	bool ocean = myOceanLevelCount > 0 && listId == ListId::kMain && !late && (prepass || !myVisibilityBuffer);
+	const GraphicsPipelineVariant oceanVariant = prepass ? GraphicsPipelineVariant{.blend = kPrepassBlend, .fragmentShader = kPrepassFragmentShader}
+														 : GraphicsPipelineVariant{.blend = kOpaqueBlend, .depthTest = DepthTest::kEqual};
+	auto oceanVariants = ocean ? std::span<const GraphicsPipelineVariant>(&oceanVariant, 1) : std::span<const GraphicsPipelineVariant>{};
 	// drawn once the pipelines it binds exist, made meanwhile on the executor (a first launch's, cold, take seconds each)
-	if (auto missingCount = InternalRequestDrawListPipelines(context, binding, list, {}, inputs.executor, include); missingCount > 0)
+	if (auto missingCount = InternalRequestDrawListPipelines(context, binding, list, oceanVariants, inputs.executor, include); missingCount > 0)
 	{
 		myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
 		return;
@@ -7807,9 +7864,9 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 	// pass's own, the generic one most of its draws were of, was bound here, and so asked for and made whether or not a
 	// draw used it: the forward fragments' largest, made cold before the specialized ones the frames draw with
 	auto first = FirstDrawVariant(binding, list, inputs.executor, include);
-	if (!first)
+	if (!first && !ocean)
 		return;
-	const GraphicsPipelineVariant variant = *first;
+	const GraphicsPipelineVariant variant = first ? *first : oceanVariant;
 
 	const auto grid = inputs.grid;
 	uint32_t viewCount = grid.x * grid.y;
@@ -7852,14 +7909,30 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 			.height = static_cast<uint32_t>(viewport.height)});
 
 		if (auto culled = InternalCulledDraws(listId, viewIt, late))
-		{
 			RecordCulledDrawList(cmd, binding, list, pushConstants, viewIt, *culled, inputs.executor, include);
-			continue;
+		else
+		{
+			std::optional<Frustum> frustum;
+			if (inputs.culling && viewIt < inputs.viewProjections.size())
+				frustum = Frustum::FromViewProjection(inputs.viewProjections[viewIt]);
+			RecordDrawList(cmd, binding, list, pushConstants, viewIt, *myDrawStream, frustum ? &*frustum : nullptr, inputs.executor, include);
 		}
-		std::optional<Frustum> frustum;
-		if (inputs.culling && viewIt < inputs.viewProjections.size())
-			frustum = Frustum::FromViewProjection(inputs.viewProjections[viewIt]);
-		RecordDrawList(cmd, binding, list, pushConstants, viewIt, *myDrawStream, frustum ? &*frustum : nullptr, inputs.executor, include);
+
+		// the sea's two draws, its records' (no index buffer: its vertices are its own), seen from either side, marked as
+		// what moves (see DrawState::Set: the depth reprojection leaves it out)
+		if (ocean)
+		{
+			binding.BindPipelineAuto(cmd, oceanVariant);
+			encoder.SetCullMode(CullMode::kNone);
+			encoder.SetFrontFace(FrontFace::kCounterClockwise);
+			encoder.SetStencilReference(1);
+			auto oceanConstants = pushConstants;
+			oceanConstants.viewId = viewIt;
+			binding.PushConstants(cmd, std::as_bytes(std::span(&oceanConstants, 1)));
+			encoder.Draw(SHADER_TYPES_OCEAN_CENTER_VERTEX_COUNT, 1, 0, myOceanRecords[0]);
+			if (myOceanLevelCount > 1)
+				encoder.Draw(SHADER_TYPES_OCEAN_RING_VERTEX_COUNT, myOceanLevelCount - 1, 0, myOceanRecords[1]);
+		}
 	}
 
 	std::vector<CommandBuffer> secondaries;

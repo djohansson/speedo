@@ -942,7 +942,7 @@ static void MergeAnimation(
 // the models as one: their indices and vertices in new staging buffers, and their materials, instances and animation
 // (see MergeAnimation: what moves keeps moving, skinned or by its nodes). side by side (ModelArrangement::kSideBySide),
 // in a grid, each scaled (uniformly, so its normals stay) to the same size and centered in its cell: in the xy plane
-// (facing +z, the cameras' default view), or on the ground (ModelGround::kPlane), in the xz plane with each model's
+// (facing +z, the cameras' default view), or on the ground (ModelGround::kPlane, or the ocean), in the xz plane with each model's
 // lowest point on it, rows going back from the first; the files of a set needn't share a scale (sphere.zip's spheres have
 // radius 1 and 115). or as authored, each where it is. or behind each other (ModelArrangement::kBehindEachOther): each
 // group's models one behind the other in a column of its own (groups, a model's: a layout's file's copies, see Load of
@@ -983,7 +983,7 @@ static void MergeAnimation(
 		glm::vec3 offset{0.0F};
 		if (arrangement == ModelArrangement::kAsAuthored)
 			scale = 1.0F;
-		else if (ground == ModelGround::kPlane)
+		else if (ground != ModelGround::kNone)
 			offset = glm::vec3((column * kCell) - (center.x * scale), -desc.bounds.GetMin().y * scale, (-row * kCell) - (center.z * scale));
 		else
 			offset = glm::vec3((column * kCell) - (center.x * scale), (-row * kCell) - (center.y * scale), -center.z * scale);
@@ -1131,6 +1131,61 @@ static void MergeAnimation(
 	return merged;
 }
 
+// where the ground goes under a model (see AddGround): a thousandth of its largest dimension below its lowest point (a floor
+// of its own isn't fought), and its patch's tiles about its center, 1.25 times that dimension from the center to each side
+// (where a shadow of its height falls with the sun 40 degrees up), of a round size (1, 2 or 5 times a power of ten: 10 to 25
+// of them from the center to a side) aligned to the world's origin, from first up to last (each way, in tiles)
+struct GroundPlace
+{
+	float height = 0.0F;
+	float tile = 1.0F;
+	glm::ivec2 first{0};
+	glm::ivec2 last{0};
+};
+
+[[nodiscard]] static GroundPlace PlaceGround(const ModelDesc& desc)
+{
+	constexpr float kExtent = 1.25F;
+	constexpr float kDepth = 1e-3F;
+	constexpr float kTilesPerSide = 10.0F; // at least
+
+	auto size = desc.bounds.Size();
+	auto largest = std::max({size.x, size.y, size.z});
+	if (!(largest > 0.0F))
+		largest = 1.0F;
+	auto halfExtent = kExtent * largest;
+	auto target = halfExtent / kTilesPerSide;
+	auto power = core::Pow(10.0F, std::floor(core::Log10(target)));
+	GroundPlace place;
+	place.tile = power * (target >= 5.0F * power ? 5.0F : (target >= 2.0F * power ? 2.0F : 1.0F));
+	glm::vec2 center{desc.bounds.Center().x, desc.bounds.Center().z};
+	place.first = glm::ivec2(glm::floor((center - halfExtent) / place.tile));
+	place.last = glm::ivec2(glm::ceil((center + halfExtent) / place.tile));
+	place.height = desc.bounds.GetMin().y - (kDepth * largest);
+	return place;
+}
+
+// the ocean under the model (ModelGround::kOcean, docs/ocean-plan.md): nothing of it drawn here (the renderer draws the sea's
+// surface, see SHADER_TYPES_DRAW_FLAG_OCEAN), its sea level where the plane would be (the model's floor, see PlaceGround), its
+// bounds taking in the plane's patch (the shadows' cascades and the indirect lighting cover what the model casts on the sea
+// about it), and its material (the last, see Model::GetOceanMaterial): water's index of refraction, smooth (its roughness the
+// waves' until step 3's lobe)
+static void AddOcean(Staged& staged)
+{
+	constexpr float kRoughness = 0.1F;
+	constexpr float kWaterIor = 1.333F;
+
+	auto& desc = staged.desc;
+	auto [height, tile, first, last] = PlaceGround(desc);
+	desc.floor = height;
+	desc.bounds.Merge(Bounds3f(
+		glm::vec3(static_cast<float>(first.x) * tile, height, static_cast<float>(first.y) * tile),
+		glm::vec3(static_cast<float>(last.x) * tile, height, static_cast<float>(last.y) * tile)));
+	auto& material = desc.materials.emplace_back();
+	material.name = "Ocean";
+	material.roughness = kRoughness;
+	material.ior = kWaterIor;
+}
 // a plane under the model (ModelGround::kPlane), added to its staged triangles: a patch around its center, 1.25 times its
 // largest dimension from the center to each side (where a shadow of its height falls with the sun 40 degrees up), a
 // thousandth of that dimension below its lowest point (a floor of its own isn't fought), facing up, of tiles of a round
@@ -1152,27 +1207,13 @@ static void MergeAnimation(
 {
 	ZoneScopedN("gfx::Model::AddGround");
 
-	constexpr float kExtent = 1.25F;
-	constexpr float kDepth = 1e-3F;
-	constexpr float kTilesPerSide = 10.0F; // at least
 	constexpr float kGray = 0.45F; // the squares' mean linear base color (as the vertex colors are): 0.5 and 0.4
 	constexpr float kRoughness = 0.8F;
 	constexpr uint32_t kGroundRingCount = 10;
 	constexpr float kRingScale = 4.0F;
 
 	auto& desc = staged.desc;
-	auto size = desc.bounds.Size();
-	auto largest = std::max({size.x, size.y, size.z});
-	if (!(largest > 0.0F))
-		largest = 1.0F;
-	auto halfExtent = kExtent * largest;
-	auto target = halfExtent / kTilesPerSide;
-	auto power = core::Pow(10.0F, std::floor(core::Log10(target)));
-	auto tile = power * (target >= 5.0F * power ? 5.0F : (target >= 2.0F * power ? 2.0F : 1.0F));
-	glm::vec2 center{desc.bounds.Center().x, desc.bounds.Center().z};
-	glm::ivec2 first(glm::floor((center - halfExtent) / tile));
-	glm::ivec2 last(glm::ceil((center + halfExtent) / tile));
-	float height = desc.bounds.GetMin().y - (kDepth * largest);
+	auto [height, tile, first, last] = PlaceGround(desc);
 	// (what it stands on is its floor)
 	desc.floor = height;
 	auto tileCount = static_cast<uint32_t>((last.x - first.x) * (last.y - first.y));
@@ -1742,6 +1783,8 @@ std::shared_ptr<Model> Model::Load(
 	auto framed = staged->desc.bounds;
 	if (ground == ModelGround::kPlane && !model::AddGround(device, *staged, bvh))
 		return {};
+	if (ground == ModelGround::kOcean)
+		model::AddOcean(*staged);
 	auto model = model::UploadStaged(device, std::move(*staged), bvh);
 	if (model)
 	{
@@ -1863,6 +1906,8 @@ std::shared_ptr<Model> Model::Load(
 	auto framed = merged->desc.bounds;
 	if (ground == ModelGround::kPlane && !model::AddGround(device, *merged, bvh))
 		return {};
+	if (ground == ModelGround::kOcean)
+		model::AddOcean(*merged);
 
 	auto model = model::UploadStaged(device, std::move(*merged), bvh);
 	if (model)

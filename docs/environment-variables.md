@@ -53,7 +53,7 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 | `SPEEDO_AUTOLOAD_VARIANT` | Material variant index. Default materials. | Scene. Loads one model with that `KHR_materials_variants` variant. |
 | `SPEEDO_AUTOLOAD_VARIANTS` | `all`, or indices and `default` separated by commas. None. | Scene. Loads a copy of the model per variant. |
 | `SPEEDO_AUTOLOAD_ARRANGEMENT` | `side-by-side`, `as-authored`, `behind-each-other`. Side by side for `;` lists, behind each other for variants. | Scene. How several files or variant copies are arranged. |
-| `SPEEDO_GROUND_PLANE` | `0` off. On. | Scene. A ground plane under the autoloaded model. |
+| `SPEEDO_GROUND_PLANE` | `0` off. On. | Scene. A ground plane under the autoloaded model (the ocean in its place with `SPEEDO_OCEAN=1`). |
 | `SPEEDO_UNITS` | `m`, `cm`, `mm`, `in`, `ft` (or full words). The profile's, else a guess. | Scene. The model's unit; wins over `SPEEDO_METERS_PER_UNIT`. |
 | `SPEEDO_METERS_PER_UNIT` | Meters, at least 0.000001. As `SPEEDO_UNITS`. | Scene. A unit of any size. |
 | `SPEEDO_AUTOLOAD_ENVIRONMENT` | A `.hdr` panorama, or `uniform:<r>,<g>,<b>`. The physical sky. | Scene. Lights the scene with it (center column is +X, three-quarter column +Z). |
@@ -69,7 +69,7 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 | `SPEEDO_BROWSE_ENVIRONMENT` | Exactly `1` on. Off. | Opens the environment browser instead: every panorama below the folder. |
 | `SPEEDO_BROWSE_RECURSIVE` | `0` off. On. | Includes subfolders. |
 | `SPEEDO_BROWSE_KINDS` | Any of `models`, `archives`, `images`, `panoramas`. Models and archives. | File kinds listed. |
-| `SPEEDO_BROWSE_GROUND` | `0` off. On. | Whether opened models stand on a ground plane. |
+| `SPEEDO_BROWSE_GROUND` | `0` off. On. | Whether opened models stand on a ground plane (the browser's Ground, which also offers the ocean). |
 | `SPEEDO_BROWSE_SELECT` | Entries as listed, separated by `;`. None. | Selects them once listed, previewing the last. |
 | `SPEEDO_BROWSE_OPEN` | `as-authored`, else side by side. None. | Opens the selection once listed, as the Open button does. |
 | `SPEEDO_BROWSE_OPEN_FRAME_COUNT` | Frames. 0. | Frames to wait after the preview starts loading before opening, to test giving up a preview. |
@@ -226,7 +226,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.2. | Scene. How gradually a cloud's edge fades in. |
 | `SPEEDO_CLOUD_SHADOWS` | `0` off. On. | Scene. The clouds shade the sun's (or the moon's) light on the scene, and with `SPEEDO_LIGHT_SHAFTS` in the fog and the air under them: shafts between them. |
 | `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
-| `SPEEDO_OCEAN` | Exactly `1` on. Off. | Scene. Simulates the ocean's waves ([plan](ocean-plan.md): nothing draws them yet), in the scene's time (`SPEEDO_TIME_SPEED`). |
+| `SPEEDO_OCEAN` | Exactly `1` on. Off. | Scene. The autoloaded model stands on the ocean in place of the ground plane ([plan](ocean-plan.md)), whatever `SPEEDO_GROUND_PLANE` says: its waves to the horizon, in the scene's time (`SPEEDO_TIME_SPEED`). |
 | `SPEEDO_OCEAN_WIND` | m/s 10 m over the sea, 0 to 40. 10. | Scene. The wind that raises the waves (Beaufort 5 by default). |
 | `SPEEDO_OCEAN_WIND_DIRECTION` | degrees, -360 to 360. 30. | Scene. Which way it blows: from the scene's +x toward its +z. |
 | `SPEEDO_OCEAN_FETCH` | km, 1 to 3000. 100. | Scene. How far the wind has blown over the sea: the farther, the higher and longer the waves, up to a fully developed sea. |

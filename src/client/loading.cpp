@@ -364,15 +364,15 @@ static bool gRecentFilesRead = false;
 	return std::get<std::filesystem::path>(core::Application::Get()->GetEnv().variables["UserProfilePath"]) / "recent.txt";
 }
 
-// a line a recent file: its options (side-by-side or as-authored, then +ground if it stands on one), then its paths,
-// each after a tab
+// a line a recent file: its options (side-by-side or as-authored, then +ground if it stands on a ground plane, +ocean on
+// the ocean), then its paths, each after a tab
 static void WriteRecentFiles()
 {
 	std::string text;
 	for (const auto& recent : gRecentFiles)
 	{
 		text += recent.arrangement == ModelArrangement::kAsAuthored ? "as-authored" : "side-by-side";
-		text += recent.ground == ModelGround::kPlane ? "+ground" : "";
+		text += recent.ground == ModelGround::kPlane ? "+ground" : (recent.ground == ModelGround::kOcean ? "+ocean" : "");
 		for (const auto& path : recent.paths)
 			text += std::format("\t{}", path);
 		text += '\n';
@@ -405,7 +405,7 @@ const std::vector<RecentFile>& RecentFiles()
 			if (std::exchange(options, false))
 			{
 				recent.arrangement = value.starts_with("as-authored") ? ModelArrangement::kAsAuthored : ModelArrangement::kSideBySide;
-				recent.ground = value.ends_with("+ground") ? ModelGround::kPlane : ModelGround::kNone;
+				recent.ground = value.ends_with("+ground") ? ModelGround::kPlane : (value.ends_with("+ocean") ? ModelGround::kOcean : ModelGround::kNone);
 			}
 			else if (!value.empty())
 				recent.paths.emplace_back(value);
@@ -547,6 +547,8 @@ std::string RecentFileDetail(const RecentFile& file)
 		detail += file.arrangement == ModelArrangement::kAsAuthored ? ", as authored" : ", side by side";
 	if (file.ground == ModelGround::kPlane)
 		detail += ", ground plane";
+	else if (file.ground == ModelGround::kOcean)
+		detail += ", ocean";
 	return detail;
 }
 

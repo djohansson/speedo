@@ -1,5 +1,6 @@
 #include "ocean.h"
 
+#include <core/assert.h>
 #include <core/math.h>
 
 #include <algorithm>
@@ -122,4 +123,41 @@ void SetTime(OceanData& data, double time, float step)
 	data.timeStep = step;
 }
 
+float FinestSpacing(float height)
+{
+	constexpr float kFinestTexel = kCascadeSizes.back() / SHADER_TYPES_OCEAN_SIZE;
+	float wanted = std::max(std::abs(height), kNearestHeight) * kSpacingPerHeight;
+	return kFinestTexel * core::Pow(2.0F, std::max(std::ceil(core::Log2(wanted / kFinestTexel)), 0.0F));
+}
+
+uint32_t LevelCount(float height, float finestSpacing)
+{
+	// the horizon's distance over the planet's sphere, and the levels' half sizes: the finest's half its grid, each next twice
+	double h = std::max(std::abs(height), kNearestHeight);
+	double radius = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * 1000.0;
+	double reach = kHorizonReach * std::sqrt((2.0 * radius * h) + (h * h));
+	double finestHalf = 0.5 * SHADER_TYPES_OCEAN_GRID_SIZE * finestSpacing;
+	auto count = 1U + static_cast<uint32_t>(std::max(std::ceil(core::Log2(reach / finestHalf)), 0.0));
+	ENSUREF(count <= kLevelMost, "the ocean's surface takes {} levels from an eye {} m over the sea, more than {} (ocean::kLevelMost)", count, height, kLevelMost);
+	return count;
+}
+
+uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights)
+{
+	data.surface[0] = seaLevel;
+	data.surface[1] = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * 1000.0F;
+	data.surface[2] = 0.0F;
+	data.surface[3] = 0.0F;
+	uint32_t levelCount = 1;
+	for (uint32_t viewIt = 0; viewIt < SHADER_TYPES_SPLIT_VIEW_COUNT; viewIt++)
+	{
+		float height = eyeHeights.empty() ? kNearestHeight : eyeHeights[viewIt < eyeHeights.size() ? viewIt : 0];
+		data.finestSpacings[viewIt] = FinestSpacing(height);
+		if (viewIt < std::max<size_t>(eyeHeights.size(), 1))
+			levelCount = std::max(levelCount, LevelCount(height, data.finestSpacings[viewIt]));
+	}
+	std::ranges::copy(kWaterColor, data.water);
+	data.water[3] = 0.0F;
+	return levelCount;
+}
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

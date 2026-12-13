@@ -42,9 +42,40 @@ functions, which both the gpu's kernels (`ocean.slang`) and the cpu's checks (`s
   frame's parity, the last frame's kept for the motion vectors. The slopes' moments are kept besides the slopes, so the
   mips average them into the slopes' variance.
 
+## The surface
+
+The sea is drawn where the model's ground plane would be (`ModelGround::kOcean`: the model gets no ground triangles, only an
+"Ocean" material, its last, `Model::GetOceanMaterial`), at the model's floor (`ModelDesc::floor`) as the sea level. It has
+no vertex or index buffer: a vertex is made from its index (`OceanPlaceVertex`), by the vertex stage and by the visibility
+buffer's shading alike.
+
+- **The clipmap.** About each view's eye, levels of `SHADER_TYPES_OCEAN_GRID_SIZE` quads each way, each twice as coarse as
+  the one inside it. The finest spacing goes by the eye's height over the sea (`ocean::FinestSpacing`: a share of it, at
+  least the finest cascade's texel and a power of two times it), so the nearest quads are about as large on the screen from
+  any height, and as the eye climbs the grid goes to the next spacing whole. The levels reach past the horizon's distance
+  (`ocean::LevelCount`), where the crests over it show. Each level is centered on an even cell of its spacing, so it moves by
+  twice its spacing; over its outer quarter its odd grid points go toward the even ones under them (`OceanMorph`,
+  `OceanSnap`), which are the next coarser level's, so the levels meet without cracks and nothing swims.
+- **Draws.** Two, without an index buffer, each with a draw record of its own after the lists' (flagged
+  `SHADER_TYPES_DRAW_FLAG_OCEAN`, its `firstIndex` its first level): the finest level's whole grid, and the rings, an
+  instance a level, each with its middle left out (`OceanLevelQuad`). The visibility buffer's primitive is the triangle and
+  its instance the ring. The pre-pass's first phase draws them, never culled and seen from either side; without the
+  visibility buffer the main pass draws them again and shades them. They are marked as what moves.
+- **A vertex.** Each cascade's displacement is sampled at the mip whose texels are the vertex's spacing (the next level's at
+  a level's edge), so the waves a level's grid can't hold average out, continuously across the levels. The vertex is curved
+  onto the planet about the world's origin (`OceanDrop`), so the sea's horizon meets the sky's. Its motion is the last
+  frame's displacement at the same place (the images of the other parity).
+- **Shading.** `texCoord01` carries the undisplaced place (m). The shading's normal is every cascade's slopes and the
+  displacement's derivatives over the pixel's footprint there (`OceanNormal`, where `MaterialData::ocean` is set), not the
+  vertex's; the displaced surface's, tilted by the planet's curve. Until the water's own light (the plan's step 3) the
+  material is a smooth dielectric of water's index of refraction, its base color the water's (`ocean::kWaterColor`, as the
+  vertex color), lit as any surface.
+
 ## Checks
 
 assettest's `ocean` check runs the kernels on the cpu:
 - the inverse FFT against a direct DFT;
 - the default wind's sea's and a swell's significant heights over the cascades against their spectra's;
-- one wave's surface, made as the gpu makes it, against its closed form, a day apart.
+- one wave's surface, made as the gpu makes it, against its closed form, a day apart;
+- the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands
+  whole on the ring's hole's edge's grid points, and those are the ring's own, unmoved.
