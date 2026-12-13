@@ -259,6 +259,42 @@ float SkySunViewCos(float3 direction, float3 sunDirection)
 	return lengths > 1e-6 ? dot(across, sunAcross) / lengths : 1.0;
 }
 
+// whether the sky's environment has the sea under it (EnvironmentData::skySea: the water's color, none without a sea)
+bool SkySeaOn(EnvironmentData environment)
+{
+	return any(environment.skySea.rgb > 0.0);
+}
+
+// the rough sea's mean reflectance of the sky toward a view cosView above it (the cosine of the view's angle from the sea's
+// normal), its slopes' variance along the view slopeVariance: Bruneton, Neyret and Holzschuch 2010's fit of Fresnel over
+// the facets a sea of Gaussian slopes shows (their ocean's meanFresnel), water's 0.02 at normal incidence; a mirror's
+// Schlick without slopes. the facets a grazing view sees face it, at steeper angles, and the rest are hidden: from 0.91 of
+// the sky a degree over a mirror to 0.37 over a sea of variance 0.03
+float SkySeaReflectance(float cosView, float slopeVariance)
+{
+	float sigma = sqrt(max(slopeVariance, 0.0));
+	return 0.02 + 0.98 * pow(1.0 - saturate(cosView), 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * sigma * sqrt(sigma));
+}
+
+// the sky's environment below the horizon over the sea (see EnvironmentData::skySea), toward a direction cosView under
+// the horizon: the sky along the direction mirrored about it (mirrored) by the sea's mean reflectance there, and the
+// water's light for the rest, its color lit by the sun through the air alone as the planet's ground is (sunIrradiance on a
+// surface facing it, sunHeight the sine of its height). what a ray that leaves the sea downward meets is the next wave,
+// which reflects the sky in turn or gives the water's light, not the planet's ground, sunlit land (by day brighter than the
+// sea)
+float3 SkySeaRadiance(float4 sea, float3 mirrored, float cosView, float3 sunIrradiance, float sunHeight)
+{
+	float reflectance = SkySeaReflectance(cosView, sea.w);
+	return reflectance * mirrored + (1.0 - reflectance) * sea.rgb / kSkyPi * sunIrradiance * saturate(sunHeight);
+}
+
+// the sun's irradiance through the air on a surface facing it, from EnvironmentData::skySunRadiance (its disk's radiance
+// over its solid angle)
+float3 SkySunIrradiance(EnvironmentData environment)
+{
+	return environment.skySunRadiance.rgb * (2.0 * kSkyPi * (1.0 - environment.skySun.w));
+}
+
 // the sky's radiance in a direction (a unit vector, +y up), the sun toward sunDirection, from its view of itself, without
 // the sun's disk (per unit of the sun's illuminance): from the ground (the environment's table)
 float3 SkyViewRadiance(Texture2D view, SamplerState linear, float3 direction, float3 sunDirection)

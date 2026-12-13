@@ -1542,6 +1542,33 @@ Report CheckOcean(core::TaskExecutor& executor)
 		if (std::abs(ratio - 1.0) > 0.25)
 			report.Fail("the slopes' variance at {} m/s is {:.2f} times Cox and Munk's", beaufort.wind, ratio);
 	}
+	// and the cpu's integral of the spectrum's slopes (what the sky's sea goes by, see ocean::SlopeVariance) against the
+	// cascades', within 3%: the default sea, and a swell over water 20 m deep (TMA's factor, the swell's spectrum)
+	for (const auto& waves : {gfx::ocean::Waves{}, gfx::ocean::Waves{.depth = 20.0F, .swellHeight = 2.0F, .swellPeriod = 12.0F}})
+	{
+		OceanData data{};
+		gfx::ocean::SetWaves(data, waves);
+		auto amplitudes = Amplitudes(data, forEach);
+		constexpr size_t kTexelCount = SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE;
+		double resolved = 0.0;
+		for (size_t index = 0; index < amplitudes.size(); index++)
+		{
+			double step = 2.0 * std::numbers::pi / data.cascadeSizes[index / kTexelCount];
+			double kx = (static_cast<double>(index % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
+			double ky = (static_cast<double>((index / SHADER_TYPES_OCEAN_SIZE) % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
+			resolved += 2.0 * amplitudes[index] * ((kx * kx) + (ky * ky));
+		}
+		double integrated = gfx::ocean::SlopeVariance(data) - data.surface[2];
+		report.Info(
+			"the spectrum's slopes' variance ({} m/s, swell {} m, depth {} m): integrated {:.4f}, the cascades' {:.4f}",
+			waves.windSpeed,
+			waves.swellHeight,
+			waves.depth,
+			integrated,
+			resolved);
+		if (std::abs(integrated / resolved - 1.0) > 0.03)
+			report.Fail("the spectrum's slopes' variance integrated is {:.4f}, the cascades' {:.4f}", integrated, resolved);
+	}
 
 	// a wave of amplitude a along k on a patch of 16 texels (16 m), as its mirror's texel holds its conjugate: the height
 	// a cos(k.x - wt), its slopes and its horizontal displacement and derivatives from it (toward the crests), w its
