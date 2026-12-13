@@ -153,15 +153,49 @@ struct WindSlopes
 [[nodiscard]] WindSlopes UnresolvedSlopeVariance(double windSpeed, double peakSpeed, double finestWaveNumber);
 // OceanData's cascades, spectrum, choppiness and foam for the waves (the time, the parity and the history are the frame's)
 void SetWaves(OceanData& data, const Waves& waves);
+// a band of the waves of the sea SetWaves made data for, from a wave number to another (rad/m): its slopes' variance (both ways
+// together), its frequencies' root mean square weighted by it (rad/s), and the mean cosine and sine of twice and four times
+// its waves' angles from the wind weighted by it (directions) and by it times the frequency squared (rateDirections): its
+// derivatives' covariances, the choppiness squared times the slopes', and how fast they change at a point (see
+// BandFoamOf)
+struct BandSlopes
+{
+	double variance = 0.0;
+	double frequency = 0.0;
+	std::array<double, 4> directions{};
+	std::array<double, 4> rateDirections{};
+};
+[[nodiscard]] BandSlopes SlopesOver(const OceanData& data, double lowWaveNumber, double highWaveNumber);
 // the slope variance (both ways together) of the sea SetWaves made data for: its spectrum's up to the finest band's end, as the
 // cascades hold it, and the shorter waves' (UnresolvedSlopeVariance): what a pixel that sees the sea from afar averages
 [[nodiscard]] double SlopeVariance(const OceanData& data);
-// the Jacobian under which the surface is a whitecap (OceanData::whitecapThreshold, see OceanWhitecaps), so that they cover
-// the share of the sea its wind makes (kWhitecapCoefficient, times the waves' foam): bisected on the area's share of a sea of
-// Gaussian slopes alike every way (OceanWhitecapShares'), its divergence's variance the choppiness squared times the slope
-// variance the cascades resolve (resolvedSlopeVariance: SlopeVariance's less the shorter waves', which don't move the water
-// sideways)
-[[nodiscard]] float WhitecapThreshold(const Waves& waves, double resolvedSlopeVariance);
+// the bands of the cascades that break into foam (SlopesOver theirs, see SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT)
+[[nodiscard]] std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> FoamBands(const OceanData& data);
+// how long a band's foam lasts (s, see OceanFoamCover): kFoamPeriods of its waves' periods, 2 pi over its frequency (none where
+// it has no waves): the whitecaps' foam fades about as fast as their waves go by (Callaghan et al. 2012 measured 1.4 to 4.8 s
+// for its bright part), and its lace lasts on after that
+constexpr double kFoamPeriods = 1.0;
+[[nodiscard]] double FoamLife(const BandSlopes& band);
+// a band's foam where its surface is a whitecap under a threshold of its own Jacobian (see ComputeOceanFoamColumns), its
+// derivatives a Gaussian of its slopes' variance and directions (BandSlopes) times the choppiness squared: the share of its
+// area under the threshold now (as the waves move it, its rims' variance, SHADER_TYPES_OCEAN_WHITECAP_RIM, added to the
+// divergence's), how often a point's whitecap ends (a second: Rice's, its Jacobian's rate where it rises through the
+// threshold), and the foam it leaves (s: OceanFoamCover's share of a texel's surface over the time after, its band's life
+// FoamLife's)
+struct BandFoam
+{
+	double whitecaps = 0.0;
+	double ends = 0.0;
+	double kept = 0.0;
+};
+[[nodiscard]] BandFoam BandFoamOf(const BandSlopes& band, double choppiness, double threshold);
+// the share of the sea foam covers, of the bands that break into it: each's whitecaps and its whitecaps' ends times the foam
+// they leave (BandFoamOf's), foam where any band's is
+[[nodiscard]] double FoamCoverage(const std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT>& bands, double choppiness, double threshold);
+// the Jacobian under which the surface of a cascade that breaks into foam is a whitecap (OceanData::whitecapThreshold, see
+// OceanWhitecaps), so that foam covers the share of the sea its wind makes (kWhitecapCoefficient, times the waves' foam):
+// found on FoamCoverage of data's bands (SetWaves' for the waves)
+[[nodiscard]] float WhitecapThreshold(const Waves& waves, const OceanData& data);
 // OceanData's time (see OceanPhase) at the ocean's (s, the scene's: wrapped by SHADER_TYPES_OCEAN_PERIOD, which the sea
 // repeats over), and how far it went since the last frame (s)
 void SetTime(OceanData& data, double time, float step);
@@ -175,6 +209,10 @@ void SetTime(OceanData& data, double time, float step);
 // linear sRGB under D65. seen straight down the sea gives back that reflectance times the irradiance (the light the specular
 // reflects there, water's 2%, already out of it)
 [[nodiscard]] std::array<float, 3> WaterColor(size_t water);
+// the bubbles the whitecaps leave under their foam (see OceanPixel::bubbles): their backscattering where they are densest (1/m),
+// the same at every wavelength (they are many times its size), and the water's color there, WaterColor's with it added
+constexpr double kBubbleBackscattering = 0.05;
+[[nodiscard]] std::array<float, 3> BubbleWaterColor(size_t water);
 // the water types' optics are sampled every 25 nm from 400 nm, kWaterSampleCount wavelengths
 constexpr size_t kWaterSampleCount = 13;
 // a water type's optics at a wavelength (1/m): its absorption, its scattering and pure water's part of it, and its
@@ -206,8 +244,9 @@ struct WaterLight
 [[nodiscard]] double WaterReflectance(const WaterOptics& optics);
 // OceanData's surface: its sea level (world space, the scene's units), the planet's radius, each view's finest spacing by its
 // eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's), the water's color
-// (WaterColor's for its type) and its single scattering by angle (waterPure and waterParticles: WaterLightOf's pure and
-// particles over its under, each channel's, as WaterColor weighs the wavelengths); the shorter waves' slopes, its z and w,
-// are SetWaves' and stay as they are. returns how many levels the views need (the most any of them does)
+// (WaterColor's for its type, and BubbleWaterColor's) and its single scattering by angle (waterPure and waterParticles:
+// WaterLightOf's pure and particles over its under, each channel's, as WaterColor weighs the wavelengths); the shorter
+// waves' slopes, its z and w, are SetWaves' and stay as they are. returns how many levels the views need (the most any of
+// them does)
 [[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights, size_t water);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

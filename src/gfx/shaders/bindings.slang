@@ -326,11 +326,14 @@ struct ModelInstancesSet
 	StructuredBuffer<OceanData> gOceanData[SHADER_TYPES_FRAME_COUNT];
 	// its cascades' spectra (see ComputeOceanSpectrum), kept while its settings don't change
 	RWStructuredBuffer<float4> gOceanSpectrum;
-	// the frame's fields transformed along x (see ComputeOceanRows)
+	// the frame's fields transformed along x (see ComputeOceanRows), and the foam's steps' (ComputeOceanFoamRows)
 	RWStructuredBuffer<float2> gOceanFft;
 	// the cascades' images' texels as ComputeOceanColumns writes them (an RGBA16F texel's bytes each), which the renderer copies
 	// into the images
 	RWStructuredBuffer<uint2> gOceanImages[SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT];
+	// the foam's texels as ComputeOceanFoamColumns writes them (as gOceanImages'), kept: each keeps its steps since its surface
+	// was a whitecap, and the renderer copies them into the foam's images
+	RWStructuredBuffer<uint2> gOceanFoam[SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT];
 #if HARDWARE_RAY_QUERY
 	// where the device's ray queries trace instead (see gfx/accelerationstructures.h), its top level structure per frame index:
 	// what doesn't move (gBvhTriangles' triangles) and what moves (gBvhMovingTriangles[frame]'s), see BvhTraceScene. last, as
@@ -406,6 +409,7 @@ ParameterBlock<ModelInstancesSet> gSetModelInstances;
 #define gOceanSpectrum gSetModelInstances.gOceanSpectrum
 #define gOceanFft gSetModelInstances.gOceanFft
 #define gOceanImages gSetModelInstances.gOceanImages
+#define gOceanFoam gSetModelInstances.gOceanFoam
 #if HARDWARE_RAY_QUERY
 #define gBvhScene gSetModelInstances.gBvhScene
 #if HARDWARE_RAY_QUERY_WATCH
