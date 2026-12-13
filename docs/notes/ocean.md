@@ -68,13 +68,16 @@ buffer's shading alike.
   refraction, its base color the water's (below, as the vertex color), lit as any surface, its roughness the pixel's own
   (below).
 - **The lobe** (Bruneton et al. 2010): what a pixel doesn't resolve is its roughness, so the waves are geometry near, normals
-  farther and a rough mirror toward the horizon, with no seam. Its slope variance (both ways together) is each cascade's the
-  footprint averages away (the moments' mean square slopes less the slopes' mean squared, filtered as the slopes are) and
-  the waves' shorter than the finest cascade's (`OceanData::surface`'s z): Elfouhaily et al. 1997's short waves past the
-  finest band, integrated on the cpu by the wind (`ocean::UnresolvedSlopeVariance`). JONSWAP's tail, which the cascades end
-  on, is too thin there to meet Cox and Munk's measured slopes, the more so the stronger the wind; Elfouhaily's short waves
-  were made to meet them, and a swell has none. The variance makes Beckmann's alpha, taken as GGX's (`OceanRoughness`):
-  isotropic for now. Far off, a rough sea reflects less of the sky at grazing angles than a mirror (the facets it shows face
+  farther and a rough mirror toward the horizon, with no seam. Its slopes' covariance (along x and z, and across) is each
+  cascade's the footprint averages away (the moments' mean squares and product of the slopes less the mean slopes', filtered
+  as the slopes are) and the waves' shorter than the finest cascade's: Elfouhaily et al. 1997's short waves past the finest
+  band, integrated on the cpu by the wind (`ocean::UnresolvedSlopeVariance`), along the wind and across it by their
+  spreading function (`OceanData::surface`'s z the variance both ways, w how much more of it is along the wind). JONSWAP's
+  tail, which the cascades end on, is too thin there to meet Cox and Munk's measured slopes, the more so the stronger the
+  wind; Elfouhaily's short waves were made to meet them, and a swell has none. Each principal direction's variance makes
+  Beckmann's alpha, taken as GGX's, held as KHR_materials_anisotropy holds a stretched lobe (`OceanLobe`: the roughness
+  across, the strength that stretches it along the larger variance), so the sun's glitter stretches along the wind as Cox
+  and Munk's did. Far off, a rough sea reflects less of the sky at grazing angles than a mirror (the facets it shows face
   the eye, at steeper angles, and mask each other), as Bruneton's mean Fresnel has it, so the far sea is darker than the sky
   over it; the sun's glitter widens toward the eye.
 - **Under the sky.** Below the horizon the sky's environment is the sea's (docs/notes/sky.md, "The sea under it"): the
@@ -135,7 +138,7 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the Beaufort presets: each force's sea over the cascades against the table's probable height (or under it, fully
   developed), and each force's winds at its band's edges;
 - the lobe's slope variance (the cascades' and the shorter waves') against Cox and Munk's mean square slope at the presets of
-  5, 10 and 15 m/s, within a quarter, and the cpu's integral of the spectrum's against the cascades' (the default sea, a
+  5, 10 and 15 m/s, both ways together, along the wind and across it, each within a quarter, and the cpu's integral of the spectrum's against the cascades' (the default sea, a
   swell over shallow water) within 3%;
 - the whitecaps' threshold at the presets of forces 3, 5 and 7: the share of the sea's area (each place's by its Jacobian)
   whose Jacobian is under it, the cascades' derivatives sampled as a Gaussian of the covariance their amplitudes make,

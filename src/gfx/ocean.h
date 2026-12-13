@@ -139,11 +139,18 @@ struct Waves
 // significant height, within kLeastFetch and the fully developed sea's fetch (the light winds' seas stay under the table's
 // heights, which the swell and the ripples on it make up); force 0's, without wind, the default
 [[nodiscard]] float BeaufortFetch(size_t force);
-// the slope variance (both ways together) of the waves shorter than the finest cascade's, past finestWaveNumber (rad/m),
-// raised by a wind of windSpeed (m/s): Elfouhaily, Chapron, Katsaros and Vandemark 1997's short waves, about the
-// gravity-capillary peak at 1.7 cm (made to meet Cox and Munk's slopes, where JONSWAP's tail, which the cascades end on,
-// falls short of them more the stronger the wind; a swell has none). the shading's roughness takes it (see OceanPixelAt)
-[[nodiscard]] double UnresolvedSlopeVariance(double windSpeed, double finestWaveNumber);
+// slope variances along the wind and across it
+struct WindSlopes
+{
+	double upwind = 0.0;
+	double crosswind = 0.0;
+};
+// the slope variances of the waves shorter than the finest cascade's, past finestWaveNumber (rad/m), raised by a wind of
+// windSpeed (m/s) over a sea whose peak's phase speed is peakSpeed (m/s): Elfouhaily, Chapron, Katsaros and Vandemark 1997's
+// short waves, about the gravity-capillary peak at 1.7 cm (made to meet Cox and Munk's slopes, where JONSWAP's tail, which
+// the cascades end on, falls short of them more the stronger the wind; a swell has none), spread about the wind by their
+// spreading function. the shading's lobe takes them (see OceanPixelAt)
+[[nodiscard]] WindSlopes UnresolvedSlopeVariance(double windSpeed, double peakSpeed, double finestWaveNumber);
 // OceanData's cascades, spectrum, choppiness and foam for the waves (the time, the parity and the history are the frame's)
 void SetWaves(OceanData& data, const Waves& waves);
 // the slope variance (both ways together) of the sea SetWaves made data for: its spectrum's up to the finest band's end, as the

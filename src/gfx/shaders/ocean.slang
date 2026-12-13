@@ -196,11 +196,14 @@ VertexOutput OceanPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 	return output;
 }
 
-// the sea at a pixel of its surface (see MaterialData::ocean): its normal and roughness, and the share of it foam covers
+// the sea at a pixel of its surface (see MaterialData::ocean): its normal, its lobe (OceanLobe's: the roughness across, the
+// strength that stretches it along, and the direction along, along the world's x and z), and the share of it foam covers
 struct OceanPixel
 {
 	float3 normal;
 	float roughness;
+	float anisotropy;
+	float2 along;
 	float foam;
 };
 
@@ -210,10 +213,11 @@ static const float kOceanFoamAlbedo = 0.4;
 
 // the sea at a pixel of its surface, at its undisplaced place (m across the sea): its normal by every cascade's slopes over the
 // pixel's footprint there (filtered as the textures are, anisotropically, the view's lod bias taken), so that what the
-// geometry can't hold is in the normals as far as a pixel resolves it; and its roughness by the slopes' variance the
-// footprint averages away (each cascade's mean square slopes, its moments' mips, less its mean slopes squared) and the
-// waves' too short for the finest cascade (OceanData::surface's z): Bruneton et al. 2010's seamless sea, its waves geometry
-// near, normals farther and the lobe of a rough mirror toward the horizon. and the share of the footprint whitecaps cover
+// geometry can't hold is in the normals as far as a pixel resolves it; and its lobe by the slopes' covariance the footprint
+// averages away (each cascade's mean squares and product of the slopes, its moments' mips, less the mean slopes'), and the
+// waves' too short for the finest cascade (OceanData::surface's z, more of it along the wind by its w): Bruneton et al.
+// 2010's seamless sea, its waves geometry near, normals farther and the lobe of a rough mirror toward the horizon,
+// stretched as the slopes are (OceanLobe). and the share of the footprint whitecaps cover
 // (OceanWhitecaps): by the Jacobian of the filtered derivatives and the variance of their divergence the footprint averages
 // away (each cascade's mean square, its displacement image's w at the frame's parity, less its mean squared)
 OceanPixel OceanPixelAt(float2 place)
@@ -224,7 +228,10 @@ OceanPixel OceanPixelAt(float2 place)
 	float4 derivatives = FirstTexCoordDerivatives(place) * exp2(gViewData[frameIndex][gShadingViewId].textureLodBias);
 	float4 slopes = 0.0;
 	float dxz = 0.0;
-	float variance = ocean.surface.z;
+	// (the shorter waves' covariance: half their variance each way, and the share more along the wind on it)
+	float2 wind = ocean.wind.xy;
+	float3 covariance = 0.5 * ocean.surface.z * (1.0 - ocean.surface.w) * float3(1.0, 1.0, 0.0) +
+						ocean.surface.z * ocean.surface.w * float3(wind.x * wind.x, wind.y * wind.y, wind.x * wind.y);
 	float divergenceVariance = 0.0;
 	uint current = SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + ocean.parity * SHADER_TYPES_OCEAN_CASCADE_COUNT;
 	[unroll]
@@ -239,13 +246,17 @@ OceanPixel OceanPixelAt(float2 place)
 		float4 moments = gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
 		slopes += cascadeSlopes;
 		dxz += moments.w;
-		variance += max(moments.x - cascadeSlopes.x * cascadeSlopes.x, 0.0) + max(moments.y - cascadeSlopes.y * cascadeSlopes.y, 0.0);
+		covariance += float3(
+			max(moments.x - cascadeSlopes.x * cascadeSlopes.x, 0.0), max(moments.y - cascadeSlopes.y * cascadeSlopes.y, 0.0), moments.z - cascadeSlopes.x * cascadeSlopes.y);
 		float divergence = cascadeSlopes.z + cascadeSlopes.w;
 		divergenceVariance += max(divergenceSquare - divergence * divergence, 0.0);
 	}
 	OceanPixel pixel;
 	pixel.normal = OceanSurfaceNormal(slopes, dxz, place, ocean.surface.y);
-	pixel.roughness = OceanRoughness(variance);
+	float4 lobe = OceanLobe(covariance);
+	pixel.roughness = lobe.x;
+	pixel.anisotropy = lobe.y;
+	pixel.along = lobe.zw;
 	pixel.foam = OceanWhitecaps(ocean.whitecapThreshold, OceanJacobian(float3(slopes.zw, dxz)), divergenceVariance);
 	return pixel;
 }

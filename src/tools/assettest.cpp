@@ -1508,8 +1508,10 @@ Report CheckOcean(core::TaskExecutor& executor)
 	// the slopes' variance the shading's lobe stands for (see OceanPixelAt): the cascades' (twice their texels' mean square
 	// amplitudes times k^2) and the waves' shorter than the finest's (OceanData::surface's z), against Cox and Munk 1954's
 	// mean square slope of the sun's glitter at the wind, 0.003 + 5.12e-3 U (both ways together; clean sea; their scatter
-	// about it +-0.004), within a quarter, for the presets of a gentle breeze, a fresh one and a near gale. their wind was at
-	// mast height, 12.5 m: the wind at 10 m by a logarithmic profile over a roughness length of 0.2 mm, 2% faster
+	// about it +-0.004), within a quarter, for the presets of a gentle breeze, a fresh one and a near gale; and along the wind
+	// and across it (the cascades' by their wave vectors' parts along it, the shorter waves' by OceanData::surface's w), against
+	// their 3.16e-3 U (+-0.004) and 0.003 + 1.92e-3 U (+-0.002), each within a quarter. their wind was at mast height, 12.5 m:
+	// the wind at 10 m by a logarithmic profile over a roughness length of 0.2 mm, 2% faster
 	for (size_t force : {3U, 5U, 7U})
 	{
 		const auto& beaufort = gfx::ocean::kBeaufort[force];
@@ -1519,14 +1521,19 @@ Report CheckOcean(core::TaskExecutor& executor)
 		auto amplitudes = Amplitudes(data, forEach);
 		constexpr size_t kTexelCount = SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE;
 		double resolved = 0.0;
+		double resolvedUpwind = 0.0;
 		for (size_t index = 0; index < amplitudes.size(); index++)
 		{
 			double step = 2.0 * std::numbers::pi / data.cascadeSizes[index / kTexelCount];
 			double kx = (static_cast<double>(index % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
 			double ky = (static_cast<double>((index / SHADER_TYPES_OCEAN_SIZE) % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
+			double along = (kx * data.wind[0]) + (ky * data.wind[1]);
 			resolved += 2.0 * amplitudes[index] * ((kx * kx) + (ky * ky));
+			resolvedUpwind += 2.0 * amplitudes[index] * along * along;
 		}
 		double unresolved = data.surface[2];
+		double upwind = resolvedUpwind + (0.5 * unresolved * (1.0 + data.surface[3]));
+		double crosswind = (resolved - resolvedUpwind) + (0.5 * unresolved * (1.0 - data.surface[3]));
 		constexpr double kRoughnessLength = 2e-4;
 		double mastWind = beaufort.wind * core::Log2(12.5 / kRoughnessLength) / core::Log2(10.0 / kRoughnessLength);
 		double measured = 0.003 + (5.12e-3 * mastWind);
@@ -1541,6 +1548,22 @@ Report CheckOcean(core::TaskExecutor& executor)
 			measured);
 		if (std::abs(ratio - 1.0) > 0.25)
 			report.Fail("the slopes' variance at {} m/s is {:.2f} times Cox and Munk's", beaufort.wind, ratio);
+		double measuredUpwind = 3.16e-3 * mastWind;
+		double measuredCrosswind = 0.003 + (1.92e-3 * mastWind);
+		report.Info(
+			"along the wind {:.4f} and across it {:.4f}, {:.2f} and {:.2f} times Cox and Munk's {:.4f} and {:.4f}",
+			upwind,
+			crosswind,
+			upwind / measuredUpwind,
+			crosswind / measuredCrosswind,
+			measuredUpwind,
+			measuredCrosswind);
+		if (std::abs((upwind / measuredUpwind) - 1.0) > 0.25 || std::abs((crosswind / measuredCrosswind) - 1.0) > 0.25)
+			report.Fail(
+				"the slopes' variance at {} m/s along the wind is {:.2f} times Cox and Munk's, across it {:.2f} times",
+				beaufort.wind,
+				upwind / measuredUpwind,
+				crosswind / measuredCrosswind);
 	}
 	// and the cpu's integral of the spectrum's slopes (what the sky's sea goes by, see ocean::SlopeVariance) against the
 	// cascades', within 3%: the default sea, and a swell over water 20 m deep (TMA's factor, the swell's spectrum)
