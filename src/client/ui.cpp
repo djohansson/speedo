@@ -765,6 +765,12 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.oceanChoppiness, kDefaults.oceanChoppiness, "SPEEDO_OCEAN_CHOPPINESS", number(0.0F, kMaxOceanChoppiness));
 	// the whitecaps' share against Monahan's (SPEEDO_OCEAN_FOAM: 0 none, 1 theirs)
 	apply(settings.oceanFoam, kDefaults.oceanFoam, "SPEEDO_OCEAN_FOAM", number(0.0F, kMaxOceanFoam));
+	// and the shortest waves that break into them (SPEEDO_OCEAN_WHITECAP_SCALE, m)
+	apply(
+		settings.oceanWhitecapScale,
+		kDefaults.oceanWhitecapScale,
+		"SPEEDO_OCEAN_WHITECAP_SCALE",
+		number(gfx::ocean::kLeastWhitecapScale, gfx::ocean::kMostWhitecapScale));
 	// and the water's type (SPEEDO_OCEAN_WATER=I|IA|IB|II|III|1C|7C|9C, Jerlov's, see gfx::ocean::kWaterTypes)
 	apply(
 		settings.oceanWater,
@@ -1544,6 +1550,7 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_OCEAN_SWELL_SPREAD", settings.oceanSwellSpread.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellSpread);
 		append("SPEEDO_OCEAN_CHOPPINESS", settings.oceanChoppiness.load(std::memory_order_relaxed), gfx::ocean::kDefaultChoppiness);
 		append("SPEEDO_OCEAN_FOAM", settings.oceanFoam.load(std::memory_order_relaxed), gfx::ocean::kDefaultFoam);
+		append("SPEEDO_OCEAN_WHITECAP_SCALE", settings.oceanWhitecapScale.load(std::memory_order_relaxed), gfx::ocean::kDefaultWhitecapScale);
 		if (auto water = settings.oceanWater.load(std::memory_order_relaxed); water != gfx::ocean::kDefaultWater && water < gfx::ocean::kWaterTypes.size())
 			text += std::format(" SPEEDO_OCEAN_WATER={}", gfx::ocean::kWaterTypes[water].name);
 		// (and their time, to the millisecond, always: the moment of the sea seen)
@@ -3363,6 +3370,17 @@ void WindowedApplication::PrepareDraw()
 					"How much of the sea whitecaps cover, against what its wind makes on the open ocean (Monahan's measurements: about "
 					"1% at 10 m/s, 4% at 15): 1 theirs, 0 none. They form where the waves' crests are sharpest. Drag, or double-click "
 					"to type.");
+				dragBank(
+					"Whitecap Scale",
+					settings.oceanWhitecapScale,
+					0.05F,
+					gfx::ocean::kLeastWhitecapScale,
+					gfx::ocean::kMostWhitecapScale,
+					"%.1f m",
+					ImGuiSliderFlags_Logarithmic,
+					"The shortest waves that break into whitecaps (their wavelength): shorter, more and smaller whitecaps, scattered "
+					"over the sea; longer, fewer and larger ones, on the crests of the longest waves. The foam covers the same share "
+					"of the sea either way. Drag, or double-click to type.");
 				// the water's type (Jerlov's, see gfx::ocean::WaterColor)
 				{
 					auto water = settings.oceanWater.load(std::memory_order_relaxed);

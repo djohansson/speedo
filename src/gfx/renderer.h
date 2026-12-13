@@ -1166,15 +1166,15 @@ private:
 	// the ocean (see OceanData, ocean.slang): the frame's, per frame index (gOceanData, host visible); its cascades' spectra
 	// (gOceanSpectrum), kept, made here; the frame's fields transformed along x (gOceanFft) and its
 	// images' texels (gOceanImages), transient; the cascades' images, kept (gTextures from SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE
-	// in this order: their displacement's, two by the frames' parity, their slopes' and their moments'); its passes; what
-	// the spectrum was made for (OceanData's cascades and spectrum: none yet), the frame's parity, and whether the other
-	// parity's displacement images hold the last frame's
+	// in this order: their displacement's, two by the frames' parity, their slopes' and their moments', then the whitecaps' of
+	// the cascade the whitecap scale cuts); its passes; what the spectrum was made for (OceanData's cascades and spectrum:
+	// none yet), the frame's parity, and whether the other parity's displacement images hold the last frame's
 	std::vector<Buffer> myOceanDataBuffers;
 	Buffer myOceanSpectrumBuffer;
 	FrameGraph::BufferId myOceanSpectrum;
 	FrameGraph::BufferId myOceanFft;
-	std::array<FrameGraph::BufferId, SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT> myOceanTexels{};
-	std::array<FrameGraph::ImageId, (SHADER_TYPES_OCEAN_IMAGE_COUNT + 1) * SHADER_TYPES_OCEAN_CASCADE_COUNT> myOceanImages{};
+	std::array<FrameGraph::BufferId, (SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT) + 1> myOceanTexels{};
+	std::array<FrameGraph::ImageId, ((SHADER_TYPES_OCEAN_IMAGE_COUNT + 1) * SHADER_TYPES_OCEAN_CASCADE_COUNT) + 1> myOceanImages{};
 	FrameGraph::PassId myOceanSpectrumPass;
 	FrameGraph::PassId myOceanRowsPass;
 	FrameGraph::PassId myOceanColumnsPass;
@@ -1182,8 +1182,9 @@ private:
 	std::optional<std::array<float, 28>> myOceanSpectrumMade;
 	// its foam (see ComputeOceanFoamColumns): each cascade's that breaks into it, its texels, kept (gOceanFoam), and its
 	// images (gTextures from SHADER_TYPES_OCEAN_FOAM_TEXTURE), kept; its passes; the last step its texels took (a whole step
-	// of the time), whether they hold the steps before it, what made them (the waves' choppiness and the whitecaps'
-	// threshold, besides the spectrum), and how many steps the frame takes
+	// of the time), whether they hold the steps before it, what made them (the waves' choppiness, the whitecaps' threshold
+	// and their scale's wave number, besides the spectrum), how many steps the frame takes, how many cascades break into it
+	// and which of them the whitecap scale cuts (ocean::FoamCascadeCount, ocean::WhitecapCut)
 	std::array<Buffer, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> myOceanFoamBuffers;
 	std::array<FrameGraph::BufferId, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> myOceanFoamTexels{};
 	std::array<FrameGraph::ImageId, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> myOceanFoamImages{};
@@ -1192,8 +1193,10 @@ private:
 	FrameGraph::PassId myOceanFoamImagesPass;
 	uint32_t myOceanFoamStep = 0;
 	bool myOceanFoamValid = false;
-	std::array<float, 2> myOceanFoamMade{};
+	std::array<float, 3> myOceanFoamMade{};
 	uint32_t myOceanFoamStepCount = 0;
+	uint32_t myOceanFoamCascadeCount = 0;
+	uint32_t myOceanWhitecapCut = SHADER_TYPES_OCEAN_CASCADE_COUNT;
 	// its surface's levels the frame draws (see ocean::SetSurface; 0: none), the material it is drawn with, and its two draws'
 	// records (the finest level's, the rings': see SHADER_TYPES_DRAW_FLAG_OCEAN), after the draw lists' in gDrawRecords
 	uint32_t myOceanLevelCount = 0;

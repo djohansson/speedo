@@ -124,17 +124,25 @@ buffer's shading alike.
   directions' cosines (`OceanWaterSky`): linear in the two coefficients, it is three functions of the eye's way's cosine
   under the surface alone, tabulated by quadrature (`kOceanWaterSky`), which the sky's irradiance takes for the water in
   place of its color straight down. The sea rays see still take its light straight down.
-- **Whitecaps and foam** (Dupuy and Bruneton 2012, the foam kept as the water carries it). The waves of the first
-  `SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT` cascades (longer than about 9 m) break where their own Jacobian is under a
-  threshold (`OceanData::whitecapThreshold`); the finer ones don't, since their whitecaps, scattered over the sea with no
-  longer crests gathering them, read as specks.
+- **Whitecaps and foam** (Dupuy and Bruneton 2012, the foam kept as the water carries it). The waves longer than the
+  whitecap scale (`OceanData::whitecapWaveNumber`, by default 8.8 m, where the third cascade's band begins) break where
+  each cascade's own Jacobian of them is under a threshold (`OceanData::whitecapThreshold`): of at most the first
+  `SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT` cascades, those whose bands hold any (`OceanBreaks`). The shorter ones don't,
+  since their whitecaps, scattered over the sea with no longer crests gathering them, read as specks; the finest cascade's
+  break without the air that whitens them.
+  - *The scale's cut.* A scale inside a cascade's band (`OceanWhitecapCut`) splits it: that cascade's whitecaps take its
+    derivatives' two fields of the waves longer than the scale only, which `ComputeOceanRows` and `ComputeOceanColumns`
+    transform in a group row of their own after the cascades' and resolve into one more image
+    (`SHADER_TYPES_OCEAN_WHITECAP_TEXTURE`); the other cascades' whitecaps take their own derivatives. A scale on a band's
+    end cuts none and costs nothing more (`ocean::SetWaves` puts one within a hair of it on it).
   - *Kept.* Each foam cascade's texel counts the steps of the time (1/16 s) since its surface was a whitecap, up to
     `SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS` (16 s). `ComputeOceanFoamRows` and `ComputeOceanFoamColumns` transform the
-    Jacobian's two fields at each step the frame takes (at most `SHADER_TYPES_OCEAN_FOAM_STEP_COUNT`, catching up after a
-    jump; after a reset from none 16 s back), so the same steps make the same foam however the frames took them. A texel
-    is a point of the water: its foam moves, stretches and squeezes with the waves. What it covers (`OceanFoamCover`)
-    fades by 1/e over the cascade's life (`ocean::FoamLife`, a period of its waves), to none at 16 s, apart by age: young,
-    middle, old. The Ocean Foam Images pass copies the texels into images with mips.
+    Jacobian's two fields (of the waves longer than the scale) at each step the frame takes (at most
+    `SHADER_TYPES_OCEAN_FOAM_STEP_COUNT`, catching up after a jump; after a reset from none 16 s back), so the same steps
+    make the same foam however the frames took them. A texel is a point of the water: its foam moves, stretches and
+    squeezes with the waves. What it covers (`OceanFoamCover`) fades by 1/e over the cascade's life (`ocean::FoamLife`, a
+    period of its waves), to none at 16 s, apart by age: young, middle, old. The Ocean Foam Images pass copies the texels
+    into images with mips.
   - *At a pixel* (`OceanPixelAt`), per foam cascade and copy: the whitecap now (`OceanWhitecaps` of the cascade's own
     Jacobian over a footprint at least `kOceanWhitecapBlur` texels across, with the divergence's variance that footprint
     averages away, taken as a sea alike every way whose share has a closed form, `OceanWhitecapShares`, and the rim's,
@@ -153,13 +161,13 @@ buffer's shading alike.
     with the bubbles' backscattering (`ocean::BubbleWaterColor`): the turquoise around and after a whitecap.
   - *Calibration.* The cpu finds the threshold (`ocean::WhitecapThreshold`) so that the foam covers the share of the sea
     Monahan and O'Muircheartaigh 1980 measured by the wind (3.84e-6 U^3.41, a fraction), times the Foam setting. Per foam
-    cascade (`ocean::BandFoamOf`): the share of its area under the threshold now (the rim's added), and how often a point's
-    whitecap ends (Rice's formula) times the foam it leaves; foam where any cascade's is. A band's derivatives are
-    Gaussian, their covariances and their rates' from its spectrum's slope variance, frequency and directions
-    (`ocean::SlopesOver`: the spreads' mean cosines and sines of twice and four times the angle from the wind, in closed
-    form). The Jacobian is (1 + X/2)^2 - Y^2 - Dxz^2 (X the divergence, Y half Dxx - Dzz), and its tail is integrated by
-    Simpson's rule over X (spaced exponentially out from where (1 + X/2)^2 meets the threshold, near which it lies) and at
-    each X around the circle of Y and Dxz on which J is at the threshold, out from it in closed form (Mills's ratio,
+    cascade (`ocean::BandFoamOf`, of its band up to the scale): the share of its area under the threshold now (the rim's
+    added), and how often a point's whitecap ends (Rice's formula) times the foam it leaves; foam where any cascade's is. A
+    band's derivatives are Gaussian, their covariances and their rates' from its spectrum's slope variance, frequency and
+    directions (`ocean::SlopesOver`: the spreads' mean cosines and sines of twice and four times the angle from the wind, in
+    closed form). The Jacobian is (1 + X/2)^2 - Y^2 - Dxz^2 (X the divergence, Y half Dxx - Dzz), and its tail is integrated
+    by Simpson's rule over X (spaced exponentially out from where (1 + X/2)^2 meets the threshold, near which it lies) and
+    at each X around the circle of Y and Dxz on which J is at the threshold, out from it in closed form (Mills's ratio,
     `core::ErfcScaled`). The threshold is bisected, then found by the false position (Illinois's) on the coverage's log.
   - The shares are of the surface as the waves move it, each part by its Jacobian, which is what a view from above sees and
     photographs of the sea measure. Near, the surface is foam or not; far off, a pixel's share is the sea's. Foam is lit as
@@ -182,6 +190,8 @@ the rest, `ocean::Waves`; `Scene::Settings::oceanWater`).
   frame takes (`SPEEDO_OCEAN_TIME`, written by Copy Scene to the millisecond, and the section's Time, to scrub through the
   waves while the time stands still); NaN asks for none, so a pose without it leaves the time going.
 - **Foam**: the whitecaps' coverage as a multiple of Monahan's (0 none, 1 theirs).
+- **Whitecap Scale**: the shortest wavelength that breaks (2 to 100 m): shorter, more and smaller whitecaps scattered over
+  the sea; longer, fewer and larger ones on the longest waves' crests. The threshold keeps the coverage.
 - **Water**: the water's type (`ocean::kWaterTypes`, Jerlov's), whose light the sea gives back (above). Their coastal 3C
   and 5C are left out: Solonenko and Mobley's red rows for them repeat their ultraviolet's, and the absorption there is
   lost.
@@ -197,8 +207,9 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the lobe's slope variance (the cascades' and the shorter waves') against Cox and Munk's mean square slope at the presets of
   5, 10 and 15 m/s, both ways together, along the wind and across it, each within a quarter, and the cpu's integral of the spectrum's against the cascades' (the default sea, a
   swell over shallow water) within 3%;
-- the foam at the presets of forces 3, 5 and 7: each foam cascade's derivatives and their rates sampled as a Gaussian of the
-  covariances its amplitudes make, the share of the sea's area (each place's by its Jacobian) under the threshold with the
+- the foam at the presets of forces 3, 5 and 7, and at force 5's with whitecaps from 3 m (the third cascade's band cut):
+  each foam cascade's derivatives and their rates sampled as a Gaussian of the covariances its amplitudes of the waves
+  longer than the scale make, the share of the sea's area (each place's by its Jacobian) under the threshold with the
   rim's divergence added and how often a whitecap ends times the foam it leaves (the model's), against Monahan's coverage
   within 15%; and `core::Erfc` and `ErfcScaled` against erfc's values;
 - the water's light: a Monte Carlo of a deep sea under a flat surface, the sun overhead (pure water's phase function and

@@ -581,6 +581,10 @@ void SetWaves(OceanData& data, const Waves& waves)
 	data.surface[3] = shortVariance > 0.0 ? static_cast<float>((shortSlopes.upwind - shortSlopes.crosswind) / shortVariance) : 0.0F;
 	data.choppiness = std::max(waves.choppiness, 0.0F);
 	data.whitecapThreshold = kNoWhitecaps;
+	data.whitecapWaveNumber = 2.0F * std::numbers::pi_v<float> / std::clamp(waves.whitecapScale, kLeastWhitecapScale, kMostWhitecapScale);
+	for (size_t cascadeIt = 1; cascadeIt < kCascadeSizes.size(); cascadeIt++)
+		if (std::abs(data.whitecapWaveNumber - data.bandLow[cascadeIt]) < kBandEndTolerance * data.bandLow[cascadeIt])
+			data.whitecapWaveNumber = data.bandLow[cascadeIt];
 }
 
 BandFoam BandFoamOf(const BandSlopes& band, double choppiness, double threshold)
@@ -670,11 +674,27 @@ float WhitecapThreshold(const Waves& waves, const OceanData& data)
 }
 
 
+uint32_t FoamCascadeCount(const OceanData& data)
+{
+	uint32_t count = 0;
+	while (count < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT && data.bandLow[count] < data.whitecapWaveNumber)
+		count++;
+	return count;
+}
+
+uint32_t WhitecapCut(const OceanData& data)
+{
+	for (uint32_t cascadeIt = 0; cascadeIt < FoamCascadeCount(data); cascadeIt++)
+		if (data.whitecapWaveNumber < data.bandHigh[cascadeIt])
+			return cascadeIt;
+	return SHADER_TYPES_OCEAN_CASCADE_COUNT;
+}
+
 std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> FoamBands(const OceanData& data)
 {
 	std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> bands{};
-	for (size_t cascadeIt = 0; cascadeIt < bands.size(); cascadeIt++)
-		bands[cascadeIt] = SlopesOver(data, data.bandLow[cascadeIt], data.bandHigh[cascadeIt]);
+	for (uint32_t cascadeIt = 0; cascadeIt < FoamCascadeCount(data); cascadeIt++)
+		bands[cascadeIt] = SlopesOver(data, data.bandLow[cascadeIt], std::min(data.bandHigh[cascadeIt], data.whitecapWaveNumber));
 	return bands;
 }
 

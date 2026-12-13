@@ -1610,18 +1610,20 @@ Report CheckOcean(core::TaskExecutor& executor)
 	}
 
 	// the foam (ocean::WhitecapThreshold, from the cpu's integral of the slopes, as the scene finds it) at the presets of
-	// forces 3, 5 and 7: of each cascade that breaks into foam, its derivatives and how fast they change a Gaussian of the
-	// covariances its amplitudes make (sampled; deep water, as the presets'), the share of the sea's area (as the waves move
-	// it: each place's Jacobian's) whose Jacobian is under the threshold with the rims' divergence added
+	// forces 3, 5 and 7, and at force 5's with whitecaps from 3 m (three cascades breaking, the third's band cut): of each
+	// cascade that breaks into foam, its derivatives and how fast they change a Gaussian of the covariances its amplitudes of
+	// the waves longer than the whitecap scale make (sampled; deep water, as the presets'), the share of the sea's area (as the
+	// waves move it: each place's Jacobian's) whose Jacobian is under the threshold with the rims' divergence added
 	// (SHADER_TYPES_OCEAN_WHITECAP_RIM), and how often a place's whitecap ends (its Jacobian rising through the threshold, a
 	// second) times the foam its texels keep after (ocean::BandFoamOf's, which prints with them); foam where any cascade's is,
-	// against Monahan and O'Muircheartaigh's coverage, within 15% (the model's exact for the spectrum's integral, the
-	// cascades' texels a little more of its variance, a few percent more of the tail; and at force 3 the whitecaps that end
-	// are rare, a tenth's noise in their count)
-	for (size_t force : {size_t{3}, size_t{5}, size_t{7}})
+	// against Monahan and O'Muircheartaigh's coverage, within 15% (the model's exact for the spectrum's integral, the cascades'
+	// texels a little more of its variance, a few percent more of the tail; and at force 3 the whitecaps that end are rare, a
+	// tenth's noise in their count)
+	for (auto [force, whitecapScale] : std::to_array<std::pair<size_t, float>>(
+			 {{3, gfx::ocean::kDefaultWhitecapScale}, {5, gfx::ocean::kDefaultWhitecapScale}, {7, gfx::ocean::kDefaultWhitecapScale}, {5, 3.0F}}))
 	{
 		const auto& beaufort = gfx::ocean::kBeaufort[force];
-		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force)};
+		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .whitecapScale = whitecapScale};
 		OceanData data{};
 		gfx::ocean::SetWaves(data, waves);
 		auto amplitudes = Amplitudes(data, forEach);
@@ -1630,7 +1632,8 @@ Report CheckOcean(core::TaskExecutor& executor)
 		constexpr size_t kTexelCount = SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE;
 		double bare = 1.0;
 		std::string cascades;
-		for (size_t cascadeIt = 0; cascadeIt < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT; cascadeIt++)
+		double whitecapWaveNumber2 = static_cast<double>(data.whitecapWaveNumber) * data.whitecapWaveNumber;
+		for (size_t cascadeIt = 0; cascadeIt < gfx::ocean::FoamCascadeCount(data); cascadeIt++)
 		{
 			// (Dxx Dxx, Dzz Dzz, Dxz Dxz, Dxx Dzz, Dxx Dxz, Dzz Dxz, of the derivatives and of their rates, each wave's its
 			// frequency squared times its own: a rate is uncorrelated with the derivatives)
@@ -1641,7 +1644,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 				double kx = (static_cast<double>(texel % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
 				double kz = (static_cast<double>(texel / SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
 				double k2 = (kx * kx) + (kz * kz);
-				if (k2 <= 0.0)
+				if (k2 <= 0.0 || k2 >= whitecapWaveNumber2)
 					continue;
 				double weight = 2.0 * amplitudes[(cascadeIt * kTexelCount) + texel] * data.choppiness * data.choppiness / k2;
 				std::array<double, 6> terms{kx * kx * kx * kx, kz * kz * kz * kz, kx * kx * kz * kz, kx * kx * kz * kz, kx * kx * kx * kz, kx * kz * kz * kz};
@@ -1728,7 +1731,15 @@ Report CheckOcean(core::TaskExecutor& executor)
 		}
 		double coverage = 1.0 - bare;
 		double monahan = gfx::ocean::kWhitecapCoefficient * core::Pow(static_cast<double>(beaufort.wind), gfx::ocean::kWhitecapPower);
-		report.Info("foam at {} m/s (Beaufort {}): Jacobian under {:.4f}, {:.3f}% of the sea, Monahan's {:.3f}% ({})", beaufort.wind, force, threshold, 100.0 * coverage, 100.0 * monahan, cascades);
+		report.Info(
+			"foam at {} m/s (Beaufort {}, whitecaps from {:.3g} m): Jacobian under {:.4f}, {:.3f}% of the sea, Monahan's {:.3f}% ({})",
+			beaufort.wind,
+			force,
+			whitecapScale,
+			threshold,
+			100.0 * coverage,
+			100.0 * monahan,
+			cascades);
 		if (std::abs(coverage / monahan - 1.0) > 0.15)
 			report.Fail("foam at {} m/s covers {:.3f}% of the sea, Monahan's {:.3f}%", beaufort.wind, 100.0 * coverage, 100.0 * monahan);
 	}

@@ -328,9 +328,9 @@ struct ModelInstancesSet
 	RWStructuredBuffer<float4> gOceanSpectrum;
 	// the frame's fields transformed along x (see ComputeOceanRows), and the foam's steps' (ComputeOceanFoamRows)
 	RWStructuredBuffer<float2> gOceanFft;
-	// the cascades' images' texels as ComputeOceanColumns writes them (an RGBA16F texel's bytes each), which the renderer copies
-	// into the images
-	RWStructuredBuffer<uint2> gOceanImages[SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT];
+	// the cascades' images' texels as ComputeOceanColumns writes them (an RGBA16F texel's bytes each), and then the whitecaps'
+	// of the cascade the whitecap scale cuts, which the renderer copies into the images
+	RWStructuredBuffer<uint2> gOceanImages[SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT + 1u];
 	// the foam's texels as ComputeOceanFoamColumns writes them (as gOceanImages'), kept: each keeps its steps since its surface
 	// was a whitecap, and the renderer copies them into the foam's images
 	RWStructuredBuffer<uint2> gOceanFoam[SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT];

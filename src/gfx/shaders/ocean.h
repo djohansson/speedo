@@ -357,6 +357,24 @@ float2 OceanWhitecapShares(float threshold, float variance)
 	return float2(saturate(inside + tails), insideArea + (threshold - 0.25 * v) * tails);
 }
 
+// whether a cascade breaks into foam (see SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT): one of the first so many, whose band holds
+// waves longer than the whitecap scale (OceanData::whitecapWaveNumber; as ocean::FoamCascadeCount counts them)
+bool OceanBreaks(OceanData ocean, uint cascade)
+{
+	return cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT && ocean.bandLow[cascade] < ocean.whitecapWaveNumber;
+}
+
+// the cascade that breaks into foam whose band the whitecap scale cuts (its waves from bandLow to the scale's wave number
+// break, those on to bandHigh don't), whose whitecaps' derivatives are transformed apart (see ComputeOceanRows);
+// SHADER_TYPES_OCEAN_CASCADE_COUNT where it cuts none (the scale on a band's end, or past the cascades that break)
+uint OceanWhitecapCut(OceanData ocean)
+{
+	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT; cascade++)
+		if (OceanBreaks(ocean, cascade) && ocean.whitecapWaveNumber < ocean.bandHigh[cascade])
+			return cascade;
+	return SHADER_TYPES_OCEAN_CASCADE_COUNT;
+}
+
 // the share of a pixel of the sea whitecaps cover (Dupuy and Bruneton 2012): the surface is foam where its Jacobian is under
 // the threshold (OceanData::whitecapThreshold). over the pixel's footprint its Jacobian is the one its filtered derivatives
 // make (jacobian) and what the footprint averages away, OceanWhitecapShares' sea of the variance of the divergence it
