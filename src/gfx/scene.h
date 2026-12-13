@@ -389,6 +389,7 @@ public:
 		std::atomic<float> oceanSwellSpread = ocean::kDefaultSwellSpread;
 		std::atomic<float> oceanChoppiness = ocean::kDefaultChoppiness;
 		std::atomic<float> oceanFoam = ocean::kDefaultFoam;
+		std::atomic<float> oceanWhitecapScale = ocean::kDefaultWhitecapScale;
 		// and its water's type (an index of ocean::kWaterTypes: the Ocean section's Water, SPEEDO_OCEAN_WATER), whose light it
 		// gives back (ocean::WaterColor)
 		std::atomic<uint8_t> oceanWater = ocean::kDefaultWater;

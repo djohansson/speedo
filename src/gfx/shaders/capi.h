@@ -87,27 +87,30 @@ extern "C"
 // the levels of the clouds' shadow's map about the eye (see SHADER_TYPES_CLOUD_SHADOW_TEXTURE), each a slot
 #define SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT 4u
 // the ocean's waves (see ocean.h, ocean.slang, OceanData; docs/ocean-plan.md): SHADER_TYPES_OCEAN_CASCADE_COUNT cascades,
-// square patches of the sea SHADER_TYPES_OCEAN_SIZE texels each way, each holding the waves of a band of wave numbers,
-// made each frame by inverse FFTs of SHADER_TYPES_OCEAN_FIELD_COUNT complex fields (pairs of the real ones the surface is
-// made of, see OceanPack) and resolved into SHADER_TYPES_OCEAN_IMAGE_COUNT images a cascade (its displacement and its
-// divergence squared, its slopes, and its slopes' moments: see ComputeOceanColumns)
+// square patches of the sea SHADER_TYPES_OCEAN_SIZE texels each way, each holding the waves of a band of wave numbers, made
+// each frame by inverse FFTs of SHADER_TYPES_OCEAN_FIELD_COUNT complex fields (pairs of the real ones the surface is made of,
+// see OceanEvolve) and resolved into SHADER_TYPES_OCEAN_IMAGE_COUNT images a cascade (its displacement and its divergence
+// squared, its slopes, and its slopes' moments: see ComputeOceanColumns); and of the cascade whose band the whitecap scale cuts
+// (see OceanData::whitecapWaveNumber, OceanWhitecapCut), its whitecaps' SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT more (its
+// derivatives' fields of the waves longer than the scale) transformed past the cascades', resolved into an image
 #define SHADER_TYPES_OCEAN_CASCADE_COUNT 4u
 #define SHADER_TYPES_OCEAN_SIZE 256u
 #define SHADER_TYPES_OCEAN_FIELD_COUNT 4u
+#define SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT 2u
 #define SHADER_TYPES_OCEAN_IMAGE_COUNT 3u
 // the period the sea repeats over (s), 2^16: its waves' frequencies are whole multiples of its own, so that their phases
 // stay exact however long the sea runs (see OceanPhase); its time is given in SHADER_TYPES_OCEAN_TIME_STEPS steps of the
 // period, 2^20 (OceanData::timeSteps), and what is left of one
 #define SHADER_TYPES_OCEAN_PERIOD 65536.0
 #define SHADER_TYPES_OCEAN_TIME_STEPS 1048576u
-// the whitecaps' foam (see ComputeOceanFoamColumns, OceanData::foamFirstStep): the waves of the first
-// SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT cascades break into it (the finer's, under about 9 m, are left out: their whitecaps are
-// small and short, and scattered over the sea with no longer waves' crests gathering them, as a sea's do, they read as
-// specks; the finest's, under a couple of meters, break without the air that whitens it), and each texel of theirs keeps
-// how many steps of the time (1/16 s each, the time's own) it has been since its surface was a whitecap, up to
-// SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS (16 s: none left); a frame takes at most SHADER_TYPES_OCEAN_FOAM_STEP_COUNT steps, which
-// catches up with a time that jumped over a few frames
-#define SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT 2u
+// the whitecaps' foam (see ComputeOceanFoamColumns, OceanData::foamFirstStep): the waves longer than the whitecap scale break
+// into it (OceanData::whitecapWaveNumber: the shorter's whitecaps are small and short, and scattered over the sea with no
+// longer waves' crests gathering them, as a sea's do, they read as specks), of at most the first
+// SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT cascades (the finest's, under a couple of meters, break without the air that whitens
+// it), those that hold any (see OceanBreaks), and each texel of theirs keeps how many steps of the time (1/16 s each, the
+// time's own) it has been since its surface was a whitecap, up to SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS (16 s: none left); a frame
+// takes at most SHADER_TYPES_OCEAN_FOAM_STEP_COUNT steps, which catches up with a time that jumped over a few frames
+#define SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT 3u
 #define SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS 256u
 #define SHADER_TYPES_OCEAN_FOAM_STEP_COUNT 8u
 // the whitecaps' rim (see OceanPixelAt, ocean::FoamCoverage): a variance of the divergence a cascade's Jacobian is taken to
@@ -396,13 +399,15 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// repeating, with mips: each cascade's displacement (RGBA16F: along x, up, along z, m; and its divergence squared, which
 	// the mips average for the whitecaps), two by the frame's parity (OceanData::parity: a cascade's at
 	// SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + parity times SHADER_TYPES_OCEAN_CASCADE_COUNT + cascade), the last frame's for
-	// the motion; its slopes
-	// (RGBA16F: the height's along x and z, the horizontal displacement's along x of its x and along z of its z); and their
-	// moments (RGBA16F: the slopes' squares and product, which their mips average for the slopes' variance, and the
-	// horizontal displacement's along z of its x)
+	// the motion; its slopes (RGBA16F: the height's along x and z, the horizontal displacement's along x of its x and along z
+	// of its z); and their moments (RGBA16F: the slopes' squares and product, which their mips average for the slopes'
+	// variance, and the horizontal displacement's along z of its x). and the whitecaps' derivatives of the cascade whose band
+	// the whitecap scale cuts (see OceanWhitecapCut; RGBA16F: as a cascade's derivatives and divergence squared, of its waves
+	// longer than the scale), which its whitecaps take instead of its own (see OceanPixelAt)
 	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE, 2u * SHADER_TYPES_OCEAN_CASCADE_COUNT),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_SLOPES_TEXTURE, SHADER_TYPES_OCEAN_CASCADE_COUNT),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_MOMENTS_TEXTURE, SHADER_TYPES_OCEAN_CASCADE_COUNT),
+	SHADER_TYPES_OCEAN_WHITECAP_TEXTURE,
 	// the whitecaps' foam of each cascade that breaks into it (see ComputeOceanFoamColumns), SHADER_TYPES_OCEAN_SIZE texels
 	// each way over its patch, repeating, with mips (RGBA16F: the share of the surface its foam covers, apart by its age, see
 	// OceanFoamCover: the young's, which the bubbles under it go with, the middle's, the steps since its surface was a
@@ -1044,8 +1049,9 @@ struct OceanData
 	// whether the other holds the last frame's (the passes ran then)
 	alignas(4) UINT1(parity);
 	alignas(4) UINT1(history);
-	// the Jacobian under which the surface of a cascade that breaks into foam is a whitecap (its own, see OceanWhitecaps), so
-	// that their foam covers the sea's share by its wind (ocean::WhitecapThreshold)
+	// the Jacobian under which the surface of a cascade that breaks into foam is a whitecap (its own of its waves longer than
+	// the whitecap scale, see OceanWhitecaps), so that their foam covers the sea's share by its wind
+	// (ocean::WhitecapThreshold)
 	alignas(4) FLOAT1(whitecapThreshold);
 	// the foam's steps the frame takes (see ComputeOceanFoamColumns): the first (a whole step of the time, as timeSteps) and
 	// how many (at most SHADER_TYPES_OCEAN_FOAM_STEP_COUNT, 0: none), and whether the texels start from none (their steps
@@ -1054,7 +1060,10 @@ struct OceanData
 	alignas(4) UINT1(foamStepCount);
 	alignas(4) UINT1(foamReset);
 	alignas(4) FLOAT1(foamAge);
-	alignas(4) UINT1(padding0);
+	// the whitecap scale's wave number (rad/m: 2 pi over the shortest wavelength that breaks into foam, the Ocean section's
+	// Whitecap Scale, see ocean::Waves::whitecapScale; on a band's end where it is within a hair of it, ocean::SetWaves): the
+	// waves shorter don't
+	alignas(4) FLOAT1(whitecapWaveNumber);
 	// per cascade that breaks into foam, how long its foam lasts (s: from 1 it fades by 1/e over it, to none 16 s on, see
 	// OceanFoamCover): ocean::FoamLife's, ocean::kFoamPeriods of its waves' periods (2 pi over their frequencies' root mean
 	// square), so that the larger whitecaps' foam lasts longer; the rest unused

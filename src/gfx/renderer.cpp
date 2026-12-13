@@ -706,9 +706,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			BufferUsage::kStorage,
 			MemoryProperty::kDeviceLocal});
 		myOceanSpectrum = myGraph.ImportBuffer("Ocean Spectrum");
-		// (the frame's four fields a cascade, or the foam's steps' two a cascade that breaks into foam)
+		// (the frame's fields a cascade and the whitecaps' of the cascade the whitecap scale cuts in a cascade's place after
+		// theirs, or the foam's steps' whitecaps' fields a cascade that breaks into foam)
 		constexpr uint64_t kFftFieldCount = std::max(
-			SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_FIELD_COUNT, SHADER_TYPES_OCEAN_FOAM_STEP_COUNT * SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT * 2U);
+			(SHADER_TYPES_OCEAN_CASCADE_COUNT + 1) * SHADER_TYPES_OCEAN_FIELD_COUNT,
+			SHADER_TYPES_OCEAN_FOAM_STEP_COUNT * SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT * SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT);
 		myOceanFft = myGraph.CreateBuffer({.name = "Ocean FFT", .size = kFftFieldCount * kTexelCount * 2 * sizeof(float)});
 		for (uint32_t cascadeIt = 0; cascadeIt < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT; cascadeIt++)
 		{
@@ -1163,8 +1165,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 
 	// the ocean's waves (see OceanData, ocean.slang): their spectrum where its settings changed (see Record), then each frame
 	// their fields at the frame's time transformed along the rows and the columns, the surfaces resolved into the cascades'
-	// images' texels, which are copied into the images with their mips (the frame's displacement's of its parity: every
-	// displacement image declared, the last frame's left as it is). early, for whatever draws or traces the sea
+	// images' texels (and the whitecaps' of the cascade the whitecap scale cuts), which are copied into the images with their
+	// mips (the frame's displacement's of its parity: every displacement image declared, the last frame's left as it is).
+	// early, for whatever draws or traces the sea
 	myOceanSpectrumPass = myGraph.AddPass(
 		"Ocean Spectrum",
 		[this](FrameGraph::PassBuilder& builder)
@@ -1184,14 +1187,14 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myOceanSpectrum, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myOceanFft, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[kernel](FrameGraph::PassContext& context)
+		[this, kernel](FrameGraph::PassContext& context)
 		{
-			// (a group of half a row's threads per row and cascade)
+			// (a group of half a row's threads per row and cascade, and the cut cascade's whitecaps')
 			kernel(
 				context,
 				ComputePipelineVariant{.entryPoint = kOceanRowsEntryPoint},
 				SHADER_TYPES_OCEAN_SIZE / 2 * SHADER_TYPES_OCEAN_SIZE,
-				SHADER_TYPES_OCEAN_CASCADE_COUNT);
+				SHADER_TYPES_OCEAN_CASCADE_COUNT + (myOceanWhitecapCut < SHADER_TYPES_OCEAN_CASCADE_COUNT ? 1 : 0));
 		});
 	myOceanColumnsPass = myGraph.AddPass(
 		"Ocean Columns",
@@ -1201,14 +1204,14 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			for (auto texels : myOceanTexels)
 				builder.Use(texels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[kernel](FrameGraph::PassContext& context)
+		[this, kernel](FrameGraph::PassContext& context)
 		{
-			// (a group of half a column's threads per column and cascade)
+			// (a group of half a column's threads per column and cascade, and the cut cascade's whitecaps')
 			kernel(
 				context,
 				ComputePipelineVariant{.entryPoint = kOceanColumnsEntryPoint},
 				SHADER_TYPES_OCEAN_SIZE / 2 * SHADER_TYPES_OCEAN_SIZE,
-				SHADER_TYPES_OCEAN_CASCADE_COUNT);
+				SHADER_TYPES_OCEAN_CASCADE_COUNT + (myOceanWhitecapCut < SHADER_TYPES_OCEAN_CASCADE_COUNT ? 1 : 0));
 		});
 	myOceanImagesPass = myGraph.AddPass(
 		"Ocean Images",
@@ -1235,10 +1238,18 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 						Rect{.width = SHADER_TYPES_OCEAN_SIZE, .height = SHADER_TYPES_OCEAN_SIZE});
 					image.GenerateMips(context.cmd, ImageLayout::kTransferDestination);
 				}
+			if (myOceanWhitecapCut < SHADER_TYPES_OCEAN_CASCADE_COUNT)
+			{
+				const auto& image = context.graph.GetImage(myOceanImages.back());
+				CommandEncoder(context.cmd).CopyBufferToImage(
+					context.graph.GetBuffer(myOceanTexels.back()), image, Rect{.width = SHADER_TYPES_OCEAN_SIZE, .height = SHADER_TYPES_OCEAN_SIZE});
+				image.GenerateMips(context.cmd, ImageLayout::kTransferDestination);
+			}
 		});
 	// its foam (see ComputeOceanFoamColumns), on the frames that take steps of it (see Record): each step's fields
 	// transformed along the rows, then along the columns, each texel counting its steps since its surface was a whitecap,
-	// and its texels copied into the images with their mips (kept for the frames that take none)
+	// and its texels copied into the images with their mips (kept for the frames that take none): of the cascades that
+	// break into foam (the groups of the rest none)
 	myOceanFoamRowsPass = myGraph.AddPass(
 		"Ocean Foam Rows",
 		[this](FrameGraph::PassBuilder& builder)
@@ -1285,7 +1296,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this](FrameGraph::PassContext& context)
 		{
-			for (uint32_t cascadeIt = 0; cascadeIt < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT; cascadeIt++)
+			for (uint32_t cascadeIt = 0; cascadeIt < myOceanFoamCascadeCount; cascadeIt++)
 			{
 				const auto& image = context.graph.GetImage(myOceanFoamImages[cascadeIt]);
 				CommandEncoder(context.cmd).CopyBufferToImage(
@@ -4453,6 +4464,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 	// the ocean's buffers (see ocean.slang), and its cascades' images, in their gTextures slots' order
 	static_assert(SHADER_TYPES_OCEAN_SLOPES_TEXTURE == SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + (2 * SHADER_TYPES_OCEAN_CASCADE_COUNT));
 	static_assert(SHADER_TYPES_OCEAN_MOMENTS_TEXTURE == SHADER_TYPES_OCEAN_SLOPES_TEXTURE + SHADER_TYPES_OCEAN_CASCADE_COUNT);
+	static_assert(SHADER_TYPES_OCEAN_WHITECAP_TEXTURE == SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + SHADER_TYPES_OCEAN_CASCADE_COUNT);
 	for (uint32_t imageIt = 0; imageIt < myOceanImages.size(); imageIt++)
 		pipeline.SetDescriptorData(
 			mainLayout,
@@ -4471,7 +4483,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 			texelsIt);
 	// (its foam's: its texels, kept, and its images, after the cascades')
-	static_assert(SHADER_TYPES_OCEAN_FOAM_TEXTURE == SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + SHADER_TYPES_OCEAN_CASCADE_COUNT);
+	static_assert(SHADER_TYPES_OCEAN_FOAM_TEXTURE == SHADER_TYPES_OCEAN_WHITECAP_TEXTURE + 1);
 	for (uint32_t cascadeIt = 0; cascadeIt < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT; cascadeIt++)
 	{
 		pipeline.SetDescriptorData(
@@ -5819,9 +5831,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		auto oceanMaterial = frame.model != nullptr ? frame.model->GetOceanMaterial() : std::nullopt;
 		bool simulated = oceanMaterial.has_value();
 		myOceanLevelCount = 0;
+		myOceanFoamCascadeCount = 0;
+		myOceanWhitecapCut = SHADER_TYPES_OCEAN_CASCADE_COUNT;
 		if (simulated)
 		{
 			ocean::SetWaves(data, frame.oceanWaves);
+			myOceanFoamCascadeCount = ocean::FoamCascadeCount(data);
+			myOceanWhitecapCut = ocean::WhitecapCut(data);
 			ocean::SetTime(data, frame.oceanTime, frame.oceanTimeStep);
 			myOceanParity ^= 1U;
 			data.parity = myOceanParity;
@@ -5848,13 +5864,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			myGraph.SetEnabled(pass, simulated);
 		// (its foam's steps: those of the time since the last its texels took, at most SHADER_TYPES_OCEAN_FOAM_STEP_COUNT a
 		// frame, from none SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS before the time where they hold nothing of it yet: on the first
-		// frame, after the time jumped back or further than that, and for other waves, choppiness or threshold)
+		// frame, after the time jumped back or further than that, and for other waves, choppiness, threshold or whitecap scale)
 		myOceanFoamStepCount = 0;
 		if (simulated)
 		{
 			constexpr uint32_t kStepMask = SHADER_TYPES_OCEAN_TIME_STEPS - 1;
 			constexpr double kStepsPerSecond = SHADER_TYPES_OCEAN_TIME_STEPS / SHADER_TYPES_OCEAN_PERIOD;
-			std::array<float, 2> made{data.choppiness, data.whitecapThreshold};
+			std::array<float, 3> made{data.choppiness, data.whitecapThreshold, data.whitecapWaveNumber};
 			uint32_t behind = (data.timeSteps - myOceanFoamStep) & kStepMask;
 			bool reset = !myOceanFoamValid || remake || made != myOceanFoamMade || behind > SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS;
 			if (reset)

@@ -48,35 +48,54 @@ uint OceanTransform<let kFieldCount : uint>(uint thread)
 }
 
 // a row of a cascade (a group each: the row, the cascade): its texels' fields at the frame's time (OceanEvolve), transformed
-// along x into gOceanFft (a field's texels after the other's, the cascades' one after the other)
+// along x into gOceanFft (a field's texels after the other's, the cascades' one after the other); and past the cascades (the
+// last groups), of the cascade whose band the whitecap scale cuts (OceanWhitecapCut: none where it cuts none), its whitecaps'
+// fields, its derivatives' (OceanEvolve's third and fourth) of the waves longer than the scale (the shorter's none), its
+// SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT in the place of a cascade's after the cascades'
 [shader("compute")]
 [numthreads(SHADER_TYPES_OCEAN_SIZE / 2, 1, 1)]
 void ComputeOceanRows(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThreadID)
 {
 	const uint size = SHADER_TYPES_OCEAN_SIZE;
 	uint row = groupId.x;
-	uint cascade = groupId.y;
+	uint block = groupId.y;
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	bool whitecaps = block == SHADER_TYPES_OCEAN_CASCADE_COUNT;
+	uint cascade = whitecaps ? OceanWhitecapCut(ocean) : block;
+	if (cascade >= SHADER_TYPES_OCEAN_CASCADE_COUNT)
+		return;
 	float patchSize = ocean.cascadeSizes[cascade];
 	[unroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint2 texel = uint2(threadId.x + halfIt * (size / 2u), row);
 		float4 h0 = gOceanSpectrum[(cascade * size + texel.y) * size + texel.x];
-		OceanFields fields = OceanEvolve(ocean, OceanWaveVector(texel, size, patchSize), h0.xy, h0.zw);
-		[unroll]
-		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
-			gOceanRows[0][fieldIt][texel.x] = fields.fields[fieldIt];
+		float2 k = OceanWaveVector(texel, size, patchSize);
+		OceanFields fields = OceanEvolve(ocean, k, h0.xy, h0.zw);
+		if (whitecaps)
+		{
+			bool longer = length(k) < ocean.whitecapWaveNumber;
+			gOceanRows[0][0][texel.x] = longer ? fields.fields[2] : 0.0;
+			gOceanRows[0][1][texel.x] = longer ? fields.fields[3] : 0.0;
+		}
+		else
+		{
+			[unroll]
+			for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
+				gOceanRows[0][fieldIt][texel.x] = fields.fields[fieldIt];
+		}
 	}
 	GroupMemoryBarrierWithGroupSync();
-	uint result = OceanTransform<SHADER_TYPES_OCEAN_FIELD_COUNT>(threadId.x);
+	uint fieldCount = whitecaps ? SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT : SHADER_TYPES_OCEAN_FIELD_COUNT;
+	uint result = whitecaps ? OceanTransform<SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT>(threadId.x) : OceanTransform<SHADER_TYPES_OCEAN_FIELD_COUNT>(threadId.x);
 	[unroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint x = threadId.x + halfIt * (size / 2u);
 		[unroll]
 		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
-			gOceanFft[((cascade * SHADER_TYPES_OCEAN_FIELD_COUNT + fieldIt) * size + row) * size + x] = gOceanRows[result][fieldIt][x];
+			if (fieldIt < fieldCount)
+				gOceanFft[((block * SHADER_TYPES_OCEAN_FIELD_COUNT + fieldIt) * size + row) * size + x] = gOceanRows[result][fieldIt][x];
 	}
 }
 
@@ -89,48 +108,72 @@ uint2 OceanPackHalf4(float4 value)
 
 // a column of a cascade (a group each: the column, the cascade): transformed along z, its texels' surfaces resolved
 // (OceanResolve) into the cascade's images' buffers (gOceanImages, its SHADER_TYPES_OCEAN_IMAGE_COUNT in a row: the
-// displacement and its divergence squared, the slopes and the displacement's derivatives along x and z, the slopes' moments
-// and the derivative across; see SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE): the divergence's mean and mean square filtered
-// by the mips are what the whitecaps' coverage takes (OceanWhitecaps)
+// displacement, the slopes and the displacement's derivatives along x and z, the slopes' moments and the derivative across;
+// see SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE); and the whitecaps' fields of the cascade the whitecap scale cuts
+// (ComputeOceanRows', the last groups'), their derivatives and divergence squared resolved into its whitecaps' image's
+// buffer (past the cascades', see SHADER_TYPES_OCEAN_WHITECAP_TEXTURE). the divergence's mean and mean square filtered by the
+// mips are what the whitecaps' coverage takes (OceanWhitecaps)
 [shader("compute")]
 [numthreads(SHADER_TYPES_OCEAN_SIZE / 2, 1, 1)]
 void ComputeOceanColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThreadID)
 {
 	const uint size = SHADER_TYPES_OCEAN_SIZE;
 	uint column = groupId.x;
-	uint cascade = groupId.y;
+	uint block = groupId.y;
+	bool whitecaps = block == SHADER_TYPES_OCEAN_CASCADE_COUNT;
+	uint cascade = whitecaps ? OceanWhitecapCut(gOceanData[gPushConstants.frameIndex][0]) : block;
+	if (cascade >= SHADER_TYPES_OCEAN_CASCADE_COUNT)
+		return;
+	uint fieldCount = whitecaps ? SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT : SHADER_TYPES_OCEAN_FIELD_COUNT;
 	[unroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint y = threadId.x + halfIt * (size / 2u);
 		[unroll]
 		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
-			gOceanRows[0][fieldIt][y] = gOceanFft[((cascade * SHADER_TYPES_OCEAN_FIELD_COUNT + fieldIt) * size + y) * size + column];
+			if (fieldIt < fieldCount)
+				gOceanRows[0][fieldIt][y] = gOceanFft[((block * SHADER_TYPES_OCEAN_FIELD_COUNT + fieldIt) * size + y) * size + column];
 	}
 	GroupMemoryBarrierWithGroupSync();
-	uint result = OceanTransform<SHADER_TYPES_OCEAN_FIELD_COUNT>(threadId.x);
+	uint result = whitecaps ? OceanTransform<SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT>(threadId.x) : OceanTransform<SHADER_TYPES_OCEAN_FIELD_COUNT>(threadId.x);
 	[unroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint2 texel = uint2(column, threadId.x + halfIt * (size / 2u));
+		uint texelIndex = texel.y * size + texel.x;
 		OceanFields fft;
 		[unroll]
 		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
 			fft.fields[fieldIt] = gOceanRows[result][fieldIt][texel.y];
+		if (whitecaps)
+		{
+			fft.fields[0] = 0.0;
+			fft.fields[1] = 0.0;
+			fft.fields[2] = gOceanRows[result][0][texel.y];
+			fft.fields[3] = gOceanRows[result][1][texel.y];
+		}
 		OceanSurface surface = OceanResolve(texel, fft);
 		float divergence = surface.derivatives.x + surface.derivatives.y;
-		uint texelIndex = texel.y * size + texel.x;
-		uint image = cascade * SHADER_TYPES_OCEAN_IMAGE_COUNT;
-		gOceanImages[image][texelIndex] = OceanPackHalf4(float4(surface.displacement, divergence * divergence));
-		gOceanImages[image + 1u][texelIndex] = OceanPackHalf4(float4(surface.slope, surface.derivatives.xy));
-		gOceanImages[image + 2u][texelIndex] = OceanPackHalf4(
-			float4(surface.slope.x * surface.slope.x, surface.slope.y * surface.slope.y, surface.slope.x * surface.slope.y, surface.derivatives.z));
+		if (whitecaps)
+		{
+			gOceanImages[SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT][texelIndex] =
+				OceanPackHalf4(float4(surface.derivatives, divergence * divergence));
+		}
+		else
+		{
+			uint image = cascade * SHADER_TYPES_OCEAN_IMAGE_COUNT;
+			gOceanImages[image][texelIndex] = OceanPackHalf4(float4(surface.displacement, divergence * divergence));
+			gOceanImages[image + 1u][texelIndex] = OceanPackHalf4(float4(surface.slope, surface.derivatives.xy));
+			gOceanImages[image + 2u][texelIndex] = OceanPackHalf4(
+				float4(surface.slope.x * surface.slope.x, surface.slope.y * surface.slope.y, surface.slope.x * surface.slope.y, surface.derivatives.z));
+		}
 	}
 }
 
 // the foam's steps (see OceanData::foamFirstStep): a row of a cascade that breaks into foam at one of the frame's steps (a
-// group each: the row, the cascade and the step), its fields at the step's time that the Jacobian is made of (OceanEvolve's
-// third and fourth), transformed along x into gOceanFft (as ComputeOceanRows', the steps' one after the other)
+// group each: the row, the cascade and the step; none of a cascade that doesn't), its whitecaps' fields at the step's time
+// (its derivatives' of the waves longer than the whitecap scale, as ComputeOceanRows' of the cascade it cuts), transformed
+// along x into gOceanFft (as ComputeOceanRows', the steps' one after the other)
 [shader("compute")]
 [numthreads(SHADER_TYPES_OCEAN_SIZE / 2, 1, 1)]
 void ComputeOceanFoamRows(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThreadID)
@@ -140,7 +183,7 @@ void ComputeOceanFoamRows(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThr
 	uint cascade = groupId.y % SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT;
 	uint step = groupId.y / SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT;
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
-	if (step >= ocean.foamStepCount)
+	if (step >= ocean.foamStepCount || !OceanBreaks(ocean, cascade))
 		return;
 	ocean.timeSteps = (ocean.foamFirstStep + step) & (SHADER_TYPES_OCEAN_TIME_STEPS - 1u);
 	ocean.timeRest = 0.0;
@@ -150,29 +193,32 @@ void ComputeOceanFoamRows(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThr
 	{
 		uint2 texel = uint2(threadId.x + halfIt * (size / 2u), row);
 		float4 h0 = gOceanSpectrum[(cascade * size + texel.y) * size + texel.x];
-		OceanFields fields = OceanEvolve(ocean, OceanWaveVector(texel, size, patchSize), h0.xy, h0.zw);
-		gOceanRows[0][0][texel.x] = fields.fields[2];
-		gOceanRows[0][1][texel.x] = fields.fields[3];
+		float2 k = OceanWaveVector(texel, size, patchSize);
+		OceanFields fields = OceanEvolve(ocean, k, h0.xy, h0.zw);
+		bool longer = length(k) < ocean.whitecapWaveNumber;
+		gOceanRows[0][0][texel.x] = longer ? fields.fields[2] : 0.0;
+		gOceanRows[0][1][texel.x] = longer ? fields.fields[3] : 0.0;
 	}
 	GroupMemoryBarrierWithGroupSync();
-	uint result = OceanTransform<2u>(threadId.x);
+	uint result = OceanTransform<SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT>(threadId.x);
 	[unroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint x = threadId.x + halfIt * (size / 2u);
 		[unroll]
-		for (uint fieldIt = 0u; fieldIt < 2u; fieldIt++)
-			gOceanFft[(((step * SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT + cascade) * 2u + fieldIt) * size + row) * size + x] = gOceanRows[result][fieldIt][x];
+		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT; fieldIt++)
+			gOceanFft[(((step * SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT + cascade) * SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT + fieldIt) * size + row) * size + x] =
+				gOceanRows[result][fieldIt][x];
 	}
 }
 
 // the foam's steps (see OceanData::foamFirstStep): a column of a cascade that breaks into foam (a group each: the column, the
-// cascade), each step in turn transformed along z and its texels' Jacobians made (OceanResolve's, as the frame's surface
-// has them at that time), each texel's steps since its surface was a whitecap (its own Jacobian under the threshold, see
-// OceanWhitecaps) counted on, kept in its foam texel (gOceanFoam, as the image's b), with what its foam covers at the last
-// step, apart by its age (OceanFoamCover): a texel is a point of the water, so the foam it keeps moves with the
-// waves, stretched and squeezed as they stretch and squeeze the surface. the same steps make the same foam however the
-// frames took them, from none at most SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS before (OceanData::foamReset)
+// cascade; none of a cascade that doesn't), each step in turn transformed along z and its texels' whitecaps' Jacobians made
+// (OceanResolve's, as the frame's whitecaps' image has them at that time), each texel's steps since its surface was a whitecap
+// (that Jacobian under the threshold, see OceanWhitecaps) counted on, kept in its foam texel (gOceanFoam, as the image's b),
+// with what its foam covers at the last step, apart by its age (OceanFoamCover): a texel is a point of the water, so the foam
+// it keeps moves with the waves, stretched and squeezed as they stretch and squeeze the surface. the same steps make the same
+// foam however the frames took them, from none at most SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS before (OceanData::foamReset)
 [shader("compute")]
 [numthreads(SHADER_TYPES_OCEAN_SIZE / 2, 1, 1)]
 void ComputeOceanFoamColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThreadID)
@@ -181,6 +227,8 @@ void ComputeOceanFoamColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_Group
 	uint column = groupId.x;
 	uint cascade = groupId.y;
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	if (!OceanBreaks(ocean, cascade))
+		return;
 	uint steps[2];
 	[unroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
@@ -197,11 +245,12 @@ void ComputeOceanFoamColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_Group
 		{
 			uint y = threadId.x + halfIt * (size / 2u);
 			[unroll]
-			for (uint fieldIt = 0u; fieldIt < 2u; fieldIt++)
-				gOceanRows[0][fieldIt][y] = gOceanFft[(((step * SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT + cascade) * 2u + fieldIt) * size + y) * size + column];
+			for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT; fieldIt++)
+				gOceanRows[0][fieldIt][y] =
+					gOceanFft[(((step * SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT + cascade) * SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT + fieldIt) * size + y) * size + column];
 		}
 		GroupMemoryBarrierWithGroupSync();
-		uint result = OceanTransform<2u>(threadId.x);
+		uint result = OceanTransform<SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT>(threadId.x);
 		[unroll]
 		for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 		{
@@ -377,20 +426,21 @@ OceanPixelCopy OceanPixelCopyAt(uint displacementImage, uint cascade, SamplerSta
 }
 
 // the sea at a pixel of its surface, at its undisplaced place (m across the sea): its normal by every cascade's slopes over the
-// pixel's footprint there (filtered as the textures are, anisotropically, the view's lod bias taken), so that what the
-// geometry can't hold is in the normals as far as a pixel resolves it; and its lobe by the slopes' covariance the footprint
-// averages away (each cascade's mean squares and product of the slopes, its moments' mips, less the mean slopes'), and the
-// waves' too short for the finest cascade (OceanData::surface's z, more of it along the wind by its w): Bruneton et al.
-// 2010's seamless sea, its waves geometry near, normals farther and the lobe of a rough mirror toward the horizon,
-// stretched as the slopes are (OceanLobe). and the share of the footprint foam covers, and the bubbles under it: each
-// cascade that breaks into foam its own, of each copy where its own surface is a whitecap now (OceanWhitecaps: by the
-// Jacobian of its filtered derivatives over a footprint at least kOceanWhitecapBlur texels across, so that its edges are
-// soft, and the variance of their divergence that footprint averages away, its displacement image's w less its mean
-// squared, and its rim's, SHADER_TYPES_OCEAN_WHITECAP_RIM) and of what its texels keep of the whitecaps before (the foam's
-// image, faded since its step: the young's, and the middle's and the old's spread over kOceanFoamSpread's texels, streaked
-// along the wind), all at the place moved a little, so that their edges are ragged (kOceanFoamRagged), its copies' by their
-// weights squared as the variances; the whitecaps and their young foam dense, the rest lace, foam where any cascade's is,
-// by its texture (OceanFoam); and bubbles under the whitecaps and their young and middle foam, spread
+// pixel's footprint there (filtered as the textures are, anisotropically, the view's lod bias taken), so that what the geometry
+// can't hold is in the normals as far as a pixel resolves it; and its lobe by the slopes' covariance the footprint averages
+// away (each cascade's mean squares and product of the slopes, its moments' mips, less the mean slopes'), and the waves' too
+// short for the finest cascade (OceanData::surface's z, more of it along the wind by its w): Bruneton et al. 2010's seamless
+// sea, its waves geometry near, normals farther and the lobe of a rough mirror toward the horizon, stretched as the slopes are
+// (OceanLobe). and the share of the footprint foam covers, and the bubbles under it: each cascade that breaks into foam its
+// own, of each copy where its own surface is a whitecap now (OceanWhitecaps: by the Jacobian of its derivatives filtered over a
+// footprint at least kOceanWhitecapBlur texels across, so that its edges are soft, and the variance of their divergence that
+// footprint averages away, its displacement image's w less its mean squared, of its waves longer than the whitecap scale where
+// it cuts its band (its whitecaps' image's), and its rim's, SHADER_TYPES_OCEAN_WHITECAP_RIM) and of what its texels keep of the
+// whitecaps before (the foam's image, faded since its step: the young's, and the middle's and the old's spread over
+// kOceanFoamSpread's texels, streaked along the wind), all at the place moved a little, so that their edges are ragged
+// (kOceanFoamRagged), its copies' by their weights squared as the variances; the whitecaps and their young foam dense, the rest
+// lace, foam where any cascade's is, by its texture (OceanFoam); and bubbles under the whitecaps and their young and middle
+// foam, spread
 OceanPixel OceanPixelAt(float2 place)
 {
 	uint frameIndex = gPushConstants.frameIndex;
@@ -408,6 +458,7 @@ OceanPixel OceanPixelAt(float2 place)
 	float bubblesBare = 1.0;
 	float2 ragged = OceanFoamRagged(place);
 	uint current = SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + ocean.parity * SHADER_TYPES_OCEAN_CASCADE_COUNT;
+	uint cut = OceanWhitecapCut(ocean);
 	[unroll]
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
 	{
@@ -431,7 +482,8 @@ OceanPixel OceanPixelAt(float2 place)
 		// (what the texels keep, faded since their last step: as from 1 by their lives, near enough over a frame's steps; the
 		// middle's and the old's spread, as the footprint's sides, along the wind and across it; and the whitecaps' footprint,
 		// each side at least kOceanWhitecapBlur texels)
-		float life = cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT ? ocean.foamLives[cascade] : 0.0;
+		bool breaks = OceanBreaks(ocean, cascade);
+		float life = breaks ? ocean.foamLives[cascade] : 0.0;
 		float fade = life > 0.0 ? exp(-ocean.foamAge / life) : 0.0;
 		float2 along = wind * (kOceanFoamStreak / float(SHADER_TYPES_OCEAN_SIZE));
 		float2 across = float2(-wind.y, wind.x) / float(SHADER_TYPES_OCEAN_SIZE);
@@ -449,17 +501,23 @@ OceanPixel OceanPixelAt(float2 place)
 			slopes += weight * copy.slopes + OceanTileSlopes(copy.displacement.xyz, float2(tiles.gradientsX[corner], tiles.gradientsZ[corner]), tileDxz);
 			dxz += weight * copy.dxz + tileDxz;
 			covariance += weight * weight * copy.covariance;
-			if (cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT)
+			if (breaks)
 			{
 				// (at the ragged place: the copy's Jacobian there over the whitecaps' footprint, and the variance of its
-				// divergence that footprint averages away)
+				// divergence that footprint averages away, of its derivatives and its displacement image's w, or of the cut
+				// cascade's whitecaps' image)
 				float2 at = ragged / size + tiles.offsets[corner];
-				float2 blurredDerivatives = gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleGrad(wrap, at, blurX, blurY).zw;
-				float blurredDxz = gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, at, blurX, blurY).w;
-				float divergence2 = gTextures[current + cascade].SampleGrad(wrap, at, blurX, blurY).w;
-				float divergence = blurredDerivatives.x + blurredDerivatives.y;
-				float whitecap = OceanWhitecaps(ocean.whitecapThreshold, OceanJacobian(float3(blurredDerivatives, blurredDxz)),
-												max(divergence2 - divergence * divergence, 0.0) + SHADER_TYPES_OCEAN_WHITECAP_RIM);
+				float4 blurred;
+				if (cascade == cut)
+					blurred = gTextures[SHADER_TYPES_OCEAN_WHITECAP_TEXTURE].SampleGrad(wrap, at, blurX, blurY);
+				else
+					blurred = float4(
+						gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleGrad(wrap, at, blurX, blurY).zw,
+						gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, at, blurX, blurY).w,
+						gTextures[current + cascade].SampleGrad(wrap, at, blurX, blurY).w);
+				float divergence = blurred.x + blurred.y;
+				float whitecap = OceanWhitecaps(
+					ocean.whitecapThreshold, OceanJacobian(blurred.xyz), max(blurred.w - divergence * divergence, 0.0) + SHADER_TYPES_OCEAN_WHITECAP_RIM);
 				float young = gTextures[SHADER_TYPES_OCEAN_FOAM_TEXTURE + cascade].SampleGrad(wrap, at, dx, dy).x;
 				float2 spread = gTextures[SHADER_TYPES_OCEAN_FOAM_TEXTURE + cascade].SampleGrad(wrap, at, dx + along * kOceanFoamSpread.x, dy + across * kOceanFoamSpread.x).xy;
 				float old = gTextures[SHADER_TYPES_OCEAN_FOAM_TEXTURE + cascade].SampleGrad(wrap, at, dx + along * kOceanFoamSpread.y, dy + across * kOceanFoamSpread.y).w;

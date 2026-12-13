@@ -45,6 +45,12 @@ constexpr double kWhitecapPower = 3.41;
 constexpr double kWhitecapMost = 0.99;
 constexpr float kNoWhitecaps = -1e4F;
 constexpr float kDefaultFoam = 1.0F;
+// the whitecap scale (m, Waves::whitecapScale): the shortest wavelength that breaks into foam (see
+// SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT), within kLeastWhitecapScale and kMostWhitecapScale; by default where the third
+// cascade's band begins (8.8 m), so that the first two break whole (none's band cut, see OceanWhitecapCut)
+constexpr float kDefaultWhitecapScale = kCascadeSizes[2] / kBandStepCount;
+constexpr float kLeastWhitecapScale = 2.0F;
+constexpr float kMostWhitecapScale = 100.0F;
 
 // the Beaufort scale, the Ocean section's presets: each force's name, the least wind of its band (m/s, 10 m over the sea:
 // WMO's), its mean wind (m/s: the Met Office's table; force 12's, which it doesn't give, as far over its band's least as force
@@ -108,7 +114,8 @@ constexpr uint8_t kDefaultWater = 2;
 // the waves' settings (the Environment window's Ocean, docs/ocean-plan.md): the wind 10 m over the sea (m/s) and its direction
 // (degrees from +x toward +z, where it blows toward), the fetch (km: how far it has blown over the sea), the water's depth (m;
 // 0: deep), the swell's significant height (m; 0: none), its peak's period (s), its direction (degrees, where it travels
-// toward) and its spread (0 narrow to 1 broad), and the choppiness (Tessendorf's lambda)
+// toward) and its spread (0 narrow to 1 broad), the choppiness (Tessendorf's lambda), and the whitecaps' foam (a factor of
+// their share of the sea, see WhitecapThreshold) and scale (m, see kDefaultWhitecapScale)
 struct Waves
 {
 	float windSpeed = kDefaultWindSpeed;
@@ -121,6 +128,7 @@ struct Waves
 	float swellSpread = kDefaultSwellSpread;
 	float choppiness = kDefaultChoppiness;
 	float foam = kDefaultFoam;
+	float whitecapScale = kDefaultWhitecapScale;
 
 	bool operator==(const Waves&) const = default;
 };
@@ -151,7 +159,10 @@ struct WindSlopes
 // the cascades end on, falls short of them more the stronger the wind; a swell has none), spread about the wind by their
 // spreading function. the shading's lobe takes them (see OceanPixelAt)
 [[nodiscard]] WindSlopes UnresolvedSlopeVariance(double windSpeed, double peakSpeed, double finestWaveNumber);
-// OceanData's cascades, spectrum, choppiness and foam for the waves (the time, the parity and the history are the frame's)
+// OceanData's cascades, spectrum, choppiness and whitecap scale for the waves (the time, the parity and the history are the
+// frame's, the whitecaps' threshold and the foam's lives the scene's: see WhitecapThreshold, FoamLife); a whitecap scale
+// within kBandEndTolerance of a band's end (as a share of its wave number) is taken as on it, so that it cuts no band
+constexpr float kBandEndTolerance = 1e-4F;
 void SetWaves(OceanData& data, const Waves& waves);
 // a band of the waves of the sea SetWaves made data for, from a wave number to another (rad/m): its slopes' variance (both ways
 // together), its frequencies' root mean square weighted by it (rad/s), and the mean cosine and sine of twice and four times
@@ -169,7 +180,13 @@ struct BandSlopes
 // the slope variance (both ways together) of the sea SetWaves made data for: its spectrum's up to the finest band's end, as the
 // cascades hold it, and the shorter waves' (UnresolvedSlopeVariance): what a pixel that sees the sea from afar averages
 [[nodiscard]] double SlopeVariance(const OceanData& data);
-// the bands of the cascades that break into foam (SlopesOver theirs, see SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT)
+// how many cascades break into foam (see OceanBreaks): of the first SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT, those whose bands
+// hold waves longer than the whitecap scale; and the one of them whose band it cuts (OceanWhitecapCut's:
+// SHADER_TYPES_OCEAN_CASCADE_COUNT where none)
+[[nodiscard]] uint32_t FoamCascadeCount(const OceanData& data);
+[[nodiscard]] uint32_t WhitecapCut(const OceanData& data);
+// the bands of the cascades that break into foam (SlopesOver theirs, of the waves longer than the whitecap scale; the rest's
+// none)
 [[nodiscard]] std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> FoamBands(const OceanData& data);
 // how long a band's foam lasts (s, see OceanFoamCover): kFoamPeriods of its waves' periods, 2 pi over its frequency (none where
 // it has no waves): the whitecaps' foam fades about as fast as their waves go by (Callaghan et al. 2012 measured 1.4 to 4.8 s
