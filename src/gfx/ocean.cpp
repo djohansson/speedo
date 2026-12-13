@@ -172,8 +172,11 @@ std::array<double, 2> Dispersion(double k, double depth)
 	if (depth > 0.0)
 	{
 		double kh = std::min(k * depth, 10.0);
-		bottom = std::tanh(kh);
-		double c = std::cosh(kh);
+		// (tanh and cosh by core::Exp, which every platform computes alike)
+		double grow = core::Exp(kh);
+		double shrink = 1.0 / grow;
+		bottom = (grow - shrink) / (grow + shrink);
+		double c = 0.5 * (grow + shrink);
 		bottomSlope = depth / (c * c);
 	}
 	double omega = std::sqrt(k * (kGravity + tension) * bottom);
