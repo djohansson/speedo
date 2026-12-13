@@ -437,11 +437,23 @@ float OceanDrop(float distance, float radius)
 	return d2 / (radius + sqrt(max(radius * radius - d2, 0.0)));
 }
 
-// the shading's roughness (GGX's alpha's root) for a slope variance (both ways together): Beckmann's lobe of the same
-// variance, each way's alpha^2 / 2, taken as GGX's
-float OceanRoughness(float slopeVariance)
+// the shading's lobe for a slope covariance (x: the slope along the world's x squared, y: along z squared, z: their product;
+// each a mean): Beckmann's lobe of the same covariance, each principal direction's alpha the root of twice its variance,
+// taken as GGX's, held as KHR_materials_anisotropy holds a stretched lobe (see BaseLobe): x the roughness (alpha's root)
+// across, y the strength that stretches it toward 1 along, zw the direction along (the larger variance's: a unit vector
+// along x and z, x's where the lobe is round)
+float4 OceanLobe(float3 covariance)
 {
-	return sqrt(sqrt(max(slopeVariance, 0.0)));
+	float mean = 0.5 * (covariance.x + covariance.y);
+	float difference = 0.5 * (covariance.x - covariance.y);
+	float spread = sqrt(difference * difference + covariance.z * covariance.z);
+	float alphaAlong = min(sqrt(2.0 * (mean + spread)), 1.0);
+	float alphaAcross = min(sqrt(2.0 * max(mean - spread, 0.0)), 1.0);
+	// (the larger eigenvalue's eigenvector, of its two forms the longer)
+	float2 along = difference >= 0.0 ? float2(difference + spread, covariance.z) : float2(covariance.z, spread - difference);
+	along = dot(along, along) > 1e-20 ? normalize(along) : float2(1.0, 0.0);
+	float strength = alphaAcross < 1.0 ? sqrt(saturate((alphaAlong - alphaAcross) / (1.0 - alphaAcross))) : 0.0;
+	return float4(sqrt(alphaAcross), strength, along);
 }
 
 // the surface's normal from the sum of the cascades' slopes (x: the height's along x, y: along z, z and w the horizontal

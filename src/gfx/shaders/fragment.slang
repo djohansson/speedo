@@ -48,14 +48,18 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	uint materialId = input.materialId;
 
 	MaterialData material = gMaterialData[materialId];
-	// the sea's surface: its normal, roughness and foam per pixel (see OceanPixelAt)
+	// the sea's surface: its normal, lobe and foam per pixel (see OceanPixelAt)
 	float oceanRoughness = 0.0;
+	float oceanAnisotropy = 0.0;
+	float2 oceanAlong = float2(1.0, 0.0);
 	float oceanFoam = 0.0;
 	if (material.ocean != 0u)
 	{
 		OceanPixel pixel = OceanPixelAt(v.texCoord01.xy);
 		v.normal = pixel.normal;
 		oceanRoughness = pixel.roughness;
+		oceanAnisotropy = pixel.anisotropy;
+		oceanAlong = pixel.along;
 		oceanFoam = pixel.foam;
 	}
 
@@ -252,6 +256,19 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		if (dot(t, t) > 1e-8)
 		{
 			surface.anisotropy = saturate(strength);
+			surface.anisotropyT = normalize(t);
+			surface.anisotropyB = cross(normal, surface.anisotropyT);
+		}
+	}
+
+	// the sea's lobe, stretched along its slopes' larger variance (see OceanLobe), its foam's share round
+	if (material.ocean != 0u && oceanAnisotropy > 0.0)
+	{
+		float3 t = float3(oceanAlong.x, 0.0, oceanAlong.y);
+		t -= normal * dot(normal, t);
+		if (dot(t, t) > 1e-8)
+		{
+			surface.anisotropy = oceanAnisotropy * (1.0 - oceanFoam);
 			surface.anisotropyT = normalize(t);
 			surface.anisotropyB = cross(normal, surface.anisotropyT);
 		}

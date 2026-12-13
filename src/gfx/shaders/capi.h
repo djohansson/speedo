@@ -1002,7 +1002,8 @@ struct OceanData
 	alignas(16) FLOAT4(swellShape);
 	// the surface (see OceanPlaceVertex): x the sea level (world space, the scene's units: where the ground plane would be), y the
 	// planet's radius (m), which the sea is curved onto about the world's origin, z the slope variance of the waves shorter than
-	// the finest cascade's (both ways together, see ocean::UnresolvedSlopeVariance), w unused; per view (to
+	// the finest cascade's (both ways together, see ocean::UnresolvedSlopeVariance), w how much more of it is along the wind
+	// than across it, over the whole (their spread's); per view (to
 	// SHADER_TYPES_SPLIT_VIEW_COUNT), its clipmap's finest spacing (m, by its eye's height over the sea); and the water's color
 	// (linear, rgb: ocean::WaterColor, by its type, the light it gives back from under the surface as its base color), a unused
 	alignas(16) FLOAT4(surface);

@@ -269,29 +269,38 @@ float BeaufortFetch(size_t force)
 	return static_cast<float>(std::sqrt(low * high) * 1e-3);
 }
 
-double UnresolvedSlopeVariance(double windSpeed, double finestWaveNumber)
+WindSlopes UnresolvedSlopeVariance(double windSpeed, double peakSpeed, double finestWaveNumber)
 {
 	// their curvature spectrum, k^3 S(k): Bh = alpha_m / 2 (c_m / c) F_m (eq. 40), F_m = exp(-(k / k_m - 1)^2 / 4) (eq. 41;
 	// its long waves' factors L_PM J_p, which Mobley restores, are 1 this far past any peak), the slopes' variance its
-	// integral over ln k, here by the midpoint rule from the finest band's end to 10 k_m, where F_m is 2e-9
+	// integral over ln k, here by the midpoint rule from the finest band's end to 10 k_m, where F_m is 2e-9. spread over the
+	// directions phi from the wind by (1 + Delta(k) cos 2 phi) / 2 pi, Delta = tanh(ln 2 / 4 + 4 (c / c_p)^2.5 + 0.13 u* / c_m
+	// (c_m / c)^2.5) (as Mobley's Ocean Optics Web Book gives it, the constants their eq. 59's), along the wind a share
+	// 1/2 + Delta / 4 of each wave's, across it 1/2 - Delta / 4
 	double friction = std::sqrt(kDragCoefficient) * windSpeed;
 	if (friction <= 0.0)
-		return 0.0;
+		return {};
 	// eq. 44: the short waves' equilibrium, none under a friction velocity of c_m / e (a wind of 2.2 m/s)
 	double age = core::Log2(friction / kCapillarySpeed) * std::numbers::ln2;
 	double equilibrium = std::max(0.01 * (1.0 + ((friction <= kCapillarySpeed ? 1.0 : 3.0) * age)), 0.0);
 	constexpr size_t kStepCount = 256;
 	double from = core::Log2(finestWaveNumber) * std::numbers::ln2;
 	double step = ((core::Log2(10.0 * kCapillaryWaveNumber) * std::numbers::ln2) - from) / kStepCount;
-	double variance = 0.0;
+	double shortness = 0.13 * friction / kCapillarySpeed;
+	WindSlopes slopes;
 	for (size_t stepIt = 0; stepIt < kStepCount; stepIt++)
 	{
 		double k = core::Exp(from + ((static_cast<double>(stepIt) + 0.5) * step));
 		double ratio = k / kCapillaryWaveNumber;
 		double speed = std::sqrt(kGravity / k * (1.0 + (ratio * ratio)));
-		variance += 0.5 * equilibrium * (kCapillarySpeed / speed) * core::Exp(-0.25 * (ratio - 1.0) * (ratio - 1.0)) * step;
+		double variance = 0.5 * equilibrium * (kCapillarySpeed / speed) * core::Exp(-0.25 * (ratio - 1.0) * (ratio - 1.0)) * step;
+		double exponent = (0.25 * std::numbers::ln2) + (peakSpeed > 0.0 ? 4.0 * core::Pow(speed / peakSpeed, 2.5) : 0.0) + (shortness * core::Pow(kCapillarySpeed / speed, 2.5));
+		// (tanh of it, at least 0, by core::Exp)
+		double spread = 1.0 - (2.0 / (core::Exp(2.0 * exponent) + 1.0));
+		slopes.upwind += variance * (0.5 + (0.25 * spread));
+		slopes.crosswind += variance * (0.5 - (0.25 * spread));
 	}
-	return variance;
+	return slopes;
 }
 
 double SlopeVariance(const OceanData& data)
@@ -366,7 +375,12 @@ void SetWaves(OceanData& data, const Waves& waves)
 	data.swellShape[1] = kSwellNarrowS * core::Pow(kSwellBroadS / kSwellNarrowS, spread);
 	data.swellShape[2] = 0.0F;
 	data.swellShape[3] = 0.0F;
-	data.surface[2] = static_cast<float>(UnresolvedSlopeVariance(waves.windSpeed, data.bandHigh[kCascadeSizes.size() - 1]));
+	// (the shorter waves' slopes: their variance both ways together, and how much more of it is along the wind than across it,
+	// over the whole; spread about the wind sea's peak's phase speed in deep water)
+	auto shortSlopes = UnresolvedSlopeVariance(waves.windSpeed, data.windSpectrum[1] > 0.0F ? kGravity / data.windSpectrum[1] : 0.0, data.bandHigh[kCascadeSizes.size() - 1]);
+	double shortVariance = shortSlopes.upwind + shortSlopes.crosswind;
+	data.surface[2] = static_cast<float>(shortVariance);
+	data.surface[3] = shortVariance > 0.0 ? static_cast<float>((shortSlopes.upwind - shortSlopes.crosswind) / shortVariance) : 0.0F;
 	data.choppiness = std::max(waves.choppiness, 0.0F);
 	data.whitecapThreshold = kNoWhitecaps;
 }
