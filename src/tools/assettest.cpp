@@ -1570,6 +1570,16 @@ Report CheckOcean(core::TaskExecutor& executor)
 			report.Fail("the spectrum's slopes' variance integrated is {:.4f}, the cascades' {:.4f}", integrated, resolved);
 	}
 
+	// the default water's color (IB) against its reflectance's made linear sRGB with the CIE's tables at 1 nm (the 1931
+	// observer and D65, the spectrum linear between Solonenko and Mobley's wavelengths), within 1%: no red (a little under
+	// zero, past sRGB's gamut), green 0.00518 and blue 0.02081
+	{
+		auto color = gfx::ocean::WaterColor(gfx::ocean::kDefaultWater);
+		report.Info("the default water's color: {:.5f} {:.5f} {:.5f}", color[0], color[1], color[2]);
+		if (color[0] != 0.0F || std::abs(color[1] / 0.00518F - 1.0F) > 0.01F || std::abs(color[2] / 0.02081F - 1.0F) > 0.01F)
+			report.Fail("the default water's color is {:.5f} {:.5f} {:.5f}, not 0 0.00518 0.02081", color[0], color[1], color[2]);
+	}
+
 	// a wave of amplitude a along k on a patch of 16 texels (16 m), as its mirror's texel holds its conjugate: the height
 	// a cos(k.x - wt), its slopes and its horizontal displacement and derivatives from it (toward the crests), w its
 	// angular frequency made a whole multiple of the period's

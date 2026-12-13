@@ -4,7 +4,7 @@ An open sea in place of the ground plane, opt in: waves of a real sea's size, sh
 
 The user's choices (the planning questions): the waves move in the scene's time and stand still when it does, the time running at real time by default with the clouds' wind three times what it was; the water refracts what is under it, and the eye can go under the surface; the traced rays meet the waves' true shape; quality first, then measured and trimmed; bottomless by default, with a Depth setting that puts a seabed of sand under the water and shapes the waves as a shallow sea's; physical settings with Beaufort presets. On the branch `ocean`, for the release after 1.0.2.
 
-Status: steps 0 to 2 done: the sea is drawn in place of the ground plane (`SPEEDO_OCEAN=1`, the file browser's ground, the Environment window's Ocean); step 3 under way: the lobe's roughness per pixel (isotropic) and the sea under the sky's environment, the rest of its light next (docs/notes/ocean.md).
+Status: steps 0 to 2 done: the sea is drawn in place of the ground plane (`SPEEDO_OCEAN=1`, the file browser's ground, the Environment window's Ocean); step 3 under way: the lobe's roughness per pixel (isotropic), the sea under the sky's environment and the water's light by its type (Gordon's reflectance, as one color for every angle), the rest of its light next (docs/notes/ocean.md).
 
 ## What the state of the art does, and what we take
 
