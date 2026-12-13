@@ -176,9 +176,9 @@ void SetTime(OceanData& data, double time, float step);
 // made linear sRGB under D65. seen straight down the sea gives back that reflectance times the irradiance (the light the
 // specular reflects there, water's 2%, already out of it)
 [[nodiscard]] std::array<float, 3> WaterColor(size_t water);
-// OceanData's surface: its sea level (world space, the scene's units), the planet's radius (its slope variance is SetWaves'),
-// each view's finest spacing by its eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the
-// first's) and the water's color (WaterColor's for its type). returns how many levels the views need (the most any of them
-// does)
+// OceanData's surface: its sea level (world space, the scene's units), the planet's radius, each view's finest spacing by its
+// eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's) and the water's color
+// (WaterColor's for its type); the shorter waves' slopes, its z and w, are SetWaves' and stay as they are. returns how many
+// levels the views need (the most any of them does)
 [[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights, size_t water);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

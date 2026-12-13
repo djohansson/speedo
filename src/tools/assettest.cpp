@@ -1518,6 +1518,8 @@ Report CheckOcean(core::TaskExecutor& executor)
 		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .swellHeight = 0.0F};
 		OceanData data{};
 		gfx::ocean::SetWaves(data, waves);
+		// (and its surface after, as the renderer fills it, which leaves the shorter waves' slopes as they are)
+		(void)gfx::ocean::SetSurface(data, 0.0F, {}, gfx::ocean::kDefaultWater);
 		auto amplitudes = Amplitudes(data, forEach);
 		constexpr size_t kTexelCount = SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE;
 		double resolved = 0.0;
@@ -1558,6 +1560,8 @@ Report CheckOcean(core::TaskExecutor& executor)
 			crosswind / measuredCrosswind,
 			measuredUpwind,
 			measuredCrosswind);
+		if (data.surface[3] <= 0.0F)
+			report.Fail("the shorter waves' slopes at {} m/s are no more along the wind than across it ({})", beaufort.wind, data.surface[3]);
 		if (std::abs((upwind / measuredUpwind) - 1.0) > 0.25 || std::abs((crosswind / measuredCrosswind) - 1.0) > 0.25)
 			report.Fail(
 				"the slopes' variance at {} m/s along the wind is {:.2f} times Cox and Munk's, across it {:.2f} times",
