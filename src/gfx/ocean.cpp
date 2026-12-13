@@ -97,6 +97,10 @@ constexpr std::array<double, 2> kPureWaterReflectance{0.1176, 0.0062};
 constexpr std::array<double, 2> kParticleReflectance{0.0753, 0.1982};
 // water's reflectance straight down (its f0), which the specular's share takes off the base color under it
 constexpr double kWaterF0 = 0.02;
+// the light scattered once and seen at an angle goes by the absorption, the backscattering and this share of the rest of the
+// scattering (forward, most of it nearly along the light's way, as if not scattered): a + bb + 0.3 (b - bb). assettest's
+// Monte Carlo at the sun 30 and 60 degrees from overhead holds IB best by 0.2 and I, III and 9C by more
+constexpr double kForwardScatteringSeen = 0.3;
 
 // the shader's OceanErfcScaled, OceanNormalCdf, OceanNormalPdf and OceanWhitecapShares, as they are there
 double ErfcScaled(double z)
@@ -448,16 +452,24 @@ WaterOptics WaterOpticsAt(size_t water, size_t sample)
 		.backscattering = (0.5 * pureScattering) + (kParticleBackscattering * std::max(spectrum.scattering[sample] - pureScattering, 0.0))};
 }
 
-double WaterReflectance(const WaterOptics& optics)
+WaterLight WaterLightOf(const WaterOptics& optics)
 {
 	double pureBackscattering = 0.5 * optics.pureScattering;
 	double pure = pureBackscattering / (optics.absorption + optics.backscattering);
 	double particles = (optics.backscattering - pureBackscattering) / (optics.absorption + optics.backscattering);
-	double under = ((kPureWaterReflectance[0] + (kPureWaterReflectance[1] * pure)) * pure) + ((kParticleReflectance[0] + (kParticleReflectance[1] * particles)) * particles);
+	double seen = optics.absorption + optics.backscattering + (kForwardScatteringSeen * (optics.scattering - optics.backscattering));
+	return {
+		.under = ((kPureWaterReflectance[0] + (kPureWaterReflectance[1] * pure)) * pure) + ((kParticleReflectance[0] + (kParticleReflectance[1] * particles)) * particles),
+		.pure = optics.pureScattering / seen,
+		.particles = std::max(optics.scattering - optics.pureScattering, 0.0) / seen};
+}
+
+double WaterReflectance(const WaterOptics& optics)
+{
 	// (out through the surface straight up, and the light in through it straight down: the light the surface sends back
 	// down from under it is in the fit)
 	constexpr double kReflected = (kSeaWaterIndex - 1.0) * (kSeaWaterIndex - 1.0) / ((kSeaWaterIndex + 1.0) * (kSeaWaterIndex + 1.0));
-	return under * (1.0 - kReflected) * (1.0 - kReflected) / (kSeaWaterIndex * kSeaWaterIndex);
+	return WaterLightOf(optics).under * (1.0 - kReflected) * (1.0 - kReflected) / (kSeaWaterIndex * kSeaWaterIndex);
 }
 
 std::array<float, 3> WaterColor(size_t water)
@@ -490,6 +502,27 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	}
 	std::ranges::copy(WaterColor(water), data.water);
 	data.water[3] = 0.0F;
+	std::array<double, 3> under{};
+	std::array<double, 3> pure{};
+	std::array<double, 3> particles{};
+	for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
+	{
+		auto light = WaterLightOf(WaterOpticsAt(water, sampleIt));
+		for (size_t channelIt = 0; channelIt < 3; channelIt++)
+		{
+			under[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.under;
+			pure[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.pure;
+			particles[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.particles;
+		}
+	}
+	// (none where the color has none: the bluest waters' red)
+	for (size_t channelIt = 0; channelIt < 3; channelIt++)
+	{
+		data.waterPure[channelIt] = under[channelIt] > 0.0 ? static_cast<float>(pure[channelIt] / under[channelIt]) : 0.0F;
+		data.waterParticles[channelIt] = under[channelIt] > 0.0 ? static_cast<float>(particles[channelIt] / under[channelIt]) : 0.0F;
+	}
+	data.waterPure[3] = 0.0F;
+	data.waterParticles[3] = 0.0F;
 	return levelCount;
 }
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

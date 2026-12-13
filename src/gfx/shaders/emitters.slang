@@ -1424,6 +1424,7 @@ float3 EmitterSpecular(Surface surface, float3 view, float3 position)
 	float nearest = 0.002 * distance(position, eye);
 	Surface specular = surface;
 	specular.diffuseColor = 0.0;
+	specular.sea = 0.0;
 	float2 at = float2(gFragmentPixel) / float(data.stride);
 	int2 base = int2(floor(at));
 	float2 f = at - float2(base);

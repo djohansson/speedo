@@ -52,4 +52,14 @@ struct ClipmapLevel
 };
 [[nodiscard]] ClipmapLevel Clipmap(std::array<float, 2> eye, float finestSpacing, uint32_t level);
 
+// the water's light by angle over a flat surface (its normal up, y), seen along a view from a light along toLight (unit vectors
+// above it), over its light straight down with the light overhead, per channel (OceanWaterAngles, by the ocean's waterPure
+// and waterParticles)
+struct WaterRay
+{
+	std::array<float, 3> view{};
+	std::array<float, 3> toLight{};
+};
+[[nodiscard]] std::vector<std::array<float, 3>> WaterAngles(const OceanData& ocean, std::span<const WaterRay> rays);
+
 } // namespace oceankernels::bridge

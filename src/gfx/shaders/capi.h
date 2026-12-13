@@ -1009,6 +1009,11 @@ struct OceanData
 	alignas(16) FLOAT4(surface);
 	alignas(16) FLOAT4(finestSpacings);
 	alignas(16) FLOAT4(water);
+	// the water's light by the sun's and the eye's angles (see OceanWaterAngles): its pure water's and its particles' single
+	// scattering (their scattering over the attenuation it sees, ocean::WaterLightOf), each over its light straight down with
+	// the sun overhead (rgb, as the water's color takes them; 0 where that is none), a unused
+	alignas(16) FLOAT4(waterPure);
+	alignas(16) FLOAT4(waterParticles);
 	// the time (see OceanPhase): its whole steps of SHADER_TYPES_OCEAN_PERIOD (0 to SHADER_TYPES_OCEAN_TIME_STEPS - 1) and what
 	// is left of a step as a share of the period, and how far it went since the last frame (s; 0 where it stands still)
 	alignas(4) UINT1(timeSteps);

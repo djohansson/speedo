@@ -171,3 +171,21 @@ void OceanClipmapCheck(uint3 dispatchId: SV_DispatchThreadID)
 		gClipmap[next++] = float4(OceanSnap(grid, morph), morph, 0.0);
 	}
 }
+
+// the water's light by angle (OceanWaterAngles) over a flat surface, its normal up (y): per case (gSizes.w of them) a view and a
+// light's way (unit vectors above it, xyz), then (written, after the cases) each case's light (rgb)
+RWStructuredBuffer<float4> gWater;
+
+// the cases' lights. one thread
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void OceanWaterCheck(uint3 dispatchId: SV_DispatchThreadID)
+{
+	uint count = gSizes[0].w;
+	OceanData ocean = gOcean[0];
+	for (uint i = 0u; i < count; i++)
+	{
+		float3 light = OceanWaterAngles(ocean.waterPure.rgb, ocean.waterParticles.rgb, float3(0.0, 1.0, 0.0), gWater[2u * i].xyz, gWater[2u * i + 1u].xyz);
+		gWater[2u * count + i] = float4(light, 0.0);
+	}
+}
