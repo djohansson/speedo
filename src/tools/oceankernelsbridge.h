@@ -61,5 +61,8 @@ struct WaterRay
 	std::array<float, 3> toLight{};
 };
 [[nodiscard]] std::vector<std::array<float, 3>> WaterAngles(const OceanData& ocean, std::span<const WaterRay> rays);
+// the water's light under a sky alike in every direction (OceanWaterSkyAt) at cosines of the eye's way under the surface from
+// the mean surface's normal, apart: pure water's part, the particles' and the rest
+[[nodiscard]] std::vector<std::array<float, 3>> WaterSkies(std::span<const float> seenUps);
 
 } // namespace oceankernels::bridge

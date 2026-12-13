@@ -105,7 +105,10 @@ buffer's shading alike.
   (the traced shadows take the sea as lit from behind, as they do diffuse transmission, and trace those sides).
   It holds the clear waters to the checks' Monte Carlo; in turbid ones the light scattered many times leans toward the
   sun, which it leaves out, so it falls short looking toward a low sun. It applies to the water's share of the diffuse
-  (`Surface::sea`, the foam's apart); the sky's light, and the sea rays see, take its light straight down.
+  (`Surface::sea`, the foam's apart). The sky's light takes its mean over a sky alike in every direction, weighted by the
+  directions' cosines (`OceanWaterSky`): linear in the two coefficients, it is three functions of the eye's way's cosine
+  under the surface alone, tabulated by quadrature (`kOceanWaterSky`), which the sky's irradiance takes for the water in
+  place of its color straight down. The sea rays see still take its light straight down.
 - **Whitecaps** (Dupuy and Bruneton 2012): the surface is foam where its Jacobian is under a threshold
   (`OceanData::whitecapThreshold`), which the cpu finds so that whitecaps cover the share of the sea Monahan and
   O'Muircheartaigh 1980 measured by the wind (3.84e-6 U^3.41, a fraction), times the Foam setting
@@ -163,6 +166,9 @@ assettest's `ocean` check runs the kernels on the cpu:
   backscattering leads, where the particles' does and in the default type's blue, within 4%; and, the sun 60 degrees from
   overhead, against the light by angle (`OceanWaterAngles`, the shader's own) in the clearest water's blue, seen straight
   down, toward the sun, away from it and across, within 4%;
+- the water's light under a sky alike in every direction: the shader's table (`OceanWaterSkyAt`) against the light by
+  angle's mean over the sky by quadrature, at the table's cosines and halfway between, each part's error times the largest
+  coefficient a water type gives it within 0.5% of the rest;
 - the water's color: the default type's against its reflectance made linear sRGB with the CIE's tables at 1 nm (that the
   folded weights make a flat spectrum white is checked when compiling);
 - the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands

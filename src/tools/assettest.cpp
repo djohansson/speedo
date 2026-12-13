@@ -1974,6 +1974,82 @@ Report CheckOcean(core::TaskExecutor& executor)
 						model / under);
 			}
 		}
+
+		// the water's light under a sky alike in every direction as the shader has it (OceanWaterSkyAt's table, on the cpu)
+		// against OceanWaterAngles' mean over the sky by quadrature (256 cosines of the light by 128 directions about the eye's
+		// way, either side alike), at the table's cosines of the eye's way under the surface and halfway between them: each
+		// part's error times the largest coefficient it takes among the water types (the rest's once) within 0.5% of the rest
+		{
+			constexpr int kSeenCount = 65;
+			constexpr int kZenithCount = 256;
+			constexpr int kAzimuthCount = 128;
+			constexpr double kEta = 1.0 / kIndex;
+			double straightIn = 1.0 - fresnel(1.0, 1.0, kIndex);
+			std::vector<float> seenUps;
+			for (int seenIt = 0; seenIt < kSeenCount; seenIt++)
+				seenUps.push_back(static_cast<float>(seenIt) / static_cast<float>(kSeenCount - 1));
+			auto shader = oceankernels::bridge::WaterSkies(seenUps);
+			double mostPure = 0.0;
+			double mostParticles = 0.0;
+			for (size_t typeIt = 0; typeIt < gfx::ocean::kWaterTypes.size(); typeIt++)
+			{
+				OceanData typeData{};
+				(void)gfx::ocean::SetSurface(typeData, 0.0F, {}, typeIt);
+				for (size_t channelIt = 0; channelIt < 3; channelIt++)
+				{
+					mostPure = std::max(mostPure, static_cast<double>(typeData.waterPure[channelIt]));
+					mostParticles = std::max(mostParticles, static_cast<double>(typeData.waterParticles[channelIt]));
+				}
+			}
+			double worst = 0.0;
+			double worstSeen = 0.0;
+			std::array<double, 2> rests{};
+			std::string nodes;
+			for (int seenIt = 0; seenIt < kSeenCount; seenIt++)
+			{
+				double seenUp = seenUps[seenIt];
+				glm::dvec3 seen(std::sqrt(1.0 - (seenUp * seenUp)), seenUp, 0.0);
+				std::array<double, 3> parts{};
+				for (int zenithIt = 0; zenithIt < kZenithCount; zenithIt++)
+				{
+					double upDotL = (zenithIt + 0.5) / kZenithCount;
+					double sine = std::sqrt(1.0 - (upDotL * upDotL));
+					double underL = std::sqrt(1.0 - (kEta * kEta * (1.0 - (upDotL * upDotL))));
+					double weight = upDotL * (1.0 - fresnel(upDotL, 1.0, kIndex)) / straightIn / (underL + seenUp) * 2.0 / (kZenithCount * kAzimuthCount);
+					for (int azimuthIt = 0; azimuthIt < kAzimuthCount; azimuthIt++)
+					{
+						double azimuth = kPi * (azimuthIt + 0.5) / kAzimuthCount;
+						glm::dvec3 toLight(sine * core::Cos(azimuth), upDotL, sine * core::Sin(azimuth));
+						glm::dvec3 back = (kEta * toLight) + ((underL - (kEta * upDotL)) * glm::dvec3(0.0, 1.0, 0.0));
+						double cosine = -glm::dot(back, seen);
+						double angle = 2.0 * core::Asin(std::min(0.5 * std::sqrt(std::max(2.0 * (1.0 - cosine), 0.0)), 1.0));
+						parts[0] += weight * (waterPhase(cosine) - waterPhase(-1.0));
+						parts[1] += weight * (particleAt(angle) - particleAt(kPi));
+						parts[2] += weight * 2.0;
+					}
+				}
+				double error = ((std::abs(shader[seenIt][0] - parts[0]) * mostPure) + (std::abs(shader[seenIt][1] - parts[1]) * mostParticles) + std::abs(shader[seenIt][2] - parts[2])) / parts[2];
+				if (error > worst)
+				{
+					worst = error;
+					worstSeen = seenUp;
+				}
+				if (seenIt % 2 == 0)
+					nodes += std::format("float3({:.7g}, {:.7g}, {:.7g}), ", parts[0], parts[1], parts[2]);
+				if (seenIt == 0 || seenIt == kSeenCount - 1)
+					rests[seenIt == 0 ? 0 : 1] = parts[2];
+			}
+			report.Info(
+				"the water's light under a sky alike in every direction, the shader's table against the quadrature: at most {:.3f}% off (seen at {:.4f}; the largest coefficients pure {:.2f}, particles {:.1f}), the rest {:.3f} seen along the surface, {:.3f} straight down",
+				100.0 * worst,
+				worstSeen,
+				mostPure,
+				mostParticles,
+				rests[0],
+				rests[1]);
+			if (worst > 0.005)
+				report.Fail("the shader's table of the water's light under a sky is {:.3f}% off the quadrature; its nodes by the quadrature: {}", 100.0 * worst, nodes);
+		}
 	}
 
 	// a wave of amplitude a along k on a patch of 16 texels (16 m), as its mirror's texel holds its conjugate: the height
