@@ -86,13 +86,15 @@ buffer's shading alike.
   scatters light from below sees the sea, the sea's own lobe and its rays that leave downward included.
 - **The water's light.** The light the water scatters back up from under the surface is its base color, under the
   specular's share (`ocean::WaterColor`): its remote sensing reflectance (the radiance it sends up over the irradiance on
-  the sea) times pi, by Gordon et al. 1988's from its backscattering over its absorption and backscattering, taken above
-  the surface as Lee et al. 2002 do. The absorption and scattering are its type's, Jerlov's (Solonenko and Mobley 2015,
-  every 25 nm), the backscattering half of pure water's scattering and Petzold's average share of the particles'; the
-  reflectance is made linear sRGB under D65 by the CIE 1931 observer, folded into a weight a wavelength. A type fixes the
-  absorption and scattering but not the backscattering, which depends on the particles' phase function; Petzold's is the
-  forward phase the plan's single scattering takes. It is the light of a deep sea seen from above as one number a color,
-  whatever the sun's and the eye's angles, until the reference fits them.
+  the sea) times pi: under the surface by pure water's and the particles' backscattering over the absorption and
+  backscattering, apart, as Lee et al. 2011 keep them, its coefficients fitted to the checks' Monte Carlo of it (Gordon et
+  al. 1988's single polynomial of their sum misses the clearest waters, where pure water's backscattering leads), and out
+  through a flat surface of seawater's index. The absorption and scattering are its type's, Jerlov's (Solonenko and
+  Mobley 2015, every 25 nm), the backscattering half of pure water's scattering and Petzold's average share of the
+  particles'; the reflectance is made linear sRGB under D65 by the CIE 1931 observer, folded into a weight a wavelength. A
+  type fixes the absorption and scattering but not the backscattering, which depends on the particles' phase function;
+  Petzold's is the forward phase the plan's single scattering takes. It is the light of a deep sea seen straight down with
+  the sun overhead, one number a color, whatever the sun's and the eye's angles.
 - **Whitecaps** (Dupuy and Bruneton 2012): the surface is foam where its Jacobian is under a threshold
   (`OceanData::whitecapThreshold`), which the cpu finds so that whitecaps cover the share of the sea Monahan and
   O'Muircheartaigh 1980 measured by the wind (3.84e-6 U^3.41, a fraction), times the Foam setting
@@ -143,6 +145,11 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the whitecaps' threshold at the presets of forces 3, 5 and 7: the share of the sea's area (each place's by its Jacobian)
   whose Jacobian is under it, the cascades' derivatives sampled as a Gaussian of the covariance their amplitudes make,
   against Monahan's coverage within 15%;
+- the water's light: a Monte Carlo of a deep sea under a flat surface, the sun overhead (pure water's phase function and
+  Fournier and Forand's of Petzold's backscattering share for the particles, tabulated: it integrates to 1 with that share;
+  Fresnel's surface both ways; local estimates straight up, within 5 degrees of the particles' forward peak its mean over
+  that cone, which keeps the estimate's variance finite), against the fitted reflectance where pure water's
+  backscattering leads, where the particles' does and in the default type's blue, within 4%;
 - the water's color: the default type's against its reflectance made linear sRGB with the CIE's tables at 1 nm (that the
   folded weights make a flat spectrum white is checked when compiling);
 - the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands
