@@ -347,8 +347,10 @@ void Views::SetScene(
 	const Bounds3f& bounds, const Bounds3f& framed, std::vector<SceneCamera> cameras, float framePitch, bool horizon, bool frameWhole, bool keepViews)
 {
 	bool hasCameras = !cameras.empty();
+	bool horizonChanged = false;
 	{
 		auto scene = myScene.Write();
+		horizonChanged = scene.Get().horizon != horizon;
 		// kept, each view's that the scene still has
 		auto current = scene.Get().current;
 		for (auto& viewCurrent : current)
@@ -366,6 +368,31 @@ void Views::SetScene(
 	}
 	if (!keepViews)
 		UseSceneCamera(hasCameras ? std::optional<size_t>(0) : std::nullopt);
+	// kept views, where the scene now reaches the horizon or no longer does (the ground switched, see Scene::LoadModelAgain):
+	// their perspective cameras' far plane none, or as far as FrameBounds sees from where they are (the bounds' farthest
+	// corner), their places kept
+	else if (horizonChanged)
+	{
+		auto cameras = myCameras.Write();
+		for (auto& camera : cameras.Get())
+		{
+			auto& desc = camera.GetDesc();
+			if (desc.viewport.type != ViewType::Perspective)
+				continue;
+			glm::vec3 eye = -desc.position;
+			auto farPlane = 4.0F * std::max(framed.Radius(), 1e-3F);
+			for (uint32_t corner = 0; corner < 8; corner++)
+			{
+				glm::vec3 point(
+					(corner & 1U) != 0U ? bounds.GetMax().x : bounds.GetMin().x,
+					(corner & 2U) != 0U ? bounds.GetMax().y : bounds.GetMin().y,
+					(corner & 4U) != 0U ? bounds.GetMax().z : bounds.GetMin().z);
+				farPlane = std::max(farPlane, 1.1F * glm::distance(eye, point));
+			}
+			desc.farPlane = horizon ? 0.0F : farPlane;
+			camera.UpdateAll();
+		}
+	}
 }
 
 void Views::UseSceneCamera(size_t view, std::optional<size_t> camera)

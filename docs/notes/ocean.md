@@ -71,11 +71,30 @@ buffer's shading alike.
   material is a smooth dielectric of water's index of refraction, its base color the water's (`ocean::kWaterColor`, as the
   vertex color), lit as any surface.
 
+## Settings
+
+The Environment window's Ocean section, the `SPEEDO_OCEAN_*` variables and Copy Scene (`Scene::Settings::oceanWindSpeed` and
+the rest, `ocean::Waves`).
+
+- **Ocean** loads the installed model again on the ocean, or off on the ground plane (`Scene::LoadModelAgain`'s ground), the
+  views kept; where the scene starts or stops reaching the horizon (from no ground), `Views::SetScene` gives the kept
+  perspective views no far plane, or one past the bounds from where they are.
+- **Beaufort**: the force of the wind's speed (`ocean::BeaufortOf`, WMO's bands). Picking one sets the wind to the force's
+  mean (the Met Office's table) and the fetch to where that wind's sea has the table's probable wave height as its
+  significant height (`ocean::BeaufortFetch`, bisected on the analytic JONSWAP's), or to the fully developed sea's fetch
+  where it can't reach it (the lightest winds: the table's ripples there are more than a wind sea of that speed makes).
+  The swell is left as it is: it comes from elsewhere.
+- **Time**: the waves' time is the scene's (`Scene::GetOceanTime`). `Settings::oceanTime` asks for a time, which the next
+  frame takes (`SPEEDO_OCEAN_TIME`, written by Copy Scene to the millisecond, and the section's Time, to scrub through the
+  waves while the time stands still); NaN asks for none, so a pose without it leaves the time going.
+
 ## Checks
 
 assettest's `ocean` check runs the kernels on the cpu:
 - the inverse FFT against a direct DFT;
 - the default wind's sea's and a swell's significant heights over the cascades against their spectra's;
 - one wave's surface, made as the gpu makes it, against its closed form, a day apart;
+- the Beaufort presets: each force's sea over the cascades against the table's probable height (or under it, fully
+  developed), and each force's winds at its band's edges;
 - the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands
   whole on the ring's hole's edge's grid points, and those are the ring's own, unmoved.

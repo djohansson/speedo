@@ -1482,6 +1482,29 @@ Report CheckOcean(core::TaskExecutor& executor)
 		if (std::abs(made / waves.swellHeight - 1.0) > 0.02)
 			report.Fail("a swell of {} m has a significant height of {:.3f} m", waves.swellHeight, made);
 	}
+	// the Beaufort presets: each force's mean wind over its fetch raises its probable wave height (the cascades' sea, deep,
+	// without swell), or a fully developed sea under it; and each wind is the force of the band it is in
+	for (size_t force = 1; force < gfx::ocean::kBeaufort.size(); force++)
+	{
+		const auto& beaufort = gfx::ocean::kBeaufort[force];
+		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .swellHeight = 0.0F};
+		bool developed = waves.fetch * 1e3 >= gfx::ocean::FullyDevelopedFetch(beaufort.wind) * (1.0 - 1e-4);
+		double made = height(waves);
+		report.Info(
+			"Beaufort {} ({}): {} m/s over {:.4g} km{}, significant height {:.3f} m, the table's {}",
+			force,
+			beaufort.name,
+			beaufort.wind,
+			waves.fetch,
+			developed ? " (fully developed)" : "",
+			made,
+			beaufort.height);
+		if (developed ? made > beaufort.height * 1.03 : std::abs(made / beaufort.height - 1.0) > 0.03)
+			report.Fail("Beaufort {}'s preset raises a significant height of {:.3f} m, the table's {}", force, made, beaufort.height);
+		if (gfx::ocean::BeaufortOf(beaufort.wind) != force || gfx::ocean::BeaufortOf(beaufort.leastWind) != force ||
+			gfx::ocean::BeaufortOf(beaufort.leastWind - 0.05F) != force - 1)
+			report.Fail("the wind of Beaufort {} ({} to its mean {} m/s) isn't its force", force, beaufort.leastWind, beaufort.wind);
+	}
 
 	// a wave of amplitude a along k on a patch of 16 texels (16 m), as its mirror's texel holds its conjugate: the height
 	// a cos(k.x - wt), its slopes and its horizontal displacement and derivatives from it (toward the crests), w its

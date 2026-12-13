@@ -3,8 +3,10 @@
 #include <gfx/shaders/capi.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 // the ocean's waves (docs/ocean-plan.md; the gpu's simulation is shaders/ocean.h's and ocean.slang's): their settings, physical,
 // and what the gpu is given of them (OceanData). cpu only
@@ -40,6 +42,34 @@ constexpr float kDefaultChoppiness = 0.8F;
 constexpr float kFoamThreshold = 0.3F;
 constexpr float kFoamGain = 2.0F;
 constexpr float kFoamLife = 3.0F;
+
+// the Beaufort scale, the Ocean section's presets: each force's name, the least wind of its band (m/s, 10 m over the sea:
+// WMO's), its mean wind (m/s: the Met Office's table; force 12's, which it doesn't give, as far over its band's least as force
+// 11's is) and its probable wave height (m: the table's, "well-developed wind waves of the open sea"; force 12's "14+")
+struct BeaufortForce
+{
+	std::string_view name;
+	float leastWind = 0.0F;
+	float wind = 0.0F;
+	float height = 0.0F;
+};
+inline constexpr std::array<BeaufortForce, 13> kBeaufort{{
+	{"Calm", 0.0F, 0.0F, 0.0F},
+	{"Light air", 0.3F, 1.0F, 0.1F},
+	{"Light breeze", 1.6F, 3.0F, 0.2F},
+	{"Gentle breeze", 3.4F, 5.0F, 0.6F},
+	{"Moderate breeze", 5.5F, 7.0F, 1.0F},
+	{"Fresh breeze", 8.0F, 10.0F, 2.0F},
+	{"Strong breeze", 10.8F, 12.0F, 3.0F},
+	{"Near gale", 13.9F, 15.0F, 4.0F},
+	{"Gale", 17.2F, 19.0F, 5.5F},
+	{"Strong gale", 20.8F, 23.0F, 7.0F},
+	{"Storm", 24.5F, 27.0F, 9.0F},
+	{"Violent storm", 28.5F, 31.0F, 11.5F},
+	{"Hurricane", 32.7F, 35.0F, 14.0F},
+}};
+// the fetches the presets take (km): at least this, and at most where the sea is fully developed
+constexpr float kLeastFetch = 1.0F;
 
 // the surface (docs/ocean-plan.md, step 2; see OceanPlaceVertex): its clipmap's finest spacing is this share of the eye's height
 // over the sea (its nearest quads about as large on the screen from any height), at least the finest cascade's texel and a
@@ -80,6 +110,14 @@ struct Waves
 // the wind's sea's JONSWAP (alpha, and its peak's angular frequency) for a wind (m/s) over a fetch (m) (Hasselmann et al.
 // 1973), the fetch at most what makes a fully developed sea (Pierson and Moskowitz's peak: 0.855 g / U); {0, 0} without wind
 [[nodiscard]] std::array<double, 2> WindJonswap(double windSpeed, double fetch);
+// the fetch (m) over which a wind (m/s) raises a fully developed sea (see WindJonswap)
+[[nodiscard]] double FullyDevelopedFetch(double windSpeed);
+// the force of a wind (m/s) on the Beaufort scale (see kBeaufort)
+[[nodiscard]] size_t BeaufortOf(float windSpeed);
+// a force's preset fetch (km): where its mean wind's sea (deep, see WindJonswap) has the force's probable wave height as its
+// significant height, within kLeastFetch and the fully developed sea's fetch (the light winds' seas stay under the table's
+// heights, which the swell and the ripples on it make up); force 0's, without wind, the default
+[[nodiscard]] float BeaufortFetch(size_t force);
 // OceanData's cascades, spectrum, choppiness and foam for the waves (the time, the parity and the history are the frame's)
 void SetWaves(OceanData& data, const Waves& waves);
 // OceanData's time (see OceanPhase) at the ocean's (s, the scene's: wrapped by SHADER_TYPES_OCEAN_PERIOD, which the sea

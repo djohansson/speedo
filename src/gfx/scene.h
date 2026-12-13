@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -387,6 +388,9 @@ public:
 		std::atomic<float> oceanSwellDirection = ocean::kDefaultSwellDirection;
 		std::atomic<float> oceanSwellSpread = ocean::kDefaultSwellSpread;
 		std::atomic<float> oceanChoppiness = ocean::kDefaultChoppiness;
+		// a time for the waves to go to (s, the scene's), which the next frame takes (SPEEDO_OCEAN_TIME, the Ocean section's
+		// Time: a moment of the sea reproduced, see Scene::GetOceanTime); NaN none
+		std::atomic<double> oceanTime = std::numeric_limits<double>::quiet_NaN();
 	};
 
 	// which of the installed model's animations plays (see Model::Animate), and its clock. the ui thread reads and
@@ -629,10 +633,12 @@ public:
 	// whether the installed model should be loaded again (LoadModelAgain), for the ray queries' variant being switched to:
 	// true once a switch has started with a model that has structures to trace, then false until the next. any thread
 	[[nodiscard]] bool TakeModelReload() noexcept;
-	// loads the installed model again as it was last loaded (its files, scene, variants, arrangement and ground), with the
-	// structures of the ray queries' variant switched to, and installs it, switching the shaders with it. call from a load
-	// (see LoadModels). its path, or none where nothing was loaded or it was cancelled
-	std::optional<std::string> LoadModelAgain(std::atomic_uint8_t& progress, core::CancelledFn cancelled = core::NeverCancelled);
+	// loads the installed model again as it was last loaded (its files, scene, variants, arrangement and ground, or the
+	// ground given: the Environment window's Ocean), with the structures of the ray queries' variant switched to, and installs
+	// it with the views kept, switching the shaders with it. call from a load (see LoadModels). its path, or none where nothing
+	// was loaded or it was cancelled
+	std::optional<std::string> LoadModelAgain(
+		std::atomic_uint8_t& progress, core::CancelledFn cancelled = core::NeverCancelled, std::optional<ModelGround> ground = std::nullopt);
 	// the glossy reflections' stride in effect (Settings::reflectionStride, or the device's where that is 0: 2 with ray
 	// queries, 4 through the BVHs)
 	[[nodiscard]] uint32_t GetReflectionStride() const noexcept;
@@ -644,6 +650,9 @@ public:
 	[[nodiscard]] Upscaling GetUpscaling() const noexcept;
 	[[nodiscard]] uint8_t GetFogQuality() const noexcept;
 	[[nodiscard]] uint8_t GetCloudQuality() const noexcept;
+	// the ocean's time the last frame simulated its waves at (s, the scene's, which goes as the time of day does: see
+	// Settings::oceanTime)
+	[[nodiscard]] double GetOceanTime() const noexcept;
 	// the indirect lighting's quality in effect (Settings::giQuality, or the rendering's quality's where that is 0), and
 	// with it the settings in effect that are left to it where they are 0: its
 	// resolution (Settings::giResolution), its warm-up's rays (giCacheWarmRayCount) and the final gather's stride
