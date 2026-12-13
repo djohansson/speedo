@@ -1,0 +1,118 @@
+#include "oceankernelsbridge.h"
+
+#include <slang-cpp-prelude.h>
+
+// the kernels (oceankernels.generated.cpp): each runs its groups from varyingInput's start to its end
+extern "C"
+{
+void OceanAmplitudes(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanTransformRows(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanSurfaceCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+}
+
+namespace oceankernels::bridge
+{
+
+namespace detail
+{
+
+using Float2 = Vector<float, 2>;
+using Float4 = Vector<float, 4>;
+using UInt4 = Vector<uint32_t, 4>;
+
+// the kernels' global parameters: as oceankernels.slang declares them, in its order
+struct Globals
+{
+	StructuredBuffer<OceanData> ocean;
+	RWStructuredBuffer<float> amplitudes;
+	RWStructuredBuffer<Float2> rows;
+	StructuredBuffer<UInt4> sizes;
+	RWStructuredBuffer<Float4> surface;
+};
+
+Globals Make(const OceanData& ocean, UInt4& sizes)
+{
+	Globals globals{};
+	globals.ocean.data = const_cast<OceanData*>(&ocean);
+	globals.ocean.count = 1;
+	globals.sizes.data = &sizes;
+	globals.sizes.count = 1;
+	return globals;
+}
+
+} // namespace detail
+
+std::vector<float> Amplitudes(const OceanData& ocean, ForEach forEach)
+{
+	using namespace detail;
+
+	constexpr uint32_t kGroupSize = 64;
+	constexpr uint32_t kCount = SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE;
+	static_assert(kCount % kGroupSize == 0);
+	std::vector<float> amplitudes(kCount);
+	UInt4 sizes{0, 0, 0, 0};
+	auto globals = Make(ocean, sizes);
+	globals.amplitudes.data = amplitudes.data();
+	globals.amplitudes.count = amplitudes.size();
+	forEach(
+		kCount / kGroupSize,
+		[&](uint32_t group)
+		{
+			ComputeVaryingInput input{};
+			input.startGroupID = {group, 0, 0};
+			input.endGroupID = {group + 1, 1, 1};
+			auto groupGlobals = globals;
+			OceanAmplitudes(&input, nullptr, &groupGlobals);
+		});
+	return amplitudes;
+}
+
+void Transform(std::span<Complex> rows, uint32_t size)
+{
+	using namespace detail;
+
+	OceanData ocean{};
+	UInt4 sizes{size, 0, 0, 0};
+	auto globals = Make(ocean, sizes);
+	static_assert(sizeof(Complex) == sizeof(Float2));
+	globals.rows.data = reinterpret_cast<Float2*>(rows.data());
+	globals.rows.count = rows.size();
+	ComputeVaryingInput input{};
+	input.startGroupID = {0, 0, 0};
+	input.endGroupID = {static_cast<uint32_t>(rows.size() / size), 1, 1};
+	OceanTransformRows(&input, nullptr, &globals);
+}
+
+std::vector<SurfaceTexel> Surface(const OceanData& ocean, std::span<const std::array<float, 4>> spectrum, uint32_t size)
+{
+	using namespace detail;
+
+	size_t count = static_cast<size_t>(size) * size;
+	std::vector<Float4> surface(count * 4, Float4{0.0F, 0.0F, 0.0F, 0.0F});
+	for (size_t texelIt = 0; texelIt < count; texelIt++)
+		surface[texelIt] = Float4{spectrum[texelIt][0], spectrum[texelIt][1], spectrum[texelIt][2], spectrum[texelIt][3]};
+	UInt4 sizes{0, size, 0, 0};
+	auto globals = Make(ocean, sizes);
+	globals.surface.data = surface.data();
+	globals.surface.count = surface.size();
+	ComputeVaryingInput input{};
+	input.startGroupID = {0, 0, 0};
+	input.endGroupID = {1, 1, 1};
+	OceanSurfaceCheck(&input, nullptr, &globals);
+
+	std::vector<SurfaceTexel> texels(count);
+	for (size_t texelIt = 0; texelIt < count; texelIt++)
+	{
+		const auto& displacement = surface[count + (texelIt * 3)];
+		const auto& slope = surface[count + (texelIt * 3) + 1];
+		const auto& derivatives = surface[count + (texelIt * 3) + 2];
+		texels[texelIt] = SurfaceTexel{
+			.displacement = {displacement.x, displacement.y, displacement.z},
+			.slope = {slope.x, slope.y},
+			.derivatives = {derivatives.x, derivatives.y, derivatives.z},
+			.jacobian = derivatives.w};
+	}
+	return texels;
+}
+
+} // namespace oceankernels::bridge

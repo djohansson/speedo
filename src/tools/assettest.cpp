@@ -9,6 +9,8 @@
 #include <gfx/shaders/capi.h>
 #include "environmentkernels.h"
 #include "bvhkernelsbridge.h"
+#include "oceankernelsbridge.h"
+#include <gfx/ocean.h>
 #include <gfx/bvh.h>
 #include <gfx/imageimport.h>
 #include <gfx/gltfimport.h>
@@ -1406,6 +1408,135 @@ Report CheckLenses()
 	return report;
 }
 
+// the ocean's simulation (gfx/ocean.h, shaders/ocean.h), its kernels run on the cpu: its inverse FFT against a direct DFT, the
+// default wind's sea's and a swell's variance over the cascades against their spectra's (their significant heights), and a
+// wave's surface, made as the gpu makes it, against its closed form at two times, a day apart
+Report CheckOcean(core::TaskExecutor& executor)
+{
+	using namespace oceankernels::bridge;
+	Report report;
+	auto forEach = [&executor](uint32_t count, core::std_extra::function_ref<void(uint32_t)> body)
+	{ executor.ForEach(count, [&body](size_t index) { body(static_cast<uint32_t>(index)); }); };
+
+	// the FFT: a row of the gpu's length, of numbers from a hash
+	{
+		constexpr uint32_t kSize = SHADER_TYPES_OCEAN_SIZE;
+		std::vector<Complex> row(kSize);
+		uint32_t state = 12345;
+		auto next = [&state]
+		{
+			state = state * 1664525U + 1013904223U;
+			return (static_cast<float>(state >> 8) / 16777216.0F) * 2.0F - 1.0F;
+		};
+		for (auto& value : row)
+			value = {next(), next()};
+		auto transformed = row;
+		Transform(transformed, kSize);
+		double most = 0.0;
+		double error = 0.0;
+		for (uint32_t j = 0; j < kSize; j++)
+		{
+			std::array<double, 2> sum{};
+			for (uint32_t k = 0; k < kSize; k++)
+			{
+				double angle = 2.0 * std::numbers::pi * static_cast<double>((j * k) % kSize) / kSize;
+				double c = core::Cos(angle);
+				double s = core::Sin(angle);
+				sum[0] += (row[k][0] * c) - (row[k][1] * s);
+				sum[1] += (row[k][0] * s) + (row[k][1] * c);
+			}
+			most = std::max(most, std::sqrt((sum[0] * sum[0]) + (sum[1] * sum[1])));
+			std::array<double, 2> off{sum[0] - transformed[j][0], sum[1] - transformed[j][1]};
+			error = std::max(error, std::sqrt((off[0] * off[0]) + (off[1] * off[1])));
+		}
+		report.Info("the inverse FFT of {} numbers off the DFT's by {:.2e} of its largest", kSize, error / most);
+		if (error > 1e-5 * most)
+			report.Fail("the inverse FFT of {} numbers is off the DFT's by {:.2e} of its largest", kSize, error / most);
+	}
+
+	// the cascades' variance: twice their texels' mean square amplitudes (each's and its mirror's), against the spectrum's
+	// integral (its spread a unit integral over the directions), as significant heights (4 times their roots)
+	auto height = [&](const gfx::ocean::Waves& waves)
+	{
+		OceanData data{};
+		gfx::ocean::SetWaves(data, waves);
+		auto amplitudes = Amplitudes(data, forEach);
+		double variance = 0.0;
+		for (float amplitude : amplitudes)
+			variance += 2.0 * amplitude;
+		return 4.0 * std::sqrt(variance);
+	};
+	{
+		gfx::ocean::Waves waves{.swellHeight = 0.0F};
+		auto [alpha, peak] = gfx::ocean::WindJonswap(waves.windSpeed, waves.fetch * 1e3);
+		double expected = 4.0 * std::sqrt(gfx::ocean::JonswapVariance(alpha, peak, gfx::ocean::kGamma));
+		double made = height(waves);
+		report.Info("the wind's sea at {} m/s over {} km: significant height {:.3f} m, its spectrum's {:.3f}", waves.windSpeed, waves.fetch, made, expected);
+		if (std::abs(made / expected - 1.0) > 0.02)
+			report.Fail("the wind's sea's significant height is {:.3f} m, its spectrum's {:.3f}", made, expected);
+	}
+	{
+		gfx::ocean::Waves waves{.windSpeed = 0.0F, .swellHeight = 2.0F, .swellPeriod = 12.0F};
+		double made = height(waves);
+		report.Info("a swell of {} m and {} s: significant height {:.3f} m", waves.swellHeight, waves.swellPeriod, made);
+		if (std::abs(made / waves.swellHeight - 1.0) > 0.02)
+			report.Fail("a swell of {} m has a significant height of {:.3f} m", waves.swellHeight, made);
+	}
+
+	// a wave of amplitude a along k on a patch of 16 texels (16 m), as its mirror's texel holds its conjugate: the height
+	// a cos(k.x - wt), its slopes and its horizontal displacement and derivatives from it (toward the crests), w its
+	// angular frequency made a whole multiple of the period's
+	{
+		constexpr uint32_t kSize = 16;
+		constexpr float kPatch = 16.0F;
+		constexpr double kAmplitude = 0.5;
+		constexpr double kChoppiness = 0.7;
+		constexpr std::array<int, 2> kWave{2, 1};
+		OceanData data{};
+		data.cascadeSizes[0] = kPatch;
+		data.choppiness = static_cast<float>(kChoppiness);
+		std::vector<std::array<float, 4>> spectrum(kSize * kSize, std::array<float, 4>{});
+		spectrum[((kSize / 2 + kWave[1]) * kSize) + (kSize / 2 + kWave[0])] = {static_cast<float>(kAmplitude / 2.0), 0.0F, 0.0F, 0.0F};
+		spectrum[((kSize / 2 - kWave[1]) * kSize) + (kSize / 2 - kWave[0])] = {0.0F, 0.0F, static_cast<float>(kAmplitude / 2.0), 0.0F};
+		double step = 2.0 * std::numbers::pi / kPatch;
+		double kx = kWave[0] * step;
+		double kz = kWave[1] * step;
+		double k = std::sqrt((kx * kx) + (kz * kz));
+		double omega = std::sqrt((9.81 * k) + (7.2e-5 * k * k * k));
+		double period = SHADER_TYPES_OCEAN_PERIOD;
+		double quantized = std::round(omega * period / (2.0 * std::numbers::pi)) * 2.0 * std::numbers::pi / period;
+		for (double time : {7.3, 86400.0 + 7.3})
+		{
+			gfx::ocean::SetTime(data, time, 0.0F);
+			auto texels = Surface(data, spectrum, kSize);
+			double error = 0.0;
+			for (uint32_t texelIt = 0; texelIt < texels.size(); texelIt++)
+			{
+				double x = (texelIt % kSize) * kPatch / kSize;
+				double z = (texelIt / kSize) * kPatch / kSize;
+				// (the phase's turns wrapped first: w t is thousands of turns a day on)
+				double turns = (quantized * time) / (2.0 * std::numbers::pi);
+				double theta = ((kx * x) + (kz * z)) - (2.0 * std::numbers::pi * (turns - std::floor(turns)));
+				double c = kAmplitude * core::Cos(theta);
+				double s = kAmplitude * core::Sin(theta);
+				std::array<double, 8> expected{
+					-kChoppiness * kx / k * s, c, -kChoppiness * kz / k * s, -kx * s, -kz * s,
+					-kChoppiness * kx * kx / k * c, -kChoppiness * kz * kz / k * c, -kChoppiness * kx * kz / k * c};
+				const auto& texel = texels[texelIt];
+				std::array<double, 8> made{
+					texel.displacement[0], texel.displacement[1], texel.displacement[2], texel.slope[0], texel.slope[1],
+					texel.derivatives[0], texel.derivatives[1], texel.derivatives[2]};
+				for (size_t fieldIt = 0; fieldIt < made.size(); fieldIt++)
+					error = std::max(error, std::abs(made[fieldIt] - expected[fieldIt]));
+			}
+			report.Info("a wave of {} m along ({}, {}) at {} s: off its closed form by {:.2e} m", kAmplitude, kWave[0], kWave[1], time, error);
+			if (error > 1e-3 * kAmplitude)
+				report.Fail("a wave of {} m along ({}, {}) at {} s is off its closed form by {:.2e} m", kAmplitude, kWave[0], kWave[1], time, error);
+		}
+	}
+	return report;
+}
+
 Report CheckSky(core::TaskExecutor& executor)
 {
 	using namespace gfx::environment;
@@ -1786,6 +1917,10 @@ int main(int argc, char* argv[])
 		auto lensReport = CheckLenses();
 		Print("lenses", lensReport, std::chrono::steady_clock::now() - start);
 		Count(environmentResults, lensReport.result)++;
+		start = std::chrono::steady_clock::now();
+		auto oceanReport = CheckOcean(executor);
+		Print("ocean", oceanReport, std::chrono::steady_clock::now() - start);
+		Count(environmentResults, oceanReport.result)++;
 
 		std::ranges::sort(environmentFiles);
 		for (const auto& path : environmentFiles)

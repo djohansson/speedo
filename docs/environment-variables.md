@@ -189,7 +189,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_SKY_WITH_MODEL_LIGHTS` | Not `0` on. Off. | Scene. Keeps the physical sky where the model has its own directional light (which otherwise replaces it). |
 | `SPEEDO_ENVIRONMENT_ROTATION` | Degrees. 0. | Scene. Turns the environment and its sun about the vertical axis. |
 | `SPEEDO_TIME_OF_DAY` | Hours (`18.5`) or `h:m` (`18:30`), 0 to 24. 7.5. | Scene. Local solar time: sun, moon, stars. |
-| `SPEEDO_TIME_SPEED` | Times real time, negative backwards, `0` stands still. 1. | Scene. Advances the time of day (60 is an hour a minute), and the winds (`SPEEDO_CLOUD_WIND`, `SPEEDO_FOG_BANK_WIND`) carry the clouds and the fog's banks as many times as fast; at `0` they stand still with the time. |
+| `SPEEDO_TIME_SPEED` | Times real time, negative backwards, `0` stands still. 1. | Scene. Advances the time of day (60 is an hour a minute), and the winds (`SPEEDO_CLOUD_WIND`, `SPEEDO_FOG_BANK_WIND`) carry the clouds and the fog's banks as many times as fast, as the ocean's waves move (`SPEEDO_OCEAN`); at `0` they stand still with the time. |
 | `SPEEDO_LATITUDE` | Degrees, -90 to 90. 48.86. | Scene. Where on Earth the sky is seen from. |
 | `SPEEDO_DAY_OF_YEAR` | 1 to 365. 172. | Scene. The date: sun height and moon place. |
 | `SPEEDO_YEAR` | 1900 to 2200. Current year. | Scene. The year for the moon's place and phase. |
@@ -226,6 +226,16 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.2. | Scene. How gradually a cloud's edge fades in. |
 | `SPEEDO_CLOUD_SHADOWS` | `0` off. On. | Scene. The clouds shade the sun's (or the moon's) light on the scene, and with `SPEEDO_LIGHT_SHAFTS` in the fog and the air under them: shafts between them. |
 | `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
+| `SPEEDO_OCEAN` | Exactly `1` on. Off. | Scene. Simulates the ocean's waves ([plan](ocean-plan.md): nothing draws them yet), in the scene's time (`SPEEDO_TIME_SPEED`). |
+| `SPEEDO_OCEAN_WIND` | m/s 10 m over the sea, 0 to 40. 10. | Scene. The wind that raises the waves (Beaufort 5 by default). |
+| `SPEEDO_OCEAN_WIND_DIRECTION` | degrees, -360 to 360. 30. | Scene. Which way it blows: from the scene's +x toward its +z. |
+| `SPEEDO_OCEAN_FETCH` | km, 1 to 3000. 100. | Scene. How far the wind has blown over the sea: the farther, the higher and longer the waves, up to a fully developed sea. |
+| `SPEEDO_OCEAN_DEPTH` | m, 0 to 1000, 0 deep. 0. | Scene. The water's depth: a shallow sea's waves are shorter and lower. |
+| `SPEEDO_OCEAN_SWELL` | m, 0 to 15, 0 none. 1. | Scene. The swell's significant height: waves from a storm far away. |
+| `SPEEDO_OCEAN_SWELL_PERIOD` | s, 4 to 25. 11. | Scene. The swell's peak period: the longer, the longer and faster its waves. |
+| `SPEEDO_OCEAN_SWELL_DIRECTION` | degrees, -360 to 360. 75. | Scene. Which way the swell travels. |
+| `SPEEDO_OCEAN_SWELL_SPREAD` | 0 to 1. 0.5. | Scene. How widely its directions spread: 0 a swell from far away, 1 as broad as a wind's sea. |
+| `SPEEDO_OCEAN_CHOPPINESS` | 0 to 1.5. 0.8. | Scene. How far the waves' horizontal motion sharpens their crests and widens their troughs. |
 
 ## Lighting, shadows and ray tracing
 

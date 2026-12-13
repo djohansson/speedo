@@ -86,6 +86,20 @@ extern "C"
 #define SHADER_TYPES_OUTPUT_IMAGE_COUNT 8u
 // the levels of the clouds' shadow's map about the eye (see SHADER_TYPES_CLOUD_SHADOW_TEXTURE), each a slot
 #define SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT 4u
+// the ocean's waves (see ocean.h, ocean.slang, OceanData; docs/ocean-plan.md): SHADER_TYPES_OCEAN_CASCADE_COUNT cascades,
+// square patches of the sea SHADER_TYPES_OCEAN_SIZE texels each way, each holding the waves of a band of wave numbers,
+// made each frame by inverse FFTs of SHADER_TYPES_OCEAN_FIELD_COUNT complex fields (pairs of the real ones the surface is
+// made of, see OceanPack) and resolved into SHADER_TYPES_OCEAN_IMAGE_COUNT images a cascade (its displacement and foam,
+// its slopes, and its slopes' moments: see ComputeOceanColumns)
+#define SHADER_TYPES_OCEAN_CASCADE_COUNT 4u
+#define SHADER_TYPES_OCEAN_SIZE 256u
+#define SHADER_TYPES_OCEAN_FIELD_COUNT 4u
+#define SHADER_TYPES_OCEAN_IMAGE_COUNT 3u
+// the period the sea repeats over (s), 2^16: its waves' frequencies are whole multiples of its own, so that their phases
+// stay exact however long the sea runs (see OceanPhase); its time is given in SHADER_TYPES_OCEAN_TIME_STEPS steps of the
+// period, 2^20 (OceanData::timeSteps), and what is left of one
+#define SHADER_TYPES_OCEAN_PERIOD 65536.0
+#define SHADER_TYPES_OCEAN_TIME_STEPS 1048576u
 // the gTextures and gRWTextures slots: each list's constants an enum's, each the slot after the one before it, the counter
 // both languages keep, so that no two constants are one slot and the models' textures, from SHADER_TYPES_FIXED_TEXTURE_
 // COUNT, come after them all (as #defines, a slot's number was its writer's to keep apart from the others'). a constant
@@ -358,6 +372,16 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// change of its irradiance (ComputeCloudIrradiance: 9 texels in a row, RGBA32F, as EnvironmentData::irradiance)
 	SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE,
 	SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE,
+	// the ocean's cascades (see ocean.slang, ComputeOceanColumns), SHADER_TYPES_OCEAN_SIZE texels each way over their patch,
+	// repeating, with mips: each cascade's displacement (RGBA16F: along x, up, along z, m; and its foam, 0 to 1), two by the
+	// frame's parity (OceanData::parity: a cascade's at SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + parity times
+	// SHADER_TYPES_OCEAN_CASCADE_COUNT + cascade), the last frame's for the motion and the foam's history; its slopes
+	// (RGBA16F: the height's along x and z, the horizontal displacement's along x of its x and along z of its z); and their
+	// moments (RGBA16F: the slopes' squares and product, which their mips average for the slopes' variance, and the
+	// horizontal displacement's along z of its x)
+	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE, 2u * SHADER_TYPES_OCEAN_CASCADE_COUNT),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_SLOPES_TEXTURE, SHADER_TYPES_OCEAN_CASCADE_COUNT),
+	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_MOMENTS_TEXTURE, SHADER_TYPES_OCEAN_CASCADE_COUNT),
 	// the slots before the models' textures (see the scene's kModelTextureFirstSlot)
 	SHADER_TYPES_FIXED_TEXTURE_COUNT
 };
@@ -940,6 +964,49 @@ struct AerialPerspectiveData
 	// the clouds' volume (gCloudVolume, see ComputeCloudVolume): xy its levels' middle, the first view's eye's place in the
 	// clouds' frame (km, the world's less cloudShadowPlace's xy); zw unused
 	alignas(16) FLOAT4(cloudVolume);
+};
+
+// the ocean (docs/ocean-plan.md; see ocean.h, ocean.slang): its waves, the sum of SHADER_TYPES_OCEAN_CASCADE_COUNT cascades of a
+// spectrum (gOceanSpectrum, made by ComputeOceanSpectrum where its settings change) brought to the frame's time and back from
+// wave numbers to the sea each frame (ComputeOceanRows, ComputeOceanColumns), into the cascades' images
+// (SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE and after). gOceanData[frame][0]
+struct OceanData
+{
+	// per cascade: its patch's size (m: the sea repeats by it along x and z), and the band of wave numbers it holds (rad/m: from
+	// bandLow up to bandHigh): the bands join, the coarsest's from 0, the finest's up to its texels' Nyquist frequency
+	alignas(16) FLOAT4(cascadeSizes);
+	alignas(16) FLOAT4(bandLow);
+	alignas(16) FLOAT4(bandHigh);
+	// the wind's sea (JONSWAP, spread by Donelan-Banner's, see OceanSpectrum): xy toward where the wind blows (a unit vector along
+	// the world's x and z), z its speed 10 m over the sea (m/s), w the fetch (m: how far it has blown over the sea); windSpectrum:
+	// x its energy (JONSWAP's alpha, 0: none), y its peak's angular frequency (rad/s), z its peak's enhancement (gamma), w the
+	// water's depth (m; 0: deep, bottomless), which shapes the swell's too
+	alignas(16) FLOAT4(wind);
+	alignas(16) FLOAT4(windSpectrum);
+	// the swell (the waves of a storm far away: a JONSWAP of its own by its height and period, spread by cos^2s, see
+	// OceanSwellSpread): xy toward where it travels, z its alpha (0: none), w its peak's angular frequency; swellShape: x its
+	// gamma, y its spread's s at the peak (the more, the narrower), zw unused
+	alignas(16) FLOAT4(swell);
+	alignas(16) FLOAT4(swellShape);
+	// the time (see OceanPhase): its whole steps of SHADER_TYPES_OCEAN_PERIOD (0 to SHADER_TYPES_OCEAN_TIME_STEPS - 1) and what
+	// is left of a step as a share of the period, and how far it went since the last frame (s; 0 where it stands still)
+	alignas(4) UINT1(timeSteps);
+	alignas(4) FLOAT1(timeRest);
+	alignas(4) FLOAT1(timeStep);
+	// how far the horizontal displacement goes (Tessendorf's lambda: the crests sharpen, the troughs widen)
+	alignas(4) FLOAT1(choppiness);
+	// which of each cascade's two displacement images the frame writes (its parity: the other holds the last frame's), and
+	// whether gOceanFoam holds the last frame's foam (the passes ran then)
+	alignas(4) UINT1(parity);
+	alignas(4) UINT1(foamHistory);
+	// the foam (see OceanFoam): made where the surface folds, its Jacobian under foamThreshold, foamGain a unit under it, and
+	// fading over foamLife (s, by 1/e)
+	alignas(4) FLOAT1(foamThreshold);
+	alignas(4) FLOAT1(foamGain);
+	alignas(4) FLOAT1(foamLife);
+	alignas(4) UINT1(padding0);
+	alignas(4) UINT1(padding1);
+	alignas(4) UINT1(padding2);
 };
 
 // a view's camera's lens (the camera popup > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each

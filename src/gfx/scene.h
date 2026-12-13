@@ -7,6 +7,7 @@
 #include <gfx/lens.h>
 #include <gfx/meshimport.h>
 #include <gfx/model.h>
+#include <gfx/ocean.h>
 #include <gfx/physicalcamera.h>
 #include <gfx/renderoutput.h>
 #include <gfx/shaderlayouts.h>
@@ -375,6 +376,18 @@ public:
 		// and whether they shade the sun's (or the moon's) light on the scene and in the fog and the air under them (Cloud
 		// Shadows, SPEEDO_CLOUD_SHADOWS=0 off)
 		std::atomic<bool> cloudShadows = true;
+		// the ocean (docs/ocean-plan.md, see gfx/ocean.h): whether its waves are simulated (SPEEDO_OCEAN=1; off by default,
+		// nothing draws them yet), and their settings (ocean::Waves', SPEEDO_OCEAN_*)
+		std::atomic<bool> ocean = false;
+		std::atomic<float> oceanWindSpeed = ocean::kDefaultWindSpeed;
+		std::atomic<float> oceanWindDirection = ocean::kDefaultWindDirection;
+		std::atomic<float> oceanFetch = ocean::kDefaultFetch;
+		std::atomic<float> oceanDepth = ocean::kDefaultDepth;
+		std::atomic<float> oceanSwellHeight = ocean::kDefaultSwellHeight;
+		std::atomic<float> oceanSwellPeriod = ocean::kDefaultSwellPeriod;
+		std::atomic<float> oceanSwellDirection = ocean::kDefaultSwellDirection;
+		std::atomic<float> oceanSwellSpread = ocean::kDefaultSwellSpread;
+		std::atomic<float> oceanChoppiness = ocean::kDefaultChoppiness;
 	};
 
 	// which of the installed model's animations plays (see Model::Animate), and its clock. the ui thread reads and

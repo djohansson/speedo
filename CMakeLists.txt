@@ -300,6 +300,7 @@ set(GFX_SOURCE_FILES
 	${SPEEDO_SOURCE_DIR}/gfx/meshimport.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/model.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/objimport.cpp
+	${SPEEDO_SOURCE_DIR}/gfx/ocean.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/rayquerywatch.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/renderer.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/renderoutput.cpp
@@ -787,8 +788,27 @@ add_custom_command(
 	COMMENT "Compiling the BVH traversal to c++"
 	VERBATIM
 )
+# and the ocean's simulation (src/gfx/shaders/ocean.h), checked against references of its own (see
+# src/tools/oceankernelsbridge.h)
+set(OCEAN_KERNELS_SOURCE ${SPEEDO_SOURCE_DIR}/tools/oceankernels.slang)
+set(OCEAN_KERNELS_CPP ${CMAKE_CURRENT_BINARY_DIR}/oceankernels.generated.cpp)
+add_custom_command(
+	OUTPUT ${OCEAN_KERNELS_CPP}
+	COMMAND
+		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/tools/oceankernels.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE}/gfx/shaders
+		-DSHADERTYPES_H_GPU_TARGET=true -target cpp -entry OceanAmplitudes -stage compute -entry OceanTransformRows -stage compute
+		-entry OceanSurfaceCheck -stage compute -o ${OCEAN_KERNELS_CPP}
+	COMMAND ${CMAKE_COMMAND} -DFILE=${OCEAN_KERNELS_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/slangcpp.cmake
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+	DEPENDS
+		${OCEAN_KERNELS_SOURCE}
+		${SPEEDO_SOURCE_DIR}/gfx/shaders/ocean.h
+		${SPEEDO_SOURCE_DIR}/gfx/shaders/capi.h
+	COMMENT "Compiling the ocean's simulation to c++"
+	VERBATIM
+)
 # generated: its warnings aren't ours
-set_source_files_properties(${ENVIRONMENT_KERNELS_CPP} ${BVH_KERNELS_CPP} PROPERTIES COMPILE_OPTIONS "-w")
+set_source_files_properties(${ENVIRONMENT_KERNELS_CPP} ${BVH_KERNELS_CPP} ${OCEAN_KERNELS_CPP} PROPERTIES COMPILE_OPTIONS "-w")
 add_executable(
 	assettest
 	${SPEEDO_SOURCE_DIR}/tools/assettest.cpp
@@ -797,6 +817,8 @@ add_executable(
 	${ENVIRONMENT_KERNELS_CPP}
 	${SPEEDO_SOURCE_DIR}/tools/bvhkernelsbridge.cpp
 	${BVH_KERNELS_CPP}
+	${SPEEDO_SOURCE_DIR}/tools/oceankernelsbridge.cpp
+	${OCEAN_KERNELS_CPP}
 )
 
 target_compile_features(

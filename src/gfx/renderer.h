@@ -8,6 +8,7 @@
 #include <gfx/gpu.h>
 #include <gfx/indirectlight.h>
 #include <gfx/lightgizmos.h>
+#include <gfx/ocean.h>
 #include <gfx/renderoutput.h>
 #include <gfx/shaders/capi.h>
 #include <gfx/shadows.h>
@@ -199,6 +200,12 @@ struct FrameInputs
 	// its tables were made for (see environment::SkyAerosols: a change makes the views again)
 	bool sky = false;
 	float skyAerosols = 1.0F;
+	// the ocean (see OceanData, gfx/ocean.h): whether its waves are simulated, their settings, and their time (s, the scene's)
+	// and how far it went since the last frame
+	bool ocean = false;
+	ocean::Waves oceanWaves;
+	double oceanTime = 0.0;
+	float oceanTimeStep = 0.0F;
 	// each view's camera, as the frame draws it: what the shadows are fitted to (see shadows::Plan), and the indirect
 	// lighting's clips follow (the first view's)
 	std::vector<shadows::ShadowCamera> cameras;
@@ -1152,6 +1159,27 @@ private:
 	// where there are flares)
 	std::vector<Buffer> myLensDataBuffers;
 	std::vector<Buffer> myLensGhostBuffers;
+	// the ocean (see OceanData, ocean.slang): the frame's, per frame index (gOceanData, host visible); its cascades' spectra
+	// (gOceanSpectrum) and foam (gOceanFoam), kept, made here; the frame's fields transformed along x (gOceanFft) and its
+	// images' texels (gOceanImages), transient; the cascades' images, kept (gTextures from SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE
+	// in this order: their displacement's, two by the frames' parity, their slopes' and their moments'); its passes; what
+	// the spectrum was made for (OceanData's cascades and spectrum: none yet), the frame's parity, and whether gOceanFoam
+	// holds the last frame's foam
+	std::vector<Buffer> myOceanDataBuffers;
+	Buffer myOceanSpectrumBuffer;
+	Buffer myOceanFoamBuffer;
+	FrameGraph::BufferId myOceanSpectrum;
+	FrameGraph::BufferId myOceanFoam;
+	FrameGraph::BufferId myOceanFft;
+	std::array<FrameGraph::BufferId, SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT> myOceanTexels{};
+	std::array<FrameGraph::ImageId, (SHADER_TYPES_OCEAN_IMAGE_COUNT + 1) * SHADER_TYPES_OCEAN_CASCADE_COUNT> myOceanImages{};
+	FrameGraph::PassId myOceanSpectrumPass;
+	FrameGraph::PassId myOceanRowsPass;
+	FrameGraph::PassId myOceanColumnsPass;
+	FrameGraph::PassId myOceanImagesPass;
+	std::optional<std::array<float, 28>> myOceanSpectrumMade;
+	uint32_t myOceanParity = 0;
+	bool myOceanFoamValid = false;
 	struct AerialPerspectiveVolume
 	{
 		std::unique_ptr<Image> image;
