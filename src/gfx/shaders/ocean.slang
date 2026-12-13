@@ -246,12 +246,16 @@ OceanPixel OceanPixelAt(float2 place)
 		float divergenceSquare = gTextures[current + cascade].SampleGrad(wrap, uv, dx, dy).w;
 		float4 cascadeSlopes = gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
 		float4 moments = gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
+		// (a footprint under a texel across, the footprint's size in texels squared under 1: the bilinear filter's mean square
+		// less its mean squared is then the spread of the texel's corners, not the footprint's, which a smooth field's is a
+		// share of, that size squared)
+		float footprint = saturate(max(dot(dx, dx), dot(dy, dy)) * float(SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE));
 		slopes += cascadeSlopes;
 		dxz += moments.w;
-		covariance += float3(
+		covariance += footprint * float3(
 			max(moments.x - cascadeSlopes.x * cascadeSlopes.x, 0.0), max(moments.y - cascadeSlopes.y * cascadeSlopes.y, 0.0), moments.z - cascadeSlopes.x * cascadeSlopes.y);
 		float divergence = cascadeSlopes.z + cascadeSlopes.w;
-		divergenceVariance += max(divergenceSquare - divergence * divergence, 0.0);
+		divergenceVariance += footprint * max(divergenceSquare - divergence * divergence, 0.0);
 	}
 	OceanPixel pixel;
 	pixel.normal = OceanSurfaceNormal(slopes, dxz, place, ocean.surface.y);
