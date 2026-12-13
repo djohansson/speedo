@@ -11,7 +11,7 @@ void OceanSurfaceCheck(ComputeVaryingInput* varyingInput, void* entryPointParams
 void OceanClipmapCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanWaterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanSkyCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
-void OceanRepeatCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanTilesCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 }
 
 namespace oceankernels::bridge
@@ -210,7 +210,7 @@ std::vector<std::array<float, 3>> WaterSkies(std::span<const float> seenUps)
 	return parts;
 }
 
-std::vector<std::array<float, 4>> Repeats(std::span<const RepeatCase> cases)
+std::vector<Tiles> TilesAt(std::span<const TilesCase> cases)
 {
 	using namespace detail;
 
@@ -218,7 +218,7 @@ std::vector<std::array<float, 4>> Repeats(std::span<const RepeatCase> cases)
 	UInt4 sizes{0, 0, 0, count};
 	OceanData ocean{};
 	auto globals = Make(ocean, sizes);
-	std::vector<Float4> water(2 * cases.size(), Float4{0.0F, 0.0F, 0.0F, 0.0F});
+	std::vector<Float4> water(5 * cases.size(), Float4{0.0F, 0.0F, 0.0F, 0.0F});
 	for (size_t caseIt = 0; caseIt < cases.size(); caseIt++)
 		water[caseIt] = Float4{cases[caseIt].place[0], cases[caseIt].place[1], cases[caseIt].size, static_cast<float>(cases[caseIt].cascade)};
 	globals.water.data = water.data();
@@ -226,15 +226,18 @@ std::vector<std::array<float, 4>> Repeats(std::span<const RepeatCase> cases)
 	ComputeVaryingInput input{};
 	input.startGroupID = {0, 0, 0};
 	input.endGroupID = {1, 1, 1};
-	OceanRepeatCheck(&input, nullptr, &globals);
+	OceanTilesCheck(&input, nullptr, &globals);
 
-	std::vector<std::array<float, 4>> repeats(cases.size());
+	std::vector<Tiles> tiles(cases.size());
 	for (size_t caseIt = 0; caseIt < cases.size(); caseIt++)
 	{
-		const auto& repeat = water[cases.size() + caseIt];
-		repeats[caseIt] = {repeat.x, repeat.y, repeat.z, repeat.w};
+		const Float4* at = &water[cases.size() + (4 * caseIt)];
+		auto corner = [](float x, float z) { return std::array<int32_t, 2>{static_cast<int32_t>(x), static_cast<int32_t>(z)}; };
+		tiles[caseIt].corners = {corner(at[0].x, at[0].y), corner(at[0].z, at[0].w), corner(at[1].x, at[1].y)};
+		tiles[caseIt].weights = {at[1].z, at[1].w, at[2].x};
+		tiles[caseIt].gradients = {std::array<float, 2>{at[2].y, at[2].z}, std::array<float, 2>{at[2].w, at[3].x}, std::array<float, 2>{at[3].y, at[3].z}};
 	}
-	return repeats;
+	return tiles;
 }
 
 } // namespace oceankernels::bridge

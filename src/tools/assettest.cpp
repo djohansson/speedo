@@ -2052,13 +2052,15 @@ Report CheckOcean(core::TaskExecutor& executor)
 		}
 	}
 
-	// the blend of a cascade's repeats (OceanRepeatAt): its weights a unit vector, and its angle's gradient its angle's central
-	// differences (a hundredth of the cascade's size each way) within 0.5% of 2 pi over the size, at places across the sea in
-	// units of the size, either side of the origin and up to a hundred sizes out, for each cascade
+	// a cascade's tiles (OceanTilesAt): their weights none under 0 and their squares summing to 1, and each weight's gradient its
+	// central differences (a neighbor whose triangle hasn't the corner has its weight 0) within 0.5% of one over the size, at
+	// places across the sea in units of the size, either side of the origin and up to a hundred sizes out, one on a
+	// triangle's edge and one by a lattice point, for each cascade. (the step is a 200th of the size each way, the float places'
+	// own: the weights are smooth to their second derivatives, so a difference is off by the step's square's share)
 	{
-		constexpr std::array<std::array<double, 2>, 4> kPlaces{{{0.37, -1.29}, {-15.13, 4.72}, {61.25, -98.01}, {-2.34, 37.77}}};
-		constexpr double kStep = 0.01;
-		std::vector<oceankernels::bridge::RepeatCase> cases;
+		constexpr std::array<std::array<double, 2>, 6> kPlaces{{{0.37, -1.29}, {-15.13, 4.72}, {61.25, -98.01}, {-2.34, 37.77}, {3.3, 3.3}, {0.004, -0.003}}};
+		constexpr double kStep = 0.005;
+		std::vector<oceankernels::bridge::TilesCase> cases;
 		for (size_t cascadeIt = 0; cascadeIt < gfx::ocean::kCascadeSizes.size(); cascadeIt++)
 		{
 			double size = gfx::ocean::kCascadeSizes[cascadeIt];
@@ -2066,25 +2068,45 @@ Report CheckOcean(core::TaskExecutor& executor)
 				for (const auto& offset : std::array<std::array<double, 2>, 5>{{{0.0, 0.0}, {kStep, 0.0}, {-kStep, 0.0}, {0.0, kStep}, {0.0, -kStep}}})
 					cases.push_back({{static_cast<float>((place[0] + offset[0]) * size), static_cast<float>((place[1] + offset[1]) * size)}, static_cast<uint32_t>(cascadeIt), static_cast<float>(size)});
 		}
-		auto repeats = oceankernels::bridge::Repeats(cases);
-		// (the angle from one place's weights to another's)
-		auto turn = [](const std::array<float, 4>& from, const std::array<float, 4>& to)
-		{ return std::atan2((static_cast<double>(to[1]) * from[0]) - (static_cast<double>(to[0]) * from[1]), (static_cast<double>(to[0]) * from[0]) + (static_cast<double>(to[1]) * from[1])); };
+		auto tiles = oceankernels::bridge::TilesAt(cases);
+		// (a lattice point's weight at a place's tiles: 0 where it isn't one of their corners)
+		auto weightOf = [](const oceankernels::bridge::Tiles& at, const std::array<int32_t, 2>& corner)
+		{
+			for (size_t cornerIt = 0; cornerIt < at.corners.size(); cornerIt++)
+				if (at.corners[cornerIt] == corner)
+					return static_cast<double>(at.weights[cornerIt]);
+			return 0.0;
+		};
 		double worstNorm = 0.0;
 		double worstGradient = 0.0;
+		double least = 0.0;
+		size_t worstAt = 0;
 		for (size_t placeIt = 0; placeIt < cases.size(); placeIt += 5)
 		{
-			const auto& at = repeats[placeIt];
+			const auto& at = tiles[placeIt];
 			double size = cases[placeIt].size;
-			worstNorm = std::max(worstNorm, std::abs(std::sqrt((static_cast<double>(at[0]) * at[0]) + (static_cast<double>(at[1]) * at[1])) - 1.0));
-			double alongX = turn(repeats[placeIt + 2], repeats[placeIt + 1]) / (2.0 * kStep * size);
-			double alongZ = turn(repeats[placeIt + 4], repeats[placeIt + 3]) / (2.0 * kStep * size);
-			double scale = 2.0 * std::numbers::pi / size;
-			worstGradient = std::max({worstGradient, std::abs(at[2] - alongX) / scale, std::abs(at[3] - alongZ) / scale});
+			double stepX = static_cast<double>(cases[placeIt + 1].place[0]) - cases[placeIt + 2].place[0];
+			double stepZ = static_cast<double>(cases[placeIt + 3].place[1]) - cases[placeIt + 4].place[1];
+			double norm = 0.0;
+			for (size_t cornerIt = 0; cornerIt < at.corners.size(); cornerIt++)
+			{
+				double weight = at.weights[cornerIt];
+				norm += weight * weight;
+				least = std::min(least, weight);
+				double alongX = (weightOf(tiles[placeIt + 1], at.corners[cornerIt]) - weightOf(tiles[placeIt + 2], at.corners[cornerIt])) / stepX;
+				double alongZ = (weightOf(tiles[placeIt + 3], at.corners[cornerIt]) - weightOf(tiles[placeIt + 4], at.corners[cornerIt])) / stepZ;
+				double error = std::max(std::abs(at.gradients[cornerIt][0] - alongX), std::abs(at.gradients[cornerIt][1] - alongZ)) * size;
+				if (error > worstGradient)
+				{
+					worstGradient = error;
+					worstAt = placeIt;
+				}
+			}
+			worstNorm = std::max(worstNorm, std::abs(norm - 1.0));
 		}
-		report.Info("the blend of the cascades' repeats: its weights' length within {:.2e} of 1, its angle's gradient within {:.3f}% of 2 pi over the size of the central differences'", worstNorm, 100.0 * worstGradient);
-		if (worstNorm > 1e-5 || worstGradient > 0.005)
-			report.Fail("the blend of the cascades' repeats: its weights' length {:.2e} off 1, its angle's gradient {:.3f}% of 2 pi over the size off the central differences'", worstNorm, 100.0 * worstGradient);
+		report.Info("the cascades' tiles: their weights' squares' sum within {:.2e} of 1, the least weight {}, each weight's gradient within {:.3f}% of one over the size of the central differences'", worstNorm, least, 100.0 * worstGradient);
+		if (worstNorm > 1e-5 || least < 0.0 || worstGradient > 0.005)
+			report.Fail("the cascades' tiles: their weights' squares' sum {:.2e} off 1, the least weight {}, a weight's gradient {:.3f}% of one over the size off the central differences' (at {}, {} m in the cascade of {} m)", worstNorm, least, 100.0 * worstGradient, cases[worstAt].place[0], cases[worstAt].place[1], cases[worstAt].size);
 	}
 
 	// a wave of amplitude a along k on a patch of 16 texels (16 m), as its mirror's texel holds its conjugate: the height

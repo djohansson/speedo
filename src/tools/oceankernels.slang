@@ -205,17 +205,22 @@ void OceanSkyCheck(uint3 dispatchId: SV_DispatchThreadID)
 	}
 }
 
-// the blend of a cascade's repeats (OceanRepeatAt): per case (gSizes.w of them, in gWater) the place (xy, m) and the cascade's
-// size (z) and index (w), then (written, after the cases) the patch's and the copy's weights (xy) and the angle's gradient (zw).
-// one thread
+// a cascade's tiles (OceanTilesAt): per case (gSizes.w of them, in gWater) the place (xy, m) and the cascade's size (z) and
+// index (w), then (written, after the cases, four each) the corners (the first's xy and zw, the second's xy), the weights
+// (the second's zw, the third's x) and their gradients along x and z (the third's yz and w, the fourth's x, y and z). one
+// thread
 [shader("compute")]
 [numthreads(1, 1, 1)]
-void OceanRepeatCheck(uint3 dispatchId: SV_DispatchThreadID)
+void OceanTilesCheck(uint3 dispatchId: SV_DispatchThreadID)
 {
 	uint count = gSizes[0].w;
 	for (uint i = 0u; i < count; i++)
 	{
-		OceanRepeat repeat = OceanRepeatAt(gWater[i].xy, uint(gWater[i].w), gWater[i].z);
-		gWater[count + i] = float4(repeat.weights, repeat.gradient);
+		OceanTiles tiles = OceanTilesAt(gWater[i].xy, uint(gWater[i].w), gWater[i].z);
+		uint at = count + 4u * i;
+		gWater[at] = float4(float2(tiles.corners[0]), float2(tiles.corners[1]));
+		gWater[at + 1u] = float4(float2(tiles.corners[2]), tiles.weights.xy);
+		gWater[at + 2u] = float4(tiles.weights.z, tiles.gradientsX.x, tiles.gradientsZ.x, tiles.gradientsX.y);
+		gWater[at + 3u] = float4(tiles.gradientsZ.y, tiles.gradientsX.z, tiles.gradientsZ.z, 0.0);
 	}
 }

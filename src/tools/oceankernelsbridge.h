@@ -64,14 +64,21 @@ struct WaterRay
 // the water's light under a sky alike in every direction (OceanWaterSkyAt) at cosines of the eye's way under the surface from
 // the mean surface's normal, apart: pure water's part, the particles' and the rest
 [[nodiscard]] std::vector<std::array<float, 3>> WaterSkies(std::span<const float> seenUps);
-// the blend of a cascade's repeats (OceanRepeatAt) at places across the sea (m, the place's x and z) for cascades of the given
-// index and size (m): the patch's and its copy's weights and the blend's angle's gradient (radians a m, along x and z)
-struct RepeatCase
+// a cascade's tiles (OceanTilesAt) at places across the sea (m, the place's x and z) for cascades of the given index and size
+// (m): the triangle's corners (in the lattice's skewed coordinates), their copies' weights and the weights' gradients (a m,
+// along x and z)
+struct TilesCase
 {
 	std::array<float, 2> place{};
 	uint32_t cascade = 0;
 	float size = 0.0F;
 };
-[[nodiscard]] std::vector<std::array<float, 4>> Repeats(std::span<const RepeatCase> cases);
+struct Tiles
+{
+	std::array<std::array<int32_t, 2>, 3> corners{};
+	std::array<float, 3> weights{};
+	std::array<std::array<float, 2>, 3> gradients{};
+};
+[[nodiscard]] std::vector<Tiles> TilesAt(std::span<const TilesCase> cases);
 
 } // namespace oceankernels::bridge
