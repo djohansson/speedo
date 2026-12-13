@@ -16,7 +16,7 @@ enum
 };
 enum
 {
-	Patch = 1
+	Patch = 2
 };
 
 } // namespace version
