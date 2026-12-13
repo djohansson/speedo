@@ -4,7 +4,7 @@ An open sea in place of the ground plane, opt in: waves of a real sea's size, sh
 
 The user's choices (the planning questions): the waves move in the scene's time and stand still when it does, the time running at real time by default with the clouds' wind three times what it was; the water refracts what is under it, and the eye can go under the surface; the traced rays meet the waves' true shape; quality first, then measured and trimmed; bottomless by default, with a Depth setting that puts a seabed of sand under the water and shapes the waves as a shallow sea's; physical settings with Beaufort presets. On the branch `ocean`, for the release after 1.0.2.
 
-Status: steps 0 to 2 done: the sea is drawn in place of the ground plane (`SPEEDO_OCEAN=1`, the file browser's ground, the Environment window's Ocean), shaded plainly; its light (step 3) is next (docs/notes/ocean.md).
+Status: steps 0 to 2 done: the sea is drawn in place of the ground plane (`SPEEDO_OCEAN=1`, the file browser's ground, the Environment window's Ocean); step 3 under way: the lobe's roughness per pixel (isotropic), the rest of its light next (docs/notes/ocean.md).
 
 ## What the state of the art does, and what we take
 
@@ -38,7 +38,7 @@ Status: steps 0 to 2 done: the sea is drawn in place of the ground plane (`SPEED
 1. **The sea's state, simulated.** On the gpu each frame, for 4 cascades of 256 squared (512 measured against it), patches of 2 km, 310 m, 53 m and 8.4 m (none a multiple of another; the coarsest holds a 20 s swell's 624 m three times), each wave vector in one of them:
    - The spectrum, made when the settings change: JONSWAP by the wind's speed at 10 m and the fetch, TMA's factor by the depth (none when bottomless), the spread by frequency, the swell's own spectrum (its height, period, direction and spread) added; the dispersion with depth and surface tension. Amplitudes by a hash of the wave vector and cascade, so the sea depends on nothing but its settings.
    - Each frame, the spectra of the heights, the horizontal displacements, the slopes and the Jacobian's terms at the sea's time (four complex fields a cascade), the inverse FFT in group shared memory (one pass across, one down, every cascade in each), then images a cascade: the displacement, the derivatives, and the foam, which the surface's folding feeds and which fades over seconds of the sea's time (still while the time is), with mips. (Written as buffers and copied into the images: the storage image slots are nearly all taken.)
-   - What the cascades can't hold, the waves shorter than the finest's, is integrated on the cpu into a slope variance for the BRDF (step 3).
+   - What the cascades can't hold, the waves shorter than the finest's, is integrated on the cpu into a slope variance for the BRDF (step 3: Elfouhaily et al. 1997's short waves by the wind, JONSWAP's tail falling short of Cox and Munk's slopes).
    - Tested on the cpu as above; measured as above against the table of heights and periods.
 2. **The surface to the horizon**, the step that shows it:
    - A clipmap about the eye: rings of one resolution, each twice as coarse as the one inside, snapped to twice their spacing so nothing swims, blended into the next across their outer quarter; the finest spacing by the eye's height, rings out to past the horizon, each vertex curved onto the planet and displaced by the cascades its spacing resolves.

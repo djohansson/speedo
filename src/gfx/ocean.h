@@ -118,6 +118,11 @@ struct Waves
 // significant height, within kLeastFetch and the fully developed sea's fetch (the light winds' seas stay under the table's
 // heights, which the swell and the ripples on it make up); force 0's, without wind, the default
 [[nodiscard]] float BeaufortFetch(size_t force);
+// the slope variance (both ways together) of the waves shorter than the finest cascade's, past finestWaveNumber (rad/m),
+// raised by a wind of windSpeed (m/s): Elfouhaily, Chapron, Katsaros and Vandemark 1997's short waves, about the
+// gravity-capillary peak at 1.7 cm (made to meet Cox and Munk's slopes, where JONSWAP's tail, which the cascades end on,
+// falls short of them more the stronger the wind; a swell has none). the shading's roughness takes it (see OceanPixelAt)
+[[nodiscard]] double UnresolvedSlopeVariance(double windSpeed, double finestWaveNumber);
 // OceanData's cascades, spectrum, choppiness and foam for the waves (the time, the parity and the history are the frame's)
 void SetWaves(OceanData& data, const Waves& waves);
 // OceanData's time (see OceanPhase) at the ocean's (s, the scene's: wrapped by SHADER_TYPES_OCEAN_PERIOD, which the sea
@@ -126,8 +131,8 @@ void SetTime(OceanData& data, double time, float step);
 // the clipmap's finest spacing (m) for an eye at a height over the sea (m), and how many levels from it reach past the horizon
 [[nodiscard]] float FinestSpacing(float height);
 [[nodiscard]] uint32_t LevelCount(float height, float finestSpacing);
-// OceanData's surface: its sea level (world space, the scene's units), the planet's radius, each view's finest spacing by its
-// eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's) and the water's color. returns how
-// many levels the views need (the most any of them does)
+// OceanData's surface: its sea level (world space, the scene's units), the planet's radius (its slope variance is SetWaves'),
+// each view's finest spacing by its eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the
+// first's) and the water's color. returns how many levels the views need (the most any of them does)
 [[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean
