@@ -151,11 +151,10 @@ float OceanAmplitude2(OceanData ocean, uint cascade, uint2 texel, uint size)
 	return 0.5 * OceanSpectrum(ocean, k) * dk * dk;
 }
 
-// two independent standard normal deviates per texel and cascade (pcg3d, Jarzynski and Olano 2020, then Box-Muller): the sea's
-// waves' random amplitudes and phases, the same every run
-float2 OceanGaussian(uint2 texel, uint cascade)
+// three random words of three (pcg3d, Jarzynski and Olano 2020)
+uint3 OceanPcg3d(uint3 v)
 {
-	uint3 v = uint3(texel, cascade) * 1664525u + 1013904223u;
+	v = v * 1664525u + 1013904223u;
 	v.x += v.y * v.z;
 	v.y += v.z * v.x;
 	v.z += v.x * v.y;
@@ -163,6 +162,14 @@ float2 OceanGaussian(uint2 texel, uint cascade)
 	v.x += v.y * v.z;
 	v.y += v.z * v.x;
 	v.z += v.x * v.y;
+	return v;
+}
+
+// two independent standard normal deviates per texel and cascade (OceanPcg3d, then Box-Muller): the sea's waves' random
+// amplitudes and phases, the same every run
+float2 OceanGaussian(uint2 texel, uint cascade)
+{
+	uint3 v = OceanPcg3d(uint3(texel, cascade));
 	float u1 = (float(v.x >> 8u) + 0.5) * (1.0 / 16777216.0);
 	float u2 = float(v.y >> 8u) * (1.0 / 16777216.0);
 	float r = sqrt(-2.0 * log(u1));
@@ -466,6 +473,59 @@ float3 OceanSurfaceNormal(float4 slopes, float dxz, float2 place, float radius)
 	float3 alongZ = float3(dxz, slopes.y, 1.0 + slopes.w);
 	float3 normal = normalize(cross(alongZ, alongX));
 	return normalize(normal + float3(place.x, 0.0, place.y) / radius);
+}
+
+// a cascade's patch repeats every size, and seen along an axis its repeats line up into lines toward the horizon, so the sea is
+// each cascade's patch and its copy shifted by half the size each way (kOceanRepeatShift, in the patch's texture coordinates),
+// blended by the cosine and the sine of an angle that a smooth noise varies over the size (OceanRepeatAt): any angle's blend
+// of two such seas is a sea of the same spectrum, so the waves' heights and slopes keep their statistics (Heitz and Neyret
+// 2018's variance preserving blend of Gaussian fields, which the linear waves are), and neighboring repeats, in the noise's
+// different cells, are different seas. the blend's derivatives take the angle's gradient (OceanRepeatTurn); its variances
+// (the slopes' and the divergence's the footprint averages away) take the weights squared, the two repeats' cross term left
+// out, so they keep a share of the repeats' pattern
+static const float2 kOceanRepeatShift = float2(0.5, 0.5);
+
+struct OceanRepeat
+{
+	float2 weights; // the patch's and its copy's: the angle's cosine and sine
+	float2 gradient; // the angle's gradient along the place's x and z (radians a m)
+};
+
+// a noise lattice point's value, from -1 to 1, by cascade
+float OceanRepeatCorner(int2 corner, uint cascade)
+{
+	return float(OceanPcg3d(uint3(asuint(corner), cascade + 0x9e3779b9u)).x >> 8u) * (2.0 / 16777216.0) - 1.0;
+}
+
+// the blend at a place (m across the sea) of the cascade of the given size (m): the angle is 2 pi times value noise on a
+// lattice of the size, quintically interpolated (so its gradient is smooth too)
+OceanRepeat OceanRepeatAt(float2 place, uint cascade, float size)
+{
+	float spacing = size;
+	float2 at = place / spacing;
+	float2 cell = floor(at);
+	float2 f = at - cell;
+	int2 corner = int2(cell);
+	float v00 = OceanRepeatCorner(corner, cascade);
+	float v10 = OceanRepeatCorner(corner + int2(1, 0), cascade);
+	float v01 = OceanRepeatCorner(corner + int2(0, 1), cascade);
+	float v11 = OceanRepeatCorner(corner + int2(1, 1), cascade);
+	float2 s = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float2 ds = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+	float noise = lerp(lerp(v00, v10, s.x), lerp(v01, v11, s.x), s.y);
+	float2 slope = ds * float2(lerp(v10 - v00, v11 - v01, s.y), lerp(v01 - v00, v11 - v10, s.x));
+	OceanRepeat repeat;
+	float angle = 2.0 * kOceanPi * noise;
+	repeat.weights = float2(cos(angle), sin(angle));
+	repeat.gradient = 2.0 * kOceanPi * slope / spacing;
+	return repeat;
+}
+
+// what the blend changes by over its angle, from the patch's and the copy's values: the blend's derivative along an axis is
+// the blend of their derivatives plus this times the angle's gradient along it
+float4 OceanRepeatTurn(OceanRepeat repeat, float4 patch, float4 copy)
+{
+	return repeat.weights.x * copy - repeat.weights.y * patch;
 }
 
 // seawater's index of refraction (ocean::kSeaWaterIndex)

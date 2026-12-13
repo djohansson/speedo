@@ -204,3 +204,18 @@ void OceanSkyCheck(uint3 dispatchId: SV_DispatchThreadID)
 		gWater[count + i] = float4(OceanWaterSkyAt(float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), gWater[i].x) - rest, rest);
 	}
 }
+
+// the blend of a cascade's repeats (OceanRepeatAt): per case (gSizes.w of them, in gWater) the place (xy, m) and the cascade's
+// size (z) and index (w), then (written, after the cases) the patch's and the copy's weights (xy) and the angle's gradient (zw).
+// one thread
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void OceanRepeatCheck(uint3 dispatchId: SV_DispatchThreadID)
+{
+	uint count = gSizes[0].w;
+	for (uint i = 0u; i < count; i++)
+	{
+		OceanRepeat repeat = OceanRepeatAt(gWater[i].xy, uint(gWater[i].w), gWater[i].z);
+		gWater[count + i] = float4(repeat.weights, repeat.gradient);
+	}
+}
