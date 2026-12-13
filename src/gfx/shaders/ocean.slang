@@ -197,7 +197,8 @@ VertexOutput OceanPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 }
 
 // the sea at a pixel of its surface (see MaterialData::ocean): its normal, its lobe (OceanLobe's: the roughness across, the
-// strength that stretches it along, and the direction along, along the world's x and z), and the share of it foam covers
+// strength that stretches it along, and the direction along, along the world's x and z), the share of it foam covers, and
+// the mean surface's normal there (the planet's)
 struct OceanPixel
 {
 	float3 normal;
@@ -205,6 +206,7 @@ struct OceanPixel
 	float anisotropy;
 	float2 along;
 	float foam;
+	float3 up;
 };
 
 // the foam's albedo: whitecaps' reflectance, about 40% and flat across the visible (Dierssen 2019's measurements, which put
@@ -258,5 +260,6 @@ OceanPixel OceanPixelAt(float2 place)
 	pixel.anisotropy = lobe.y;
 	pixel.along = lobe.zw;
 	pixel.foam = OceanWhitecaps(ocean.whitecapThreshold, OceanJacobian(float3(slopes.zw, dxz)), divergenceVariance);
+	pixel.up = normalize(float3(place.x, ocean.surface.y, place.y));
 	return pixel;
 }

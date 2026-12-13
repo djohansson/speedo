@@ -39,9 +39,10 @@ struct Surface
 	float retroreflection;
 	// the geometry's normal, facing the viewer (for the shadows' normal offset)
 	float3 geometryNormal;
-	// the sea's: its water's share of the diffuse, lit by the light's and the eye's angles (OceanWaterAngles), the rest (its
-	// foam's) as any diffuse; 0 for none
+	// the sea's: its water's share of the diffuse, lit through the mean surface (OceanWaterLight), the rest (its foam's) as
+	// any diffuse; 0 for none. and the mean surface's normal (the planet's, at the sea level)
 	float sea;
+	float3 seaUp;
 };
 
 // the base layers' light (the diffuse, and the specular: GGX, height correlated Smith, Schlick; anisotropic if the surface
@@ -57,12 +58,8 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 	float vDotH = saturate(dot(view, halfway));
 	float nDotH = saturate(dot(normal, halfway));
 	float3 fresnel = lerp(FresnelSchlick(surface.f0, surface.f90, vDotH), surface.iridescenceFresnel, surface.iridescence);
-	float3 diffuse = (1.0 - surface.diffuseTransmission) * surface.diffuseColor / kPi;
-	if (surface.sea > 0.0)
-	{
-		OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
-		diffuse *= 1.0 + surface.sea * (OceanWaterAngles(ocean.waterPure.rgb, ocean.waterParticles.rgb, normal, view, toLight) - 1.0);
-	}
+	// (the sea's water's share lit apart, OceanWaterLight)
+	float3 diffuse = (1.0 - surface.diffuseTransmission) * (1.0 - surface.sea) * surface.diffuseColor / kPi;
 	float3 specular;
 	if (surface.anisotropy > 0.0)
 	{
@@ -78,6 +75,20 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 		specular = fresnel * DistributionGgx(nDotH, alpha) * VisibilitySmithGgxCorrelated(nDotL, nDotV, alpha);
 	}
 	return diffuse + specular * SpecularEnergyCompensation(surface.f0, EnvironmentBrdfTerms(surface.roughness, nDotV));
+}
+
+// the sea's water's light (Surface::sea's share of its diffuse) from a light along toLight, seen from view, per unit of the
+// light's irradiance across its way: the light let in through the mean surface, scattered back up and out through the
+// facet toward the eye (OceanWaterAngles). the water is lit as a whole, as Bruneton et al. 2010 light it, not through each
+// facet's plane: the waves' sides away from the light keep their color
+float3 OceanWaterLight(Surface surface, float3 view, float3 toLight)
+{
+	float upDotL = dot(surface.seaUp, toLight);
+	if (upDotL <= 0.0)
+		return 0.0;
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	return surface.sea * surface.diffuseColor / kPi *
+		   OceanWaterAngles(ocean.waterPure.rgb, ocean.waterParticles.rgb, surface.normal, surface.seaUp, view, toLight) * upDotL;
 }
 
 // how much of what is below a clearcoat layer it reflects instead, seen from view (the spec's approximation, by the
@@ -495,6 +506,9 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 										  VisibilitySheen(nDotL, nDotV, surface.sheenRoughness) * nDotL;
 			}
 		}
+		// the sea's water: lit through the mean surface, whichever way its facet faces
+		if (surface.sea > 0.0)
+			lit += OceanWaterLight(surface, view, toLight);
 		// KHR_materials_diffuse_transmission: lights behind the surface shine through its diffuse
 		if (surface.diffuseTransmission > 0.0 && nDotL < 0.0)
 			lit += surface.diffuseTransmission * surface.diffuseTransmissionColor / kPi * -nDotL;

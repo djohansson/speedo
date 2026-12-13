@@ -99,10 +99,13 @@ buffer's shading alike.
   surface, over the attenuation the light seen at an angle goes by, a + bb + 0.3 (b - bb): `ocean::WaterLightOf`) and the
   rest of the light, which takes what the fit leaves at the sun overhead, are both slanted as single scattering is (over
   the sum of those ways' cosines), times what Fresnel's lets in at the light's angle; per color, as the color weighs the
-  wavelengths (`OceanData::waterPure`, `waterParticles`). It holds the clear waters to the checks' Monte Carlo; in turbid
-  ones the light scattered many times leans toward the sun, which it leaves out, so it falls short looking toward a low
-  sun. It applies to the water's share of the diffuse (`Surface::sea`, the foam's apart); the sky's light, and the sea
-  rays see, take its light straight down.
+  wavelengths (`OceanData::waterPure`, `waterParticles`). The light goes in through the mean surface (the planet's normal
+  at the sea level) and out through the facet toward the eye (`OceanWaterLight`): the water is lit as a whole, as
+  Bruneton et al. 2010 light it, not through each facet's plane, so the waves' sides away from the light keep their color
+  (the traced shadows take the sea as lit from behind, as they do diffuse transmission, and trace those sides).
+  It holds the clear waters to the checks' Monte Carlo; in turbid ones the light scattered many times leans toward the
+  sun, which it leaves out, so it falls short looking toward a low sun. It applies to the water's share of the diffuse
+  (`Surface::sea`, the foam's apart); the sky's light, and the sea rays see, take its light straight down.
 - **Whitecaps** (Dupuy and Bruneton 2012): the surface is foam where its Jacobian is under a threshold
   (`OceanData::whitecapThreshold`), which the cpu finds so that whitecaps cover the share of the sea Monahan and
   O'Muircheartaigh 1980 measured by the wind (3.84e-6 U^3.41, a fraction), times the Foam setting
