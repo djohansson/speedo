@@ -11,6 +11,7 @@ void OceanSurfaceCheck(ComputeVaryingInput* varyingInput, void* entryPointParams
 void OceanClipmapCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanWaterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanSkyCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanRepeatCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 }
 
 namespace oceankernels::bridge
@@ -207,6 +208,33 @@ std::vector<std::array<float, 3>> WaterSkies(std::span<const float> seenUps)
 		parts[seenIt] = {part.x, part.y, part.w};
 	}
 	return parts;
+}
+
+std::vector<std::array<float, 4>> Repeats(std::span<const RepeatCase> cases)
+{
+	using namespace detail;
+
+	auto count = static_cast<uint32_t>(cases.size());
+	UInt4 sizes{0, 0, 0, count};
+	OceanData ocean{};
+	auto globals = Make(ocean, sizes);
+	std::vector<Float4> water(2 * cases.size(), Float4{0.0F, 0.0F, 0.0F, 0.0F});
+	for (size_t caseIt = 0; caseIt < cases.size(); caseIt++)
+		water[caseIt] = Float4{cases[caseIt].place[0], cases[caseIt].place[1], cases[caseIt].size, static_cast<float>(cases[caseIt].cascade)};
+	globals.water.data = water.data();
+	globals.water.count = water.size();
+	ComputeVaryingInput input{};
+	input.startGroupID = {0, 0, 0};
+	input.endGroupID = {1, 1, 1};
+	OceanRepeatCheck(&input, nullptr, &globals);
+
+	std::vector<std::array<float, 4>> repeats(cases.size());
+	for (size_t caseIt = 0; caseIt < cases.size(); caseIt++)
+	{
+		const auto& repeat = water[cases.size() + caseIt];
+		repeats[caseIt] = {repeat.x, repeat.y, repeat.z, repeat.w};
+	}
+	return repeats;
 }
 
 } // namespace oceankernels::bridge

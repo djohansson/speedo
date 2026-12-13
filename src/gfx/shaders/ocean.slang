@@ -163,13 +163,24 @@ VertexOutput OceanPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 	{
 		float size = ocean.cascadeSizes[cascade];
 		float2 uv = place / size;
+		float2 copyUv = uv + kOceanRepeatShift;
 		float lod = max(log2(spacing * (1.0 + morph) * float(SHADER_TYPES_OCEAN_SIZE) / size), 0.0);
-		displacement += gTextures[current + cascade].SampleLevel(wrap, uv, lod).xyz;
+		OceanRepeat repeat = OceanRepeatAt(place, cascade, size);
+		float4 patch = gTextures[current + cascade].SampleLevel(wrap, uv, lod);
+		float4 copy = gTextures[current + cascade].SampleLevel(wrap, copyUv, lod);
+		displacement += repeat.weights.x * patch.xyz + repeat.weights.y * copy.xyz;
 		if (vertexStage)
 		{
-			lastDisplacement += gTextures[last + cascade].SampleLevel(wrap, uv, lod).xyz;
-			slopes += gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleLevel(wrap, uv, lod);
-			dxz += gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleLevel(wrap, uv, lod).w;
+			lastDisplacement += repeat.weights.x * gTextures[last + cascade].SampleLevel(wrap, uv, lod).xyz +
+								repeat.weights.y * gTextures[last + cascade].SampleLevel(wrap, copyUv, lod).xyz;
+			float4 turn = OceanRepeatTurn(repeat, patch, copy);
+			float2 gradient = repeat.gradient;
+			slopes += repeat.weights.x * gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleLevel(wrap, uv, lod) +
+					  repeat.weights.y * gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleLevel(wrap, copyUv, lod) +
+					  float4(turn.y * gradient.x, turn.y * gradient.y, turn.x * gradient.x, turn.z * gradient.y);
+			dxz += repeat.weights.x * gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleLevel(wrap, uv, lod).w +
+				   repeat.weights.y * gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleLevel(wrap, copyUv, lod).w +
+				   0.5 * (turn.x * gradient.y + turn.z * gradient.x);
 		}
 	}
 	float radius = ocean.surface.y;
@@ -237,6 +248,38 @@ float4 OceanCatmullRom(Texture2D image, SamplerState wrap, float2 uv)
 	return sum / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y);
 }
 
+// one of a cascade's two repeats at a pixel (the patch or its copy, see OceanRepeat), at uv in it over the footprint dx, dy: its
+// displacement (and divergence squared), the means of its slopes and derivatives and of its derivative across (Catmull-Rom's
+// as far as smooth says), and the covariance of its slopes and the variance of its divergence the footprint averages away (as
+// far as footprint says)
+struct OceanPixelRepeat
+{
+	float4 displacement;
+	float4 slopes;
+	float dxz;
+	float3 covariance;
+	float divergenceVariance;
+};
+
+OceanPixelRepeat OceanPixelRepeatAt(uint displacementImage, uint cascade, SamplerState wrap, float2 uv, float2 dx, float2 dy, float footprint, float smooth)
+{
+	OceanPixelRepeat repeat;
+	repeat.displacement = gTextures[displacementImage].SampleGrad(wrap, uv, dx, dy);
+	float4 slopes = gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
+	float4 moments = gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
+	repeat.covariance = footprint * float3(max(moments.x - slopes.x * slopes.x, 0.0), max(moments.y - slopes.y * slopes.y, 0.0), moments.z - slopes.x * slopes.y);
+	float divergence = slopes.z + slopes.w;
+	repeat.divergenceVariance = footprint * max(repeat.displacement.w - divergence * divergence, 0.0);
+	repeat.slopes = slopes;
+	repeat.dxz = moments.w;
+	if (smooth > 0.0)
+	{
+		repeat.slopes = lerp(slopes, OceanCatmullRom(gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade], wrap, uv), smooth);
+		repeat.dxz = lerp(moments.w, OceanCatmullRom(gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade], wrap, uv).w, smooth);
+	}
+	return repeat;
+}
+
 // the sea at a pixel of its surface, at its undisplaced place (m across the sea): its normal by every cascade's slopes over the
 // pixel's footprint there (filtered as the textures are, anisotropically, the view's lod bias taken), so that what the
 // geometry can't hold is in the normals as far as a pixel resolves it; and its lobe by the slopes' covariance the footprint
@@ -267,9 +310,6 @@ OceanPixel OceanPixelAt(float2 place)
 		float2 uv = place / size;
 		float2 dx = derivatives.xy / size;
 		float2 dy = derivatives.zw / size;
-		float divergenceSquare = gTextures[current + cascade].SampleGrad(wrap, uv, dx, dy).w;
-		float4 cascadeSlopes = gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
-		float4 moments = gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
 		// (a footprint under a texel across, the footprint's size in texels squared under 1: the bilinear filter's mean square
 		// less its mean squared is then the spread of the texel's corners, not the footprint's, which a smooth field's is a
 		// share of, that size squared; and the slopes and derivatives Catmull-Rom's, from half a texel down, where the
@@ -277,20 +317,17 @@ OceanPixel OceanPixelAt(float2 place)
 		float texels2 = max(dot(dx, dx), dot(dy, dy)) * float(SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_SIZE);
 		float footprint = saturate(texels2);
 		float smooth = saturate(2.0 - 2.0 * sqrt(texels2));
-		if (smooth > 0.0)
-		{
-			slopes += lerp(cascadeSlopes, OceanCatmullRom(gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade], wrap, uv), smooth);
-			dxz += lerp(moments.w, OceanCatmullRom(gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade], wrap, uv).w, smooth);
-		}
-		else
-		{
-			slopes += cascadeSlopes;
-			dxz += moments.w;
-		}
-		covariance += footprint * float3(
-			max(moments.x - cascadeSlopes.x * cascadeSlopes.x, 0.0), max(moments.y - cascadeSlopes.y * cascadeSlopes.y, 0.0), moments.z - cascadeSlopes.x * cascadeSlopes.y);
-		float divergence = cascadeSlopes.z + cascadeSlopes.w;
-		divergenceVariance += footprint * max(divergenceSquare - divergence * divergence, 0.0);
+		// (the patch and its copy blended, the means by the weights and the angle's gradient, the variances by the weights squared)
+		OceanRepeat repeat = OceanRepeatAt(place, cascade, size);
+		OceanPixelRepeat patch = OceanPixelRepeatAt(current + cascade, cascade, wrap, uv, dx, dy, footprint, smooth);
+		OceanPixelRepeat copy = OceanPixelRepeatAt(current + cascade, cascade, wrap, uv + kOceanRepeatShift, dx, dy, footprint, smooth);
+		float2 weights = repeat.weights;
+		float2 gradient = repeat.gradient;
+		float4 turn = OceanRepeatTurn(repeat, patch.displacement, copy.displacement);
+		slopes += weights.x * patch.slopes + weights.y * copy.slopes + float4(turn.y * gradient.x, turn.y * gradient.y, turn.x * gradient.x, turn.z * gradient.y);
+		dxz += weights.x * patch.dxz + weights.y * copy.dxz + 0.5 * (turn.x * gradient.y + turn.z * gradient.x);
+		covariance += weights.x * weights.x * patch.covariance + weights.y * weights.y * copy.covariance;
+		divergenceVariance += weights.x * weights.x * patch.divergenceVariance + weights.y * weights.y * copy.divergenceVariance;
 	}
 	OceanPixel pixel;
 	pixel.normal = OceanSurfaceNormal(slopes, dxz, place, ocean.surface.y);
