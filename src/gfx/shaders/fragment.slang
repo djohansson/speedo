@@ -53,6 +53,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	float oceanAnisotropy = 0.0;
 	float2 oceanAlong = float2(1.0, 0.0);
 	float oceanFoam = 0.0;
+	float3 oceanUp = float3(0.0, 1.0, 0.0);
 	if (material.ocean != 0u)
 	{
 		OceanPixel pixel = OceanPixelAt(v.texCoord01.xy);
@@ -61,6 +62,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		oceanAnisotropy = pixel.anisotropy;
 		oceanAlong = pixel.along;
 		oceanFoam = pixel.foam;
+		oceanUp = pixel.up;
 	}
 
 	// linear: the vertex colors hold the materials' diffuse colors, and textures are sampled through srgb formats
@@ -152,6 +154,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	surface.normal = normal;
 	surface.geometryNormal = geometryNormal;
 	surface.sea = sea;
+	surface.seaUp = oceanUp;
 
 	// KHR_materials_clearcoat: its own normal map, else the geometry's normal (not the base's normal map)
 	surface.clearcoat = 0.0;
@@ -849,7 +852,8 @@ PrepassOutput FragmentPrepass(VertexOutput input, bool isFrontFace : SV_IsFrontF
 		float3 eye = gViewData[gPushConstants.frameIndex][gPushConstants.viewId].eyePosition.xyz;
 		normal = normalize(eye - v.position);
 	}
-	bool fromBehind = (material.flags & (SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION | SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER)) != 0u;
+	// (and the sea, whose water is lit through the mean surface whichever way its facet faces: OceanWaterLight)
+	bool fromBehind = (material.flags & (SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION | SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER)) != 0u || material.ocean != 0u;
 	PrepassOutput output;
 	output.normal = float4(normal * 0.5 + 0.5, fromBehind ? 1.0 : 0.0);
 	ViewData view = gViewData[gPushConstants.frameIndex][gPushConstants.viewId];

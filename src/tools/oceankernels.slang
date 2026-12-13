@@ -185,7 +185,7 @@ void OceanWaterCheck(uint3 dispatchId: SV_DispatchThreadID)
 	OceanData ocean = gOcean[0];
 	for (uint i = 0u; i < count; i++)
 	{
-		float3 light = OceanWaterAngles(ocean.waterPure.rgb, ocean.waterParticles.rgb, float3(0.0, 1.0, 0.0), gWater[2u * i].xyz, gWater[2u * i + 1u].xyz);
+		float3 light = OceanWaterAngles(ocean.waterPure.rgb, ocean.waterParticles.rgb, float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0), gWater[2u * i].xyz, gWater[2u * i + 1u].xyz);
 		gWater[2u * count + i] = float4(light, 0.0);
 	}
 }
