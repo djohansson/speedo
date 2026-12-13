@@ -170,12 +170,30 @@ void SetTime(OceanData& data, double time, float step);
 [[nodiscard]] uint32_t LevelCount(float height, float finestSpacing);
 // the water's color (linear) for its type (an index of kWaterTypes): the light it gives back from under the surface, as the
 // base color of a surface under the specular's share. its remote sensing reflectance (the radiance it sends up over the
-// irradiance on the sea) by Gordon et al. 1988's from its backscattering over its absorption and backscattering, taken
-// above the surface as Lee, Carder and Arnone 2002 do; spectral, from the type's absorption and scattering (Solonenko and
-// Mobley 2015) and its backscattering (water's own half its scattering, the particles' Petzold's average share, 0.0183),
-// made linear sRGB under D65. seen straight down the sea gives back that reflectance times the irradiance (the light the
-// specular reflects there, water's 2%, already out of it)
+// irradiance on the sea, WaterReflectance's), spectral, from the type's absorption and scattering (Solonenko and Mobley
+// 2015) and its backscattering (water's own half its scattering, the particles' Petzold's average share, 0.0183), made
+// linear sRGB under D65. seen straight down the sea gives back that reflectance times the irradiance (the light the specular
+// reflects there, water's 2%, already out of it)
 [[nodiscard]] std::array<float, 3> WaterColor(size_t water);
+// the water types' optics are sampled every 25 nm from 400 nm, kWaterSampleCount wavelengths
+constexpr size_t kWaterSampleCount = 13;
+// a water type's optics at a wavelength (1/m): its absorption, its scattering and pure water's part of it, and its
+// backscattering (as WaterColor takes them)
+struct WaterOptics
+{
+	double absorption = 0.0;
+	double scattering = 0.0;
+	double pureScattering = 0.0;
+	double backscattering = 0.0;
+};
+// a water type's (an index of kWaterTypes) at one of its wavelengths (an index under kWaterSampleCount)
+[[nodiscard]] WaterOptics WaterOpticsAt(size_t water, size_t sample);
+// seawater's index of refraction
+constexpr double kSeaWaterIndex = 1.34;
+// the remote sensing reflectance (1/sr) of a deep sea of those optics under a flat surface, the sun overhead seen straight
+// down (WaterColor's at one wavelength): pure water's backscattering and the particles' apart, fitted to assettest's Monte
+// Carlo of it
+[[nodiscard]] double WaterReflectance(const WaterOptics& optics);
 // OceanData's surface: its sea level (world space, the scene's units), the planet's radius, each view's finest spacing by its
 // eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's) and the water's color
 // (WaterColor's for its type); the shorter waves' slopes, its z and w, are SetWaves' and stay as they are. returns how many

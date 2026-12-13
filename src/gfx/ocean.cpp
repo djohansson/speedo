@@ -27,7 +27,6 @@ constexpr double kFullyDevelopedFetch = (22.0 / 0.855) * (22.0 / 0.855) * (22.0 
 // the water types' (kWaterTypes') absorption and scattering (1/m, water's own included) every 25 nm from 400 to 700 nm:
 // Solonenko and Mobley, "Inherent optical properties of Jerlov water types", Applied Optics 54, 5392-5401 (2015), their
 // tables 4 to 8 as printed (I's and IA's scattering is their own Eq. 8's with other parameters than their Table 3 gives them)
-constexpr size_t kWaterSampleCount = 13;
 struct WaterSpectrum
 {
 	std::array<double, kWaterSampleCount> absorption;
@@ -84,14 +83,18 @@ constexpr bool SpectrumWhite()
 static_assert(SpectrumWhite());
 // the scattering of pure water (1/m) at 400 nm and its power of the wavelength (Haltrin 1999, the model under Solonenko and
 // Mobley's scattering), half of it back; the particles' backscattering share, Petzold's average particle phase function's
-// (as Mobley, Sundman and Boss 2002 give it); Gordon et al. 1988's reflectance under the surface by the backscattering's
-// share, u, as l1 u + l2 u^2; and Lee et al. 2002's above it, z r / (1 - g r)
+// (as Mobley, Sundman and Boss 2002 give it); and the reflectance under the surface (the radiance straight up over the
+// irradiance that went in, the sun overhead) by pure water's and the particles' backscattering over the absorption and
+// backscattering, uw and up, as Lee et al. 2011 keep them apart, (g0w + g1w uw) uw + (g0p + g1p up) up: its coefficients
+// fitted to assettest's Monte Carlo of the light under a flat surface (pure water's phase function and Fournier and
+// Forand's of Petzold's backscattering share for the particles) at the types' 13 wavelengths each, by least squares of the
+// ratio. Gordon et al. 1988's single polynomial of their sum, taken above the surface as Lee et al. 2002 do, is 12% from
+// it (rms; the clearest waters' blue 14% under, where pure water's backscattering leads)
 constexpr double kPureWaterScattering = 0.005826;
 constexpr double kPureWaterScatteringPower = 4.322;
 constexpr double kParticleBackscattering = 0.0183;
-constexpr std::array<double, 2> kGordonReflectance{0.0949, 0.0794};
-constexpr double kAboveSurface = 0.52;
-constexpr double kUnderSurface = 1.7;
+constexpr std::array<double, 2> kPureWaterReflectance{0.1176, 0.0062};
+constexpr std::array<double, 2> kParticleReflectance{0.0753, 0.1982};
 // water's reflectance straight down (its f0), which the specular's share takes off the base color under it
 constexpr double kWaterF0 = 0.02;
 
@@ -431,19 +434,38 @@ uint32_t LevelCount(float height, float finestSpacing)
 	return count;
 }
 
-std::array<float, 3> WaterColor(size_t water)
+WaterOptics WaterOpticsAt(size_t water, size_t sample)
 {
 	ENSUREF(water < kWaterSpectra.size(), "water type {} is not one of the {} (ocean::kWaterTypes)", water, kWaterSpectra.size());
+	ENSUREF(sample < kWaterSampleCount, "wavelength {} is not one of the {} (ocean::kWaterSampleCount)", sample, kWaterSampleCount);
 	const auto& spectrum = kWaterSpectra[water];
+	double wavelength = 400.0 + (25.0 * static_cast<double>(sample));
+	double pureScattering = kPureWaterScattering * core::Pow(400.0 / wavelength, kPureWaterScatteringPower);
+	return {
+		.absorption = spectrum.absorption[sample],
+		.scattering = spectrum.scattering[sample],
+		.pureScattering = pureScattering,
+		.backscattering = (0.5 * pureScattering) + (kParticleBackscattering * std::max(spectrum.scattering[sample] - pureScattering, 0.0))};
+}
+
+double WaterReflectance(const WaterOptics& optics)
+{
+	double pureBackscattering = 0.5 * optics.pureScattering;
+	double pure = pureBackscattering / (optics.absorption + optics.backscattering);
+	double particles = (optics.backscattering - pureBackscattering) / (optics.absorption + optics.backscattering);
+	double under = ((kPureWaterReflectance[0] + (kPureWaterReflectance[1] * pure)) * pure) + ((kParticleReflectance[0] + (kParticleReflectance[1] * particles)) * particles);
+	// (out through the surface straight up, and the light in through it straight down: the light the surface sends back
+	// down from under it is in the fit)
+	constexpr double kReflected = (kSeaWaterIndex - 1.0) * (kSeaWaterIndex - 1.0) / ((kSeaWaterIndex + 1.0) * (kSeaWaterIndex + 1.0));
+	return under * (1.0 - kReflected) * (1.0 - kReflected) / (kSeaWaterIndex * kSeaWaterIndex);
+}
+
+std::array<float, 3> WaterColor(size_t water)
+{
 	std::array<double, 3> reflectance{};
 	for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
 	{
-		double wavelength = 400.0 + (25.0 * static_cast<double>(sampleIt));
-		double pureScattering = kPureWaterScattering * core::Pow(400.0 / wavelength, kPureWaterScatteringPower);
-		double backscattering = (0.5 * pureScattering) + (kParticleBackscattering * std::max(spectrum.scattering[sampleIt] - pureScattering, 0.0));
-		double u = backscattering / (spectrum.absorption[sampleIt] + backscattering);
-		double under = (kGordonReflectance[0] * u) + (kGordonReflectance[1] * u * u);
-		double above = kAboveSurface * under / (1.0 - (kUnderSurface * under));
+		double above = WaterReflectance(WaterOpticsAt(water, sampleIt));
 		for (size_t channelIt = 0; channelIt < 3; channelIt++)
 			reflectance[channelIt] += kSpectrumRgb[sampleIt][channelIt] * above;
 	}
