@@ -4,7 +4,7 @@ An open sea in place of the ground plane, opt in: waves of a real sea's size, sh
 
 The user's choices (the planning questions): the waves move in the scene's time and stand still when it does, the time running at real time by default with the clouds' wind three times what it was; the water refracts what is under it, and the eye can go under the surface; the traced rays meet the waves' true shape; quality first, then measured and trimmed; bottomless by default, with a Depth setting that puts a seabed of sand under the water and shapes the waves as a shallow sea's; physical settings with Beaufort presets. On the branch `ocean`, for the release after 1.0.2.
 
-Status: steps 0 and 1 done: the sea is simulated (`SPEEDO_OCEAN=1`), nothing draws it yet (docs/notes/ocean.md).
+Status: steps 0 and 1 done, and step 2's surface: the sea is drawn in place of the ground plane (`SPEEDO_OCEAN=1`, the file browser's ground), shaded plainly; its Environment window section is next (docs/notes/ocean.md).
 
 ## What the state of the art does, and what we take
 
@@ -42,7 +42,7 @@ Status: steps 0 and 1 done: the sea is simulated (`SPEEDO_OCEAN=1`), nothing dra
    - Tested on the cpu as above; measured as above against the table of heights and periods.
 2. **The surface to the horizon**, the step that shows it:
    - A clipmap about the eye: rings of one resolution, each twice as coarse as the one inside, snapped to twice their spacing so nothing swims, blended into the next across their outer quarter; the finest spacing by the eye's height, rings out to past the horizon, each vertex curved onto the planet and displaced by the cascades its spacing resolves.
-   - Drawn by the pre-pass (and its late pass) as a draw flagged as the ocean: its instance the ring, its primitive the triangle, no index buffer; its motion from the last frame's displacement (kept). The visibility buffer's shading places its corners as the vertex stage does and interpolates their undisplaced place, which the shading samples per pixel.
+   - Drawn by the pre-pass's first phase (never culled) as a draw flagged as the ocean: its instance the ring, its primitive the triangle, no index buffer; its motion from the last frame's displacement (kept). The visibility buffer's shading places its corners as the vertex stage does and interpolates their undisplaced place, which the shading samples per pixel.
    - The ground's replacement (`ModelGround::kOcean`, as above), and the Environment window's Ocean section: Ocean (switches the installed model's ground, loading it again with the views kept, as `Scene::LoadModelAgain` does), a preset (Beaufort 0 to 12, or custom), Wind Speed and Direction, Fetch, Swell (height, period, direction, spread), Choppiness, Foam, Sea Level (from the ground plane's place), Depth (bottomless or meters), Water (Jerlov's types); `SPEEDO_OCEAN`, `SPEEDO_OCEAN_*` and Copy Scene, with the sea's time (`SPEEDO_OCEAN_TIME`) so a moment can be reproduced.
    - Shaded plainly until step 3: the sky's reflection by the waves' normals and Fresnel.
 3. **Its light, from above.**

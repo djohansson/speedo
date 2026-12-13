@@ -129,3 +129,96 @@ void ComputeOceanColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThre
 			float4(surface.slope.x * surface.slope.x, surface.slope.y * surface.slope.y, surface.slope.x * surface.slope.y, surface.derivatives.z));
 	}
 }
+
+// the sea's surface at a vertex of one of its draws (see SHADER_TYPES_DRAW_FLAG_OCEAN) in a view, as the vertex stage places it
+// and the visibility buffer's shading places its pixel's triangle's corners (see PlaceVertex): its level's (the record's first
+// and the instance) quad and corner (OceanLevelQuad), moved toward the next coarser level near the level's edge (OceanSnap),
+// curved onto the planet (OceanDrop) at the sea level and displaced by each cascade at the level of its mips whose texels are
+// the vertex's spacing (the waves the grid can't hold averaged out, continuously across the levels: an edge's grid points have
+// the coarser level's spacing). texCoord01's xy: the undisplaced place (m across the sea), which the shading samples the
+// cascades at per pixel (see OceanNormal); its color the water's. the vertex stage's (vertexStage): its normal by the cascades'
+// slopes at its place (the pre-pass's geometry normal), and where the surface was in the last frame (the last frame's
+// displacement at the same place, where the passes ran then), its motion
+VertexOutput OceanPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, uint instance, uint viewId, uint frameIndex, bool vertexStage)
+{
+	OceanData ocean = gOceanData[frameIndex][0];
+	float metersPerUnit = gPushConstants.metersPerUnit;
+	uint level = draw.firstIndex + instance;
+	float finest = ocean.finestSpacings[min(viewId, SHADER_TYPES_SPLIT_VIEW_COUNT - 1u)];
+	float spacing = finest * exp2(float(level));
+	float2 eye = gViewData[frameIndex][viewId].eyePosition.xz * metersPerUnit;
+	int2 eyeCell = int2(floor(eye / finest));
+	int2 hole = level > 0u ? OceanLevelHole(eyeCell, level) : int2(0);
+	int2 grid = OceanLevelFirst(eyeCell, level) + OceanLevelQuad(vertexId / 6u, level > 0u, hole) + OceanQuadCorner(vertexId % 6u);
+	float morph = OceanMorph(float2(grid) * spacing, eye, spacing);
+	float2 place = OceanSnap(grid, morph) * spacing;
+
+	SamplerState wrap = gSamplers[SHADER_TYPES_DEFAULT_SAMPLER];
+	uint current = SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + ocean.parity * SHADER_TYPES_OCEAN_CASCADE_COUNT;
+	uint last = SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + (ocean.parity ^ 1u) * SHADER_TYPES_OCEAN_CASCADE_COUNT;
+	float3 displacement = 0.0;
+	float3 lastDisplacement = 0.0;
+	float4 slopes = 0.0;
+	float dxz = 0.0;
+	[unroll]
+	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
+	{
+		float size = ocean.cascadeSizes[cascade];
+		float2 uv = place / size;
+		float lod = max(log2(spacing * (1.0 + morph) * float(SHADER_TYPES_OCEAN_SIZE) / size), 0.0);
+		displacement += gTextures[current + cascade].SampleLevel(wrap, uv, lod).xyz;
+		if (vertexStage)
+		{
+			lastDisplacement += gTextures[last + cascade].SampleLevel(wrap, uv, lod).xyz;
+			slopes += gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleLevel(wrap, uv, lod);
+			dxz += gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleLevel(wrap, uv, lod).w;
+		}
+	}
+	float radius = ocean.surface.y;
+	float drop = OceanDrop(length(place), radius);
+	float3 position = float3(place.x + displacement.x, displacement.y - drop, place.y + displacement.z) / metersPerUnit;
+	position.y += ocean.surface.x;
+
+	VertexOutput output = (VertexOutput)0;
+	output.vertex.position = position;
+	output.vertex.normal = vertexStage ? OceanSurfaceNormal(slopes, dxz, place, radius) : float3(0.0, 1.0, 0.0);
+	output.vertex.tangent = float4(1.0, 0.0, 0.0, 1.0);
+	output.vertex.texCoord01 = float4(place, 0.0, 0.0);
+	output.vertex.color = float4(ocean.water.rgb, 1.0);
+	output.modelScale = 1.0;
+	output.materialId = draw.materialId;
+	output.drawRecord = drawRecord;
+	output.visibilityInstance = instance << draw.primitiveBits;
+	output.previousPosition = position;
+	if (vertexStage && ocean.foamHistory != 0u)
+	{
+		output.previousPosition = float3(place.x + lastDisplacement.x, lastDisplacement.y - drop, place.y + lastDisplacement.z) / metersPerUnit;
+		output.previousPosition.y += ocean.surface.x;
+	}
+	return output;
+}
+
+// the sea's normal at a pixel of its surface (see MaterialData::ocean), at its undisplaced place (m across the sea): every
+// cascade's slopes over the pixel's footprint there (filtered as the textures are, anisotropically, the view's lod bias taken),
+// so that what the geometry can't hold is in the normals as far as a pixel resolves it (and the rest averaged out: the
+// roughness that leaves is docs/ocean-plan.md's step 3)
+float3 OceanNormal(float2 place)
+{
+	uint frameIndex = gPushConstants.frameIndex;
+	OceanData ocean = gOceanData[frameIndex][0];
+	SamplerState wrap = gSamplers[SHADER_TYPES_DEFAULT_SAMPLER];
+	float4 derivatives = FirstTexCoordDerivatives(place) * exp2(gViewData[frameIndex][gShadingViewId].textureLodBias);
+	float4 slopes = 0.0;
+	float dxz = 0.0;
+	[unroll]
+	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
+	{
+		float size = ocean.cascadeSizes[cascade];
+		float2 uv = place / size;
+		float2 dx = derivatives.xy / size;
+		float2 dy = derivatives.zw / size;
+		slopes += gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy);
+		dxz += gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, uv, dx, dy).w;
+	}
+	return OceanSurfaceNormal(slopes, dxz, place, ocean.surface.y);
+}

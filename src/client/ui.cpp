@@ -750,9 +750,9 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			std::println(stderr, "SPEEDO_CLOUD_QUALITY={} not understood (low, medium, high or ultra)", value);
 			return std::nullopt;
 		});
-	// the ocean's waves (SPEEDO_OCEAN=1 simulated), the wind (m/s, and degrees from +x toward +z), the fetch (km), the depth (m;
-	// 0 deep), the swell's height (m), period (s), direction (degrees) and spread (0 to 1), and the choppiness
-	apply(settings.ocean, kDefaults.ocean, "SPEEDO_OCEAN", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
+	// the ocean's waves (where the model stands on the ocean: SPEEDO_OCEAN=1, see the autoload), the wind (m/s, and degrees from
+	// +x toward +z), the fetch (km), the depth (m; 0 deep), the swell's height (m), period (s), direction (degrees) and spread (0
+	// to 1), and the choppiness
 	apply(settings.oceanWindSpeed, kDefaults.oceanWindSpeed, "SPEEDO_OCEAN_WIND", number(0.0F, kMaxOceanWind));
 	apply(settings.oceanWindDirection, kDefaults.oceanWindDirection, "SPEEDO_OCEAN_WIND_DIRECTION", number(-360.0F, 360.0F));
 	apply(settings.oceanFetch, kDefaults.oceanFetch, "SPEEDO_OCEAN_FETCH", number(kMinOceanFetch, kMaxOceanFetch));
@@ -977,6 +977,18 @@ static std::optional<std::string> gPastedPose;
 	if (name == "behind-each-other")
 		return ModelArrangement::kBehindEachOther;
 	return std::nullopt;
+}
+
+// what an autoload's or a pasted pose's model stands on, by the variables its lookup gives: the ocean where SPEEDO_OCEAN=1 (in
+// the plane's place), none where SPEEDO_GROUND_PLANE=0, else the ground plane (the file browser's default since 2026-11-04,
+// the user's call)
+[[nodiscard]] ModelGround AutoLoadGround(core::std_extra::function_ref<const char*(const char*)> lookup)
+{
+	if (const char* ocean = lookup("SPEEDO_OCEAN"); ocean != nullptr && std::string_view(ocean) == "1")
+		return ModelGround::kOcean;
+	if (const char* plane = lookup("SPEEDO_GROUND_PLANE"); plane != nullptr && std::string_view(plane) == "0")
+		return ModelGround::kNone;
+	return ModelGround::kPlane;
 }
 
 // SPEEDO_AUTOLOAD_VARIANTS' variants (see Scene::LoadVariants), of a file of variantCount: "all" of them, else indices and
@@ -1366,8 +1378,11 @@ void WindowedApplication::InternalCopyScene()
 			text += std::format(" SPEEDO_AUTOLOAD_SCENE={}", scenes.Get().current);
 		if (scenes.Get().variant)
 			text += std::format(" SPEEDO_AUTOLOAD_VARIANT={}", *scenes.Get().variant);
-		if (scenes.Get().ground != ModelGround::kPlane)
+		// (what it stands on: the ground plane by default, none, or the ocean)
+		if (scenes.Get().ground == ModelGround::kNone)
 			text += " SPEEDO_GROUND_PLANE=0";
+		else if (scenes.Get().ground == ModelGround::kOcean)
+			text += " SPEEDO_OCEAN=1";
 	}
 	// what moves: which of the model's animations (where not its first) and where it has got to, which
 	// SPEEDO_ANIMATION_TIME holds it at, paused: the frame as it is (the user's ask, 2026-11-18, to report what shows at
@@ -1484,10 +1499,9 @@ void WindowedApplication::InternalCopyScene()
 		if (auto quality = settings.cloudQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::environment::kCloudQualities.size())
 			text += std::format(" SPEEDO_CLOUD_QUALITY={}", gfx::environment::kCloudQualities[quality - 1].name);
 	}
-	// the ocean, where its waves are simulated, and their settings
-	if (settings.ocean.load(std::memory_order_relaxed))
+	// the ocean's waves, where the model stands on the ocean (SPEEDO_OCEAN=1, with the model above)
+	if (scene.GetScenes().Read().Get().ground == ModelGround::kOcean)
 	{
-		text += " SPEEDO_OCEAN=1";
 		auto append = [&text](const char* name, float value, float defaultValue)
 		{
 			if (value != defaultValue)
@@ -3937,11 +3951,9 @@ void WindowedApplication::PrepareDraw()
 				return value;
 			return autoConditions ? autoConditions->Get(name) : nullptr;
 		};
-		// it stands on a ground plane (see ModelGround), as the file browser's option has it by default (since 2026-11-04,
-		// the user's call), unless SPEEDO_GROUND_PLANE=0
-		auto autoLoadGround = ModelGround::kPlane;
-		if (const char* ground = autoLookup("SPEEDO_GROUND_PLANE"); ground != nullptr && std::string_view(ground) == "0")
-			autoLoadGround = ModelGround::kNone;
+		// what it stands on (see ModelGround, ui::AutoLoadGround): the ground plane, as the file browser's option has it by
+		// default, unless SPEEDO_GROUND_PLANE=0, or the ocean (SPEEDO_OCEAN=1)
+		auto autoLoadGround = ui::AutoLoadGround(autoLookup);
 		// SPEEDO_AUTOLOAD_VARIANTS=<all|indices and default, comma separated>: its models' variants laid out (see
 		// ui::LoadAutoModel and ui::ParseVariants: a model file's, several files', or a folder's or a zip archive's), one
 		// behind the other unless SPEEDO_AUTOLOAD_ARRANGEMENT says
@@ -4150,9 +4162,7 @@ void WindowedApplication::PrepareDraw()
 					.arrangement = arrangement.value_or(ModelArrangement::kSideBySide),
 					.scene = static_cast<uint32_t>(options.scene.value_or(0)),
 					.variant = options.variant ? std::optional<uint32_t>(static_cast<uint32_t>(*options.variant)) : std::nullopt,
-					.ground = poseLookup("SPEEDO_GROUND_PLANE") != nullptr && std::string_view(poseLookup("SPEEDO_GROUND_PLANE")) == "0"
-								  ? ModelGround::kNone
-								  : ModelGround::kPlane};
+					.ground = ui::AutoLoadGround(poseLookup)};
 				// its models' variants laid out, which a pose names by their files (see InternalCopyScene: a folder's or an
 				// archive's are loaded again, their names being no file)
 				if (!variants.empty() && std::ranges::all_of(paths, [](const std::string& path) { return mesh::IsModelFile(path); }))

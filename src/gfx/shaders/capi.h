@@ -100,6 +100,12 @@ extern "C"
 // period, 2^20 (OceanData::timeSteps), and what is left of one
 #define SHADER_TYPES_OCEAN_PERIOD 65536.0
 #define SHADER_TYPES_OCEAN_TIME_STEPS 1048576u
+// the ocean's surface (docs/ocean-plan.md, step 2; see OceanPlaceVertex): a clipmap about each view's eye, levels of quads
+// SHADER_TYPES_OCEAN_GRID_SIZE each way, each level twice as coarse as the one inside it, whose middle it leaves out; its two
+// draws' vertex counts: the finest level whole, and each coarser level's ring (three quarters of its quads)
+#define SHADER_TYPES_OCEAN_GRID_SIZE 128u
+#define SHADER_TYPES_OCEAN_CENTER_VERTEX_COUNT (6u * SHADER_TYPES_OCEAN_GRID_SIZE * SHADER_TYPES_OCEAN_GRID_SIZE)
+#define SHADER_TYPES_OCEAN_RING_VERTEX_COUNT (6u * SHADER_TYPES_OCEAN_GRID_SIZE * SHADER_TYPES_OCEAN_GRID_SIZE * 3u / 4u)
 // the gTextures and gRWTextures slots: each list's constants an enum's, each the slot after the one before it, the counter
 // both languages keep, so that no two constants are one slot and the models' textures, from SHADER_TYPES_FIXED_TEXTURE_
 // COUNT, come after them all (as #defines, a slot's number was its writer's to keep apart from the others'). a constant
@@ -988,6 +994,13 @@ struct OceanData
 	// gamma, y its spread's s at the peak (the more, the narrower), zw unused
 	alignas(16) FLOAT4(swell);
 	alignas(16) FLOAT4(swellShape);
+	// the surface (see OceanPlaceVertex): x the sea level (world space, the scene's units: where the ground plane would be), y the
+	// planet's radius (m), which the sea is curved onto about the world's origin, zw unused; per view (to
+	// SHADER_TYPES_SPLIT_VIEW_COUNT), its clipmap's finest spacing (m, by its eye's height over the sea); and the water's color
+	// (linear, rgb: what its surface is shaded with until its own light, docs/ocean-plan.md, step 3), a unused
+	alignas(16) FLOAT4(surface);
+	alignas(16) FLOAT4(finestSpacings);
+	alignas(16) FLOAT4(water);
 	// the time (see OceanPhase): its whole steps of SHADER_TYPES_OCEAN_PERIOD (0 to SHADER_TYPES_OCEAN_TIME_STEPS - 1) and what
 	// is left of a step as a share of the period, and how far it went since the last frame (s; 0 where it stands still)
 	alignas(4) UINT1(timeSteps);
@@ -1558,8 +1571,10 @@ struct MaterialData
 	// texcoords whose integer parts sum to an even number, 1 - checker on the others, box filtered over the pixel (see
 	// GroundChecker). 0: none
 	alignas(4) FLOAT1(checker);
+	// 1: the ocean's surface (see OceanNormal): its normal per pixel from the cascades at its texcoords, its undisplaced place
+	// (m across the sea), as its footprint there filters them
+	alignas(4) UINT1(ocean);
 	alignas(4) UINT1(padding0); // std430's tail, to the struct's 16 byte alignment, explicit (see the top of the file)
-	alignas(4) UINT1(padding1);
 };
 
 struct ModelInstance
@@ -1630,6 +1645,9 @@ struct DrawRecord
 // its topology is a triangle list: the visibility buffer's shading reconstructs its pixels (see ComputeMainVisibility; points
 // and lines are drawn as before)
 #define SHADER_TYPES_DRAW_FLAG_TRIANGLES 2u
+// the ocean's surface (see OceanPlaceVertex): its vertices from SV_VertexID, no index buffer, its instance a level of the
+// clipmap from its record's firstIndex up (its finest level's draw, then the rings')
+#define SHADER_TYPES_DRAW_FLAG_OCEAN 4u
 // the visibility buffer's shading's tiles, of this many pixels a side (its kernels' thread groups): one with a pixel of a
 // material with an extended layer is left to the generic kernel (see gVisibilityTiles)
 #define SHADER_TYPES_VISIBILITY_TILE_SIZE 8u

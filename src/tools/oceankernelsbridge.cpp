@@ -8,6 +8,7 @@ extern "C"
 void OceanAmplitudes(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanTransformRows(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanSurfaceCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanClipmapCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 }
 
 namespace oceankernels::bridge
@@ -28,6 +29,8 @@ struct Globals
 	RWStructuredBuffer<Float2> rows;
 	StructuredBuffer<UInt4> sizes;
 	RWStructuredBuffer<Float4> surface;
+	StructuredBuffer<Float4> clipmapEye;
+	RWStructuredBuffer<Float4> clipmap;
 };
 
 Globals Make(const OceanData& ocean, UInt4& sizes)
@@ -113,6 +116,37 @@ std::vector<SurfaceTexel> Surface(const OceanData& ocean, std::span<const std::a
 			.jacobian = derivatives.w};
 	}
 	return texels;
+}
+
+ClipmapLevel Clipmap(std::array<float, 2> eye, float finestSpacing, uint32_t level)
+{
+	using namespace detail;
+
+	constexpr uint32_t kSize = SHADER_TYPES_OCEAN_GRID_SIZE;
+	constexpr uint32_t kQuadCount = kSize * kSize * 3 / 4;
+	OceanData ocean{};
+	UInt4 sizes{0, 0, level, 0};
+	auto globals = Make(ocean, sizes);
+	Float4 eyeData{eye[0], eye[1], finestSpacing, 0.0F};
+	globals.clipmapEye.data = &eyeData;
+	globals.clipmapEye.count = 1;
+	std::vector<Float4> results(kQuadCount + (4 * kSize) + (2 * kSize), Float4{0.0F, 0.0F, 0.0F, 0.0F});
+	globals.clipmap.data = results.data();
+	globals.clipmap.count = results.size();
+	ComputeVaryingInput input{};
+	input.startGroupID = {0, 0, 0};
+	input.endGroupID = {1, 1, 1};
+	OceanClipmapCheck(&input, nullptr, &globals);
+
+	ClipmapLevel result;
+	for (uint32_t quadIt = 0; quadIt < kQuadCount; quadIt++)
+		result.quads.push_back({static_cast<int32_t>(results[quadIt].x), static_cast<int32_t>(results[quadIt].y)});
+	for (uint32_t pointIt = kQuadCount; pointIt < results.size(); pointIt++)
+	{
+		const auto& point = results[pointIt];
+		(pointIt < kQuadCount + (4 * kSize) ? result.innerEdge : result.holeEdge).push_back({point.x, point.y, point.z});
+	}
+	return result;
 }
 
 } // namespace oceankernels::bridge

@@ -200,9 +200,8 @@ struct FrameInputs
 	// its tables were made for (see environment::SkyAerosols: a change makes the views again)
 	bool sky = false;
 	float skyAerosols = 1.0F;
-	// the ocean (see OceanData, gfx/ocean.h): whether its waves are simulated, their settings, and their time (s, the scene's)
-	// and how far it went since the last frame
-	bool ocean = false;
+	// the ocean's waves (see OceanData, gfx/ocean.h; simulated and drawn where the model stands on the ocean, see
+	// Model::GetOceanMaterial): their settings, and their time (s, the scene's) and how far it went since the last frame
 	ocean::Waves oceanWaves;
 	double oceanTime = 0.0;
 	float oceanTimeStep = 0.0F;
@@ -1178,6 +1177,11 @@ private:
 	FrameGraph::PassId myOceanColumnsPass;
 	FrameGraph::PassId myOceanImagesPass;
 	std::optional<std::array<float, 28>> myOceanSpectrumMade;
+	// its surface's levels the frame draws (see ocean::SetSurface; 0: none), the material it is drawn with, and its two draws'
+	// records (the finest level's, the rings': see SHADER_TYPES_DRAW_FLAG_OCEAN), after the draw lists' in gDrawRecords
+	uint32_t myOceanLevelCount = 0;
+	uint32_t myOceanMaterialSlot = 0;
+	std::array<uint32_t, 2> myOceanRecords{};
 	uint32_t myOceanParity = 0;
 	bool myOceanFoamValid = false;
 	struct AerialPerspectiveVolume

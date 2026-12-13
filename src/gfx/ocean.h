@@ -3,6 +3,8 @@
 #include <gfx/shaders/capi.h>
 
 #include <array>
+#include <cstdint>
+#include <span>
 
 // the ocean's waves (docs/ocean-plan.md; the gpu's simulation is shaders/ocean.h's and ocean.slang's): their settings, physical,
 // and what the gpu is given of them (OceanData). cpu only
@@ -39,6 +41,20 @@ constexpr float kFoamThreshold = 0.3F;
 constexpr float kFoamGain = 2.0F;
 constexpr float kFoamLife = 3.0F;
 
+// the surface (docs/ocean-plan.md, step 2; see OceanPlaceVertex): its clipmap's finest spacing is this share of the eye's height
+// over the sea (its nearest quads about as large on the screen from any height), at least the finest cascade's texel and a
+// power of two times it (so that as the eye climbs the grid moves to the next level whole, its points kept); heights nearer the
+// sea than kNearestHeight (m), above or below it, are taken as that
+constexpr float kSpacingPerHeight = 1.0F / 32.0F;
+constexpr float kNearestHeight = 1.0F;
+// its levels reach this far past the horizon (its distance's factor), where the crests over it show
+constexpr float kHorizonReach = 1.25F;
+// at most this many levels (the clipmap's from the nearest height reach the horizon in 13)
+constexpr uint32_t kLevelMost = 16;
+// the water's color until its own light (step 3): its surface's base color (linear), a clear deep sea's blue, giving back about
+// a percent of the light that goes in
+constexpr std::array<float, 3> kWaterColor{0.004F, 0.016F, 0.028F};
+
 // the waves' settings (the Environment window's Ocean, docs/ocean-plan.md): the wind 10 m over the sea (m/s) and its direction
 // (degrees from +x toward +z, where it blows toward), the fetch (km: how far it has blown over the sea), the water's depth (m;
 // 0: deep), the swell's significant height (m; 0: none), its peak's period (s), its direction (degrees, where it travels
@@ -69,5 +85,11 @@ void SetWaves(OceanData& data, const Waves& waves);
 // OceanData's time (see OceanPhase) at the ocean's (s, the scene's: wrapped by SHADER_TYPES_OCEAN_PERIOD, which the sea
 // repeats over), and how far it went since the last frame (s)
 void SetTime(OceanData& data, double time, float step);
-
+// the clipmap's finest spacing (m) for an eye at a height over the sea (m), and how many levels from it reach past the horizon
+[[nodiscard]] float FinestSpacing(float height);
+[[nodiscard]] uint32_t LevelCount(float height, float finestSpacing);
+// OceanData's surface: its sea level (world space, the scene's units), the planet's radius, each view's finest spacing by its
+// eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's) and the water's color. returns how
+// many levels the views need (the most any of them does)
+[[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

@@ -376,9 +376,8 @@ public:
 		// and whether they shade the sun's (or the moon's) light on the scene and in the fog and the air under them (Cloud
 		// Shadows, SPEEDO_CLOUD_SHADOWS=0 off)
 		std::atomic<bool> cloudShadows = true;
-		// the ocean (docs/ocean-plan.md, see gfx/ocean.h): whether its waves are simulated (SPEEDO_OCEAN=1; off by default,
-		// nothing draws them yet), and their settings (ocean::Waves', SPEEDO_OCEAN_*)
-		std::atomic<bool> ocean = false;
+		// the ocean's waves (docs/ocean-plan.md, see gfx/ocean.h; ocean::Waves', SPEEDO_OCEAN_*), where the installed model
+		// stands on the ocean (ModelGround::kOcean: SPEEDO_OCEAN=1)
 		std::atomic<float> oceanWindSpeed = ocean::kDefaultWindSpeed;
 		std::atomic<float> oceanWindDirection = ocean::kDefaultWindDirection;
 		std::atomic<float> oceanFetch = ocean::kDefaultFetch;

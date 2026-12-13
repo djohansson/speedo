@@ -2121,6 +2121,8 @@ struct Scene::Impl
 				material.alphaCutoff = desc.alphaCutoff;
 				if (model->GetGroundMaterial() == materialIt || model->GetHorizonMaterial() == materialIt)
 					material.checker = kGroundChecker;
+				if (model->GetOceanMaterial() == materialIt)
+					material.ocean = 1;
 				std::copy_n(glm::value_ptr(desc.emissive), 3, material.emissive);
 				material.metallic = desc.metallic;
 				material.roughness = desc.roughness;
@@ -2474,16 +2476,16 @@ struct Scene::Impl
 
 			RetireAfterGraphicsWork(graphics, std::exchange(myModel, model));
 
-			// on a ground plane, framed from above, so that a set's back rows show over its front ones (see model::Merge) and
-			// the shadows on the ground are in view, and seen without a far plane: the ground reaches the horizon
+			// on a ground plane (or the ocean), framed from above, so that a set's back rows show over its front ones (see
+			// model::Merge) and the shadows on the ground are in view, and seen without a far plane: the ground reaches the horizon
 			constexpr float kGroundFramePitch = glm::radians(30.0F);
 			// and a file's variants laid out, whole (a row of copies fills its bounding sphere: the nearest was cut off)
 			myViews.SetScene(
 				model->GetDesc().bounds,
 				model->GetFramedBounds(),
 				model->GetDesc().cameras,
-				model->GetGround() == ModelGround::kPlane ? kGroundFramePitch : 0.0F,
-				model->GetGround() == ModelGround::kPlane,
+				model->GetGround() != ModelGround::kNone ? kGroundFramePitch : 0.0F,
+				model->GetGround() != ModelGround::kNone,
 				!model->GetLayout().empty(),
 				again);
 		};
@@ -4435,7 +4437,6 @@ struct Scene::Impl
 				.cloudShadows = mySettings.cloudShadows.load(std::memory_order_relaxed),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
-				.ocean = mySettings.ocean.load(std::memory_order_relaxed),
 				.oceanWaves =
 					ocean::Waves{
 						.windSpeed = mySettings.oceanWindSpeed.load(std::memory_order_relaxed),

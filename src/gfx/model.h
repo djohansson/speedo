@@ -202,11 +202,13 @@ enum class ModelArrangement : uint8_t
 
 // what a model is loaded standing on (see Model::Load): nothing, or a plane of light gray squares, checkered, under
 // it and out to the horizon, for its shadows and caustics to land on, and the sky's air to be seen over (the file
-// browser's option, on by default since 2026-11-04)
+// browser's option, on by default since 2026-11-04), or the ocean in its place (docs/ocean-plan.md: drawn by the renderer at
+// the plane's height, the sea level, nothing of it in the model but its material and the patch its bounds take in)
 enum class ModelGround : uint8_t
 {
 	kNone,
 	kPlane,
+	kOcean,
 };
 
 // the ground plane's checkerboard (see MaterialData::checker): its squares' base color is its mean gray times 1 + this or
@@ -361,6 +363,11 @@ public:
 	[[nodiscard]] std::optional<size_t> GetHorizonMaterial() const noexcept
 	{
 		return myGround == ModelGround::kPlane && myDesc.materials.size() >= 2 ? std::optional<size_t>(myDesc.materials.size() - 1) : std::nullopt;
+	}
+	// the ocean's material (its last, see AddOcean), if it stands on the ocean: what the renderer draws the sea's surface with
+	[[nodiscard]] std::optional<size_t> GetOceanMaterial() const noexcept
+	{
+		return myGround == ModelGround::kOcean && !myDesc.materials.empty() ? std::optional<size_t>(myDesc.materials.size() - 1) : std::nullopt;
 	}
 	[[nodiscard]] const Bounds3f& GetFramedBounds() const noexcept { return myFramedBounds; }
 	// where it lays files' material variants out (see Load of several): the variant each of its files was loaded with, in
