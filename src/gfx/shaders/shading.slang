@@ -39,6 +39,9 @@ struct Surface
 	float retroreflection;
 	// the geometry's normal, facing the viewer (for the shadows' normal offset)
 	float3 geometryNormal;
+	// the sea's: its water's share of the diffuse, lit by the light's and the eye's angles (OceanWaterAngles), the rest (its
+	// foam's) as any diffuse; 0 for none
+	float sea;
 };
 
 // the base layers' light (the diffuse, and the specular: GGX, height correlated Smith, Schlick; anisotropic if the surface
@@ -55,6 +58,11 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 	float nDotH = saturate(dot(normal, halfway));
 	float3 fresnel = lerp(FresnelSchlick(surface.f0, surface.f90, vDotH), surface.iridescenceFresnel, surface.iridescence);
 	float3 diffuse = (1.0 - surface.diffuseTransmission) * surface.diffuseColor / kPi;
+	if (surface.sea > 0.0)
+	{
+		OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+		diffuse *= 1.0 + surface.sea * (OceanWaterAngles(ocean.waterPure.rgb, ocean.waterParticles.rgb, normal, view, toLight) - 1.0);
+	}
 	float3 specular;
 	if (surface.anisotropy > 0.0)
 	{

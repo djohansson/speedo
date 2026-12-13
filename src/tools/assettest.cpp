@@ -1779,16 +1779,20 @@ Report CheckOcean(core::TaskExecutor& executor)
 			return angles[index - 1] + ((angles[index] - angles[index - 1]) * share);
 		};
 
-		// (the Monte Carlo of a type at a wavelength: the radiance under the surface straight up over the irradiance above it, and
-		// its standard error by its chunks' spread; kChunkCount chunks of kChunkPhotonCount photons, each its own random numbers)
+		// (the Monte Carlo of a type at a wavelength, the sun sunZenith (rad) from overhead: the radiance under the surface toward
+		// each view (the way the light goes up to it under the surface, a unit vector: z down, x the sun's light's way across the
+		// sea) over the irradiance above it, and its standard error by its chunks' spread; kChunkCount chunks of
+		// kChunkPhotonCount photons, each its own random numbers)
 		constexpr uint32_t kChunkCount = 64;
 		constexpr size_t kChunkPhotonCount = size_t{1} << 14U;
-		auto carlo = [&](const gfx::ocean::WaterOptics& optics)
+		auto carlo = [&](const gfx::ocean::WaterOptics& optics, double sunZenith, std::span<const glm::dvec3> views)
 		{
 			double attenuation = optics.absorption + optics.scattering;
 			double albedo = optics.scattering / attenuation;
 			double pureShare = optics.pureScattering / optics.scattering;
-			std::array<double, kChunkCount> sums{};
+			double sunCosine = core::Cos(sunZenith);
+			double sunSine = core::Sin(sunZenith) / kIndex;
+			std::vector<double> sums(kChunkCount * views.size());
 			forEach(
 				kChunkCount,
 				[&](uint32_t chunk)
@@ -1802,13 +1806,12 @@ Report CheckOcean(core::TaskExecutor& executor)
 						state ^= state >> 27U;
 						return (static_cast<double>((state * 2685821657736338717ULL) >> 11U) + 0.5) / 9007199254740992.0;
 					};
-					double sum = 0.0;
+					std::span<double> sum(sums.data() + (chunk * views.size()), views.size());
 					for (size_t photonIt = 0; photonIt < kChunkPhotonCount; photonIt++)
 					{
-						// (z down into the water)
-						glm::dvec3 direction(0.0, 0.0, 1.0);
+						glm::dvec3 direction(sunSine, 0.0, std::sqrt(1.0 - (sunSine * sunSine)));
 						double depth = 0.0;
-						double weight = 1.0 - fresnel(1.0, 1.0, kIndex);
+						double weight = 1.0 - fresnel(sunCosine, 1.0, kIndex);
 						for (;;)
 						{
 							double next = depth - (log(uniform()) / attenuation * direction.z);
@@ -1822,10 +1825,14 @@ Report CheckOcean(core::TaskExecutor& executor)
 							}
 							depth = next;
 							weight *= albedo;
-							// (what this scattering sends straight up, to the surface: the local estimate)
-							double toward = -direction.z;
-							double angle = 2.0 * core::Asin(std::min(0.5 * std::sqrt(std::max(2.0 * (1.0 - toward), 0.0)), 1.0));
-							sum += weight * ((pureShare * waterPhase(toward)) + ((1.0 - pureShare) * particleSeen(angle))) * core::Exp(-attenuation * depth);
+							// (what this scattering sends toward each view, to the surface: the local estimate)
+							for (size_t viewIt = 0; viewIt < views.size(); viewIt++)
+							{
+								double toward = glm::dot(direction, views[viewIt]);
+								double mu = -views[viewIt].z;
+								double angle = 2.0 * core::Asin(std::min(0.5 * std::sqrt(std::max(2.0 * (1.0 - toward), 0.0)), 1.0));
+								sum[viewIt] += weight * ((pureShare * waterPhase(toward)) + ((1.0 - pureShare) * particleSeen(angle))) * core::Exp(-attenuation * depth / mu) / mu;
+							}
 							// (the scattering: pure water's, by rejection, or the particles', by the table, about the way it went)
 							double cosine = 0.0;
 							if (uniform() < pureShare)
@@ -1851,15 +1858,24 @@ Report CheckOcean(core::TaskExecutor& executor)
 							}
 						}
 					}
-					sums[chunk] = sum / static_cast<double>(kChunkPhotonCount);
+					for (double& viewSum : sum)
+						viewSum /= static_cast<double>(kChunkPhotonCount);
 				});
-			double mean = 0.0;
-			for (double sum : sums)
-				mean += sum / kChunkCount;
-			double variance = 0.0;
-			for (double sum : sums)
-				variance += (sum - mean) * (sum - mean) / static_cast<double>(kChunkCount * (kChunkCount - 1));
-			return std::array<double, 2>{mean, std::sqrt(variance)};
+			std::vector<std::array<double, 2>> results(views.size());
+			for (size_t viewIt = 0; viewIt < views.size(); viewIt++)
+			{
+				double mean = 0.0;
+				for (uint32_t chunkIt = 0; chunkIt < kChunkCount; chunkIt++)
+					mean += sums[(chunkIt * views.size()) + viewIt] / kChunkCount;
+				double variance = 0.0;
+				for (uint32_t chunkIt = 0; chunkIt < kChunkCount; chunkIt++)
+				{
+					double off = sums[(chunkIt * views.size()) + viewIt] - mean;
+					variance += off * off / static_cast<double>(kChunkCount * (kChunkCount - 1));
+				}
+				results[viewIt] = {mean, std::sqrt(variance)};
+			}
+			return results;
 		};
 		struct Point
 		{
@@ -1869,7 +1885,8 @@ Report CheckOcean(core::TaskExecutor& executor)
 		for (const auto& point : {Point{0, 2}, Point{2, 2}, Point{4, 6}})
 		{
 			auto optics = gfx::ocean::WaterOpticsAt(point.water, point.sample);
-			auto [under, error] = carlo(optics);
+			const std::array up{glm::dvec3(0.0, 0.0, -1.0)};
+			auto [under, error] = carlo(optics, 0.0, up)[0];
 			double through = (1.0 - fresnel(1.0, kIndex, 1.0)) / (kIndex * kIndex);
 			double reflectance = under * through;
 			double closed = gfx::ocean::WaterReflectance(optics);
@@ -1889,6 +1906,73 @@ Report CheckOcean(core::TaskExecutor& executor)
 					wavelength,
 					closed,
 					reflectance);
+		}
+
+		// the water's light by angle (the shader's OceanWaterAngles, on the cpu) against it where its model holds best, the
+		// clearest water's blue (I at 450 nm; turbid waters' light leans toward the sun, which it leaves out), the sun 60 degrees
+		// from overhead, seen straight down, 40 degrees from it toward the sun and away from it and 60 degrees across: within 4%
+		{
+			constexpr size_t kWater = 0;
+			constexpr size_t kSample = 2;
+			constexpr double kSunZenith = kPi / 3.0;
+			struct View
+			{
+				// (the eye's way from straight up, in the air, and its azimuth: 0 looking toward the sun (rad))
+				double zenith;
+				double azimuth;
+				std::string_view name;
+			};
+			constexpr std::array kViews{
+				View{0.0, 0.0, "straight down"},
+				View{2.0 * kPi / 9.0, 0.0, "40 degrees from it toward the sun"},
+				View{2.0 * kPi / 9.0, kPi, "40 degrees from it away from the sun"},
+				View{kPi / 3.0, 0.5 * kPi, "60 degrees from it across"}};
+			auto optics = gfx::ocean::WaterOpticsAt(kWater, kSample);
+			auto light = gfx::ocean::WaterLightOf(optics);
+			OceanData data{};
+			for (size_t channelIt = 0; channelIt < 3; channelIt++)
+			{
+				data.waterPure[channelIt] = static_cast<float>(light.pure / light.under);
+				data.waterParticles[channelIt] = static_cast<float>(light.particles / light.under);
+			}
+			// (the kernel's y up, the sun's light going along x; the Monte Carlo's z down)
+			std::vector<oceankernels::bridge::WaterRay> rays;
+			std::vector<glm::dvec3> viewsUnder;
+			auto toLight = std::array{static_cast<float>(-core::Sin(kSunZenith)), static_cast<float>(core::Cos(kSunZenith)), 0.0F};
+			for (const auto& view : kViews)
+			{
+				double sine = core::Sin(view.zenith);
+				rays.push_back({.view = {static_cast<float>(sine * core::Cos(view.azimuth)), static_cast<float>(core::Cos(view.zenith)), static_cast<float>(sine * core::Sin(view.azimuth))}, .toLight = toLight});
+				double sineUnder = sine / kIndex;
+				viewsUnder.emplace_back(sineUnder * core::Cos(view.azimuth), sineUnder * core::Sin(view.azimuth), -std::sqrt(1.0 - (sineUnder * sineUnder)));
+			}
+			auto angles = oceankernels::bridge::WaterAngles(data, rays);
+			auto carlos = carlo(optics, kSunZenith, viewsUnder);
+			for (size_t viewIt = 0; viewIt < kViews.size(); viewIt++)
+			{
+				auto [under, error] = carlos[viewIt];
+				// (both under the surface over the irradiance above it: OceanWaterAngles' is over the light with the sun overhead,
+				// which let in all but Fresnel's straight down, and one color for every angle is that light at any sun)
+				double straightIn = light.under * (1.0 - fresnel(1.0, 1.0, kIndex));
+				double model = straightIn * angles[viewIt][0];
+				report.Info(
+					"the water's light ({} at {} nm), the sun {:.0f} degrees from overhead, seen {}: {:.6f} by the Monte Carlo (+- {:.1f}%), {:.3f} times that by its angles, {:.3f} by one color for every angle",
+					gfx::ocean::kWaterTypes[kWater].name,
+					400.0 + (25.0 * static_cast<double>(kSample)),
+					kSunZenith * 180.0 / kPi,
+					kViews[viewIt].name,
+					under,
+					100.0 * error / under,
+					model / under,
+					straightIn / under);
+				if (std::abs((model / under) - 1.0) > 0.04)
+					report.Fail(
+						"the water's light by angle ({} at {} nm, seen {}) is {:.3f} times the Monte Carlo's",
+						gfx::ocean::kWaterTypes[kWater].name,
+						400.0 + (25.0 * static_cast<double>(kSample)),
+						kViews[viewIt].name,
+						model / under);
+			}
 		}
 	}
 

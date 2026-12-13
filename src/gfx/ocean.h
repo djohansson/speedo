@@ -190,13 +190,24 @@ struct WaterOptics
 [[nodiscard]] WaterOptics WaterOpticsAt(size_t water, size_t sample);
 // seawater's index of refraction
 constexpr double kSeaWaterIndex = 1.34;
+// the light under the surface of a deep sea of those optics: the radiance straight up over the irradiance that went in
+// straight down (pure water's backscattering and the particles' apart, fitted to assettest's Monte Carlo of it), and pure
+// water's scattering and the particles' over the attenuation the light seen at an angle goes by (the shader's
+// OceanWaterAngles' single scattering, which the rest of the light takes up to the first)
+struct WaterLight
+{
+	double under = 0.0;
+	double pure = 0.0;
+	double particles = 0.0;
+};
+[[nodiscard]] WaterLight WaterLightOf(const WaterOptics& optics);
 // the remote sensing reflectance (1/sr) of a deep sea of those optics under a flat surface, the sun overhead seen straight
-// down (WaterColor's at one wavelength): pure water's backscattering and the particles' apart, fitted to assettest's Monte
-// Carlo of it
+// down (WaterColor's at one wavelength): WaterLightOf's under, out through the surface
 [[nodiscard]] double WaterReflectance(const WaterOptics& optics);
 // OceanData's surface: its sea level (world space, the scene's units), the planet's radius, each view's finest spacing by its
-// eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's) and the water's color
-// (WaterColor's for its type); the shorter waves' slopes, its z and w, are SetWaves' and stay as they are. returns how many
-// levels the views need (the most any of them does)
+// eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's), the water's color
+// (WaterColor's for its type) and its single scattering by angle (waterPure and waterParticles: WaterLightOf's pure and
+// particles over its under, each channel's, as WaterColor weighs the wavelengths); the shorter waves' slopes, its z and w,
+// are SetWaves' and stay as they are. returns how many levels the views need (the most any of them does)
 [[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights, size_t water);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

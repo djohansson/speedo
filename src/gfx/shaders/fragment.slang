@@ -65,8 +65,12 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 
 	// linear: the vertex colors hold the materials' diffuse colors, and textures are sampled through srgb formats
 	float4 color = v.color * material.color;
-	// where foam covers the sea, its white instead of the water's light
+	// where foam covers the sea, its white instead of the water's light (the water's share of it lit by the angles, see
+	// Surface::sea)
+	const float3 kLuminance = float3(0.2126, 0.7152, 0.0722);
+	float3 waterColor = color.rgb;
 	color.rgb = lerp(color.rgb, kOceanFoamAlbedo, oceanFoam);
+	float sea = material.ocean != 0u ? (1.0 - oceanFoam) * dot(waterColor, kLuminance) / max(dot(color.rgb, kLuminance), 1e-8) : 0.0;
 	if (material.checker != 0.0)
 		color.rgb *= GroundChecker(v.texCoord01.xy, material.checker);
 
@@ -147,6 +151,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	surface.occlusion = occlusion;
 	surface.normal = normal;
 	surface.geometryNormal = geometryNormal;
+	surface.sea = sea;
 
 	// KHR_materials_clearcoat: its own normal map, else the geometry's normal (not the base's normal map)
 	surface.clearcoat = 0.0;

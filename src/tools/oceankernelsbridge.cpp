@@ -9,6 +9,7 @@ void OceanAmplitudes(ComputeVaryingInput* varyingInput, void* entryPointParams, 
 void OceanTransformRows(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanSurfaceCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanClipmapCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanWaterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 }
 
 namespace oceankernels::bridge
@@ -31,6 +32,7 @@ struct Globals
 	RWStructuredBuffer<Float4> surface;
 	StructuredBuffer<Float4> clipmapEye;
 	RWStructuredBuffer<Float4> clipmap;
+	RWStructuredBuffer<Float4> water;
 };
 
 Globals Make(const OceanData& ocean, UInt4& sizes)
@@ -147,6 +149,36 @@ ClipmapLevel Clipmap(std::array<float, 2> eye, float finestSpacing, uint32_t lev
 		(pointIt < kQuadCount + (4 * kSize) ? result.innerEdge : result.holeEdge).push_back({point.x, point.y, point.z});
 	}
 	return result;
+}
+
+std::vector<std::array<float, 3>> WaterAngles(const OceanData& ocean, std::span<const WaterRay> rays)
+{
+	using namespace detail;
+
+	auto count = static_cast<uint32_t>(rays.size());
+	UInt4 sizes{0, 0, 0, count};
+	auto globals = Make(ocean, sizes);
+	std::vector<Float4> water(3 * rays.size(), Float4{0.0F, 0.0F, 0.0F, 0.0F});
+	for (size_t rayIt = 0; rayIt < rays.size(); rayIt++)
+	{
+		const auto& ray = rays[rayIt];
+		water[2 * rayIt] = Float4{ray.view[0], ray.view[1], ray.view[2], 0.0F};
+		water[(2 * rayIt) + 1] = Float4{ray.toLight[0], ray.toLight[1], ray.toLight[2], 0.0F};
+	}
+	globals.water.data = water.data();
+	globals.water.count = water.size();
+	ComputeVaryingInput input{};
+	input.startGroupID = {0, 0, 0};
+	input.endGroupID = {1, 1, 1};
+	OceanWaterCheck(&input, nullptr, &globals);
+
+	std::vector<std::array<float, 3>> lights(rays.size());
+	for (size_t rayIt = 0; rayIt < rays.size(); rayIt++)
+	{
+		const auto& light = water[(2 * rays.size()) + rayIt];
+		lights[rayIt] = {light.x, light.y, light.z};
+	}
+	return lights;
 }
 
 } // namespace oceankernels::bridge

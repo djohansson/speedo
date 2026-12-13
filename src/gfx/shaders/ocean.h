@@ -467,3 +467,63 @@ float3 OceanSurfaceNormal(float4 slopes, float dxz, float2 place, float radius)
 	float3 normal = normalize(cross(alongZ, alongX));
 	return normalize(normal + float3(place.x, 0.0, place.y) / radius);
 }
+
+// seawater's index of refraction (ocean::kSeaWaterIndex)
+static const float kOceanWaterIndex = 1.34;
+
+// the share of light reflected at an angle's cosine going from the air into the sea (Fresnel's, unpolarized)
+float OceanFresnelIn(float cosine)
+{
+	float sine = sqrt(max(1.0 - cosine * cosine, 0.0)) / kOceanWaterIndex;
+	float cosineOut = sqrt(1.0 - sine * sine);
+	float s = (cosine - kOceanWaterIndex * cosineOut) / (cosine + kOceanWaterIndex * cosineOut);
+	float p = (cosineOut - kOceanWaterIndex * cosine) / (cosineOut + kOceanWaterIndex * cosine);
+	return 0.5 * (s * s + p * p);
+}
+
+// pure water's phase function (per steradian) at the scattering angle's cosine: 1 + 0.9249 cos^2, a depolarization of 0.039
+// (Zhang et al. 2009, as Mobley's Ocean Optics Web Book gives it)
+float OceanPurePhase(float cosine)
+{
+	const float anisotropy = (1.0 - 0.039) / (1.0 + 0.039);
+	return (1.0 + anisotropy * cosine * cosine) / (4.0 * kOceanPi * (1.0 + anisotropy / 3.0));
+}
+
+// the particles' phase function (per steradian) at the scattering angle's cosine: Fournier and Forand's of n 1.10 and mu
+// 3.5835, whose backscattering share is Petzold's average particle's 0.0183 (as Fournier and Jonasz 1999 write it, the Ocean
+// Optics Web Book's eqs. 1 and 2), for the angles OceanWaterAngles takes, past 83 degrees (the ways under the surface are
+// each within the critical angle of the normal, 48 degrees): its first part is 0 over 0 near 10
+float OceanParticlePhase(float cosine)
+{
+	const float nu = (3.0 - 3.5835) / 2.0;
+	const float deltaScale = 4.0 / (3.0 * 0.1 * 0.1);
+	float half2 = 0.5 * (1.0 - cosine);
+	float delta = deltaScale * half2;
+	float deltaNu = pow(delta, nu);
+	float first = (nu * (1.0 - delta) - (1.0 - deltaNu) + (delta * (1.0 - deltaNu) - nu * (1.0 - delta)) / half2) /
+				  (4.0 * kOceanPi * (1.0 - delta) * (1.0 - delta) * deltaNu);
+	float back = pow(deltaScale, nu);
+	return first + (1.0 - back) / (16.0 * kOceanPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0);
+}
+
+// the water's light lit along toLight and seen along view (unit vectors over a surface of normal, both above it), over its
+// light straight down with the sun overhead, per channel (pure and particles: OceanData's waterPure and waterParticles): the
+// single scattering of pure water and of the particles plus the rest, which takes the light straight down's remainder, both
+// slanted as single scattering is (over the sum of the light's and the eye's refracted angles' cosines), and the light let in
+// by Fresnel's. a deep sea under a flat surface: assettest's Monte Carlo of it holds the clear waters to a few percent, and
+// in turbid ones, where the light scattered many times leans toward the sun, falls short looking toward it
+float3 OceanWaterAngles(float3 pure, float3 particles, float3 normal, float3 view, float3 toLight)
+{
+	const float eta = 1.0 / kOceanWaterIndex;
+	float nDotV = saturate(dot(normal, view));
+	float nDotL = saturate(dot(normal, toLight));
+	// (each way under the surface, toward it: the light's to the eye, and back toward the light)
+	float underV = sqrt(1.0 - eta * eta * (1.0 - nDotV * nDotV));
+	float underL = sqrt(1.0 - eta * eta * (1.0 - nDotL * nDotL));
+	float3 up = eta * view + (underV - eta * nDotV) * normal;
+	float3 back = eta * toLight + (underL - eta * nDotL) * normal;
+	float cosine = -dot(back, up);
+	float3 light = pure * (OceanPurePhase(cosine) - OceanPurePhase(-1.0)) + particles * (OceanParticlePhase(cosine) - OceanParticlePhase(-1.0)) + 2.0;
+	float straight = (kOceanWaterIndex - 1.0) / (kOceanWaterIndex + 1.0);
+	return light / (underL + underV) * (1.0 - OceanFresnelIn(nDotL)) / (1.0 - straight * straight);
+}
