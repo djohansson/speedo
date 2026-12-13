@@ -495,6 +495,8 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeOceanSpectrum", SLANG_STAGE_COMPUTE}, // see the Ocean Spectrum pass
 			{"ComputeOceanRows", SLANG_STAGE_COMPUTE}, // see the Ocean Rows and Ocean Columns passes
 			{"ComputeOceanColumns", SLANG_STAGE_COMPUTE},
+			{"ComputeOceanFoamRows", SLANG_STAGE_COMPUTE}, // see the Ocean Foam Rows and Ocean Foam Columns passes
+			{"ComputeOceanFoamColumns", SLANG_STAGE_COMPUTE},
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,
@@ -676,13 +678,14 @@ struct Scene::Impl
 	float mySkyAerosolsDrawn = 1.0F;
 	float mySkySeaDrawn = -1.0F;
 	uint8_t mySkyWaterDrawn = ocean::kDefaultWater;
-	// what the waves make of the sea: its slopes' variance along a direction (see SeaVariance) and the Jacobian under which
-	// its surface is a whitecap (ocean::WhitecapThreshold); with the waves it was found for, found again only when they
-	// change (SeaOf)
+	// what the waves make of the sea: its slopes' variance along a direction (see SeaVariance), the Jacobian under which its
+	// surface is a whitecap (ocean::WhitecapThreshold) and how long each foam band's foam lasts (ocean::FoamLife); with the
+	// waves it was found for, found again only when they change (SeaOf)
 	struct Sea
 	{
 		float variance = 0.0F;
 		float whitecapThreshold = ocean::kNoWhitecaps;
+		std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> foamLives{};
 	};
 	mutable std::mutex mySeaMutex;
 	mutable std::optional<ocean::Waves> mySeaWaves;
@@ -1322,7 +1325,10 @@ struct Scene::Impl
 			OceanData data{};
 			ocean::SetWaves(data, waves);
 			double variance = ocean::SlopeVariance(data);
-			mySea = {.variance = static_cast<float>(0.5 * variance), .whitecapThreshold = ocean::WhitecapThreshold(waves, variance - data.surface[2])};
+			mySea = {.variance = static_cast<float>(0.5 * variance), .whitecapThreshold = ocean::WhitecapThreshold(waves, data)};
+			auto bands = ocean::FoamBands(data);
+			for (size_t bandIt = 0; bandIt < bands.size(); bandIt++)
+				mySea.foamLives[bandIt] = static_cast<float>(ocean::FoamLife(bands[bandIt]));
 			mySeaWaves = waves;
 		}
 		return mySea;
@@ -4422,6 +4428,8 @@ struct Scene::Impl
 		const auto& giQuality = gi::QualityOf(mySettings.giQuality.load(std::memory_order_relaxed), qualityLevel);
 		uint32_t giResolution = mySettings.giResolution.load(std::memory_order_relaxed);
 		uint32_t giCacheWarmRayCount = mySettings.giCacheWarmRayCount.load(std::memory_order_relaxed);
+		auto oceanWaves = OceanWaves();
+		auto sea = SeaOf(oceanWaves);
 		myRenderer->Record(
 			queues,
 			pipeline,
@@ -4515,8 +4523,9 @@ struct Scene::Impl
 				.cloudShadows = mySettings.cloudShadows.load(std::memory_order_relaxed),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
-				.oceanWaves = OceanWaves(),
-				.oceanWhitecapThreshold = SeaOf(OceanWaves()).whitecapThreshold,
+				.oceanWaves = oceanWaves,
+				.oceanWhitecapThreshold = sea.whitecapThreshold,
+				.oceanFoamLives = sea.foamLives,
 				.oceanTime = myOceanTime,
 				.oceanTimeStep = static_cast<float>(myOceanTimeStep),
 				.oceanWater = OceanWater(),

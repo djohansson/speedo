@@ -203,9 +203,10 @@ struct FrameInputs
 	// the ocean's waves (see OceanData, gfx/ocean.h; simulated and drawn where the model stands on the ocean, see
 	// Model::GetOceanMaterial): their settings, and their time (s, the scene's) and how far it went since the last frame; and
 	// the water's type (an index of ocean::kWaterTypes); and the Jacobian under which its surface is a whitecap (see
-	// ocean::WhitecapThreshold)
+	// ocean::WhitecapThreshold) and how long each foam band's foam lasts (ocean::FoamLife)
 	ocean::Waves oceanWaves;
 	float oceanWhitecapThreshold = ocean::kNoWhitecaps;
+	std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> oceanFoamLives{};
 	double oceanTime = 0.0;
 	float oceanTimeStep = 0.0F;
 	uint8_t oceanWater = ocean::kDefaultWater;
@@ -1179,6 +1180,20 @@ private:
 	FrameGraph::PassId myOceanColumnsPass;
 	FrameGraph::PassId myOceanImagesPass;
 	std::optional<std::array<float, 28>> myOceanSpectrumMade;
+	// its foam (see ComputeOceanFoamColumns): each cascade's that breaks into it, its texels, kept (gOceanFoam), and its
+	// images (gTextures from SHADER_TYPES_OCEAN_FOAM_TEXTURE), kept; its passes; the last step its texels took (a whole step
+	// of the time), whether they hold the steps before it, what made them (the waves' choppiness and the whitecaps'
+	// threshold, besides the spectrum), and how many steps the frame takes
+	std::array<Buffer, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> myOceanFoamBuffers;
+	std::array<FrameGraph::BufferId, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> myOceanFoamTexels{};
+	std::array<FrameGraph::ImageId, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> myOceanFoamImages{};
+	FrameGraph::PassId myOceanFoamRowsPass;
+	FrameGraph::PassId myOceanFoamColumnsPass;
+	FrameGraph::PassId myOceanFoamImagesPass;
+	uint32_t myOceanFoamStep = 0;
+	bool myOceanFoamValid = false;
+	std::array<float, 2> myOceanFoamMade{};
+	uint32_t myOceanFoamStepCount = 0;
 	// its surface's levels the frame draws (see ocean::SetSurface; 0: none), the material it is drawn with, and its two draws'
 	// records (the finest level's, the rings': see SHADER_TYPES_DRAW_FLAG_OCEAN), after the draw lists' in gDrawRecords
 	uint32_t myOceanLevelCount = 0;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <tuple>
 
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean
 {
@@ -102,50 +103,195 @@ constexpr double kWaterF0 = 0.02;
 // Monte Carlo at the sun 30 and 60 degrees from overhead holds IB best by 0.2 and I, III and 9C by more
 constexpr double kForwardScatteringSeen = 0.3;
 
-// the shader's OceanErfcScaled, OceanNormalCdf, OceanNormalPdf and OceanWhitecapShares, as they are there
-double ErfcScaled(double z)
+// the mean cosines of twice and four times the angle from the wind of the wind's sea's spread at an angular frequency, its
+// peak's peak: OceanWindSpread's sech^2's over all angles, x / sinh x at x = n pi / (2 beta) (by its exponential, which
+// doesn't overflow), within the spread's tails past pi (1 - tanh(beta pi) of it, where the cosines are all but none)
+std::array<double, 2> WindSpreadCosines(double omega, double peak)
 {
-	double t = 1.0 / (1.0 + (0.3275911 * z));
-	return t * (0.254829592 + (t * (-0.284496736 + (t * (1.421413741 + (t * (-1.453152027 + (t * 1.061405429))))))));
-}
-double NormalCdf(double x)
-{
-	double z = std::abs(x) / std::numbers::sqrt2;
-	double tail = 0.5 * ErfcScaled(z) * core::Exp(-z * z);
-	return x < 0.0 ? tail : 1.0 - tail;
-}
-double NormalPdf(double x)
-{
-	return core::Exp(-0.5 * x * x) / std::sqrt(2.0 * std::numbers::pi);
-}
-struct WhitecapShares
-{
-	double share = 0.0;
-	double area = 0.0;
-};
-WhitecapShares WhitecapSharesOf(double threshold, double variance)
-{
-	double v = std::max(variance, 1e-8);
-	double s = std::sqrt(v);
-	double third = 1.0 / std::numbers::sqrt3;
-	if (threshold <= 0.0)
+	double r = omega / peak;
+	double beta = 0.0;
+	if (r < 0.95)
+		beta = 2.61 * core::Pow(r, 1.3);
+	else if (r < 1.6)
+		beta = 2.28 * core::Pow(r, -0.65);
+	else
+		beta = core::Pow(10.0, -0.4 + (0.8393 * core::Pow(r * r, -0.567)));
+	beta = std::max(beta, 1e-3);
+	std::array<double, 2> cosines{};
+	for (size_t cosineIt = 0; cosineIt < cosines.size(); cosineIt++)
 	{
-		double tails = core::Exp(((4.0 * threshold) - (4.0 / 3.0)) / v) * third;
-		return {.share = tails, .area = (threshold - (0.25 * v)) * tails};
+		double x = static_cast<double>(cosineIt + 1) * std::numbers::pi / beta;
+		double e = core::Exp(-x);
+		cosines[cosineIt] = 2.0 * x * e / (1.0 - (e * e));
 	}
-	double r = std::sqrt(threshold);
-	double a = ((-2.0 * r) - 2.0) / s;
-	double b = ((2.0 * r) - 2.0) / s;
-	double inside = NormalCdf(b) - NormalCdf(a);
-	double lower = ((2.0 * r) + (2.0 / 3.0)) * std::numbers::sqrt3 / s;
-	double left = 0.5 * ErfcScaled(lower / std::numbers::sqrt2) * core::Exp(-2.0 * (r + 1.0) * (r + 1.0) / v);
-	double upper = ((2.0 * r) - (2.0 / 3.0)) * std::numbers::sqrt3 / s;
-	double right = upper >= 0.0 ? 0.5 * ErfcScaled(upper / std::numbers::sqrt2) * core::Exp(-2.0 * (r - 1.0) * (r - 1.0) / v)
-								: core::Exp(((4.0 * threshold) - (4.0 / 3.0)) / v) * (1.0 - (0.5 * ErfcScaled(-upper / std::numbers::sqrt2) * core::Exp(-0.5 * upper * upper)));
-	double tails = (left + right) * third;
-	double insideArea = inside + (0.5 * s * (((1.0 - r) * NormalPdf(a)) - ((1.0 + r) * NormalPdf(b))));
-	return {.share = std::clamp(inside + tails, 0.0, 1.0), .area = insideArea + ((threshold - (0.25 * v)) * tails)};
+	return cosines;
 }
+// the same of the swell's spread about its own direction (OceanSwellSpread's cos^2s of half the angle: Gamma(s + 1)^2 /
+// (Gamma(s + 1 - n) Gamma(s + 1 + n)), the product of (s + 1 - j) / (s + j) over j from 1 to n)
+std::array<double, 2> SwellSpreadCosines(double omega, double peak, double peakS)
+{
+	double r = omega / peak;
+	double s = peakS * (r < 1.0 ? core::Pow(r, 5.0) : core::Pow(r, -2.5));
+	double twice = s * (s - 1.0) / ((s + 1.0) * (s + 2.0));
+	return {twice, twice * (s - 2.0) * (s - 3.0) / ((s + 3.0) * (s + 4.0))};
+}
+
+// a band's derivatives of the displacement, Dxx, Dzz and Dxz (the choppiness times k_x^2 / k, k_z^2 / k and k_x k_z / k times
+// each wave's height), as the divergence X = Dxx + Dzz, Y = (Dxx - Dzz) / 2 and Dxz, a Gaussian of three: X's variance (the
+// choppiness squared times the slopes'), its covariances with Y and Dxz, and Y's variance, its covariance with Dxz and
+// Dxz's variance; each X's times a mean over the waves' directions (BandSlopes::directions): cos 2 / 2, sin 2 / 2, (1 + cos 4)
+// / 8, sin 4 / 8 and (1 - cos 4) / 8 of their angles. the Jacobian is (1 + X/2)^2 - Y^2 - Dxz^2, alike in any frame
+struct Derivatives
+{
+	double x = 0.0;
+	std::array<double, 2> withX{};
+	std::array<double, 3> rest{};
+};
+Derivatives DerivativesOf(double variance, const std::array<double, 4>& directions)
+{
+	auto [cos2, sin2, cos4, sin4] = directions;
+	return {
+		.x = variance,
+		.withX = {0.5 * variance * cos2, 0.5 * variance * sin2},
+		.rest = {0.125 * variance * (1.0 + cos4), 0.125 * variance * sin4, 0.125 * variance * (1.0 - cos4)}};
+}
+
+// Mills's ratio, the standard normal's tail past z over its density there, for z of 0 and up
+double Mills(double z)
+{
+	return std::sqrt(0.5 * std::numbers::pi) * core::ErfcScaled(z / std::numbers::sqrt2);
+}
+
+// a band's Jacobian J under a threshold, its derivatives' values and their rates each a Gaussian (Derivatives; a rate
+// uncorrelated with the values at its point): the mean of J where it is under (the share of the surface there, as the waves
+// move it) and how often a point's rises through it (a second: Rice's, the mean of its rate's positive part where it is at
+// the threshold). by Simpson's rule over X, kReach deviations either way, in pieces split where (1 + X/2)^2 meets the
+// threshold: between them all of J is under it; past them it is under it outside the circle of Y and Dxz on which it is at
+// the threshold, radius R = sqrt((1 + X/2)^2 - threshold), whose density, Y and Dxz's given X, lies within a few of their
+// deviations of where R is 0 (so X is spaced out from there exponentially, see below), integrated by the trapezoid's rule
+// over the circle's angle (as many nodes as the density along it needs) and out from it along each angle's direction in
+// closed form: r = R + t / sqrt(A), the density falls as e^(-z t - t^2 / 2), and J times it integrates by G_k(z), the
+// integral over t of t^k times that (G_0 Mills's ratio, G_1 = 1 - z G_0, G_k+1 = k G_k-1 - z G_k)
+struct JacobianTail
+{
+	double area = 0.0;
+	double ends = 0.0;
+};
+JacobianTail JacobianTailOf(const Derivatives& values, const Derivatives& rates, double threshold)
+{
+	constexpr double kReach = 10.0;
+	constexpr int kStepCount = 32;
+	constexpr int kLeastNodeCount = 16;
+	constexpr int kMostNodeCount = 1024;
+	constexpr double kNegligible = 74.0;
+	constexpr double kRootTwoPi = 2.5066282746310002;
+	if (values.x <= 0.0)
+		return {};
+	// (Y and Dxz given X: their means X's regression's, beta X, and their covariance's inverse; how sharp the density's peak
+	// along a circle can be, by its covariance's axes)
+	std::array<double, 2> beta{values.withX[0] / values.x, values.withX[1] / values.x};
+	double yy = values.rest[0] - (values.withX[0] * beta[0]);
+	double yc = values.rest[1] - (values.withX[0] * beta[1]);
+	double cc = values.rest[2] - (values.withX[1] * beta[1]);
+	double determinant = (yy * cc) - (yc * yc);
+	if (determinant <= 0.0)
+		return {};
+	std::array<double, 3> inverse{cc / determinant, -yc / determinant, yy / determinant};
+	double normalization = 1.0 / (2.0 * std::numbers::pi * std::sqrt(determinant));
+	double middle = 0.5 * (yy + cc);
+	double apart = std::sqrt((0.25 * (yy - cc) * (yy - cc)) + (yc * yc));
+	double peakedness = (1.0 / (middle - apart)) - (1.0 / (middle + apart));
+	auto circle = [&](double x) -> JacobianTail
+	{
+		double h = 1.0 + (0.5 * x);
+		double r2 = std::max((h * h) - threshold, 0.0);
+		double r = std::sqrt(r2);
+		std::array<double, 2> mean{beta[0] * x, beta[1] * x};
+		std::array<double, 2> pulled{(inverse[0] * mean[0]) + (inverse[1] * mean[1]), (inverse[1] * mean[0]) + (inverse[2] * mean[1])};
+		double far = (mean[0] * pulled[0]) + (mean[1] * pulled[1]);
+		// (none where the circle is so far past the mean that its density is under e^(-kNegligible / 2) of the peak's all
+		// along it: the farther X's, whose circles would take the most nodes)
+		double past = std::max(r - std::sqrt((mean[0] * mean[0]) + (mean[1] * mean[1])), 0.0);
+		if (past * past > kNegligible * (middle + apart))
+			return {};
+		double spread = (0.5 * r2 * peakedness) + (r * std::sqrt((pulled[0] * pulled[0]) + (pulled[1] * pulled[1])));
+		int nodeCount = std::clamp(kLeastNodeCount * (1 + static_cast<int>(std::sqrt(spread))), kLeastNodeCount, kMostNodeCount);
+		double step = 2.0 * std::numbers::pi / static_cast<double>(nodeCount);
+		double turnCos = core::Cos(step);
+		double turnSin = core::Sin(step);
+		std::array<double, 2> u{1.0, 0.0};
+		JacobianTail sum;
+		for (int nodeIt = 0; nodeIt < nodeCount; nodeIt++)
+		{
+			// (the density on the circle, and G_0 to G_3 each times it: past the peak along the direction (z under 0), G_0 by
+			// the whole line's, the root of 2 pi times the peak's density, less the side before the circle)
+			double a = (inverse[0] * u[0] * u[0]) + (2.0 * inverse[1] * u[0] * u[1]) + (inverse[2] * u[1] * u[1]);
+			double b = (pulled[0] * u[0]) + (pulled[1] * u[1]);
+			double at = core::Exp(-0.5 * ((a * r2) - (2.0 * b * r) + far));
+			double s = 1.0 / std::sqrt(a);
+			double z = ((r * a) - b) * s;
+			double g0 = z >= 0.0 ? at * Mills(z) : (core::Exp(-0.5 * (far - (b * b / a))) * kRootTwoPi) - (at * Mills(-z));
+			double g1 = at - (z * g0);
+			double g2 = g0 - (z * g1);
+			double g3 = (2.0 * g1) - (z * g2);
+			// (J the threshold less r^2 - R^2 = 2 R s t + s^2 t^2, over r dr = (R + s t) s dt)
+			sum.area += s * ((threshold * ((r * g0) + (s * g1))) - (2.0 * r2 * s * g1) - (3.0 * r * s * s * g2) - (s * s * s * g3));
+			// (J's rate, (1 + X/2) X' - 2 Y Y' - 2 Dxz Dxz', a normal by the rates' covariance, its positive part's mean its
+			// deviation over the root of 2 pi; the density of J at the threshold half the circle's over the angle)
+			double y = r * u[0];
+			double c = r * u[1];
+			double variance = (h * h * rates.x) + (4.0 * ((y * y * rates.rest[0]) + (2.0 * y * c * rates.rest[1]) + (c * c * rates.rest[2]))) -
+							  (4.0 * h * ((y * rates.withX[0]) + (c * rates.withX[1])));
+			sum.ends += 0.5 * at * std::sqrt(std::max(variance, 0.0)) / kRootTwoPi;
+			u = {(u[0] * turnCos) - (u[1] * turnSin), (u[0] * turnSin) + (u[1] * turnCos)};
+		}
+		return {.area = normalization * step * sum.area, .ends = normalization * step * sum.ends};
+	};
+	// (X's pieces: between where (1 + X/2)^2 is the threshold all of J is under it, its mean (1 + X/2)^2 less Y^2 + Dxz^2's
+	// given X, by Simpson's rule over X; and either side of them out, where the circle's density falls within a few of Y and
+	// Dxz's deviations of the root, by Simpson's over s for |1 + X/2| = h0 + d, d = d0 + mu (e^s - 1), mu that fall's: the
+	// smaller axis's variance over the rate R^2 grows by d, 2 h0, or at a threshold of 0 by d squared, its root)
+	double deviation = std::sqrt(values.x);
+	double low = -kReach * deviation;
+	double high = kReach * deviation;
+	double h0 = std::sqrt(std::max(threshold, 0.0));
+	auto density = [&](double x) { return core::Exp(-0.5 * x * x / values.x) / (kRootTwoPi * deviation); };
+	auto simpson = [](int stepIt) { return stepIt == 0 || stepIt == kStepCount ? 1.0 : (stepIt % 2 == 1 ? 4.0 : 2.0); };
+	JacobianTail tail;
+	double from = std::max(low, -2.0 - (2.0 * h0));
+	double to = std::min(high, -2.0 + (2.0 * h0));
+	if (to > from)
+	{
+		double width = (to - from) / kStepCount;
+		for (int stepIt = 0; stepIt <= kStepCount; stepIt++)
+		{
+			double x = from + (width * stepIt);
+			double h = 1.0 + (0.5 * x);
+			tail.area += simpson(stepIt) * width / 3.0 * density(x) * ((h * h) - ((beta[0] * beta[0]) + (beta[1] * beta[1])) * x * x - yy - cc);
+		}
+	}
+	double smaller = middle - apart;
+	double mu = smaller / ((2.0 * h0) + std::sqrt(smaller));
+	for (double side : {-1.0, 1.0})
+	{
+		double d0 = side > 0.0 ? (0.5 * std::max(low, -2.0 + (2.0 * h0))) + 1.0 - h0 : (-0.5 * (std::min(high, -2.0 - (2.0 * h0)) + 2.0)) - h0;
+		double d1 = side > 0.0 ? (0.5 * high) + 1.0 - h0 : (-0.5 * (low + 2.0)) - h0;
+		if (d1 <= d0)
+			continue;
+		double width = core::Log2(1.0 + ((d1 - d0) / mu)) * std::numbers::ln2 / kStepCount;
+		for (int stepIt = 0; stepIt <= kStepCount; stepIt++)
+		{
+			double grown = core::Exp(width * stepIt);
+			double x = -2.0 + (side * 2.0 * (h0 + d0 + (mu * (grown - 1.0))));
+			double weight = simpson(stepIt) * width / 3.0 * 2.0 * mu * grown * density(x);
+			auto [area, ends] = circle(x);
+			tail.area += weight * area;
+			tail.ends += weight * ends;
+		}
+	}
+	return tail;
+}
+
 
 // a coarser cascade's texels reach past the band it holds (its Nyquist frequency above the next's start)
 constexpr bool BandsFit()
@@ -310,37 +456,82 @@ WindSlopes UnresolvedSlopeVariance(double windSpeed, double peakSpeed, double fi
 	return slopes;
 }
 
-double SlopeVariance(const OceanData& data)
+BandSlopes SlopesOver(const OceanData& data, double lowWaveNumber, double highWaveNumber)
 {
 	// the spectrum over the wave number, its spread a unit integral over the directions: S(omega(k)) TMA d omega / dk, whose
-	// slopes' variance k^2 times it integrates to, by Simpson's rule over log k from a tenth of the lower peak's frequency's
-	// wave number (nothing below, as JonswapVariance has it) to the finest band's end
+	// slopes' variance k^2 times it integrates to, by Simpson's rule over log k from the band's start, or a tenth of the lower
+	// peak's frequency's wave number where that is past it (nothing below, as JonswapVariance has it), to its end; and the
+	// spreads' mean cosines and sines (in the wind's frame: the swell's turned by its angle from the wind) weighted by it
 	double depth = data.windSpectrum[3];
 	bool wind = data.windSpectrum[0] > 0.0F;
 	bool swell = data.swell[2] > 0.0F;
 	if (!wind && !swell)
-		return data.surface[2];
+		return {};
 	double peak = std::min(wind ? data.windSpectrum[1] : data.swell[3], swell ? data.swell[3] : data.windSpectrum[1]);
 	double lowOmega = 0.1 * peak;
+	double from = std::max(lowWaveNumber, lowOmega * lowOmega / kGravity);
+	if (from >= highWaveNumber)
+		return {};
+	double swellCos = (data.wind[0] * data.swell[0]) + (data.wind[1] * data.swell[1]);
+	double swellSin = (data.wind[0] * data.swell[1]) - (data.wind[1] * data.swell[0]);
+	std::array<double, 2> swellTwice{(swellCos * swellCos) - (swellSin * swellSin), 2.0 * swellCos * swellSin};
+	std::array<double, 2> swellFour{(swellTwice[0] * swellTwice[0]) - (swellTwice[1] * swellTwice[1]), 2.0 * swellTwice[0] * swellTwice[1]};
 	constexpr int kStepCount = 2000;
-	double low = core::Log2(lowOmega * lowOmega / kGravity) * std::numbers::ln2;
-	double high = core::Log2(static_cast<double>(data.bandHigh[kCascadeSizes.size() - 1])) * std::numbers::ln2;
+	double low = core::Log2(from) * std::numbers::ln2;
+	double high = core::Log2(highWaveNumber) * std::numbers::ln2;
 	double step = (high - low) / kStepCount;
-	double sum = 0.0;
+	BandSlopes sum;
+	double rates = 0.0;
 	for (int stepIt = 0; stepIt <= kStepCount; stepIt++)
 	{
 		double k = core::Exp(low + (step * stepIt));
 		auto [omega, slope] = Dispersion(k, depth);
-		double spectrum = 0.0;
-		if (wind)
-			spectrum += Jonswap(omega, data.windSpectrum[0], data.windSpectrum[1], data.windSpectrum[2]);
-		if (swell)
-			spectrum += Jonswap(omega, data.swell[2], data.swell[3], data.swellShape[0]);
 		double weight = stepIt == 0 || stepIt == kStepCount ? 1.0 : (stepIt % 2 == 1 ? 4.0 : 2.0);
 		// (dk = k d log k)
-		sum += weight * k * k * spectrum * Tma(omega, depth) * slope * k;
+		double scale = weight * k * k * Tma(omega, depth) * slope * k;
+		std::array<double, 4> directions{};
+		double slopes = 0.0;
+		if (wind)
+		{
+			double windSlopes = scale * Jonswap(omega, data.windSpectrum[0], data.windSpectrum[1], data.windSpectrum[2]);
+			auto [twice, four] = WindSpreadCosines(omega, data.windSpectrum[1]);
+			directions[0] += windSlopes * twice;
+			directions[2] += windSlopes * four;
+			slopes += windSlopes;
+		}
+		if (swell)
+		{
+			double swellSlopes = scale * Jonswap(omega, data.swell[2], data.swell[3], data.swellShape[0]);
+			auto [twice, four] = SwellSpreadCosines(omega, data.swell[3], data.swellShape[1]);
+			directions[0] += swellSlopes * twice * swellTwice[0];
+			directions[1] += swellSlopes * twice * swellTwice[1];
+			directions[2] += swellSlopes * four * swellFour[0];
+			directions[3] += swellSlopes * four * swellFour[1];
+			slopes += swellSlopes;
+		}
+		sum.variance += slopes;
+		rates += slopes * omega * omega;
+		for (size_t directionIt = 0; directionIt < directions.size(); directionIt++)
+		{
+			sum.directions[directionIt] += directions[directionIt];
+			sum.rateDirections[directionIt] += directions[directionIt] * omega * omega;
+		}
 	}
-	return (sum * step / 3.0) + data.surface[2];
+	if (sum.variance <= 0.0)
+		return {};
+	for (size_t directionIt = 0; directionIt < sum.directions.size(); directionIt++)
+	{
+		sum.directions[directionIt] /= sum.variance;
+		sum.rateDirections[directionIt] /= rates;
+	}
+	sum.frequency = std::sqrt(rates / sum.variance);
+	sum.variance *= step / 3.0;
+	return sum;
+}
+
+double SlopeVariance(const OceanData& data)
+{
+	return SlopesOver(data, 0.0, data.bandHigh[kCascadeSizes.size() - 1]).variance + data.surface[2];
 }
 
 void SetWaves(OceanData& data, const Waves& waves)
@@ -392,20 +583,104 @@ void SetWaves(OceanData& data, const Waves& waves)
 	data.whitecapThreshold = kNoWhitecaps;
 }
 
-float WhitecapThreshold(const Waves& waves, double resolvedSlopeVariance)
+BandFoam BandFoamOf(const BandSlopes& band, double choppiness, double threshold)
+{
+	// (the time a texel keeps foam after its last whitecap, s)
+	constexpr double kKept = SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS * SHADER_TYPES_OCEAN_PERIOD / SHADER_TYPES_OCEAN_TIME_STEPS;
+	double variance = choppiness * choppiness * band.variance;
+	if (variance <= 0.0)
+		return {};
+	// (the derivatives' rates: each wave's frequency squared times its own; the whitecaps' rims a divergence of their own,
+	// uncorrelated with the waves', which the texels' whitecaps that end don't have)
+	auto values = DerivativesOf(variance, band.directions);
+	auto rates = DerivativesOf(variance * band.frequency * band.frequency, band.rateDirections);
+	auto rimmed = values;
+	rimmed.x += SHADER_TYPES_OCEAN_WHITECAP_RIM;
+	// (OceanFoamCover's: from 1, faded by 1/e over the band's life, less what is left at the end, so that none is)
+	double life = FoamLife(band);
+	double end = core::Exp(-kKept / life);
+	return {
+		.whitecaps = JacobianTailOf(rimmed, rates, threshold).area,
+		.ends = JacobianTailOf(values, rates, threshold).ends,
+		.kept = ((life * (1.0 - end)) - (kKept * end)) / (1.0 - end)};
+}
+
+double FoamCoverage(const std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT>& bands, double choppiness, double threshold)
+{
+	double bare = 1.0;
+	for (const auto& band : bands)
+	{
+		auto foam = BandFoamOf(band, choppiness, threshold);
+		bare *= 1.0 - std::min(foam.whitecaps + (foam.ends * foam.kept), 1.0);
+	}
+	return 1.0 - bare;
+}
+
+float WhitecapThreshold(const Waves& waves, const OceanData& data)
 {
 	double coverage = std::min(std::max(static_cast<double>(waves.foam), 0.0) * kWhitecapCoefficient * core::Pow(std::max(static_cast<double>(waves.windSpeed), 0.0), kWhitecapPower), kWhitecapMost);
-	double deviation = std::max(static_cast<double>(waves.choppiness), 0.0) * std::sqrt(std::max(resolvedSlopeVariance, 0.0));
-	if (coverage <= 0.0 || deviation <= 0.0)
+	double choppiness = std::max(static_cast<double>(waves.choppiness), 0.0);
+	auto bands = FoamBands(data);
+	if (coverage <= 0.0 || choppiness <= 0.0 || std::ranges::all_of(bands, [](const BandSlopes& band) { return band.variance <= 0.0; }))
 		return kNoWhitecaps;
-	// (the area's share grows with a threshold over 0, by the threshold times the Jacobian's density there: from none at 0, where
-	// the folded surface's is under none, to all far over the Jacobians)
-	double variance = deviation * deviation;
+	// (the coverage grows with a threshold over 0: from none at 0, where the folded surface's is under none, to all far over the
+	// Jacobians. bisected on its log's error a few steps, then the false position's, Illinois's, which halves the side's error
+	// that stays)
+	constexpr int kBisectionStepCount = 8;
+	constexpr int kMostStepCount = 24;
+	constexpr double kClose = 1e-5;
+	auto error = [&](double threshold) { return core::Log2(std::max(FoamCoverage(bands, choppiness, threshold), 1e-300) / coverage); };
 	double low = 0.0;
 	double high = 3.0;
-	for (int stepIt = 0; stepIt < 64; stepIt++)
-		(WhitecapSharesOf(0.5 * (low + high), variance).area < coverage ? low : high) = 0.5 * (low + high);
+	double lowError = error(low);
+	double highError = error(high);
+	if (lowError >= 0.0 || highError <= 0.0)
+		return static_cast<float>(lowError >= 0.0 ? low : high);
+	for (int stepIt = 0; stepIt < kBisectionStepCount; stepIt++)
+	{
+		double middle = 0.5 * (low + high);
+		double middleError = error(middle);
+		if (middleError < 0.0)
+			std::tie(low, lowError) = std::pair{middle, middleError};
+		else
+			std::tie(high, highError) = std::pair{middle, middleError};
+	}
+	int side = 0;
+	for (int stepIt = 0; stepIt < kMostStepCount; stepIt++)
+	{
+		double guess = ((low * highError) - (high * lowError)) / (highError - lowError);
+		double guessError = error(guess);
+		if (std::abs(guessError) < kClose || high - low < kClose * kClose)
+			return static_cast<float>(guess);
+		if (guessError < 0.0)
+		{
+			std::tie(low, lowError) = std::pair{guess, guessError};
+			highError *= side < 0 ? 0.5 : 1.0;
+			side = -1;
+		}
+		else
+		{
+			std::tie(high, highError) = std::pair{guess, guessError};
+			lowError *= side > 0 ? 0.5 : 1.0;
+			side = 1;
+		}
+	}
+	ENSUREF(false, "the whitecaps' threshold didn't come within {} of the coverage's log in {} steps", kClose, kMostStepCount);
 	return static_cast<float>(0.5 * (low + high));
+}
+
+
+std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> FoamBands(const OceanData& data)
+{
+	std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> bands{};
+	for (size_t cascadeIt = 0; cascadeIt < bands.size(); cascadeIt++)
+		bands[cascadeIt] = SlopesOver(data, data.bandLow[cascadeIt], data.bandHigh[cascadeIt]);
+	return bands;
+}
+
+double FoamLife(const BandSlopes& band)
+{
+	return band.frequency > 0.0 ? kFoamPeriods * 2.0 * std::numbers::pi / band.frequency : 0.0;
 }
 
 void SetTime(OceanData& data, double time, float step)
@@ -472,12 +747,18 @@ double WaterReflectance(const WaterOptics& optics)
 	return WaterLightOf(optics).under * (1.0 - kReflected) * (1.0 - kReflected) / (kSeaWaterIndex * kSeaWaterIndex);
 }
 
-std::array<float, 3> WaterColor(size_t water)
+namespace
+{
+// the water's color with this backscattering added (1/m, the same at every wavelength; see WaterColor)
+std::array<float, 3> WaterColorWith(size_t water, double backscattering)
 {
 	std::array<double, 3> reflectance{};
 	for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
 	{
-		double above = WaterReflectance(WaterOpticsAt(water, sampleIt));
+		auto optics = WaterOpticsAt(water, sampleIt);
+		optics.scattering += backscattering;
+		optics.backscattering += backscattering;
+		double above = WaterReflectance(optics);
 		for (size_t channelIt = 0; channelIt < 3; channelIt++)
 			reflectance[channelIt] += kSpectrumRgb[sampleIt][channelIt] * above;
 	}
@@ -486,6 +767,17 @@ std::array<float, 3> WaterColor(size_t water)
 	for (size_t channelIt = 0; channelIt < 3; channelIt++)
 		color[channelIt] = static_cast<float>(std::max(reflectance[channelIt], 0.0) * std::numbers::pi / (1.0 - kWaterF0));
 	return color;
+}
+} // namespace
+
+std::array<float, 3> WaterColor(size_t water)
+{
+	return WaterColorWith(water, 0.0);
+}
+
+std::array<float, 3> BubbleWaterColor(size_t water)
+{
+	return WaterColorWith(water, kBubbleBackscattering);
 }
 
 uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights, size_t water)
@@ -502,6 +794,8 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	}
 	std::ranges::copy(WaterColor(water), data.water);
 	data.water[3] = 0.0F;
+	std::ranges::copy(BubbleWaterColor(water), data.bubbleWater);
+	data.bubbleWater[3] = 0.0F;
 	std::array<double, 3> under{};
 	std::array<double, 3> pure{};
 	std::array<double, 3> particles{};

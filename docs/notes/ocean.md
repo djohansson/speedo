@@ -124,20 +124,46 @@ buffer's shading alike.
   directions' cosines (`OceanWaterSky`): linear in the two coefficients, it is three functions of the eye's way's cosine
   under the surface alone, tabulated by quadrature (`kOceanWaterSky`), which the sky's irradiance takes for the water in
   place of its color straight down. The sea rays see still take its light straight down.
-- **Whitecaps** (Dupuy and Bruneton 2012): the surface is foam where its Jacobian is under a threshold
-  (`OceanData::whitecapThreshold`), which the cpu finds so that whitecaps cover the share of the sea Monahan and
-  O'Muircheartaigh 1980 measured by the wind (3.84e-6 U^3.41, a fraction), times the Foam setting
-  (`ocean::WhitecapThreshold`). A pixel's share (`OceanWhitecaps`) is of the Jacobian its filtered derivatives make plus a
-  sea of the divergence's variance its footprint averages away (the displacement's w through the mips, less the filtered
-  divergence squared, scaled under a texel as the lobe's). That sea's derivatives are taken as Gaussian and alike every way:
-  its Jacobian is (1 + X/2)^2 - E, X the divergence, normal, and E the rest of the second order, exponential and independent
-  of X, whose share under a threshold has a closed form (`OceanWhitecapShares`); the cpu's threshold is found on that sea, of
-  the divergence variance the cascades resolve (the choppiness squared times their slope variance). The shares are of the
-  surface as the waves move it, each part by its Jacobian, which is what a view from above sees and photographs of the sea
-  measure: whitecaps sit where the surface is squeezed, so their share of the unmoved surface is larger. Near, the surface is
-  foam or not; far off, a pixel's share is the sea's, the same from any height. Foam is lit as a rough diffuse surface of
-  albedo 0.4, flat across the visible (Dierssen 2019's measured whitecaps), with no specular. It lasts only while the surface
-  is squeezed: no trails yet.
+- **Whitecaps and foam** (Dupuy and Bruneton 2012, the foam kept as the water carries it). The waves of the first
+  `SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT` cascades (longer than about 9 m) break where their own Jacobian is under a
+  threshold (`OceanData::whitecapThreshold`); the finer ones don't, since their whitecaps, scattered over the sea with no
+  longer crests gathering them, read as specks.
+  - *Kept.* Each foam cascade's texel counts the steps of the time (1/16 s) since its surface was a whitecap, up to
+    `SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS` (16 s). `ComputeOceanFoamRows` and `ComputeOceanFoamColumns` transform the
+    Jacobian's two fields at each step the frame takes (at most `SHADER_TYPES_OCEAN_FOAM_STEP_COUNT`, catching up after a
+    jump; after a reset from none 16 s back), so the same steps make the same foam however the frames took them. A texel
+    is a point of the water: its foam moves, stretches and squeezes with the waves. What it covers (`OceanFoamCover`)
+    fades by 1/e over the cascade's life (`ocean::FoamLife`, a period of its waves), to none at 16 s, apart by age: young,
+    middle, old. The Ocean Foam Images pass copies the texels into images with mips.
+  - *At a pixel* (`OceanPixelAt`), per foam cascade and copy: the whitecap now (`OceanWhitecaps` of the cascade's own
+    Jacobian over a footprint at least `kOceanWhitecapBlur` texels across, with the divergence's variance that footprint
+    averages away, taken as a sea alike every way whose share has a closed form, `OceanWhitecapShares`, and the rim's,
+    `SHADER_TYPES_OCEAN_WHITECAP_RIM`, so its edge is soft) and the kept foam faded since its last step
+    (`OceanData::foamAge`), the middle's and the old's sampled spread over a few texels and streaked along the wind, so
+    foam spreads and thins as it ages; all at a place moved by noise (`OceanFoamRagged`), so edges are ragged. The
+    whitecaps and their young foam are dense, the rest lace; foam where any cascade's is.
+  - *Texture* (`OceanFoam`, at the undisplaced place, so it moves and stretches with the water). The dense share dissolves
+    through five octaves of Perlin noise down to a few centimeters, stretched along the wind (`OceanFoamDetail`): foam
+    where the noise is under the level whose share the dense share is (a normal's quantile), softly, the octaves the
+    footprint can't resolve taken as variance, so a pixel's mean is the share at any distance. Thick foam is whole but
+    for pinholes; as it fades it breaks into clumps and wisps with soft edges. The lace is thin threads where a bent,
+    wrinkled noise crosses 0 (`OceanLace`, two scales), in patches the same dissolve cuts from its share, wider where it is
+    denser, and swirling: the noises' gradients turn (Perlin and Neyret 2001's flow noise). It blocks part of the light.
+  - *Bubbles*: under the whitecaps and their young and middle foam (spread), the water's light goes toward that of water
+    with the bubbles' backscattering (`ocean::BubbleWaterColor`): the turquoise around and after a whitecap.
+  - *Calibration.* The cpu finds the threshold (`ocean::WhitecapThreshold`) so that the foam covers the share of the sea
+    Monahan and O'Muircheartaigh 1980 measured by the wind (3.84e-6 U^3.41, a fraction), times the Foam setting. Per foam
+    cascade (`ocean::BandFoamOf`): the share of its area under the threshold now (the rim's added), and how often a point's
+    whitecap ends (Rice's formula) times the foam it leaves; foam where any cascade's is. A band's derivatives are
+    Gaussian, their covariances and their rates' from its spectrum's slope variance, frequency and directions
+    (`ocean::SlopesOver`: the spreads' mean cosines and sines of twice and four times the angle from the wind, in closed
+    form). The Jacobian is (1 + X/2)^2 - Y^2 - Dxz^2 (X the divergence, Y half Dxx - Dzz), and its tail is integrated by
+    Simpson's rule over X (spaced exponentially out from where (1 + X/2)^2 meets the threshold, near which it lies) and at
+    each X around the circle of Y and Dxz on which J is at the threshold, out from it in closed form (Mills's ratio,
+    `core::ErfcScaled`). The threshold is bisected, then found by the false position (Illinois's) on the coverage's log.
+  - The shares are of the surface as the waves move it, each part by its Jacobian, which is what a view from above sees and
+    photographs of the sea measure. Near, the surface is foam or not; far off, a pixel's share is the sea's. Foam is lit as
+    a rough diffuse surface of albedo 0.4, flat across the visible (Dierssen 2019's measured whitecaps), with no specular.
 
 ## Settings
 
@@ -171,9 +197,10 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the lobe's slope variance (the cascades' and the shorter waves') against Cox and Munk's mean square slope at the presets of
   5, 10 and 15 m/s, both ways together, along the wind and across it, each within a quarter, and the cpu's integral of the spectrum's against the cascades' (the default sea, a
   swell over shallow water) within 3%;
-- the whitecaps' threshold at the presets of forces 3, 5 and 7: the share of the sea's area (each place's by its Jacobian)
-  whose Jacobian is under it, the cascades' derivatives sampled as a Gaussian of the covariance their amplitudes make,
-  against Monahan's coverage within 15%;
+- the foam at the presets of forces 3, 5 and 7: each foam cascade's derivatives and their rates sampled as a Gaussian of the
+  covariances its amplitudes make, the share of the sea's area (each place's by its Jacobian) under the threshold with the
+  rim's divergence added and how often a whitecap ends times the foam it leaves (the model's), against Monahan's coverage
+  within 15%; and `core::Erfc` and `ErfcScaled` against erfc's values;
 - the water's light: a Monte Carlo of a deep sea under a flat surface, the sun overhead (pure water's phase function and
   Fournier and Forand's of Petzold's backscattering share for the particles, tabulated: it integrates to 1 with that share;
   Fresnel's surface both ways; local estimates toward each view, within 5 degrees of the particles' forward peak its mean

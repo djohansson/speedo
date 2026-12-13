@@ -53,6 +53,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	float oceanAnisotropy = 0.0;
 	float2 oceanAlong = float2(1.0, 0.0);
 	float oceanFoam = 0.0;
+	float oceanBubbles = 0.0;
 	float3 oceanUp = float3(0.0, 1.0, 0.0);
 	if (material.ocean != 0u)
 	{
@@ -62,13 +63,16 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		oceanAnisotropy = pixel.anisotropy;
 		oceanAlong = pixel.along;
 		oceanFoam = pixel.foam;
+		oceanBubbles = pixel.bubbles;
 		oceanUp = pixel.up;
 	}
 
 	// linear: the vertex colors hold the materials' diffuse colors, and textures are sampled through srgb formats
 	float4 color = v.color * material.color;
-	// where foam covers the sea, its white instead of the water's light (the water's share of it lit by the angles, see
-	// Surface::sea)
+	// the water's light brighter where the whitecaps left bubbles under the surface, and where foam covers the sea, its white
+	// instead of it (the water's share of it lit by the angles, see Surface::sea)
+	if (material.ocean != 0u)
+		color.rgb = lerp(color.rgb, gOceanData[gPushConstants.frameIndex][0].bubbleWater.rgb * material.color.rgb, oceanBubbles);
 	const float3 kLuminance = float3(0.2126, 0.7152, 0.0722);
 	float3 waterColor = color.rgb;
 	color.rgb = lerp(color.rgb, kOceanFoamAlbedo, oceanFoam);
