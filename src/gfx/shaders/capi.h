@@ -1112,9 +1112,30 @@ struct OceanData
 	// scale, but the finest cascade's: the choppiness squared times their slopes', ocean::ShorterDivergence), which gather the
 	// foam on their crests (see kOceanFoamCrests)
 	alignas(4) FLOAT1(shorterDivergence);
-	alignas(4) UINT1(padding0);
-	alignas(4) UINT1(padding1);
-	alignas(4) UINT1(padding2);
+	// the spray's look (the Ocean section's, ocean::Waves'): how high its bursts are thrown (a factor of kOceanSprayLift), and
+	// its froth, the mounds of white water on the breakers (see kOceanSprayBillowSprites): how many (a factor of
+	// kOceanSprayBillowDensity; 0 none) and how large (a factor of kOceanSprayBillowRadius); and how far from the first
+	// view's eye it is drawn (m: fading out over the outer half of it, see OceanSprayVertex)
+	alignas(4) FLOAT1(sprayHeight);
+	alignas(4) FLOAT1(froth);
+	alignas(4) FLOAT1(frothSize);
+	alignas(4) FLOAT1(sprayDistance);
+	// the foam the breakers leave behind, their wake's dense foam, its lace and its streaks (see OceanPixelAt, OceanLace): how
+	// much of it (a factor of their shares of the surface, the wake's at most whole: 0 none, the whitecaps alone), how soft
+	// the lace's and the streaks' threads are (a factor of kOceanLaceSoftness and kOceanStreakBlur: 0 distinct) and how much
+	// they curl (a factor of their bends and of the streaks' meander: 0 straight)
+	alignas(4) FLOAT1(foamTrails);
+	alignas(4) FLOAT1(foamTrailBlur);
+	alignas(4) FLOAT1(foamTrailCurl);
+	// the breakers' lead (s; the Ocean section's, ocean::Waves'): the foam of each cascade that breaks, and the spray's
+	// bursts, are drawn the way its breaking waves go in this time (breakingSpeeds) downwind of where its texels hold them
+	// (see OceanPixelAt, OceanSprayBurstAt): on the front of the wave that broke, which has moved on since; under 0 behind
+	alignas(4) FLOAT1(breakLead);
+	// the least of the foam the breakers leave behind that is drawn out along the wind, whatever it blows (0 to 1; the Ocean
+	// section's, ocean::Waves'): OceanFoamDrawn's floor, so that a light wind's sea has streaks where asked. 0: the wind's
+	alignas(4) FLOAT1(foamTrailStreaks);
+	alignas(4) FLOAT1(padding1);
+	alignas(4) FLOAT1(padding2);
 };
 
 // a burst of the spray as ComputeOceanSpray leaves it for its draw (see OceanSprayVertex): the point of the surface it left,

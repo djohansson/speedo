@@ -1313,7 +1313,16 @@ struct Scene::Impl
 			.chop = mySettings.oceanChop.load(std::memory_order_relaxed),
 			.foam = mySettings.oceanFoam.load(std::memory_order_relaxed),
 			.whitecapScale = mySettings.oceanWhitecapScale.load(std::memory_order_relaxed),
-			.spray = mySettings.oceanSpray.load(std::memory_order_relaxed)};
+			.spray = mySettings.oceanSpray.load(std::memory_order_relaxed),
+			.sprayHeight = mySettings.oceanSprayHeight.load(std::memory_order_relaxed),
+			.froth = mySettings.oceanFroth.load(std::memory_order_relaxed),
+			.frothSize = mySettings.oceanFrothSize.load(std::memory_order_relaxed),
+			.sprayDistance = mySettings.oceanSprayDistance.load(std::memory_order_relaxed),
+			.foamTrails = mySettings.oceanFoamTrails.load(std::memory_order_relaxed),
+			.foamTrailBlur = mySettings.oceanFoamTrailBlur.load(std::memory_order_relaxed),
+			.foamTrailCurl = mySettings.oceanFoamTrailCurl.load(std::memory_order_relaxed),
+			.foamTrailStreaks = mySettings.oceanFoamTrailStreaks.load(std::memory_order_relaxed),
+			.breakLead = mySettings.oceanBreakLead.load(std::memory_order_relaxed)};
 	}
 
 	// where the model stands on the ocean, its sea's slopes' variance along a direction (half the whole, see

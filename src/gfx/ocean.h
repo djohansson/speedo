@@ -66,9 +66,44 @@ constexpr double kSeaHeightDeviations = 6.0;
 // drops live, see ComputeOceanSpray: 0 none, 1 all; above 1 their coverage that many times), within 0 and kMostSpray; and
 // its finest cells (m, OceanData::sprayCell): the surface's finest spacing (FinestSpacing, by the first view's eye's
 // height), at least kLeastSprayCell, so that its coarsest level reaches about as far as its drops show from near the sea
-constexpr float kDefaultSpray = 1.0F;
+constexpr float kDefaultSpray = 2.5F;
 constexpr float kMostSpray = 4.0F;
 constexpr float kLeastSprayCell = 0.25F;
+// the spray's look (see OceanData::sprayHeight): how high it is thrown (Waves::sprayHeight, a factor: 0 along the
+// water), its froth, the mounds of white water that ride the breakers: how many (Waves::froth, a factor: 0 none)
+// and how large (Waves::frothSize, a factor), and how far from the eye it is drawn (Waves::sprayDistance, m: it fades out
+// over the outer half; far off and from high over the sea its sprites are specks that shimmer)
+constexpr float kDefaultSprayHeight = 1.5F;
+constexpr float kMostSprayHeight = 2.0F;
+constexpr float kDefaultFroth = 2.5F;
+constexpr float kMostFroth = 4.0F;
+constexpr float kDefaultFrothSize = 1.5F;
+constexpr float kLeastFrothSize = 0.25F;
+constexpr float kMostFrothSize = 3.0F;
+constexpr float kDefaultSprayDistance = 200.0F;
+constexpr float kLeastSprayDistance = 10.0F;
+constexpr float kMostSprayDistance = 2000.0F;
+// the foam the breakers leave behind, their fresh wake, lace and streaks (see OceanData::foamTrails): how much
+// (Waves::foamTrails, a factor of what their whitecaps' kept foam covers, the wake's at most whole: 0 none; outside the
+// whitecaps' calibration, WhitecapThreshold), how soft the lace's and the streaks' threads are (Waves::foamTrailBlur, a
+// factor: 0 distinct) and how much they curl (Waves::foamTrailCurl, a factor: 0 straight)
+constexpr float kDefaultFoamTrails = 0.5F;
+constexpr float kMostFoamTrails = 2.0F;
+constexpr float kDefaultFoamTrailBlur = 0.2F;
+constexpr float kMostFoamTrailBlur = 4.0F;
+constexpr float kDefaultFoamTrailCurl = 2.0F;
+constexpr float kMostFoamTrailCurl = 3.0F;
+// the least of that foam drawn out into streaks along the wind (Waves::foamTrailStreaks, 0 to 1, see
+// OceanData::foamTrailStreaks): the wind draws none under 12 m/s (shaders/ocean.h's kOceanFoamDrawnWinds), so a calmer
+// sea's foam is lace alone unless this asks for streaks. 0: by the wind alone (the default's, the user's pick: 0.6)
+constexpr float kDefaultFoamTrailStreaks = 0.6F;
+// the breakers' lead (s, Waves::breakLead, see OceanData::breakLead): how far ahead of where its waves break the foam and
+// the spray of a breaker are drawn, downwind, as the way its breaking waves go in that time: the white water of a breaker
+// spills down the wave's front and rides on with it, where the foam's texels and the spray's bursts stay where the crest
+// folded, and are behind it by the time they show; within kLeastBreakLead and kMostBreakLead (under 0: behind)
+constexpr float kDefaultBreakLead = 0.5F;
+constexpr float kLeastBreakLead = -1.0F;
+constexpr float kMostBreakLead = 3.0F;
 
 // the Beaufort scale, the Ocean section's presets: each force's name, the least wind of its band (m/s, 10 m over the sea:
 // WMO's), its mean wind (m/s: the Met Office's table; force 12's, which it doesn't give, as far over its band's least as force
@@ -133,8 +168,10 @@ constexpr uint8_t kDefaultWater = 2;
 // (degrees from +x toward +z, where it blows toward), the fetch (km: how far it has blown over the sea), the water's depth (m;
 // 0: deep), the swell's significant height (m; 0: none), its peak's period (s), its direction (degrees, where it travels
 // toward) and its spread (0 narrow to 1 broad), the choppiness (Tessendorf's lambda), the chop (see kDefaultChop), and the
-// whitecaps' foam (a factor of their share of the sea, see WhitecapThreshold) and scale (m, see kDefaultWhitecapScale), and
-// the spray they throw (see kDefaultSpray)
+// whitecaps' foam (a factor of their share of the sea, see WhitecapThreshold) and scale (m, see kDefaultWhitecapScale), the
+// spray they throw (see kDefaultSpray), how high, its froth and its size and how far off it is drawn (see
+// kDefaultSprayHeight), the foam they leave behind: how much, how soft and how curled (see kDefaultFoamTrails), and how far
+// ahead of the breaking the breakers' foam and spray are drawn (see kDefaultBreakLead)
 struct Waves
 {
 	float windSpeed = kDefaultWindSpeed;
@@ -150,6 +187,15 @@ struct Waves
 	float foam = kDefaultFoam;
 	float whitecapScale = kDefaultWhitecapScale;
 	float spray = kDefaultSpray;
+	float sprayHeight = kDefaultSprayHeight;
+	float froth = kDefaultFroth;
+	float frothSize = kDefaultFrothSize;
+	float sprayDistance = kDefaultSprayDistance;
+	float foamTrails = kDefaultFoamTrails;
+	float foamTrailBlur = kDefaultFoamTrailBlur;
+	float foamTrailCurl = kDefaultFoamTrailCurl;
+	float foamTrailStreaks = kDefaultFoamTrailStreaks;
+	float breakLead = kDefaultBreakLead;
 
 	bool operator==(const Waves&) const = default;
 };

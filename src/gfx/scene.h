@@ -392,6 +392,15 @@ public:
 		std::atomic<float> oceanFoam = ocean::kDefaultFoam;
 		std::atomic<float> oceanWhitecapScale = ocean::kDefaultWhitecapScale;
 		std::atomic<float> oceanSpray = ocean::kDefaultSpray;
+		std::atomic<float> oceanSprayHeight = ocean::kDefaultSprayHeight;
+		std::atomic<float> oceanFroth = ocean::kDefaultFroth;
+		std::atomic<float> oceanFrothSize = ocean::kDefaultFrothSize;
+		std::atomic<float> oceanSprayDistance = ocean::kDefaultSprayDistance;
+		std::atomic<float> oceanFoamTrails = ocean::kDefaultFoamTrails;
+		std::atomic<float> oceanFoamTrailBlur = ocean::kDefaultFoamTrailBlur;
+		std::atomic<float> oceanFoamTrailCurl = ocean::kDefaultFoamTrailCurl;
+		std::atomic<float> oceanFoamTrailStreaks = ocean::kDefaultFoamTrailStreaks;
+		std::atomic<float> oceanBreakLead = ocean::kDefaultBreakLead;
 		// and its water's type (an index of ocean::kWaterTypes: the Ocean section's Water, SPEEDO_OCEAN_WATER), whose light it
 		// gives back (ocean::WaterColor)
 		std::atomic<uint8_t> oceanWater = ocean::kDefaultWater;
