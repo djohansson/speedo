@@ -127,6 +127,19 @@ float3 SkyTransmittance(Texture2D table, SamplerState linear, float r, float mu)
 	return table.SampleLevel(linear, SkyTransmittanceUv(r, mu), 0.0).rgb;
 }
 
+// the transmittance from radius r at mu to the point a distance (km) along it: the table's from the nearer to the top of
+// the atmosphere over the farther's; looking down, from the farther up through the nearer over the nearer's up (Bruneton
+// 2017's GetTransmittance): the table's way up from the nearer then goes through the planet, which its mapping takes as
+// the horizon's (SkyTransmittanceUv), and the clouds seen under the horizon from over them were black
+float3 SkyTransmittanceAlong(Texture2D table, SamplerState linear, float r, float mu, float distance)
+{
+	float there = sqrt(max(r * r + distance * distance + 2.0 * r * distance * mu, 1e-6));
+	float muThere = clamp((r * mu + distance) / there, -1.0, 1.0);
+	if (mu < 0.0)
+		return saturate(SkyTransmittance(table, linear, there, -muThere) / max(SkyTransmittance(table, linear, r, -mu), 1e-6));
+	return saturate(SkyTransmittance(table, linear, r, mu) / max(SkyTransmittance(table, linear, there, muThere), 1e-6));
+}
+
 // whether the sun is above the planet's horizon from a point
 float SkySunVisible(float3 position, float3 sunDirection)
 {

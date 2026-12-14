@@ -1677,8 +1677,7 @@ void ComputeCloudEnvironment(uint3 id : SV_DispatchThreadID)
 		SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
 		Texture2D table = gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE];
 		float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + AerialPerspectiveAltitude(data, view.eyePosition.y);
-		float there = sqrt(r * r + distance * distance + 2.0 * r * distance * direction.y);
-		float3 air = saturate(SkyTransmittance(table, linear, r, direction.y) / max(SkyTransmittance(table, linear, there, (r * direction.y + distance) / there), 1e-6));
+		float3 air = SkyTransmittanceAlong(table, linear, r, direction.y, distance);
 		float3 sky = SkyGlow(gEnvironment[0], EnvironmentDirection(direction)) * gPushConstants.environmentIntensity;
 		clouds.rgb = clouds.rgb * air + sky * (1.0 - air) * (1.0 - clouds.a);
 	}
