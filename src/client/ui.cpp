@@ -244,7 +244,7 @@ constexpr float kMaxCloudHeapHeight = 10.0F;
 constexpr float kMinCloudBillowSize = 0.3F;
 constexpr float kMaxCloudBillowSize = 6.0F;
 // the ocean's waves' (see gfx::ocean::Waves): the wind (m/s: Beaufort 12, a hurricane's, from 32.7), the fetch (km: the widest
-// oceans'), the depth (m), the swell's height (m) and period (s), and the choppiness
+// oceans'), the depth (m), the swell's height (m) and period (s), and the choppiness (the chop's range is ocean::kMostChop's)
 constexpr float kMaxOceanWind = 40.0F;
 constexpr float kMinOceanFetch = 1.0F;
 constexpr float kMaxOceanFetch = 3000.0F;
@@ -753,7 +753,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		});
 	// the ocean's waves (where the model stands on the ocean: SPEEDO_OCEAN=1, see the autoload), the wind (m/s, and degrees from
 	// +x toward +z), the fetch (km), the depth (m; 0 deep), the swell's height (m), period (s), direction (degrees) and spread (0
-	// to 1), and the choppiness
+	// to 1), the choppiness, and the chop (the wind's sea's short waves' energy, a multiple of JONSWAP's)
 	apply(settings.oceanWindSpeed, kDefaults.oceanWindSpeed, "SPEEDO_OCEAN_WIND", number(0.0F, kMaxOceanWind));
 	apply(settings.oceanWindDirection, kDefaults.oceanWindDirection, "SPEEDO_OCEAN_WIND_DIRECTION", number(-360.0F, 360.0F));
 	apply(settings.oceanFetch, kDefaults.oceanFetch, "SPEEDO_OCEAN_FETCH", number(kMinOceanFetch, kMaxOceanFetch));
@@ -763,6 +763,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.oceanSwellDirection, kDefaults.oceanSwellDirection, "SPEEDO_OCEAN_SWELL_DIRECTION", number(-360.0F, 360.0F));
 	apply(settings.oceanSwellSpread, kDefaults.oceanSwellSpread, "SPEEDO_OCEAN_SWELL_SPREAD", number(0.0F, 1.0F));
 	apply(settings.oceanChoppiness, kDefaults.oceanChoppiness, "SPEEDO_OCEAN_CHOPPINESS", number(0.0F, kMaxOceanChoppiness));
+	apply(settings.oceanChop, kDefaults.oceanChop, "SPEEDO_OCEAN_CHOP", number(0.0F, gfx::ocean::kMostChop));
 	// the whitecaps' share against Monahan's (SPEEDO_OCEAN_FOAM: 0 none, 1 theirs)
 	apply(settings.oceanFoam, kDefaults.oceanFoam, "SPEEDO_OCEAN_FOAM", number(0.0F, kMaxOceanFoam));
 	// and the shortest waves that break into them (SPEEDO_OCEAN_WHITECAP_SCALE, m)
@@ -1551,6 +1552,7 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_OCEAN_SWELL_DIRECTION", settings.oceanSwellDirection.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellDirection);
 		append("SPEEDO_OCEAN_SWELL_SPREAD", settings.oceanSwellSpread.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellSpread);
 		append("SPEEDO_OCEAN_CHOPPINESS", settings.oceanChoppiness.load(std::memory_order_relaxed), gfx::ocean::kDefaultChoppiness);
+		append("SPEEDO_OCEAN_CHOP", settings.oceanChop.load(std::memory_order_relaxed), gfx::ocean::kDefaultChop);
 		append("SPEEDO_OCEAN_FOAM", settings.oceanFoam.load(std::memory_order_relaxed), gfx::ocean::kDefaultFoam);
 		append("SPEEDO_OCEAN_WHITECAP_SCALE", settings.oceanWhitecapScale.load(std::memory_order_relaxed), gfx::ocean::kDefaultWhitecapScale);
 		append("SPEEDO_OCEAN_SPRAY", settings.oceanSpray.load(std::memory_order_relaxed), gfx::ocean::kDefaultSpray);
@@ -3362,6 +3364,16 @@ void WindowedApplication::PrepareDraw()
 					"%.2f",
 					ImGuiSliderFlags_None,
 					"How far the water moves sideways with the waves: sharper crests and wider troughs. Drag, or double-click to type.");
+				dragBank(
+					"Chop",
+					settings.oceanChop,
+					0.02F,
+					0.0F,
+					gfx::ocean::kMostChop,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How steep the short waves riding the wind's sea are: their energy as a multiple of what its spectrum gives them. 1 is the "
+					"spectrum's own; more crowds the sea with sharp crests. Drag, or double-click to type.");
 				dragBank(
 					"Foam",
 					settings.oceanFoam,

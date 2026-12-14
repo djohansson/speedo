@@ -1481,7 +1481,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 	{
 		gfx::ocean::Waves waves{.swellHeight = 0.0F};
 		auto [alpha, peak] = gfx::ocean::WindJonswap(waves.windSpeed, waves.fetch * 1e3);
-		double expected = 4.0 * std::sqrt(gfx::ocean::JonswapVariance(alpha, peak, gfx::ocean::kGamma));
+		double expected = 4.0 * std::sqrt(gfx::ocean::JonswapVariance(alpha, peak, gfx::ocean::kGamma, waves.chop));
 		double made = height(waves);
 		report.Info("the wind's sea at {} m/s over {} km: significant height {:.3f} m, its spectrum's {:.3f}", waves.windSpeed, waves.fetch, made, expected);
 		if (std::abs(made / expected - 1.0) > 0.02)
@@ -1495,11 +1495,12 @@ Report CheckOcean(core::TaskExecutor& executor)
 			report.Fail("a swell of {} m has a significant height of {:.3f} m", waves.swellHeight, made);
 	}
 	// the Beaufort presets: each force's mean wind over its fetch raises its probable wave height (the cascades' sea, deep,
-	// without swell), or a fully developed sea under it; and each wind is the force of the band it is in
+	// without swell, its short waves JONSWAP's own, which the fetches are fitted to), or a fully developed sea under it; and
+	// each wind is the force of the band it is in
 	for (size_t force = 1; force < gfx::ocean::kBeaufort.size(); force++)
 	{
 		const auto& beaufort = gfx::ocean::kBeaufort[force];
-		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .swellHeight = 0.0F};
+		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .swellHeight = 0.0F, .chop = 1.0F};
 		bool developed = waves.fetch * 1e3 >= gfx::ocean::FullyDevelopedFetch(beaufort.wind) * (1.0 - 1e-4);
 		double made = height(waves);
 		report.Info(
@@ -1523,11 +1524,12 @@ Report CheckOcean(core::TaskExecutor& executor)
 	// about it +-0.004), within a quarter, for the presets of a gentle breeze, a fresh one and a near gale; and along the wind
 	// and across it (the cascades' by their wave vectors' parts along it, the shorter waves' by OceanData::surface's w), against
 	// their 3.16e-3 U (+-0.004) and 0.003 + 1.92e-3 U (+-0.002), each within a quarter. their wind was at mast height, 12.5 m:
-	// the wind at 10 m by a logarithmic profile over a roughness length of 0.2 mm, 2% faster
+	// the wind at 10 m by a logarithmic profile over a roughness length of 0.2 mm, 2% faster. the sea's short waves JONSWAP's
+	// own (a chop of 1), which the measurements are met at: steeper ones are a look
 	for (size_t force : {3U, 5U, 7U})
 	{
 		const auto& beaufort = gfx::ocean::kBeaufort[force];
-		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .swellHeight = 0.0F};
+		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .swellHeight = 0.0F, .chop = 1.0F};
 		OceanData data{};
 		gfx::ocean::SetWaves(data, waves);
 		// (and its surface after, as the renderer fills it, which leaves the shorter waves' slopes as they are)

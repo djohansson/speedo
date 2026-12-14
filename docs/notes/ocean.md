@@ -31,6 +31,12 @@ functions, which both the gpu's kernels (`ocean.slang`) and the cpu's checks (`s
   (`ocean::JonswapVariance`). It is spread by cos^2s of half the angle, with s narrowing toward the peak (Mitsuyasu) and
   normalized through log-gamma. A depth scales both by TMA's factor and slows their dispersion, which includes surface tension.
   In k-space the variance density is S(ω) D(θ) (dω/dk) / k.
+- **Chop.** JONSWAP's one alpha is fitted to the energy at the peak, and its tail leaves the waves that ride the dominant
+  ones low and round. The wind sea's short waves hold `Waves::chop` times JONSWAP's energy (`OceanChop`: from 2 to 4 peak
+  frequencies smoothly, and on), so the sea is crowded with sharp crests. It is a look, not a measurement: 1 is JONSWAP's
+  own, which the checks against the measured slopes and the Beaufort table's heights are at. The cpu's integrals take it
+  as the gpu's spectrum does (`ocean::SlopesOver`, `JonswapVariance`), so the lobe, the sky's sea, the whitecaps'
+  threshold and the spray's bound follow it.
 - **Amplitudes.** A texel's initial amplitude h0 is complex normal (pcg3d on the texel and cascade, then Box-Muller), its
   mean square S dk² / 2. `ComputeOceanSpectrum` writes each texel's h0 and its mirror's conjugate, and runs only when the
   spectrum's parameters change (the renderer compares the first seven vectors of `OceanData`).
@@ -250,6 +256,7 @@ the rest, `ocean::Waves`; `Scene::Settings::oceanWater`).
 - **Time**: the waves' time is the scene's (`Scene::GetOceanTime`). `Settings::oceanTime` asks for a time, which the next
   frame takes (`SPEEDO_OCEAN_TIME`, written by Copy Scene to the millisecond, and the section's Time, to scrub through the
   waves while the time stands still); NaN asks for none, so a pose without it leaves the time going.
+- **Chop**: the wind sea's short waves' energy as a multiple of JONSWAP's (0 to 8; 1 its own).
 - **Foam**: the whitecaps' coverage as a multiple of Monahan's (0 none, 1 theirs).
 - **Whitecap Scale**: the shortest wavelength that breaks (2 to 100 m): shorter, more and smaller whitecaps scattered over
   the sea; longer, fewer and larger ones on the longest waves' crests. The threshold keeps the coverage. A sea whose peak
@@ -267,9 +274,9 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the default wind's sea's and a swell's significant heights over the cascades against their spectra's;
 - one wave's surface, made as the gpu makes it, against its closed form, a day apart;
 - the Beaufort presets: each force's sea over the cascades against the table's probable height (or under it, fully
-  developed), and each force's winds at its band's edges;
+  developed), at a chop of 1, and each force's winds at its band's edges;
 - the lobe's slope variance (the cascades' and the shorter waves') against Cox and Munk's mean square slope at the presets of
-  5, 10 and 15 m/s, both ways together, along the wind and across it, each within a quarter, and the cpu's integral of the spectrum's against the cascades' (the default sea, a
+  5, 10 and 15 m/s, at a chop of 1, both ways together, along the wind and across it, each within a quarter, and the cpu's integral of the spectrum's against the cascades' (the default sea, a
   swell over shallow water) within 3%;
 - the foam at the presets of forces 3, 5 and 7, and at force 5's with whitecaps from 3 m (the third cascade's band cut):
   each foam cascade's derivatives and their rates sampled as a Gaussian of the covariances its amplitudes of the waves

@@ -26,7 +26,7 @@ constexpr float kGamma = 3.3F;
 constexpr float kSwellNarrowS = 75.0F;
 constexpr float kSwellBroadS = 10.0F;
 
-// the defaults: a fresh breeze (Beaufort 5) blowing over 100 km of sea (significant height 2.1 m, its peak's period 6.2 s:
+// the defaults: a fresh breeze (Beaufort 5) blowing over 100 km of sea (significant height 2.2 m, its peak's period 6.2 s:
 // Beaufort's probable 2 m), the clouds' wind's direction, deep water, a swell of 1 m and 11 s from another direction
 constexpr float kDefaultWindSpeed = 10.0F;
 constexpr float kDefaultWindDirection = 30.0F;
@@ -37,6 +37,10 @@ constexpr float kDefaultSwellPeriod = 11.0F;
 constexpr float kDefaultSwellDirection = 75.0F;
 constexpr float kDefaultSwellSpread = 0.5F;
 constexpr float kDefaultChoppiness = 0.8F;
+// the wind's sea's chop (Waves::chop, see OceanChop): how many times JONSWAP's energy its short waves hold (1: JONSWAP's own,
+// which the checks against the measured slopes and heights are at), within 0 and kMostChop
+constexpr float kDefaultChop = 4.0F;
+constexpr float kMostChop = 8.0F;
 // the whitecaps (see WhitecapThreshold): the share of the sea they cover by the wind 10 m over it (m/s), Monahan and
 // O'Muircheartaigh 1980's W = 3.84e-6 U^3.41 (a fraction: about 1% at 10 m/s, 4% at 15), times the Foam setting (0 none, 1
 // theirs), at most kWhitecapMost; and a threshold under every Jacobian, where there are none
@@ -128,9 +132,9 @@ constexpr uint8_t kDefaultWater = 2;
 // the waves' settings (the Environment window's Ocean, docs/ocean-plan.md): the wind 10 m over the sea (m/s) and its direction
 // (degrees from +x toward +z, where it blows toward), the fetch (km: how far it has blown over the sea), the water's depth (m;
 // 0: deep), the swell's significant height (m; 0: none), its peak's period (s), its direction (degrees, where it travels
-// toward) and its spread (0 narrow to 1 broad), the choppiness (Tessendorf's lambda), and the whitecaps' foam (a factor of
-// their share of the sea, see WhitecapThreshold) and scale (m, see kDefaultWhitecapScale), and the spray they throw (see
-// kDefaultSpray)
+// toward) and its spread (0 narrow to 1 broad), the choppiness (Tessendorf's lambda), the chop (see kDefaultChop), and the
+// whitecaps' foam (a factor of their share of the sea, see WhitecapThreshold) and scale (m, see kDefaultWhitecapScale), and
+// the spray they throw (see kDefaultSpray)
 struct Waves
 {
 	float windSpeed = kDefaultWindSpeed;
@@ -142,6 +146,7 @@ struct Waves
 	float swellDirection = kDefaultSwellDirection;
 	float swellSpread = kDefaultSwellSpread;
 	float choppiness = kDefaultChoppiness;
+	float chop = kDefaultChop;
 	float foam = kDefaultFoam;
 	float whitecapScale = kDefaultWhitecapScale;
 	float spray = kDefaultSpray;
@@ -150,8 +155,9 @@ struct Waves
 };
 
 // the variance of a deep sea's height (m^2) by a JONSWAP spectrum (see OceanJonswap) of energy alpha, its peak at angular
-// frequency peak (rad/s), enhanced by gamma: integrated numerically, as the swell's alpha is found from its height
-[[nodiscard]] double JonswapVariance(double alpha, double peak, double gamma);
+// frequency peak (rad/s), enhanced by gamma, its short waves' energy times chop (see OceanChop; 1: its own): integrated
+// numerically, as the swell's alpha is found from its height
+[[nodiscard]] double JonswapVariance(double alpha, double peak, double gamma, double chop = 1.0);
 // the wind's sea's JONSWAP (alpha, and its peak's angular frequency) for a wind (m/s) over a fetch (m) (Hasselmann et al.
 // 1973), the fetch at most what makes a fully developed sea (Pierson and Moskowitz's peak: 0.855 g / U); {0, 0} without wind
 [[nodiscard]] std::array<double, 2> WindJonswap(double windSpeed, double fetch);
@@ -160,8 +166,9 @@ struct Waves
 // the force of a wind (m/s) on the Beaufort scale (see kBeaufort)
 [[nodiscard]] size_t BeaufortOf(float windSpeed);
 // a force's preset fetch (km): where its mean wind's sea (deep, see WindJonswap) has the force's probable wave height as its
-// significant height, within kLeastFetch and the fully developed sea's fetch (the light winds' seas stay under the table's
-// heights, which the swell and the ripples on it make up); force 0's, without wind, the default
+// significant height (JONSWAP's own: the chop's short waves add a few percent), within kLeastFetch and the fully developed
+// sea's fetch (the light winds' seas stay under the table's heights, which the swell and the ripples on it make up); force
+// 0's, without wind, the default
 [[nodiscard]] float BeaufortFetch(size_t force);
 // slope variances along the wind and across it
 struct WindSlopes
