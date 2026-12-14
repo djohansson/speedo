@@ -114,10 +114,6 @@ extern "C"
 #define SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT 3u
 #define SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS 256u
 #define SHADER_TYPES_OCEAN_FOAM_STEP_COUNT 8u
-// the whitecaps' rim (see OceanPixelAt, ocean::FoamCoverage): a variance of the divergence a cascade's Jacobian is taken to
-// vary by about its own now, so that a whitecap's foam thins over its rim into the lace (OceanLace) rather than ending on
-// the level line of its Jacobian
-#define SHADER_TYPES_OCEAN_WHITECAP_RIM 0.001
 // the spray (see ComputeOceanSpray, docs/ocean-plan.md): drops thrown up where whitecaps break, particles in slots of grids
 // about the first view's eye, SHADER_TYPES_OCEAN_SPRAY_LEVEL_COUNT levels of SHADER_TYPES_OCEAN_SPRAY_CELLS cells each way,
 // each twice as coarse as the one inside it, a slot a cell, its burst begun as a whitecap's front passes it and living

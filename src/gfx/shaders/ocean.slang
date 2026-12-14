@@ -503,7 +503,8 @@ OceanPixelCopy OceanPixelCopyAt(uint displacementImage, uint cascade, SamplerSta
 // own, of each copy where its own surface is a whitecap now (OceanWhitecaps: by the Jacobian of its derivatives filtered over a
 // footprint at least kOceanWhitecapBlur texels across, so that its edges are soft, and the variance of their divergence that
 // footprint averages away, its displacement image's w less its mean squared, of its waves longer than the whitecap scale where
-// it cuts its band (its whitecaps' image's), and its rim's, SHADER_TYPES_OCEAN_WHITECAP_RIM) and of what its texels keep of the
+// it cuts its band (its whitecaps' image's): no softer than that, or crests that come near the threshold and never cross it
+// would carry foam along that their texels never keep, and leave none behind) and of what its texels keep of the
 // whitecaps before (the foam's image, faded since its step: the young's, and the middle's and the old's spread over
 // kOceanFoamSpread's texels, streaked along the wind), all at the place moved a little, so that their edges are ragged
 // (kOceanFoamRagged), its copies' by their weights squared as the variances; the whitecaps and their young foam dense, the rest
@@ -612,8 +613,8 @@ OceanPixel OceanPixelAt(float2 place)
 						gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, at, blurX, blurY).w,
 						gTextures[current + cascade].SampleGrad(wrap, at, blurX, blurY).w);
 				float divergence = blurred.x + blurred.y;
-				float rim = max(blurred.w - divergence * divergence, 0.0) + SHADER_TYPES_OCEAN_WHITECAP_RIM;
-				float whitecap = OceanWhitecaps(ocean.whitecapThreshold, OceanJacobian(blurred.xyz), rim);
+				float away = max(blurred.w - divergence * divergence, 0.0);
+				float whitecap = OceanWhitecaps(ocean.whitecapThreshold, OceanJacobian(blurred.xyz), away);
 				// (its front: where the surface the front's depth ahead isn't a whitecap; the rest of it wake)
 				float3 beyond;
 				if (cascade == cut)
@@ -622,7 +623,7 @@ OceanPixel OceanPixelAt(float2 place)
 					beyond = float3(
 						gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleGrad(wrap, at + ahead, blurX, blurY).zw,
 						gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleGrad(wrap, at + ahead, blurX, blurY).w);
-				float front = whitecap * (1.0 - OceanWhitecaps(ocean.whitecapThreshold, OceanJacobian(beyond), rim));
+				float front = whitecap * (1.0 - OceanWhitecaps(ocean.whitecapThreshold, OceanJacobian(beyond), away));
 				float crest = front + kOceanFoamWake * (whitecap - front);
 				float4 plain = gTextures[SHADER_TYPES_OCEAN_FOAM_TEXTURE + cascade].SampleGrad(wrap, at, dx, dy);
 				float young = plain.x;

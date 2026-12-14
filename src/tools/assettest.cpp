@@ -1615,12 +1615,11 @@ Report CheckOcean(core::TaskExecutor& executor)
 	// forces 3, 5 and 7, and at force 5's with whitecaps from 3 m (three cascades breaking, the third's band cut): of each
 	// cascade that breaks into foam, its derivatives and how fast they change a Gaussian of the covariances its amplitudes of
 	// the waves longer than the whitecap scale make (sampled; deep water, as the presets'), the share of the sea's area (as the
-	// waves move it: each place's Jacobian's) whose Jacobian is under the threshold with the rims' divergence added
-	// (SHADER_TYPES_OCEAN_WHITECAP_RIM), and how often a place's whitecap ends (its Jacobian rising through the threshold, a
-	// second) times the foam its texels keep after (ocean::BandFoamOf's, which prints with them); foam where any cascade's is,
-	// against Monahan and O'Muircheartaigh's coverage, within 15% (the model's exact for the spectrum's integral, the cascades'
-	// texels a little more of its variance, a few percent more of the tail; and at force 3 the whitecaps that end are rare, a
-	// tenth's noise in their count)
+	// waves move it: each place's Jacobian's) whose Jacobian is under the threshold, and how often a place's whitecap ends
+	// (its Jacobian rising through the threshold, a second) times the foam its texels keep after (ocean::BandFoamOf's, which
+	// prints with them); foam where any cascade's is, against Monahan and O'Muircheartaigh's coverage, within 15% (the
+	// model's exact for the spectrum's integral, the cascades' texels a little more of its variance, a few percent more of
+	// the tail; and at force 3 the whitecaps that end are rare, a tenth's noise in their count)
 	for (auto [force, whitecapScale] : std::to_array<std::pair<size_t, float>>(
 			 {{3, gfx::ocean::kDefaultWhitecapScale}, {5, gfx::ocean::kDefaultWhitecapScale}, {7, gfx::ocean::kDefaultWhitecapScale}, {5, 3.0F}}))
 	{
@@ -1702,10 +1701,8 @@ Report CheckOcean(core::TaskExecutor& executor)
 					{
 						auto [dxx, dzz, dxz] = correlated(factors[0]);
 						auto [rxx, rzz, rxz] = correlated(factors[1]);
-						double rim = 0.5 * std::sqrt(SHADER_TYPES_OCEAN_WHITECAP_RIM) * normal();
-						double rimmed = ((1.0 + dxx + rim) * (1.0 + dzz + rim)) - (dxz * dxz);
-						sums[chunk][0] += rimmed < threshold ? rimmed : 0.0;
 						double jacobian = ((1.0 + dxx) * (1.0 + dzz)) - (dxz * dxz);
+						sums[chunk][0] += jacobian < threshold ? jacobian : 0.0;
 						if (std::abs(jacobian - threshold) < kNear)
 							sums[chunk][1] += std::max((rxx * (1.0 + dzz)) + ((1.0 + dxx) * rzz) - (2.0 * dxz * rxz), 0.0);
 					}
