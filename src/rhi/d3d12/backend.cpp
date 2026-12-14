@@ -267,6 +267,7 @@ DXGI_FORMAT ToD3D12(Format format)
 	case Format::kR16G16Sfloat: return DXGI_FORMAT_R16G16_FLOAT;
 	case Format::kR32G32Sfloat: return DXGI_FORMAT_R32G32_FLOAT;
 	case Format::kR32G32Uint: return DXGI_FORMAT_R32G32_UINT;
+	case Format::kB10G11R11UfloatPack32: return DXGI_FORMAT_R11G11B10_FLOAT;
 	case Format::kR8G8B8Unorm:
 	case Format::kB8G8R8Unorm:
 	case Format::kA2R10G10B10UnormPack32:

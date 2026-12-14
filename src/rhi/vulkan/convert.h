@@ -43,6 +43,7 @@ namespace rhi::vk
 	case Format::kR16G16Sfloat: return VK_FORMAT_R16G16_SFLOAT;
 	case Format::kR32G32Sfloat: return VK_FORMAT_R32G32_SFLOAT;
 	case Format::kR32G32Uint: return VK_FORMAT_R32G32_UINT;
+	case Format::kB10G11R11UfloatPack32: return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
 	}
 	return VK_FORMAT_UNDEFINED;
 }
@@ -56,7 +57,7 @@ namespace rhi::vk
 			 Format::kA2B10G10R10UnormPack32, Format::kR16G16B16A16Sfloat, Format::kR16Sfloat, Format::kD32Sfloat, Format::kD32SfloatS8Uint, Format::kD24UnormS8Uint,
 			 Format::kBC1RgbUnorm, Format::kBC1RgbSrgb, Format::kBC3Unorm, Format::kBC3Srgb, Format::kBC4Unorm,
 			 Format::kBC5Unorm, Format::kBC7Unorm, Format::kBC7Srgb, Format::kR32Sfloat, Format::kR32G32B32A32Sfloat, Format::kR16G16Sfloat,
-			 Format::kR32G32Sfloat, Format::kR32G32Uint})
+			 Format::kR32G32Sfloat, Format::kR32G32Uint, Format::kB10G11R11UfloatPack32})
 		if (ToVk(candidate) == format)
 			return candidate;
 	return Format::kUndefined;

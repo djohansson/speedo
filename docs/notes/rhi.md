@@ -18,6 +18,7 @@ rhi (src/rhi) is the graphics backend abstraction, templated on `GraphicsApi` (V
 - [A device that can't run a backend](#a-device-that-cant-run-a-backend)
 - [Crash reports](#crash-reports)
 - [Vulkan 1.4](#vulkan-14)
+- [Formats the device picks](#formats-the-device-picks)
 - [Gotcha: explicit specialization ordering](#gotcha-explicit-specialization-ordering)
 - [Gotcha: delegating constructors run their arguments before the base exists](#gotcha-delegating-constructors-run-their-arguments-before-the-base-exists)
 
@@ -152,6 +153,10 @@ The instance asks for Vulkan 1.4 (`kVulkanApiVersion`, `rhi/vulkan/utils.h`) and
 - Features come in `PhysicalDeviceInfo`'s version structs (`deviceFeatures11Ex` to `deviceFeatures14Ex`), then the extensions' (`deviceFeatureParams`). The device is made with the whole chain, so it enables every feature it has; `Device` checks by name the optional ones the renderer needs.
 - On macOS, KosmicKrisp must report 1.4, or no device is a candidate.
 - A driver or device short of 1.4 or of a needed feature or extension ends the client with a message saying so (see "A device that can't run a backend").
+
+## Formats the device picks
+
+`Device::FindSupportedFormat` returns the first of the candidates whose support covers the `FormatFeature`s asked. `kStorageWrite` is a storage image written by shaders declared without a format (slang's `WTexture`, written only), so that its format is the device's: Vulkan's `STORAGE_WRITE_WITHOUT_FORMAT` format feature (1.3's flags2; the `shaderStorageImageWriteWithoutFormat` feature is required), D3D12's typed UAV store, and on Metal any uncompressed color format (Apple's gpus write RG11B10Float, which a read-write texture can't be). gfx keeps the aerial perspective's light in `kB10G11R11UfloatPack32` so, rgba16f where a device can't.
 
 ## Gotcha: explicit specialization ordering
 
