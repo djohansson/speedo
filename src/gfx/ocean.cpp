@@ -581,7 +581,9 @@ void SetWaves(OceanData& data, const Waves& waves)
 	data.surface[3] = shortVariance > 0.0 ? static_cast<float>((shortSlopes.upwind - shortSlopes.crosswind) / shortVariance) : 0.0F;
 	data.choppiness = std::max(waves.choppiness, 0.0F);
 	data.whitecapThreshold = kNoWhitecaps;
-	data.whitecapWaveNumber = 2.0F * std::numbers::pi_v<float> / std::clamp(waves.whitecapScale, kLeastWhitecapScale, kMostWhitecapScale);
+	float peakLength = data.windSpectrum[1] > 0.0F ? 2.0F * std::numbers::pi_v<float> * static_cast<float>(kGravity) / (data.windSpectrum[1] * data.windSpectrum[1]) : 0.0F;
+	data.whitecapWaveNumber =
+		2.0F * std::numbers::pi_v<float> / std::clamp(std::max(waves.whitecapScale, peakLength / kPeakLengthsPerWhitecapScale), kLeastWhitecapScale, kMostWhitecapScale);
 	for (size_t cascadeIt = 1; cascadeIt < kCascadeSizes.size(); cascadeIt++)
 		if (std::abs(data.whitecapWaveNumber - data.bandLow[cascadeIt]) < kBandEndTolerance * data.bandLow[cascadeIt])
 			data.whitecapWaveNumber = data.bandLow[cascadeIt];
