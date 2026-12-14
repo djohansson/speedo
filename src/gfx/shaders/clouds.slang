@@ -1522,9 +1522,9 @@ void ComputeCloudReference(uint3 id : SV_DispatchThreadID)
 // what the clouds do to the backdrop at a pixel (of the render target) of view (the view index'th): its color through them,
 // and the light they add. the image is the view's without the upscaler's jitter, the pixel's ray with it: read where the
 // ray is in it, filtered, so that the upscaler gathers the image's detail from its jittered frames as it does the scene's.
-// the backdrop is seen through the fog already, fogLight and fogTransmittance (FogToSkyFromEye: the near volume's, then in
-// closed form), the image's clouds without it (see CloudMarch): they are behind it, the fog near the ground, so what they
-// add goes through it, and what they hide of what is behind takes its share of it, not its light
+// the backdrop is seen through the fog already, the image's clouds without it (see CloudMarch); fogLight and
+// fogTransmittance, the part of it in front of them (FogToSkyFromEye's whole from under their layer, CloudFogAbove's from
+// in or over it): what they add goes through it, and what they hide of what is behind takes its share of it, not its light
 float3 CloudsOver(AerialPerspectiveData data, ViewData view, uint2 pixel, float3 backdrop, float3 fogLight, float3 fogTransmittance)
 {
 	if (!(data.clouds.x > 0.0))
@@ -1557,8 +1557,54 @@ float3 CloudsOverSurface(AerialPerspectiveData data, ViewData view, uint viewInd
 	float3 fogLight = 0.0;
 	float3 fogTransmittance = 1.0;
 	if (data.fog.x > 0.0)
-		FogToSkyFromEye(data, view, viewIndex, local, ViewRay(view, local * 2.0 - 1.0), BackdropShadowsAt(local, viewIndex).a, fogLight, fogTransmittance);
+	{
+		float3 ray = ViewRay(view, local * 2.0 - 1.0);
+		float sunShade = BackdropShadowsAt(local, viewIndex).a;
+		if (CloudEyeUnder(data, view.eyePosition.xyz))
+			FogToSkyFromEye(data, view, viewIndex, local, ray, sunShade, fogLight, fogTransmittance);
+		else
+			CloudFogAbove(data, view, viewIndex, local, ray, sunShade, fogLight, fogTransmittance);
+	}
 	return CloudsOver(data, view, pixel, color, fogLight, fogTransmittance);
+}
+
+// whether an eye (its position, the scene's) is under the clouds' layer, where the fog near the ground is in front of
+// what it sees of them, the whole of it along the ray (FogToSkyFromEye); from in or over the layer, the fog is under them,
+// behind them but for what is between the eye and the layer (CloudFogAbove). the whole of it laid in front of them from
+// over them, the clouds seen from above took the fog under them, a dense bank's to the near volume's cells, as their own:
+// darkened in blocks
+bool CloudEyeUnder(AerialPerspectiveData data, float3 eyePosition)
+{
+	return AerialPerspectiveAltitude(data, eyePosition.y) < data.clouds.y;
+}
+
+// the fog in front of the clouds along a pixel's ray (local, in view, the view index'th) from in or over their layer: up
+// to where the ray enters it (CloudSpan's start: none from inside it), the near volume's to there, then in closed form
+// past its reach (FogBetween), by the share of the sun's light the shadows leave, sunShade
+void CloudFogAbove(AerialPerspectiveData data, ViewData view, uint viewIndex, float2 local, float3 ray, float sunShade, out float3 light, out float3 transmittance)
+{
+	light = 0.0;
+	transmittance = 1.0;
+	float3 origin;
+	float bottom;
+	float top;
+	float start;
+	float end;
+	if (!CloudSpan(data, view.eyePosition.xyz, ray, origin, bottom, top, start, end) || !(start > 0.0))
+		return;
+	float meters = start * 1e3;
+	float nearTransmittance;
+	FogVolumeAt(data, local, viewIndex, meters, light, nearTransmittance);
+	transmittance = nearTransmittance;
+	float reach = data.fogVolume != 0u ? data.fogReach[min(viewIndex, 3u)] : 0.0;
+	if (meters > reach)
+	{
+		float3 farLight;
+		float3 farTransmittance;
+		FogBetween(data, ray, view.eyePosition.y + ray.y * (reach / data.metersPerUnit), meters - reach, sunShade, farLight, farTransmittance);
+		light += nearTransmittance * farLight;
+		transmittance *= farTransmittance;
+	}
 }
 
 // the clouds in the environment (docs/volumetrics-plan.md, step 7c): a map of the sky's upper half as the first view's
