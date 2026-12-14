@@ -602,6 +602,15 @@ void SetWaves(OceanData& data, const Waves& waves)
 		if (std::abs(data.whitecapWaveNumber - data.bandLow[cascadeIt]) < kBandEndTolerance * data.bandLow[cascadeIt])
 			data.whitecapWaveNumber = data.bandLow[cascadeIt];
 	data.spray = std::clamp(waves.spray, 0.0F, kMostSpray);
+	data.sprayHeight = std::clamp(waves.sprayHeight, 0.0F, kMostSprayHeight);
+	data.froth = std::clamp(waves.froth, 0.0F, kMostFroth);
+	data.frothSize = std::clamp(waves.frothSize, kLeastFrothSize, kMostFrothSize);
+	data.sprayDistance = std::clamp(waves.sprayDistance, kLeastSprayDistance, kMostSprayDistance);
+	data.foamTrails = std::clamp(waves.foamTrails, 0.0F, kMostFoamTrails);
+	data.foamTrailBlur = std::clamp(waves.foamTrailBlur, 0.0F, kMostFoamTrailBlur);
+	data.foamTrailCurl = std::clamp(waves.foamTrailCurl, 0.0F, kMostFoamTrailCurl);
+	data.foamTrailStreaks = std::clamp(waves.foamTrailStreaks, 0.0F, 1.0F);
+	data.breakLead = std::clamp(waves.breakLead, kLeastBreakLead, kMostBreakLead);
 	double heightVariance = windSpectrum[0] > 0.0 && windSpectrum[1] > 0.0 ? JonswapVariance(windSpectrum[0], windSpectrum[1], kGamma, data.swellShape[2]) : 0.0;
 	if (swellAlpha > 0.0)
 		heightVariance += (waves.swellHeight / 4.0) * (waves.swellHeight / 4.0);

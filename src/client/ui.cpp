@@ -772,8 +772,25 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		kDefaults.oceanWhitecapScale,
 		"SPEEDO_OCEAN_WHITECAP_SCALE",
 		number(gfx::ocean::kLeastWhitecapScale, gfx::ocean::kMostWhitecapScale));
-	// and the spray they throw (SPEEDO_OCEAN_SPRAY: 0 none, 1 the default)
+	// how far ahead of the breaking their foam and spray are drawn (SPEEDO_OCEAN_BREAK_LEAD, s)
+	apply(settings.oceanBreakLead, kDefaults.oceanBreakLead, "SPEEDO_OCEAN_BREAK_LEAD", number(gfx::ocean::kLeastBreakLead, gfx::ocean::kMostBreakLead));
+	// and the spray they throw (SPEEDO_OCEAN_SPRAY: 0 none, to 1 more of its bursts, above it thicker ones)
 	apply(settings.oceanSpray, kDefaults.oceanSpray, "SPEEDO_OCEAN_SPRAY", number(0.0F, gfx::ocean::kMostSpray));
+	// how high it is thrown, and its froth (the mounds of white water on the breakers) and their size, each a factor, and
+	// how far from the eye it is drawn (m); and the foam the breakers leave behind: how much, how soft its
+	// threads and how curled, each a factor
+	apply(settings.oceanSprayHeight, kDefaults.oceanSprayHeight, "SPEEDO_OCEAN_SPRAY_HEIGHT", number(0.0F, gfx::ocean::kMostSprayHeight));
+	apply(settings.oceanFroth, kDefaults.oceanFroth, "SPEEDO_OCEAN_FROTH", number(0.0F, gfx::ocean::kMostFroth));
+	apply(settings.oceanFrothSize, kDefaults.oceanFrothSize, "SPEEDO_OCEAN_FROTH_SIZE", number(gfx::ocean::kLeastFrothSize, gfx::ocean::kMostFrothSize));
+	apply(
+		settings.oceanSprayDistance,
+		kDefaults.oceanSprayDistance,
+		"SPEEDO_OCEAN_SPRAY_DISTANCE",
+		number(gfx::ocean::kLeastSprayDistance, gfx::ocean::kMostSprayDistance));
+	apply(settings.oceanFoamTrails, kDefaults.oceanFoamTrails, "SPEEDO_OCEAN_FOAM_TRAILS", number(0.0F, gfx::ocean::kMostFoamTrails));
+	apply(settings.oceanFoamTrailBlur, kDefaults.oceanFoamTrailBlur, "SPEEDO_OCEAN_FOAM_TRAIL_BLUR", number(0.0F, gfx::ocean::kMostFoamTrailBlur));
+	apply(settings.oceanFoamTrailCurl, kDefaults.oceanFoamTrailCurl, "SPEEDO_OCEAN_FOAM_TRAIL_CURL", number(0.0F, gfx::ocean::kMostFoamTrailCurl));
+	apply(settings.oceanFoamTrailStreaks, kDefaults.oceanFoamTrailStreaks, "SPEEDO_OCEAN_FOAM_TRAIL_STREAKS", number(0.0F, 1.0F));
 	// and the water's type (SPEEDO_OCEAN_WATER=I|IA|IB|II|III|1C|7C|9C, Jerlov's, see gfx::ocean::kWaterTypes)
 	apply(
 		settings.oceanWater,
@@ -1555,7 +1572,19 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_OCEAN_CHOP", settings.oceanChop.load(std::memory_order_relaxed), gfx::ocean::kDefaultChop);
 		append("SPEEDO_OCEAN_FOAM", settings.oceanFoam.load(std::memory_order_relaxed), gfx::ocean::kDefaultFoam);
 		append("SPEEDO_OCEAN_WHITECAP_SCALE", settings.oceanWhitecapScale.load(std::memory_order_relaxed), gfx::ocean::kDefaultWhitecapScale);
+		append("SPEEDO_OCEAN_BREAK_LEAD", settings.oceanBreakLead.load(std::memory_order_relaxed), gfx::ocean::kDefaultBreakLead);
 		append("SPEEDO_OCEAN_SPRAY", settings.oceanSpray.load(std::memory_order_relaxed), gfx::ocean::kDefaultSpray);
+		append("SPEEDO_OCEAN_SPRAY_HEIGHT", settings.oceanSprayHeight.load(std::memory_order_relaxed), gfx::ocean::kDefaultSprayHeight);
+		append("SPEEDO_OCEAN_FROTH", settings.oceanFroth.load(std::memory_order_relaxed), gfx::ocean::kDefaultFroth);
+		append("SPEEDO_OCEAN_FROTH_SIZE", settings.oceanFrothSize.load(std::memory_order_relaxed), gfx::ocean::kDefaultFrothSize);
+		append("SPEEDO_OCEAN_SPRAY_DISTANCE", settings.oceanSprayDistance.load(std::memory_order_relaxed), gfx::ocean::kDefaultSprayDistance);
+		append("SPEEDO_OCEAN_FOAM_TRAILS", settings.oceanFoamTrails.load(std::memory_order_relaxed), gfx::ocean::kDefaultFoamTrails);
+		append("SPEEDO_OCEAN_FOAM_TRAIL_BLUR", settings.oceanFoamTrailBlur.load(std::memory_order_relaxed), gfx::ocean::kDefaultFoamTrailBlur);
+		append("SPEEDO_OCEAN_FOAM_TRAIL_CURL", settings.oceanFoamTrailCurl.load(std::memory_order_relaxed), gfx::ocean::kDefaultFoamTrailCurl);
+		append(
+			"SPEEDO_OCEAN_FOAM_TRAIL_STREAKS",
+			settings.oceanFoamTrailStreaks.load(std::memory_order_relaxed),
+			gfx::ocean::kDefaultFoamTrailStreaks);
 		if (auto water = settings.oceanWater.load(std::memory_order_relaxed); water != gfx::ocean::kDefaultWater && water < gfx::ocean::kWaterTypes.size())
 			text += std::format(" SPEEDO_OCEAN_WATER={}", gfx::ocean::kWaterTypes[water].name);
 		// (and their time, to the millisecond, always: the moment of the sea seen)
@@ -3398,6 +3427,17 @@ void WindowedApplication::PrepareDraw()
 					"of the sea either way. A rough sea breaks at a seventh of its peak wavelength at least. Drag, or double-click "
 					"to type.");
 				dragBank(
+					"Break lead",
+					settings.oceanBreakLead,
+					0.01F,
+					gfx::ocean::kLeastBreakLead,
+					gfx::ocean::kMostBreakLead,
+					"%.2f s",
+					ImGuiSliderFlags_None,
+					"How far ahead of where a wave breaks its foam and spray are drawn, as the time its crest takes to get there: "
+					"more moves the white water forward, down the wave's front; under 0, behind the crest. Drag, or double-click to "
+					"type.");
+				dragBank(
 					"Spray",
 					settings.oceanSpray,
 					0.01F,
@@ -3405,8 +3445,87 @@ void WindowedApplication::PrepareDraw()
 					gfx::ocean::kMostSpray,
 					"%.2f",
 					ImGuiSliderFlags_None,
-					"How much spray the breaking whitecaps throw into the air, drops the wind carries off their crests: up to 1 (the "
-					"default) more of them, above it thicker ones; 0 none. Drag, or double-click to type.");
+					"How much spray the breaking whitecaps throw into the air, drops the wind carries off their crests: up to 1 more "
+					"of them, above it thicker ones; 0 none. Drag, or double-click to type.");
+				dragBank(
+					"Spray height",
+					settings.oceanSprayHeight,
+					0.01F,
+					0.0F,
+					gfx::ocean::kMostSprayHeight,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How high the breaking whitecaps throw their spray: 0 along the water, more the higher. Drag, or double-click to "
+					"type.");
+				dragBank(
+					"Froth",
+					settings.oceanFroth,
+					0.01F,
+					0.0F,
+					gfx::ocean::kMostFroth,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How much froth rides the breaking whitecaps, mounds of white water that roll on with them: more of them the "
+					"higher; 0 none. Drag, or double-click to type.");
+				dragBank(
+					"Froth size",
+					settings.oceanFrothSize,
+					0.01F,
+					gfx::ocean::kLeastFrothSize,
+					gfx::ocean::kMostFrothSize,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How large the froth's mounds are: they cover the same share of a breaker, fewer of them the larger. Drag, or "
+					"double-click to type.");
+				dragBank(
+					"Spray distance",
+					settings.oceanSprayDistance,
+					1.0F,
+					gfx::ocean::kLeastSprayDistance,
+					gfx::ocean::kMostSprayDistance,
+					"%.0f m",
+					ImGuiSliderFlags_Logarithmic,
+					"How far from the camera the spray and the froth are drawn: they fade out over the outer half of it. Far off, "
+					"and from high over the sea, the foam on the water is the breaker. Drag, or double-click to type.");
+				dragBank(
+					"Foam trails",
+					settings.oceanFoamTrails,
+					0.01F,
+					0.0F,
+					gfx::ocean::kMostFoamTrails,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How much foam the breakers leave behind them, their fresh wake and the lace and streaks that fade: a multiple "
+					"of what their whitecaps leave (the wake at most whole); 0 none, the whitecaps alone. Drag, or double-click to "
+					"type.");
+				dragBank(
+					"Trail blur",
+					settings.oceanFoamTrailBlur,
+					0.01F,
+					0.0F,
+					gfx::ocean::kMostFoamTrailBlur,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How soft the threads of that foam are: 0 distinct, more blurred. Drag, or double-click to type.");
+				dragBank(
+					"Trail curl",
+					settings.oceanFoamTrailCurl,
+					0.01F,
+					0.0F,
+					gfx::ocean::kMostFoamTrailCurl,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How much its threads curl into eddies, and its streaks meander: 0 straight. Drag, or double-click to type.");
+				dragBank(
+					"Trail streaks",
+					settings.oceanFoamTrailStreaks,
+					0.01F,
+					0.0F,
+					1.0F,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"The least of that foam drawn out into long streaks along the wind: 0 by the wind alone, which draws none "
+					"under 12 m/s and all of it from 28; 1 all of it at any wind. Drag, or double-click to type.");
 				// the water's type (Jerlov's, see gfx::ocean::WaterColor)
 				{
 					auto water = settings.oceanWater.load(std::memory_order_relaxed);

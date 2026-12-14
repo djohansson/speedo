@@ -187,7 +187,12 @@ buffer's shading alike.
   - *Breakers.* A whitecap is whole at its front, a band `kOceanFoamFront` of its breaking waves' length deep where the
     surface just downwind isn't a whitecap yet (the crest collapsing); behind it, in the rest of the whitecap and its fresh
     foam, the wake: `kOceanFoamWake` of it dense foam breaking into clumps, the rest lace, swirling.
-  - *Drawn by the wind* (`OceanFoamDrawn`, from 12 to 28 m/s): the young foam past its fresh part and the aged foam turn
+  - *Lead* (`OceanData::breakLead`, the Break lead setting). A foam cascade's texels, and the spray's bursts with them, are
+    drawn the way its breaking waves go in that time downwind of where they are kept: the white water of a breaker spills
+    down the wave's front and rides on with it, and foam drawn where the crest folded is behind the crest by the time it
+    shows.
+  - *Drawn by the wind* (`OceanFoamDrawn`, from 12 to 28 m/s, or at least as much as the Trail streaks setting asks,
+    `OceanData::foamTrailStreaks`, which gives a calmer sea its streaks): the young foam past its fresh part and the aged foam turn
     into streaks (`OceanLace` drawn out: cells far longer along the wind along a meandering way, gathered into windrows
     that churn, blurring as they fade), the aged foam's lookups spread further along the wind; the streaks give way to new
     foam over them. The foam's texture is as much larger as the whitecap scale is over 8.8 m

@@ -239,7 +239,16 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_OCEAN_CHOP` | 0 to 8. 4. | Scene. How steep the short waves riding the wind's sea are: their energy as a multiple of what its spectrum (JONSWAP) gives them. 1 is the spectrum's own; more crowds the sea with sharp crests. |
 | `SPEEDO_OCEAN_FOAM` | 0 to 10, 0 none. 1. | Scene. How much of the sea whitecaps cover, as a multiple of what its wind makes on the open ocean (Monahan and O'Muircheartaigh's coverage: about 1% at 10 m/s, 4% at 15). |
 | `SPEEDO_OCEAN_WHITECAP_SCALE` | m, 2 to 100. 8.8. | Scene. The shortest waves that break into whitecaps (their wavelength): shorter, more and smaller whitecaps scattered over the sea; longer, fewer and larger ones on the longest waves' crests. The foam's share of the sea stays the same. No shorter than a seventh of the wind sea's peak wavelength, so a storm breaks in larger whitecaps. |
-| `SPEEDO_OCEAN_SPRAY` | 0 to 4, 0 none. 1. | Scene. How much spray the breaking whitecaps throw into the air: up to 1 more of their bursts, above it thicker ones. |
+| `SPEEDO_OCEAN_BREAK_LEAD` | s, -1 to 3. 0.5. | Scene. How far ahead of where a wave breaks its foam and spray are drawn, as the time its crest takes to get there: more moves the white water forward, down the wave's front; under 0, behind the crest. |
+| `SPEEDO_OCEAN_SPRAY` | 0 to 4, 0 none. 2.5. | Scene. How much spray the breaking whitecaps throw into the air: up to 1 more of their bursts, above it thicker ones. |
+| `SPEEDO_OCEAN_SPRAY_HEIGHT` | 0 to 2. 1.5. | Scene. How high they throw it: 0 along the water, more the higher. |
+| `SPEEDO_OCEAN_FROTH` | 0 to 4, 0 none. 2.5. | Scene. How much froth rides the breaking whitecaps (mounds of white water that roll on with them): more of them the higher. |
+| `SPEEDO_OCEAN_FROTH_SIZE` | 0.25 to 3. 1.5. | Scene. How large the froth's mounds are: they cover the same share of a breaker, fewer of them the larger. |
+| `SPEEDO_OCEAN_SPRAY_DISTANCE` | m, 10 to 2000. 200. | Scene. How far from the camera the spray and the froth are drawn: they fade out over the outer half of it. |
+| `SPEEDO_OCEAN_FOAM_TRAILS` | 0 to 2, 0 none. 0.5. | Scene. How much foam the breakers leave behind them (their fresh wake, and the lace and streaks that fade), as a multiple of what their whitecaps leave, the wake at most whole. |
+| `SPEEDO_OCEAN_FOAM_TRAIL_BLUR` | 0 to 4. 0.2. | Scene. How soft that foam's threads are: 0 distinct, more blurred. |
+| `SPEEDO_OCEAN_FOAM_TRAIL_CURL` | 0 to 3. 2. | Scene. How much its threads curl into eddies, and its streaks meander: 0 straight. |
+| `SPEEDO_OCEAN_FOAM_TRAIL_STREAKS` | 0 to 1. 0.6. | Scene. The least of that foam drawn out into long streaks along the wind: 0 by the wind alone, which draws none under 12 m/s and all of it from 28. |
 | `SPEEDO_OCEAN_WATER` | `I`, `IA`, `IB`, `II`, `III`, `1C`, `7C`, `9C`. `IB`. | Scene. The water's type, Jerlov's: the open ocean's from the clearest (`I`) to the most turbid (`III`), the coastal waters' from the clearest (`1C`) to the most turbid (`9C`); what it absorbs and scatters colors the light it gives back. |
 | `SPEEDO_OCEAN_TIME` | Seconds. Goes on from where it is (0 at start). | Scene. The waves' time to go to: a moment of the sea, which Copy Scene writes; it goes on from there as the scene's time does (`SPEEDO_TIME_SPEED`). |
 
