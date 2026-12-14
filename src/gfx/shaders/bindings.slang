@@ -331,9 +331,18 @@ struct ModelInstancesSet
 	// the cascades' images' texels as ComputeOceanColumns writes them (an RGBA16F texel's bytes each), and then the whitecaps'
 	// of the cascade the whitecap scale cuts, which the renderer copies into the images
 	RWStructuredBuffer<uint2> gOceanImages[SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT + 1u];
-	// the foam's texels as ComputeOceanFoamColumns writes them (as gOceanImages'), kept: each keeps its steps since its surface
-	// was a whitecap, and the renderer copies them into the foam's images
+	// the foam's texels as ComputeOceanFoamColumns writes them (as gOceanImages'): what their foam covers at the frame's time,
+	// which the renderer copies into the foam's images
 	RWStructuredBuffer<uint2> gOceanFoam[SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT];
+	// each foam texel's last whitecap, kept (see OceanBreakPack): its steps since the last step it was one, the steps from its
+	// first to that last, and how old its foam was as it began, the foam cascades' texels one after the other: when it broke,
+	// which the foam's cover arrives by and the spray's bursts are born in (see ComputeOceanSpray)
+	RWStructuredBuffer<uint> gOceanBreaks;
+	// the spray's bursts (see OceanSprayBurst), each group's live ones at the start of its slots, their counts and the draw's
+	// arguments (see SHADER_TYPES_OCEAN_SPRAY_STARTS), as ComputeOceanSpray and ComputeOceanSprayCount write them
+	RWStructuredBuffer<OceanSprayBurst> gOceanSpray;
+	RWStructuredBuffer<uint> gOceanSprayCounts;
+	RWStructuredBuffer<uint> gOceanSprayDraw;
 #if HARDWARE_RAY_QUERY
 	// where the device's ray queries trace instead (see gfx/accelerationstructures.h), its top level structure per frame index:
 	// what doesn't move (gBvhTriangles' triangles) and what moves (gBvhMovingTriangles[frame]'s), see BvhTraceScene. last, as
@@ -410,6 +419,10 @@ ParameterBlock<ModelInstancesSet> gSetModelInstances;
 #define gOceanFft gSetModelInstances.gOceanFft
 #define gOceanImages gSetModelInstances.gOceanImages
 #define gOceanFoam gSetModelInstances.gOceanFoam
+#define gOceanBreaks gSetModelInstances.gOceanBreaks
+#define gOceanSpray gSetModelInstances.gOceanSpray
+#define gOceanSprayCounts gSetModelInstances.gOceanSprayCounts
+#define gOceanSprayDraw gSetModelInstances.gOceanSprayDraw
 #if HARDWARE_RAY_QUERY
 #define gBvhScene gSetModelInstances.gBvhScene
 #if HARDWARE_RAY_QUERY_WATCH

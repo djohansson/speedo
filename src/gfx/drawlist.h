@@ -53,6 +53,10 @@ constexpr std::array kPrepassBlend{rhi::BlendMode::kOpaque, rhi::BlendMode::kOpa
 // SHADER_TYPES_SHADOW_TRANSMITTANCE_TEXTURE)
 constexpr uint8_t kShadowTransmittanceFragmentShader = 5;
 constexpr std::array kShadowTransmittanceBlend{rhi::BlendMode::kMultiplyMax, rhi::BlendMode::kNone, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
+// the ocean's spray's fragments (FragmentSpray, the seventh): its drops' light and coverage added, and what they let through
+// multiplied (weighted blended transparency, see SHADER_TYPES_OCEAN_SPRAY_TEXTURE)
+constexpr uint8_t kSprayFragmentShader = 6;
+constexpr std::array kSprayBlend{rhi::BlendMode::kAdd, rhi::BlendMode::kMultiplyInverse, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
 static_assert(kOpaqueBlend.size() == rhi::kMaxColorAttachments);
 
 // the gMaterialData slot drawn for a submesh's material (-1: none)

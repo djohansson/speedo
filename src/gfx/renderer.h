@@ -203,10 +203,12 @@ struct FrameInputs
 	// the ocean's waves (see OceanData, gfx/ocean.h; simulated and drawn where the model stands on the ocean, see
 	// Model::GetOceanMaterial): their settings, and their time (s, the scene's) and how far it went since the last frame; and
 	// the water's type (an index of ocean::kWaterTypes); and the Jacobian under which its surface is a whitecap (see
-	// ocean::WhitecapThreshold) and how long each foam band's foam lasts (ocean::FoamLife)
+	// ocean::WhitecapThreshold), how long each foam band's foam lasts (ocean::FoamLife) and how fast its breaking waves go
+	// (ocean::BreakingSpeed)
 	ocean::Waves oceanWaves;
 	float oceanWhitecapThreshold = ocean::kNoWhitecaps;
 	std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> oceanFoamLives{};
+	std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> oceanBreakingSpeeds{};
 	double oceanTime = 0.0;
 	float oceanTimeStep = 0.0F;
 	uint8_t oceanWater = ocean::kDefaultWater;
@@ -600,6 +602,8 @@ private:
 	bool myLensSourcesCleared = false;
 	// the Flare pass's draws (the Flare layout's quads, see flare.slang)
 	void InternalDrawFlares(FrameGraph::PassContext& context);
+	// the Ocean Spray Draw pass's: its bursts' sprites in each view (see SHADER_TYPES_DRAW_FLAG_SPRAY)
+	void InternalDrawSpray(FrameGraph::PassContext& context);
 	RenderOutput& myRenderOutput;
 	std::vector<FrameGraph::PassId> myRenderOutputPasses; // its final passes that use its image (see SetCaptureOutput)
 	RenderOutput* myCaptureOutput = nullptr; // see SetCaptureOutput
@@ -1195,8 +1199,29 @@ private:
 	bool myOceanFoamValid = false;
 	std::array<float, 3> myOceanFoamMade{};
 	uint32_t myOceanFoamStepCount = 0;
+	// (OceanData::foamAge of the frame its foam's cover was last made for)
+	float myOceanFoamAge = 0.0F;
 	uint32_t myOceanFoamCascadeCount = 0;
 	uint32_t myOceanWhitecapCut = SHADER_TYPES_OCEAN_CASCADE_COUNT;
+	// its foam's texels' last whitecaps (gOceanBreaks), kept as its texels are; its spray (see ComputeOceanSpray): the frame's
+	// bursts, their counts and their draw's arguments (gOceanSpray, gOceanSprayCounts, gOceanSprayDraw), transient; its layer,
+	// at the frame's size (gTextures from SHADER_TYPES_OCEAN_SPRAY_TEXTURE: its light and coverage, and what it lets through);
+	// the indices of an instance of its bursts' sprites (see SHADER_TYPES_OCEAN_SPRAY_INSTANCE_SPRITES), host visible, written
+	// here; its passes; whether the frame has it (the sea simulated, its Spray on, and a cascade that breaks), and its draw's
+	// record (see SHADER_TYPES_DRAW_FLAG_SPRAY), after the surface's; and the frame's OceanData, uploaded once that is known
+	Buffer myOceanBreaksBuffer;
+	FrameGraph::BufferId myOceanBreaks;
+	FrameGraph::BufferId myOceanSpray;
+	FrameGraph::BufferId myOceanSprayCounts;
+	FrameGraph::BufferId myOceanSprayDraw;
+	std::array<FrameGraph::ImageId, 2> myOceanSprayImages{};
+	Buffer myOceanSprayIndices;
+	FrameGraph::PassId myOceanSprayPass;
+	FrameGraph::PassId myOceanSprayCountPass;
+	FrameGraph::PassId myOceanSprayDrawPass;
+	bool myOceanSprayOn = false;
+	uint32_t myOceanSprayRecord = 0;
+	OceanData myOceanData{};
 	// its surface's levels the frame draws (see ocean::SetSurface; 0: none), the material it is drawn with, and its two draws'
 	// records (the finest level's, the rings': see SHADER_TYPES_DRAW_FLAG_OCEAN), after the draw lists' in gDrawRecords
 	uint32_t myOceanLevelCount = 0;

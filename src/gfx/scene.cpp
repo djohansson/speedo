@@ -398,6 +398,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"FragmentScatter", SLANG_STAGE_FRAGMENT}, // see kScatterFragmentShader
 			{"FragmentPrepass", SLANG_STAGE_FRAGMENT}, // see kPrepassFragmentShader
 			{"FragmentShadowTransmittance", SLANG_STAGE_FRAGMENT}, // see kShadowTransmittanceFragmentShader
+			{"FragmentSpray", SLANG_STAGE_FRAGMENT}, // see kSprayFragmentShader
 			{"ComputeMain", SLANG_STAGE_COMPUTE},
 			{"ComputeScatter", SLANG_STAGE_COMPUTE}, // see the Scatter Blur pass
 			{"ComputeScatterDenoise", SLANG_STAGE_COMPUTE}, // see the Scatter Denoise pass
@@ -497,6 +498,8 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeOceanColumns", SLANG_STAGE_COMPUTE},
 			{"ComputeOceanFoamRows", SLANG_STAGE_COMPUTE}, // see the Ocean Foam Rows and Ocean Foam Columns passes
 			{"ComputeOceanFoamColumns", SLANG_STAGE_COMPUTE},
+			{"ComputeOceanSpray", SLANG_STAGE_COMPUTE}, // see the Ocean Spray and Ocean Spray Count passes
+			{"ComputeOceanSprayCount", SLANG_STAGE_COMPUTE},
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,
@@ -679,13 +682,14 @@ struct Scene::Impl
 	float mySkySeaDrawn = -1.0F;
 	uint8_t mySkyWaterDrawn = ocean::kDefaultWater;
 	// what the waves make of the sea: its slopes' variance along a direction (see SeaVariance), the Jacobian under which its
-	// surface is a whitecap (ocean::WhitecapThreshold) and how long each foam band's foam lasts (ocean::FoamLife); with the
-	// waves it was found for, found again only when they change (SeaOf)
+	// surface is a whitecap (ocean::WhitecapThreshold), how long each foam band's foam lasts (ocean::FoamLife) and how fast its
+	// breaking waves go (ocean::BreakingSpeed); with the waves it was found for, found again only when they change (SeaOf)
 	struct Sea
 	{
 		float variance = 0.0F;
 		float whitecapThreshold = ocean::kNoWhitecaps;
 		std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> foamLives{};
+		std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> breakingSpeeds{};
 	};
 	mutable std::mutex mySeaMutex;
 	mutable std::optional<ocean::Waves> mySeaWaves;
@@ -1305,7 +1309,8 @@ struct Scene::Impl
 			.swellSpread = mySettings.oceanSwellSpread.load(std::memory_order_relaxed),
 			.choppiness = mySettings.oceanChoppiness.load(std::memory_order_relaxed),
 			.foam = mySettings.oceanFoam.load(std::memory_order_relaxed),
-			.whitecapScale = mySettings.oceanWhitecapScale.load(std::memory_order_relaxed)};
+			.whitecapScale = mySettings.oceanWhitecapScale.load(std::memory_order_relaxed),
+			.spray = mySettings.oceanSpray.load(std::memory_order_relaxed)};
 	}
 
 	// where the model stands on the ocean, its sea's slopes' variance along a direction (half the whole, see
@@ -1329,7 +1334,10 @@ struct Scene::Impl
 			mySea = {.variance = static_cast<float>(0.5 * variance), .whitecapThreshold = ocean::WhitecapThreshold(waves, data)};
 			auto bands = ocean::FoamBands(data);
 			for (size_t bandIt = 0; bandIt < bands.size(); bandIt++)
+			{
 				mySea.foamLives[bandIt] = static_cast<float>(ocean::FoamLife(bands[bandIt]));
+				mySea.breakingSpeeds[bandIt] = static_cast<float>(ocean::BreakingSpeed(bands[bandIt]));
+			}
 			mySeaWaves = waves;
 		}
 		return mySea;
@@ -4527,6 +4535,7 @@ struct Scene::Impl
 				.oceanWaves = oceanWaves,
 				.oceanWhitecapThreshold = sea.whitecapThreshold,
 				.oceanFoamLives = sea.foamLives,
+				.oceanBreakingSpeeds = sea.breakingSpeeds,
 				.oceanTime = myOceanTime,
 				.oceanTimeStep = static_cast<float>(myOceanTimeStep),
 				.oceanWater = OceanWater(),

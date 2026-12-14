@@ -771,6 +771,8 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		kDefaults.oceanWhitecapScale,
 		"SPEEDO_OCEAN_WHITECAP_SCALE",
 		number(gfx::ocean::kLeastWhitecapScale, gfx::ocean::kMostWhitecapScale));
+	// and the spray they throw (SPEEDO_OCEAN_SPRAY: 0 none, 1 the default)
+	apply(settings.oceanSpray, kDefaults.oceanSpray, "SPEEDO_OCEAN_SPRAY", number(0.0F, gfx::ocean::kMostSpray));
 	// and the water's type (SPEEDO_OCEAN_WATER=I|IA|IB|II|III|1C|7C|9C, Jerlov's, see gfx::ocean::kWaterTypes)
 	apply(
 		settings.oceanWater,
@@ -1551,6 +1553,7 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_OCEAN_CHOPPINESS", settings.oceanChoppiness.load(std::memory_order_relaxed), gfx::ocean::kDefaultChoppiness);
 		append("SPEEDO_OCEAN_FOAM", settings.oceanFoam.load(std::memory_order_relaxed), gfx::ocean::kDefaultFoam);
 		append("SPEEDO_OCEAN_WHITECAP_SCALE", settings.oceanWhitecapScale.load(std::memory_order_relaxed), gfx::ocean::kDefaultWhitecapScale);
+		append("SPEEDO_OCEAN_SPRAY", settings.oceanSpray.load(std::memory_order_relaxed), gfx::ocean::kDefaultSpray);
 		if (auto water = settings.oceanWater.load(std::memory_order_relaxed); water != gfx::ocean::kDefaultWater && water < gfx::ocean::kWaterTypes.size())
 			text += std::format(" SPEEDO_OCEAN_WATER={}", gfx::ocean::kWaterTypes[water].name);
 		// (and their time, to the millisecond, always: the moment of the sea seen)
@@ -3382,6 +3385,16 @@ void WindowedApplication::PrepareDraw()
 					"over the sea; longer, fewer and larger ones, on the crests of the longest waves. The foam covers the same share "
 					"of the sea either way. A rough sea breaks at a seventh of its peak wavelength at least. Drag, or double-click "
 					"to type.");
+				dragBank(
+					"Spray",
+					settings.oceanSpray,
+					0.01F,
+					0.0F,
+					gfx::ocean::kMostSpray,
+					"%.2f",
+					ImGuiSliderFlags_None,
+					"How much spray the breaking whitecaps throw into the air, drops the wind carries off their crests: up to 1 (the "
+					"default) more of them, above it thicker ones; 0 none. Drag, or double-click to type.");
 				// the water's type (Jerlov's, see gfx::ocean::WaterColor)
 				{
 					auto water = settings.oceanWater.load(std::memory_order_relaxed);

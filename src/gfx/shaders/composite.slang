@@ -138,6 +138,18 @@ void ComputeMain(
 		// draw no motion of their own, so their history would follow what is behind them; so does a transmissive surface,
 		// which says how reactive its pixel is where it moves in its alpha past 1 (see TransmissiveMotionReactivity)
 		float coverage = saturate(color.a - 1.0);
+		// the sea's spray over what is behind it (see FragmentSpray: its drops' layer, weighted blended): their light's mean by
+		// their coverages over what they don't let through, before the blended fragments, which are mostly nearer than it
+		if (gOceanData[frameIndex][0].spray > 0.0 && inView && !voxelWorld)
+		{
+			float4 spray = gTextures[SHADER_TYPES_OCEAN_SPRAY_TEXTURE].Load(int3(xy, 0));
+			float alpha = 1.0 - gTextures[SHADER_TYPES_OCEAN_SPRAY_TEXTURE + 1u].Load(int3(xy, 0)).r;
+			if (alpha > 0.0 && spray.a > 0.0)
+			{
+				color.rgb = color.rgb * (1.0 - alpha) + spray.rgb * (alpha / (spray.a * kOceanSprayLightScale));
+				coverage = coverage + alpha - coverage * alpha;
+			}
+		}
 		// the blended fragments over the rest: the pixel's list, its nearest layers sorted near to far (by insertion),
 		// then blended far to near
 		uint node = gOitHeads[y * gPushConstants.framebufferWidth + x];

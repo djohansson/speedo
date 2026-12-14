@@ -55,6 +55,13 @@ constexpr float kMostWhitecapScale = 100.0F;
 // kin, of phase speeds from about 0.4 of the peak's (a seventh of its length), and a storm's sea doesn't break at the scale a
 // breeze's does. the default sea's peak (61 m) over it is a little under the default scale, which it leaves
 constexpr float kPeakLengthsPerWhitecapScale = 7.0F;
+// the spray (Waves::spray, see OceanData::spray): how much of it its whitecaps throw (the share of its slots under them whose
+// drops live, see ComputeOceanSpray: 0 none, 1 all; above 1 their coverage that many times), within 0 and kMostSpray; and
+// its finest cells (m, OceanData::sprayCell): the surface's finest spacing (FinestSpacing, by the first view's eye's
+// height), at least kLeastSprayCell, so that its coarsest level reaches about as far as its drops show from near the sea
+constexpr float kDefaultSpray = 1.0F;
+constexpr float kMostSpray = 4.0F;
+constexpr float kLeastSprayCell = 0.25F;
 
 // the Beaufort scale, the Ocean section's presets: each force's name, the least wind of its band (m/s, 10 m over the sea:
 // WMO's), its mean wind (m/s: the Met Office's table; force 12's, which it doesn't give, as far over its band's least as force
@@ -119,7 +126,8 @@ constexpr uint8_t kDefaultWater = 2;
 // (degrees from +x toward +z, where it blows toward), the fetch (km: how far it has blown over the sea), the water's depth (m;
 // 0: deep), the swell's significant height (m; 0: none), its peak's period (s), its direction (degrees, where it travels
 // toward) and its spread (0 narrow to 1 broad), the choppiness (Tessendorf's lambda), and the whitecaps' foam (a factor of
-// their share of the sea, see WhitecapThreshold) and scale (m, see kDefaultWhitecapScale)
+// their share of the sea, see WhitecapThreshold) and scale (m, see kDefaultWhitecapScale), and the spray they throw (see
+// kDefaultSpray)
 struct Waves
 {
 	float windSpeed = kDefaultWindSpeed;
@@ -133,6 +141,7 @@ struct Waves
 	float choppiness = kDefaultChoppiness;
 	float foam = kDefaultFoam;
 	float whitecapScale = kDefaultWhitecapScale;
+	float spray = kDefaultSpray;
 
 	bool operator==(const Waves&) const = default;
 };
@@ -163,9 +172,10 @@ struct WindSlopes
 // the cascades end on, falls short of them more the stronger the wind; a swell has none), spread about the wind by their
 // spreading function. the shading's lobe takes them (see OceanPixelAt)
 [[nodiscard]] WindSlopes UnresolvedSlopeVariance(double windSpeed, double peakSpeed, double finestWaveNumber);
-// OceanData's cascades, spectrum, choppiness and whitecap scale for the waves (the time, the parity and the history are the
-// frame's, the whitecaps' threshold and the foam's lives the scene's: see WhitecapThreshold, FoamLife); a whitecap scale
-// within kBandEndTolerance of a band's end (as a share of its wave number) is taken as on it, so that it cuts no band
+// OceanData's cascades, spectrum, choppiness, whitecap scale and spray for the waves (the time, the parity and the history are
+// the frame's, the whitecaps' threshold, the foam's lives and the breaking waves' speeds the scene's: see WhitecapThreshold,
+// FoamLife, BreakingSpeed); a whitecap scale within kBandEndTolerance of a band's end (as a share of its wave number) is taken
+// as on it, so that it cuts no band
 constexpr float kBandEndTolerance = 1e-4F;
 void SetWaves(OceanData& data, const Waves& waves);
 // a band of the waves of the sea SetWaves made data for, from a wave number to another (rad/m): its slopes' variance (both ways
@@ -197,6 +207,9 @@ struct BandSlopes
 // for its bright part), and its lace lasts on after that
 constexpr double kFoamPeriods = 1.0;
 [[nodiscard]] double FoamLife(const BandSlopes& band);
+// how fast a band's breaking waves go (m/s, see OceanData::breakingSpeeds): deep water's phase speed at its frequency, g
+// over it (none where it has no waves)
+[[nodiscard]] double BreakingSpeed(const BandSlopes& band);
 // a band's foam where its surface is a whitecap under a threshold of its own Jacobian (see ComputeOceanFoamColumns), its
 // derivatives a Gaussian of its slopes' variance and directions (BandSlopes) times the choppiness squared: the share of its
 // area under the threshold now (as the waves move it, its rims' variance, SHADER_TYPES_OCEAN_WHITECAP_RIM, added to the
