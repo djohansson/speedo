@@ -462,7 +462,8 @@ float3 FogEmittersAt(AerialPerspectiveData data, float3 point, float3 ray, float
 // horizonRay): over it by more than the rounding of altitudes at the planet's radius, which under it would lose the sun
 static const float kAerialPerspectiveGraze = 0.001;
 
-// the volume (gAerialPerspectiveImages): a thread per cell of a view's viewport (z the view), marching its ray from the eye
+// the volume (gAerialPerspectiveLightImages, gAerialPerspectiveTransmittanceImage): a thread per cell of a view's
+// viewport (z the view), marching its ray from the eye
 // through the atmosphere (the eye at its altitude over the planet's surface, see AerialPerspectiveData::groundHeight; the
 // planet's center straight below it, +y up) slice by slice, each in SHADER_TYPES_AERIAL_PERSPECTIVE_STEP_COUNT steps,
 // integrated as the sky's (SkyScatteredLight: the source constant over a step, the transmittance exponential): the sun's
@@ -577,15 +578,27 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	// past its history)
 	uint first = id.z * SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT;
 	uint historyFirst = id.z * SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT;
-	float historyDepth = float(SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT);
+	float historyDepth = float(SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT * max(data.viewCount, 1u));
 	bool viewHeld = data.history != 0u && view.previousEyePosition.w > 0.0;
 	Texture3D<float4> history = gAerialPerspectiveHistory[data.historySlot ^ 1u];
 	RWTexture3D<float4> historyImage = gAerialPerspectiveHistoryImages[data.historySlot];
 
-	gAerialPerspectiveImages[0][uint3(id.xy, first)] = float4(0.0, 0.0, 0.0, 0.0);
-	gAerialPerspectiveImages[1][uint3(id.xy, first)] = float4(1.0, 1.0, 1.0, 1.0);
+	// (the air's light alone in its coarser volume, from the cells it keeps: see SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE)
+	const uint airScale = SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE;
+	bool airCell = all(id.xy % airScale == 0u);
+	uint airFirst = id.z * (SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT / airScale);
+	gAerialPerspectiveLightImages[0].Store(uint3(id.xy, first), float4(0.0, 0.0, 0.0, 0.0));
+	gAerialPerspectiveTransmittanceImage[uint3(id.xy, first)] = float4(1.0, 1.0, 1.0, 1.0);
+	if (airCell)
+		gAerialPerspectiveLightImages[1].Store(uint3(id.xy / airScale, airFirst), float4(0.0, 0.0, 0.0, 0.0));
 	float3 light = 0.0; // in the renderer's units
 	float3 transmittance = 1.0;
+	// and the air's alone, without the fog (gAerialPerspective[2], see AerialPerspectiveAirAt): the clouds take the fog in
+	// front of them per pixel, as the backdrop does (CloudsOver); from the volume, its cells too coarse for a thin dense layer
+	// seen along the horizon (the banks' few metres), they stood out against the backdrop between them, dark dashes along the
+	// horizon, which a turning view smeared through the clouds' history
+	float3 airLight = 0.0;
+	float3 airTransmittance = 1.0;
 	float previous = 0.0; // meters
 	float4 ambient = 0.0;
 	// what the shadows take of the backdrop along the ray (gBackdropShadows): the air's light, and the sun's light the fog
@@ -631,9 +644,11 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 								max(chance, 1e-6);
 			}
 		}
-		// the slice's own: what it scatters toward its start, and what it lets through
+		// the slice's own: what it scatters toward its start, and what it lets through (and the air's alone)
 		float3 sliceLight = 0.0;
 		float3 sliceTransmittance = 1.0;
+		float3 sliceAirLight = 0.0;
+		float3 sliceAirTransmittance = 1.0;
 		for (uint stepIt = 0; stepIt < SHADER_TYPES_AERIAL_PERSPECTIVE_STEP_COUNT; stepIt++)
 		{
 			// the step (meters), past the surface along the horizon's ray, cut where the march ends
@@ -686,6 +701,10 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			source += fogAlbedo * (fogExtinction * emittersLight);
 			float3 through = exp(-extinction * stepLength);
 			sliceLight += sliceTransmittance * (source - source * through) / max(extinction, 1e-9);
+			float3 airSource = sunLight * (medium.rayleigh * rayleighPhase + medium.mie * miePhase) * data.sun.w + around * medium.scattering;
+			float3 airThrough = exp(-medium.extinction * stepLength);
+			sliceAirLight += sliceAirTransmittance * (airSource - airSource * airThrough) / max(medium.extinction, 1e-9);
+			sliceAirTransmittance *= airThrough;
 			// (what reaches the eye of a unit source over the step, as the light's)
 			float3 reaching = transmittance * sliceTransmittance * (1.0 - through) / max(extinction, 1e-9);
 			airTaken += reaching * (openLight - sunLight) * (medium.rayleigh * rayleighPhase + medium.mie * miePhase) * data.sun.w;
@@ -725,9 +744,13 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 		}
 		light += transmittance * sliceLight;
 		transmittance *= sliceTransmittance;
+		airLight += airTransmittance * sliceAirLight;
+		airTransmittance *= sliceAirTransmittance;
 		previous = distance;
-		gAerialPerspectiveImages[0][uint3(id.xy, first + slice)] = float4(light, 0.0);
-		gAerialPerspectiveImages[1][uint3(id.xy, first + slice)] = float4(transmittance, 1.0);
+		gAerialPerspectiveLightImages[0].Store(uint3(id.xy, first + slice), float4(light, 0.0));
+		gAerialPerspectiveTransmittanceImage[uint3(id.xy, first + slice)] = float4(transmittance, 1.0);
+		if (airCell && slice % airScale == 0u)
+			gAerialPerspectiveLightImages[1].Store(uint3(id.xy / airScale, airFirst + slice / airScale), float4(airLight, 0.0));
 	}
 	gRWTextures[SHADER_TYPES_BACKDROP_SHADOWS_RW_TEXTURE][uint2(id.x, id.z * SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT + id.y)] =
 		float4(airTaken, fogOpen > 0.0 ? saturate(fogShaded / fogOpen) : 1.0);
@@ -775,6 +798,100 @@ void ComputeSkyEyeView(uint3 id : SV_DispatchThreadID)
 		float4(light * SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE, 1.0);
 }
 
+// how a view's ray at ndc rises: its direction's y (ViewRay's) times a positive factor, which keeps its sign: the two
+// rows of the unprojected points it takes
+float AerialPerspectiveRise(ViewData view, float2 ndc)
+{
+	float4 nearPoint = mul(view.inverseViewProjection, float4(ndc, 1.0, 1.0));
+	float4 farPoint = mul(view.inverseViewProjection, float4(ndc, 0.0, 1.0));
+	return farPoint.y * nearPoint.w - nearPoint.y * farPoint.w;
+}
+
+// where to read the volume for what a pixel sees at a slice (AerialPerspectiveSlice's, of the volume's slices) at local, its
+// place in its view's viewport (0 to 1), of the view index'th volume: the slice's place between its 2x2 cells about it, each
+// by its bilinear weight, of those whose rays rise as the pixel's does, or fall. scale: the image's cells', each way and
+// along the rays, in the volume's (1, or the air's SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE: its cells are the volume's
+// every scale'th, whose middles are its own's less half a volume's cell). cells across the horizon from it see another air:
+// a cell's ray rising a fraction of a degree is tens of metres over a bank a few metres deep kilometres away, where a
+// pixel's falling one, on the sea, is in it, and the sea's first rows under the horizon took the cell above's fog at the
+// sea's distance by its weight, a dark line along it (with the cells' place on the screen, another each frame as the view
+// turned). most pixels read the four as one filtered tap
+struct AerialPerspectiveTaps
+{
+	float3 uvw[4];
+	float4 weights;
+	uint count;
+};
+
+AerialPerspectiveTaps AerialPerspectiveTapsAt(AerialPerspectiveData data, float2 local, uint viewIndex, float slice, uint scale)
+{
+	AerialPerspectiveTaps taps;
+	const float2 cells = float2(SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT);
+	float2 size = cells / float(scale);
+	uint sliceCount = SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT / scale;
+	// (the views' volumes stacked along z, as many as there are views: see Renderer::InternalFitVolumes)
+	float depth = float(sliceCount * max(data.viewCount, 1u));
+	float w = (float(viewIndex * sliceCount) + min(slice / float(scale), float(sliceCount - 1u)) + 0.5) / depth;
+	float2 cell = clamp((local * cells - 0.5) / float(scale), 0.0, size - 1.0); // (between the cells' middles)
+	taps.uvw[0] = float3((cell + 0.5) / size, w);
+	taps.weights = float4(1.0, 0.0, 0.0, 0.0);
+	taps.count = 1u;
+	ViewData view = gViewData[gPushConstants.frameIndex][viewIndex];
+	bool rises = AerialPerspectiveRise(view, local * 2.0 - 1.0) >= 0.0;
+	float2 base = min(floor(cell), size - 2.0);
+	float2 f = cell - base;
+	float4 weights = float4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+	float3 uvw[4];
+	bool across = false;
+	for (uint tapIt = 0; tapIt < 4u; tapIt++)
+	{
+		float2 at = base + float2(float(tapIt & 1u), float(tapIt >> 1u));
+		uvw[tapIt] = float3((at + 0.5) / size, w);
+		if ((AerialPerspectiveRise(view, (at * float(scale) + 0.5) / cells * 2.0 - 1.0) >= 0.0) != rises)
+		{
+			weights[tapIt] = 0.0;
+			across = true;
+		}
+	}
+	float total = weights.x + weights.y + weights.z + weights.w;
+	if (!across || !(total > 0.0))
+		return taps;
+	taps.uvw = uvw;
+	taps.weights = weights / total;
+	taps.count = 4u;
+	return taps;
+}
+
+float3 AerialPerspectiveRead(uint image, AerialPerspectiveTaps taps)
+{
+	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
+	float3 value = 0.0;
+	for (uint tapIt = 0; tapIt < taps.count; tapIt++)
+		if (taps.weights[tapIt] > 0.0)
+			value += taps.weights[tapIt] * gAerialPerspective[image].SampleLevel(linear, taps.uvw[tapIt], 0.0).rgb;
+	return value;
+}
+
+// the air alone in front of what a pixel sees a distance from the eye (in the scene's units), without the fog, for the
+// clouds (see CloudMarch): at local, its place in its view's viewport (0 to 1), of the view index'th volume, along ray
+// from eye. light: the volume's air's (gAerialPerspective[2]); transmittance: the sky's transmittance table's from the eye
+// to there, as the clouds' environment has it (ComputeCloudEnvironment); none where the sky's air is off (skyAir)
+void AerialPerspectiveAirAt(AerialPerspectiveData data, float2 local, uint viewIndex, float3 eye, float3 ray, float distance, out float3 light, out float3 transmittance)
+{
+	light = 0.0;
+	transmittance = 1.0;
+	if (data.skyAir == 0u)
+		return;
+	float slice = AerialPerspectiveSlice(distance * data.metersPerUnit);
+	light = AerialPerspectiveRead(2u, AerialPerspectiveTapsAt(data, local, viewIndex, slice, SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE));
+	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
+	Texture2D table = gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE];
+	float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + AerialPerspectiveAltitude(data, eye.y);
+	float kilometers = distance * data.metersPerUnit * 1e-3;
+	float there = sqrt(r * r + kilometers * kilometers + 2.0 * r * kilometers * ray.y);
+	transmittance = saturate(SkyTransmittance(table, linear, r, ray.y) / max(SkyTransmittance(table, linear, there, (r * ray.y + kilometers) / there), 1e-6));
+}
+
 // the aerial perspective at what a pixel sees a distance from the eye (in the scene's units): at local, its place in its
 // view's viewport (0 to 1), of the view index'th volume. light: what the air scatters toward the eye up to it, transmittance:
 // what it lets through of it. the fog's near volume's first, where it is made (FogVolumeAt), then the volume's, whose fog
@@ -782,12 +899,9 @@ void ComputeSkyEyeView(uint3 id : SV_DispatchThreadID)
 // lets through as much either way round)
 void AerialPerspectiveAt(AerialPerspectiveData data, float2 local, uint viewIndex, float distance, out float3 light, out float3 transmittance)
 {
-	float slice = AerialPerspectiveSlice(distance * data.metersPerUnit);
-	float depth = float(SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT);
-	float3 uvw = float3(saturate(local), (float(viewIndex * SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT) + slice + 0.5) / depth);
-	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
-	light = gAerialPerspective[0].SampleLevel(linear, uvw, 0.0).rgb;
-	transmittance = gAerialPerspective[1].SampleLevel(linear, uvw, 0.0).rgb;
+	AerialPerspectiveTaps taps = AerialPerspectiveTapsAt(data, local, viewIndex, AerialPerspectiveSlice(distance * data.metersPerUnit), 1u);
+	light = AerialPerspectiveRead(0u, taps);
+	transmittance = AerialPerspectiveRead(1u, taps);
 	float3 fogLight;
 	float fogTransmittance;
 	FogVolumeAt(data, local, viewIndex, distance * data.metersPerUnit, fogLight, fogTransmittance);

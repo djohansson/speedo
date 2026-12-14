@@ -599,6 +599,9 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #define SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT 90u
 #define SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT 64u
 #define SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT 40u
+// and the air's light alone (gAerialPerspective[2], see AerialPerspectiveAirAt), in a coarser volume: a cell for every
+// _AIR_SCALE of the volume's each way and along the rays, the cell's whose index is that many times its own
+#define SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE 2u
 #define SHADER_TYPES_AERIAL_PERSPECTIVE_STEP_COUNT 2u
 #define SHADER_TYPES_AERIAL_PERSPECTIVE_NEAR 1.0
 #define SHADER_TYPES_AERIAL_PERSPECTIVE_FAR 200000.0

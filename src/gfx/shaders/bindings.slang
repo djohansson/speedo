@@ -115,9 +115,11 @@ struct GlobalTexturesSet
 	// surface from (ComputeMainVisibility)
 	Texture2D<uint2> gVisibility;
 	// the aerial perspective's volume (see AerialPerspectiveData): the light the air scatters toward the eye up to each
-	// slice (rgb), and what it lets through (rgb), sampled trilinearly, and written as storage images
-	// (gAerialPerspectiveImages), always in the general layout
-	Texture3D<float4> gAerialPerspective[2];
+	// slice (rgb), what it lets through (rgb), and the light of the air alone, without the fog, in a coarser volume (rgb, see
+	// AerialPerspectiveAirAt and SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE), the views' stacked along z, sampled trilinearly,
+	// and written as storage images (gAerialPerspectiveLightImages, gAerialPerspectiveTransmittanceImage), always in the
+	// general layout
+	Texture3D<float4> gAerialPerspective[3];
 	// its history (see ComputeAerialPerspective): each slice's light per meter (rgb) and the fog's share of it (a), kept over
 	// frames, the frame's and the last's (AerialPerspectiveData::historySlot), the views' stacked along z as the volume's
 	Texture3D<float4> gAerialPerspectiveHistory[2];
@@ -161,7 +163,10 @@ struct GlobalRwTexturesSet
 	// the shadow transmittance (SHADER_TYPES_SHADOW_TRANSMITTANCE_TEXTURE), which the caustics' photons start from and their
 	// light goes in (see ComputeCaustics)
 	[[vk::image_format("rgba16f")]] RWTexture2D<float4> gShadowTransmittanceImage;
-	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gAerialPerspectiveImages[2];
+	// (the light's two, the volume's and the air's, written only: without a format, which is the device's, three floats
+	// in 32 bits where it writes them, see Renderer::InternalFitVolumes)
+	WTexture3D<float4> gAerialPerspectiveLightImages[2];
+	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gAerialPerspectiveTransmittanceImage;
 	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gAerialPerspectiveHistoryImages[2];
 	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gFogVolumeImage;
 	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gFogScatteringImages[2];
@@ -178,7 +183,8 @@ ParameterBlock<GlobalRwTexturesSet> gSetGlobalRwTextures;
 #define gGiVolumeImages gSetGlobalRwTextures.gGiVolumeImages
 #define gMainColor gSetGlobalRwTextures.gMainColor
 #define gShadowTransmittanceImage gSetGlobalRwTextures.gShadowTransmittanceImage
-#define gAerialPerspectiveImages gSetGlobalRwTextures.gAerialPerspectiveImages
+#define gAerialPerspectiveLightImages gSetGlobalRwTextures.gAerialPerspectiveLightImages
+#define gAerialPerspectiveTransmittanceImage gSetGlobalRwTextures.gAerialPerspectiveTransmittanceImage
 #define gAerialPerspectiveHistoryImages gSetGlobalRwTextures.gAerialPerspectiveHistoryImages
 #define gFogVolumeImage gSetGlobalRwTextures.gFogVolumeImage
 #define gFogScatteringImages gSetGlobalRwTextures.gFogScatteringImages

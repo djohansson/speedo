@@ -232,6 +232,8 @@ constexpr uint8_t kReflectionTraceEntryPoint = 50;
 constexpr uint8_t kAerialPerspectiveEntryPoint = 51;
 // the sky's views from the eyes (see ComputeSkyEyeView)
 constexpr uint8_t kSkyEyeViewEntryPoint = 52;
+// its images' names (gAerialPerspective's)
+constexpr std::array<std::string_view, 3> kAerialPerspectiveNames{"Aerial Perspective Light", "Aerial Perspective Transmittance", "Aerial Perspective Air Light"};
 // how much of its history a slice of the volume keeps each frame (see AerialPerspectiveData::historyBlend)
 constexpr float kAerialPerspectiveHistoryBlend = 0.9F;
 // and a cell of the fog's near volume (see AerialPerspectiveData::fogHistoryBlend)
@@ -548,51 +550,19 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	}
 	myEmitterReservoirs = myGraph.ImportBuffer("Emitter Reservoirs");
 	myEmitterCausticCells = myGraph.ImportBuffer("Emitter Caustic Cells");
-	// the aerial perspective's volume (see AerialPerspectiveData): its in-scattering and transmittance, every split view's
-	// slices stacked along z, sampled where the storage views write them
+	// the aerial perspective's volume (see AerialPerspectiveData): its in-scattering, its transmittance and the air's
+	// in-scattering alone (see AerialPerspectiveAirAt), and its history (gAerialPerspectiveHistory, see
+	// ComputeAerialPerspective: each slice's light per meter and the fog's share of it, kept over frames, the frame's and
+	// the last's, AerialPerspectiveData::historySlot, of the first SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT
+	// slices), made for the frame's views (InternalFitVolumes); the light's in three floats in 32 bits where the device
+	// writes them so (rhi::FormatFeature::kStorageWrite)
+	myAerialPerspectiveLightFormat = device.FindSupportedFormat(
+		std::array{Format::kB10G11R11UfloatPack32, Format::kR16G16B16A16Sfloat}, ImageTiling::kOptimal, FormatFeature::kSampled | FormatFeature::kStorageWrite);
+	ENSUREF(myAerialPerspectiveLightFormat != Format::kUndefined, "the device writes neither B10G11R11 nor R16G16B16A16 images without a format");
 	for (uint32_t volumeIt = 0; volumeIt < myAerialPerspectiveImages.size(); volumeIt++)
-	{
-		auto name = std::format("Aerial Perspective {}", volumeIt == 0 ? "Light" : "Transmittance");
-		ImageCreateDesc desc{device.CreateDeviceObjectCreateDesc(name)};
-		desc.extent = {
-			.width = SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH,
-			.height = SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT,
-			.depth = SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT};
-		desc.format = Format::kR16G16B16A16Sfloat;
-		desc.tiling = ImageTiling::kOptimal;
-		desc.usageFlags = ImageUsage::kStorage | ImageUsage::kSampled;
-		desc.memoryFlags = MemoryProperty::kDeviceLocal;
-		desc.imageAspectFlags = ImageAspect::kColor;
-		desc.layout = ImageLayout::kUndefined;
-		auto& volume = myAerialPerspectiveImages[volumeIt];
-		volume.image = std::make_unique<Image>(std::move(desc));
-		volume.view = std::make_unique<ImageView>(ImageViewCreateDesc{
-			device.CreateDeviceObjectCreateDesc(std::format("{} View", name)), *volume.image, Format::kR16G16B16A16Sfloat, ImageAspect::kColor});
-		myAerialPerspective[volumeIt] = myGraph.ImportImage(name);
-	}
-	// and its history (gAerialPerspectiveHistory, see ComputeAerialPerspective): each slice's light per meter and the fog's
-	// share of it, kept over frames, the frame's and the last's (AerialPerspectiveData::historySlot), of the first
-	// SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT slices
+		myAerialPerspective[volumeIt] = myGraph.ImportImage(std::string(renderer::kAerialPerspectiveNames[volumeIt]));
 	for (uint32_t historyIt = 0; historyIt < myAerialPerspectiveHistoryImages.size(); historyIt++)
-	{
-		auto name = std::format("Aerial Perspective History {}", historyIt);
-		ImageCreateDesc desc{device.CreateDeviceObjectCreateDesc(name)};
-		desc.extent = {
-			.width = SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH,
-			.height = SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT,
-			.depth = SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT};
-		desc.format = Format::kR16G16B16A16Sfloat;
-		desc.tiling = ImageTiling::kOptimal;
-		desc.usageFlags = ImageUsage::kStorage | ImageUsage::kSampled;
-		desc.memoryFlags = MemoryProperty::kDeviceLocal;
-		desc.imageAspectFlags = ImageAspect::kColor;
-		desc.layout = ImageLayout::kUndefined;
-		auto& volume = myAerialPerspectiveHistoryImages[historyIt];
-		volume.image = std::make_unique<Image>(std::move(desc));
-		volume.view = std::make_unique<ImageView>(ImageViewCreateDesc{
-			device.CreateDeviceObjectCreateDesc(std::format("{} View", name)), *volume.image, Format::kR16G16B16A16Sfloat, ImageAspect::kColor});
-		myAerialPerspectiveHistory[historyIt] = myGraph.ImportImage(name);
-	}
+		myAerialPerspectiveHistory[historyIt] = myGraph.ImportImage(std::format("Aerial Perspective History {}", historyIt));
 	// and what its shadows take of the backdrop (SHADER_TYPES_BACKDROP_SHADOWS_TEXTURE): a texel per cell, every split
 	// view's stacked along y
 	{
@@ -610,34 +580,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		myBackdropShadows = myGraph.ImportImage("Backdrop Shadows");
 	}
 	// the fog's near volume (gFogVolume, see ComputeFogIntegrate) and its cells, the frame's and the last's (gFogScattering,
-	// see ComputeFogScattering), every split view's slices stacked along z
-	auto createFogVolume = [&device](std::string_view name)
-	{
-		ImageCreateDesc desc{device.CreateDeviceObjectCreateDesc(name)};
-		desc.extent = {
-			.width = SHADER_TYPES_FOG_VOLUME_WIDTH,
-			.height = SHADER_TYPES_FOG_VOLUME_HEIGHT,
-			.depth = SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT};
-		desc.format = Format::kR16G16B16A16Sfloat;
-		desc.tiling = ImageTiling::kOptimal;
-		desc.usageFlags = ImageUsage::kStorage | ImageUsage::kSampled;
-		desc.memoryFlags = MemoryProperty::kDeviceLocal;
-		desc.imageAspectFlags = ImageAspect::kColor;
-		desc.layout = ImageLayout::kUndefined;
-		AerialPerspectiveVolume volume;
-		volume.image = std::make_unique<Image>(std::move(desc));
-		volume.view = std::make_unique<ImageView>(ImageViewCreateDesc{
-			device.CreateDeviceObjectCreateDesc(std::format("{} View", name)), *volume.image, Format::kR16G16B16A16Sfloat, ImageAspect::kColor});
-		return volume;
-	};
-	myFogVolumeImage = createFogVolume("Fog Volume");
+	// see ComputeFogScattering), made for the frame's views (InternalFitVolumes)
 	myFogVolume = myGraph.ImportImage("Fog Volume");
 	for (uint32_t cellsIt = 0; cellsIt < myFogScatteringImages.size(); cellsIt++)
-	{
-		auto name = std::format("Fog Scattering {}", cellsIt);
-		myFogScatteringImages[cellsIt] = createFogVolume(name);
-		myFogScattering[cellsIt] = myGraph.ImportImage(name);
-	}
+		myFogScattering[cellsIt] = myGraph.ImportImage(std::format("Fog Scattering {}", cellsIt));
 	// the clouds' noises (gCloudNoise: their shape's, their detail's, 3d) and their weather (2d), made by a kernel (see
 	// ComputeCloudNoise), the frame's rays through them at a SHADER_TYPES_CLOUD_DOWNSCALE-th of its size (see ComputeClouds),
 	// and their image at its size, the frame's and the last's (see ComputeCloudsResolve)
@@ -4412,29 +4358,6 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myGlassHistory), .layout = ImageLayout::kGeneral},
 		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 		SHADER_TYPES_GLASS_HISTORY_RW_TEXTURE);
-	for (uint32_t volumeIt = 0; volumeIt < myAerialPerspectiveImages.size(); volumeIt++)
-	{
-		ImageBinding binding{.sampler = {}, .imageView = *myAerialPerspectiveImages[volumeIt].view, .layout = ImageLayout::kGeneral};
-		pipeline.SetDescriptorData(mainLayout, "gAerialPerspective", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, volumeIt);
-		pipeline.SetDescriptorData(mainLayout, "gAerialPerspectiveImages", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, volumeIt);
-	}
-	for (uint32_t historyIt = 0; historyIt < myAerialPerspectiveHistoryImages.size(); historyIt++)
-	{
-		ImageBinding binding{.sampler = {}, .imageView = *myAerialPerspectiveHistoryImages[historyIt].view, .layout = ImageLayout::kGeneral};
-		pipeline.SetDescriptorData(mainLayout, "gAerialPerspectiveHistory", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, historyIt);
-		pipeline.SetDescriptorData(mainLayout, "gAerialPerspectiveHistoryImages", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, historyIt);
-	}
-	{
-		ImageBinding binding{.sampler = {}, .imageView = *myFogVolumeImage.view, .layout = ImageLayout::kGeneral};
-		pipeline.SetDescriptorData(mainLayout, "gFogVolume", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
-		pipeline.SetDescriptorData(mainLayout, "gFogVolumeImage", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
-	}
-	for (uint32_t cellsIt = 0; cellsIt < myFogScatteringImages.size(); cellsIt++)
-	{
-		ImageBinding binding{.sampler = {}, .imageView = *myFogScatteringImages[cellsIt].view, .layout = ImageLayout::kGeneral};
-		pipeline.SetDescriptorData(mainLayout, "gFogScattering", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, cellsIt);
-		pipeline.SetDescriptorData(mainLayout, "gFogScatteringImages", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, cellsIt);
-	}
 	// the clouds' noises, weather and image, always in the general layout
 	for (uint32_t noiseIt = 0; noiseIt < myCloudNoiseImages.size(); noiseIt++)
 	{
@@ -5598,6 +5521,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// shafts where that light has shadow views
 	{
 		myGraph.SetEnabled(myAerialPerspectivePass, frame.aerialPerspective);
+		InternalFitVolumes(pipeline, std::min<uint32_t>(static_cast<uint32_t>(frame.viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT));
 		AerialPerspectiveData data{};
 		glm::vec3 airLight(frame.airLight);
 		auto sun = glm::length(airLight) > 0.0F ? glm::normalize(airLight) : glm::vec3(0.0F, 1.0F, 0.0F);
@@ -6298,6 +6222,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			myRetiredBuffers, [this](const auto& retired) { return myFrameCount > retired.first + SHADER_TYPES_FRAME_COUNT; });
 		std::erase_if(
 			myRetiredGiVolumes, [this](const auto& retired) { return myFrameCount > retired.first + SHADER_TYPES_FRAME_COUNT; });
+		std::erase_if(myRetiredVolumes, [this](const auto& retired) { return myFrameCount > retired.first + SHADER_TYPES_FRAME_COUNT; });
 		std::array<DrawList*, std::to_underlying(ListId::kCount)> lists{};
 		size_t count = 0;
 		for (uint8_t listIt = 0; listIt < lists.size(); listIt++)
@@ -7185,6 +7110,90 @@ void Renderer::InternalReplaceGiVolumes(Pipeline& pipeline, const glm::uvec3& ex
 		else
 			myGiVolumeImages[volumeIt] = std::move(volume);
 	}
+}
+
+void Renderer::InternalFitVolumes(Pipeline& pipeline, uint32_t viewCount)
+{
+	// the views' volumes stacked along z, as many as the frame has views (the shaders' AerialPerspectiveData::viewCount): a
+	// split screen's four took three quarters of the bytes for nothing with one view, the fog's near volume's alone 300 MB
+	viewCount = std::max(viewCount, 1U);
+	if (viewCount == myVolumeViewCount)
+		return;
+	myVolumeViewCount = viewCount;
+	auto& device = pipeline.GetDevice();
+	const auto mainLayout = pipeline.GetLayoutHandle("Main");
+	auto replace = [this, &device](AerialPerspectiveVolume& volume, std::string_view name, Extent3d extent, Format format)
+	{
+		ImageCreateDesc desc{device.CreateDeviceObjectCreateDesc(name)};
+		desc.extent = extent;
+		desc.format = format;
+		desc.tiling = ImageTiling::kOptimal;
+		desc.usageFlags = ImageUsage::kStorage | ImageUsage::kSampled;
+		desc.memoryFlags = MemoryProperty::kDeviceLocal;
+		desc.imageAspectFlags = ImageAspect::kColor;
+		desc.layout = ImageLayout::kUndefined;
+		AerialPerspectiveVolume made;
+		made.image = std::make_unique<Image>(std::move(desc));
+		made.view = std::make_unique<ImageView>(
+			ImageViewCreateDesc{device.CreateDeviceObjectCreateDesc(std::format("{} View", name)), *made.image, format, ImageAspect::kColor});
+		// (the replaced one kept until the frames in flight, whose descriptor sets name it, are done)
+		if (volume.image)
+			myRetiredVolumes.emplace_back(myFrameCount, std::exchange(volume, std::move(made)));
+		else
+			volume = std::move(made);
+	};
+	auto bind = [&pipeline, mainLayout](const AerialPerspectiveVolume& volume, std::string_view sampled, std::string_view storage, uint32_t index)
+	{
+		ImageBinding binding{.sampler = {}, .imageView = *volume.view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData(mainLayout, sampled, binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, index);
+		pipeline.SetDescriptorData(mainLayout, storage, binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, index);
+	};
+	// the aerial perspective's light, transmittance and air light (in its coarser volume), and its history
+	constexpr uint32_t kAirScale = SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE;
+	static_assert(SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH % kAirScale == 0 && SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT % kAirScale == 0 &&
+				  SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT % kAirScale == 0);
+	const Extent3d volumeExtent{
+		.width = SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, .height = SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT, .depth = SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT * viewCount};
+	const Extent3d airExtent{
+		.width = SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH / kAirScale,
+		.height = SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT / kAirScale,
+		.depth = SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT / kAirScale * viewCount};
+	const std::array volumeExtents{volumeExtent, volumeExtent, airExtent};
+	const std::array volumeFormats{myAerialPerspectiveLightFormat, Format::kR16G16B16A16Sfloat, myAerialPerspectiveLightFormat};
+	for (uint32_t volumeIt = 0; volumeIt < myAerialPerspectiveImages.size(); volumeIt++)
+	{
+		auto& volume = myAerialPerspectiveImages[volumeIt];
+		replace(volume, renderer::kAerialPerspectiveNames[volumeIt], volumeExtents[volumeIt], volumeFormats[volumeIt]);
+		ImageBinding binding{.sampler = {}, .imageView = *volume.view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData(mainLayout, "gAerialPerspective", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, volumeIt);
+	}
+	for (auto [volumeIt, name, index] : {std::tuple{0U, "gAerialPerspectiveLightImages", 0U}, std::tuple{1U, "gAerialPerspectiveTransmittanceImage", 0U}, std::tuple{2U, "gAerialPerspectiveLightImages", 1U}})
+	{
+		ImageBinding binding{.sampler = {}, .imageView = *myAerialPerspectiveImages[volumeIt].view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData(mainLayout, name, binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, index);
+	}
+	for (uint32_t historyIt = 0; historyIt < myAerialPerspectiveHistoryImages.size(); historyIt++)
+	{
+		replace(
+			myAerialPerspectiveHistoryImages[historyIt],
+			std::format("Aerial Perspective History {}", historyIt),
+			{.width = SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, .height = SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT, .depth = SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT * viewCount},
+			Format::kR16G16B16A16Sfloat);
+		bind(myAerialPerspectiveHistoryImages[historyIt], "gAerialPerspectiveHistory", "gAerialPerspectiveHistoryImages", historyIt);
+	}
+	// the fog's near volume and its cells, as large as the highest quality's (environment::kFogQualities: the first cells
+	// each way of them in use, see AerialPerspectiveData::fogVolumeSize)
+	const Extent3d fogExtent{.width = SHADER_TYPES_FOG_VOLUME_WIDTH, .height = SHADER_TYPES_FOG_VOLUME_HEIGHT, .depth = SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * viewCount};
+	replace(myFogVolumeImage, "Fog Volume", fogExtent, Format::kR16G16B16A16Sfloat);
+	bind(myFogVolumeImage, "gFogVolume", "gFogVolumeImage", 0);
+	for (uint32_t cellsIt = 0; cellsIt < myFogScatteringImages.size(); cellsIt++)
+	{
+		replace(myFogScatteringImages[cellsIt], std::format("Fog Scattering {}", cellsIt), fogExtent, Format::kR16G16B16A16Sfloat);
+		bind(myFogScatteringImages[cellsIt], "gFogScattering", "gFogScatteringImages", cellsIt);
+	}
+	// (none of it holds a history)
+	myAerialPerspectiveHistoryValid = false;
+	myFogHistoryValid = false;
 }
 
 void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)

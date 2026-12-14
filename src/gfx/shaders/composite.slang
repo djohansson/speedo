@@ -99,6 +99,9 @@ void ComputeMain(
 		// clouds' reference, the light with its clouds path traced)
 		AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
 		bool aerialOn = aerial.enabled != 0u && inView && (debugView == SHADER_TYPES_DEBUG_VIEW_NONE || debugView == SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE) && !voxelWorld;
+		// (the fog over the backdrop, which the clouds in front of it take too: see CloudsOver)
+		float3 fogLight = 0.0;
+		float3 fogTransmittance = 1.0;
 		if (aerialOn && color.a != 0.0)
 		{
 			float3 light;
@@ -107,7 +110,7 @@ void ComputeMain(
 			AerialPerspectiveAtDepth(aerial, pixelView, pixelViewIndex, xy, depth, light, transmittance);
 			color.rgb = color.rgb * transmittance + light;
 			// and the clouds in front of it, where it stands in or past their layer (see CloudsOverSurface)
-			color.rgb = CloudsOverSurface(aerial, pixelView, xy, depth, color.rgb);
+			color.rgb = CloudsOverSurface(aerial, pixelView, pixelViewIndex, xy, depth, color.rgb);
 		}
 		else if (aerialOn && gPushConstants.environmentBackdrop != 0u)
 		{
@@ -119,17 +122,15 @@ void ComputeMain(
 			color.rgb = max(color.rgb - shadows.rgb, 0.0);
 			if (aerial.fog.x > 0.0)
 			{
-				float3 light;
-				float3 transmittance;
-				FogToSkyFromEye(aerial, pixelView, pixelViewIndex, local, ViewRay(pixelView, local * 2.0 - 1.0), shadows.a, light, transmittance);
-				color.rgb = color.rgb * transmittance + light;
-				disks *= transmittance;
+				FogToSkyFromEye(aerial, pixelView, pixelViewIndex, local, ViewRay(pixelView, local * 2.0 - 1.0), shadows.a, fogLight, fogTransmittance);
+				color.rgb = color.rgb * fogTransmittance + fogLight;
+				disks *= fogTransmittance;
 			}
 		}
-		// and the clouds over the backdrop (see ComputeCloudsResolve), after its fog: they have the air and the fog in front of
-		// them already (see CloudMarch)
+		// and the clouds over the backdrop (see ComputeCloudsResolve), after its fog: they have the air in front of them
+		// already (see CloudMarch), and take the backdrop's fog here (CloudsOver)
 		if (color.a == 0.0 && inView && gPushConstants.environmentBackdrop != 0u && !data && !voxelWorld)
-			color.rgb = CloudsOver(aerial, pixelView, xy, color.rgb);
+			color.rgb = CloudsOver(aerial, pixelView, xy, color.rgb, fogLight, fogTransmittance);
 		// (and the disks through the clouds, where the pixel is on one)
 		if (any(disks > 0.0) && !voxelWorld)
 			color.rgb += disks * CloudDiskTransmittance(aerial, pixelView, diskRay);
