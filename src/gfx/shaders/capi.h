@@ -1704,14 +1704,14 @@ struct MaterialData
 	// extinction, see SingleScatterAlbedo)
 	alignas(16) FLOAT4(multiscatterColor);
 	alignas(4) UINT1(multiscatterColorView);
-	// the ground plane's checkerboard (see gfx::model's AddGround): the base color times 1 + checker on the squares of the
-	// texcoords whose integer parts sum to an even number, 1 - checker on the others, box filtered over the pixel (see
-	// GroundChecker). 0: none
+	// the ground plane's pattern (see gfx::model's AddGround): the base color times 1 + checker on its light parts and
+	// 1 - checker on its dark ones, box filtered over the pixel (see GroundPattern). 0: none
 	alignas(4) FLOAT1(checker);
 	// 1: the ocean's surface (see OceanPixelAt): its normal and roughness per pixel from the cascades at its texcoords, its
 	// undisplaced place (m across the sea), as its footprint there filters them
 	alignas(4) UINT1(ocean);
-	alignas(4) UINT1(padding0); // std430's tail, to the struct's 16 byte alignment, explicit (see the top of the file)
+	// which pattern checker draws (gfx::GroundPattern): 0 squares of a meter, 1 a zigzag's bands
+	alignas(4) UINT1(groundPattern);
 };
 
 struct ModelInstance

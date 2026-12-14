@@ -1,6 +1,6 @@
 # The ocean
 
-An open sea in place of the ground plane ([plan](../ocean-plan.md)): what is built of it so far.
+An open sea, in place of a model's ground plane or alone ([plan](../ocean-plan.md)): what is built of it so far.
 
 ## The simulation
 
@@ -61,10 +61,12 @@ functions, which both the gpu's kernels (`ocean.slang`) and the cpu's checks (`s
 
 ## The surface
 
-The sea is drawn where the model's ground plane would be (`ModelGround::kOcean`: the model gets no ground triangles, only an
-"Ocean" material, its last, `Model::GetOceanMaterial`), at the model's floor (`ModelDesc::floor`) as the sea level. It has
-no vertex or index buffer: a vertex is made from its index (`OceanPlaceVertex`), by the vertex stage and by the visibility
-buffer's shading alike.
+The sea is the scene's, not a model's: drawn with a model installed or with none (`FrameInputs::ocean`,
+`Scene::SetGround`). Under a model it is where the ground plane would be (`ModelGround::kOcean`: the model gets no ground
+triangles), at the model's floor (`ModelDesc::floor`) as the sea level; alone, at the origin's height. Its material is
+the scene's too, in the slot after the model's (`FrameInputs::oceanMaterialSlot`). It has no vertex or index buffer: a
+vertex is made from its index (`OceanPlaceVertex`), by the vertex stage and by the visibility buffer's shading alike; with
+no model the passes that draw it bind the default buffers in the model's place.
 
 - **The clipmap.** About each view's eye, levels of `SHADER_TYPES_OCEAN_GRID_SIZE` quads each way, each twice as coarse as
   the one inside it. The finest spacing goes by the eye's height over the sea (`ocean::FinestSpacing`: a share of it, at
@@ -142,7 +144,7 @@ buffer's shading alike.
   under the surface alone, tabulated by quadrature (`kOceanWaterSky`), which the sky's irradiance takes for the water in
   place of its color straight down. The sea rays see still take its light straight down.
 - **Whitecaps and foam** (Dupuy and Bruneton 2012, the foam kept as the water carries it). The waves longer than the
-  whitecap scale (`OceanData::whitecapWaveNumber`, by default 8.8 m, where the third cascade's band begins; no shorter than
+  whitecap scale (`OceanData::whitecapWaveNumber`, by default a little over 8.8 m, where the third cascade's band begins; no shorter than
   a seventh of the wind sea's peak wavelength, `ocean::kPeakLengthsPerWhitecapScale`, since the waves that break are the
   dominant waves' kin and a storm's sea doesn't break at a breeze's scale) break where
   each cascade's own Jacobian of them is under a threshold (`OceanData::whitecapThreshold`): of at most the first
@@ -259,13 +261,16 @@ buffer's shading alike.
     over the opaque surfaces, the clouds and the sun, under the transparent layers.
 ## Settings
 
-The Environment window's Ocean section, the `SPEEDO_OCEAN_*` variables and Copy Scene (`Scene::Settings::oceanWindSpeed` and
-the rest, `ocean::Waves`; `Scene::Settings::oceanWater`).
+The Environment window's Ocean section, the `SPEEDO_OCEAN_*` variables and Copy Scene (`Scene::Settings::oceanSwellHeight`
+and the rest, `ocean::Waves`; `Scene::Settings::oceanWater`). The wind is the Wind section's, shared with the clouds and the
+fog's banks (`Scene::Settings::windSpeed` and `windDirection`, `SPEEDO_WIND`): one wind at every height for now.
 
-- **Ocean** loads the installed model again on the ocean, or off on the ground plane (`Scene::LoadModelAgain`'s ground), the
-  views kept; where the scene starts or stops reaching the horizon (from no ground), `Views::SetScene` gives the kept
-  perspective views no far plane, or one past the bounds from where they are.
-- **Beaufort**: the force of the wind's speed (`ocean::BeaufortOf`, WMO's bands). Picking one sets the wind to the force's
+- **Ocean** (`Scene::SetGround`, on by default, `SPEEDO_OCEAN=0` off) loads the installed model again on the ocean, or off it on what the
+  Ground section's Ground plane says, the views kept; where the scene starts or stops reaching the horizon (from no
+  ground), `Views::SetScene` gives the kept perspective views no far plane, or one past the bounds from where they are.
+  With no model it switches the sea alone on (taking out the ground plane alone), the views framed over it the first
+  time, or off. A model opened while it is on stands on it (`windowedapplication::WishedGround`).
+- **Beaufort** (in the Wind section): the force of the wind's speed (`ocean::BeaufortOf`, WMO's bands). Picking one sets the wind to the force's
   mean (the Met Office's table) and the fetch to where that wind's sea has the table's probable wave height as its
   significant height (`ocean::BeaufortFetch`, bisected on the analytic JONSWAP's), or to the fully developed sea's fetch
   where it can't reach it (the lightest winds: the table's ripples there are more than a wind sea of that speed makes).
@@ -304,7 +309,7 @@ assettest's `ocean` check runs the kernels on the cpu:
   Fournier and Forand's of Petzold's backscattering share for the particles, tabulated: it integrates to 1 with that share;
   Fresnel's surface both ways; local estimates toward each view, within 5 degrees of the particles' forward peak its mean
   over that cone, which keeps the estimate's variance finite), against the fitted reflectance where pure water's
-  backscattering leads, where the particles' does and in the default type's blue, within 4%; and, the sun 60 degrees from
+  backscattering leads, where the particles' does and in the open ocean's (IB's) blue, within 4%; and, the sun 60 degrees from
   overhead, against the light by angle (`OceanWaterAngles`, the shader's own) in the clearest water's blue, seen straight
   down, toward the sun, away from it and across, within 4%;
 - the water's light under a sky alike in every direction: the shader's table (`OceanWaterSkyAt`) against the light by

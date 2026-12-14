@@ -207,6 +207,8 @@ function Invoke-Client([hashtable] $Scene, $Value, [int] $Count, [string] $Log)
 	$all = @{
 		SPEEDO_HEADLESS = '1'; SPEEDO_UI = '0'; SPEEDO_GPU_TIMINGS = '1'; SPEEDO_GI = '1'; SPEEDO_GI_CACHE_SETTLED_FRAMES = '257'
 		SPEEDO_WINDOW_SIZE = $Size; SPEEDO_AUTOLOAD_MODEL = $Scene.Model; SPEEDO_AUTOLOAD_EXIT = "$Count"
+		# (the scenes on the ground plane, without the ocean and the fog's banks of the defaults)
+		SPEEDO_OCEAN = '0'; SPEEDO_GROUND_PLANE = '1'; SPEEDO_GROUND_PATTERN = 'checker'; SPEEDO_FOG_BANKS = '0'
 	}
 	foreach ($name in $Scene.Variables.Keys) { $all[$name] = $Scene.Variables[$name] }
 	if ($Api) { $all.SPEEDO_GRAPHICS_API = $Api }

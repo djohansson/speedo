@@ -88,8 +88,8 @@ File > Open... (`client/browser.cpp`, `InternalDrawBrowser`) lists a folder's su
 
 - Only visible rows are built (`ImGuiListClipper`) and only they ask for thumbnails; a slot drawn last frame is never evicted, which made visible tiles flicker. Listings run on the executor and a newer one drops an older one's result.
 - The entry last clicked is previewed, one preview load at a time, and shown only once it is the focused entry's.
-- Opening goes through `InternalOpen`: one model as is, several as one (`ModelArrangement`), the rest by type, on what the browser's ground names (none, a ground plane or the ocean). File > Open Recent keeps the last `kRecentFileCount` in `<user profile>/recent.txt`.
-- Test drivers: `SPEEDO_BROWSE`, `SPEEDO_BROWSE_SELECT`, `SPEEDO_BROWSE_ENVIRONMENT`, `SPEEDO_BROWSE_RECURSIVE`, `SPEEDO_BROWSE_KINDS`, `SPEEDO_BROWSE_GROUND`, `SPEEDO_BROWSE_OPEN`, `SPEEDO_BROWSE_OPEN_FRAME_COUNT`.
+- Opening goes through `InternalOpen`: one model as is, several as one (`ModelArrangement`), the rest by type; its models stand on what the Environment window says (`WishedGround`: the ocean, the ground plane or nothing). File > Open Recent keeps the last `kRecentFileCount` in `<user profile>/recent.txt`.
+- Test drivers: `SPEEDO_BROWSE`, `SPEEDO_BROWSE_SELECT`, `SPEEDO_BROWSE_ENVIRONMENT`, `SPEEDO_BROWSE_RECURSIVE`, `SPEEDO_BROWSE_KINDS`, `SPEEDO_BROWSE_OPEN`, `SPEEDO_BROWSE_OPEN_FRAME_COUNT`.
 
 ### Thumbnails and the preview
 

@@ -168,6 +168,14 @@ std::optional<ModelConditions> ReadModelConditions(const std::filesystem::path& 
 	return std::nullopt;
 }
 
+ModelGround WishedGround()
+{
+	auto& scene = App().GetScene();
+	if (scene.GetScenes().Read().Get().ground == ModelGround::kOcean)
+		return ModelGround::kOcean;
+	return scene.GetSettings().groundPlane.load(std::memory_order_relaxed) ? ModelGround::kPlane : ModelGround::kNone;
+}
+
 void LoadAndInstallModel(RHI& rhi, std::string_view filePath, std::atomic_uint8_t& progress, ModelGround ground, LoadChoice choice, bool conditions)
 {
 	if (conditions)
@@ -364,15 +372,14 @@ static bool gRecentFilesRead = false;
 	return std::get<std::filesystem::path>(core::Application::Get()->GetEnv().variables["UserProfilePath"]) / "recent.txt";
 }
 
-// a line a recent file: its options (side-by-side or as-authored, then +ground if it stands on a ground plane, +ocean on
-// the ocean), then its paths, each after a tab
+// a line a recent file: its option (side-by-side or as-authored; files written before the ground was the scene's have
+// +ground or +ocean after it, which is passed over), then its paths, each after a tab
 static void WriteRecentFiles()
 {
 	std::string text;
 	for (const auto& recent : gRecentFiles)
 	{
 		text += recent.arrangement == ModelArrangement::kAsAuthored ? "as-authored" : "side-by-side";
-		text += recent.ground == ModelGround::kPlane ? "+ground" : (recent.ground == ModelGround::kOcean ? "+ocean" : "");
 		for (const auto& path : recent.paths)
 			text += std::format("\t{}", path);
 		text += '\n';
@@ -405,7 +412,6 @@ const std::vector<RecentFile>& RecentFiles()
 			if (std::exchange(options, false))
 			{
 				recent.arrangement = value.starts_with("as-authored") ? ModelArrangement::kAsAuthored : ModelArrangement::kSideBySide;
-				recent.ground = value.ends_with("+ground") ? ModelGround::kPlane : (value.ends_with("+ocean") ? ModelGround::kOcean : ModelGround::kNone);
 			}
 			else if (!value.empty())
 				recent.paths.emplace_back(value);
@@ -545,10 +551,6 @@ std::string RecentFileDetail(const RecentFile& file)
 	auto detail = folder.filename().string();
 	if (file.paths.size() > 1)
 		detail += file.arrangement == ModelArrangement::kAsAuthored ? ", as authored" : ", side by side";
-	if (file.ground == ModelGround::kPlane)
-		detail += ", ground plane";
-	else if (file.ground == ModelGround::kOcean)
-		detail += ", ocean";
 	return detail;
 }
 

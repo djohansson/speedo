@@ -65,7 +65,7 @@ constexpr float kSkySunRadius = 0.00465F;
 // SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE)
 constexpr float kSkyDefaultLatitude = 48.86F; // degrees, north positive
 constexpr float kSkyDefaultDayOfYear = 172.0F; // 1 the 1st of January
-constexpr float kSkyDefaultTimeOfDay = 7.5F; // hours of local solar time: 12 the sun highest
+constexpr float kSkyDefaultTimeOfDay = 10.005F; // hours of local solar time: 12 the sun highest (the user's pick)
 constexpr float kSkyReferenceTimeOfDay = 10.5F;
 // how many times as fast as real time the time of day advances by default, and the winds carry the clouds and the fog's
 // banks: real time (the user's call, 2026-12-13, for five: the ocean's waves move in the scene's time, at their real
@@ -114,23 +114,26 @@ constexpr float kFogForwardShareAnisotropy = 0.6F;
 constexpr float kFogMostAnisotropy = 0.95F;
 
 // the fog's banks (see AerialPerspectiveData::fogBanks; docs/volumetrics-plan.md, step 6): a second layer, low and dense,
-// lying in banks and wisps over the ground rather than evenly, drifting with the wind, off by default. its visibility
+// lying in banks and wisps over the ground rather than evenly, drifting with the wind, on by default. its visibility
 // within a bank at the ground (km), its scale height (m), the share of the ground its banks cover, their size across (m),
-// and the wind's speed (m/s) and the direction it blows toward (degrees from +x toward +z, the scene's), by default a
-// morning's ground fog in a light breeze
-constexpr float kFogBankDefaultVisibility = 0.1F;
+// drifting with the wind (kDefaultWindSpeed), by default patches of mist over the sea (the user's picks)
+constexpr float kFogBankDefaultVisibility = 0.1496F;
 constexpr float kFogBankDefaultHeight = 10.0F;
-constexpr float kFogBankDefaultCoverage = 0.5F;
-constexpr float kFogBankDefaultSize = 40.0F;
-constexpr float kFogBankDefaultWind = 1.5F;
-constexpr float kFogBankDefaultWindDirection = 0.0F;
+constexpr float kFogBankDefaultCoverage = 0.385F;
+constexpr float kFogBankDefaultSize = 12.31F;
+
+// the wind (Scene::Settings::windSpeed and windDirection; the Environment window's Wind, SPEEDO_WIND and
+// SPEEDO_WIND_DIRECTION): its speed 10 m over the ground or the sea (m/s) and the direction it blows toward (degrees from +x
+// toward +z, the scene's). one wind for all it moves: the clouds' drift, the fog's banks' and the ocean's waves (aloft it
+// blows harder and turns: one for now, the user's call), by default a fresh breeze (Beaufort 5) toward +x (the user's picks)
+constexpr float kDefaultWindSpeed = 10.0F;
+constexpr float kDefaultWindDirection = 0.0F;
 
 // the clouds (see AerialPerspectiveData::clouds; docs/volumetrics-plan.md, step 7): a layer of the air between two
 // altitudes, on by default (Scene::Settings::clouds). how much of the sky they cover (0 to 1), their base's altitude and
-// the layer's thickness (km), their visibility within a cloud (m: a cumulus's tens of metres), and the wind aloft (m/s,
-// the direction it blows toward in degrees from +x toward +z, the scene's), by default fair weather's cumulus, carried at
-// 30 m/s (the user's call, 2026-12-13, for 10 at five times real time: at real time, a little slower than they seemed
-// then), over about a quarter of the sky (0.26, the user's call, 2026-12-11, for 0.28), the layer's top 1.5 km over
+// the layer's thickness (km) and their visibility within a cloud (m: a cumulus's tens of metres), drifting with the wind
+// (kDefaultWindSpeed), by default fair weather's cumulus over about a quarter of the sky (0.26, the user's call,
+// 2026-12-11, for 0.28), the layer's top 1.5 km over
 // their base capping the taller heaps (the user's call; the visibility, with the edges' softness below, denser and
 // crisper than they were, 60 m and 0.4, the user's call between those and 20 m and 0.1 lit as their reference is: billows
 // and shaded sides as a cumulus's)
@@ -138,8 +141,6 @@ constexpr float kCloudDefaultCoverage = 0.26F;
 constexpr float kCloudDefaultBase = 1.5F;
 constexpr float kCloudDefaultThickness = 1.5F;
 constexpr float kCloudDefaultVisibility = 30.0F;
-constexpr float kCloudDefaultWind = 30.0F;
-constexpr float kCloudDefaultWindDirection = 30.0F;
 // and their shape (see clouds.slang's CloudShape): how far their formations are separate heaps rather than masses
 // kilometers across (0 to 1), the heaps' size (km between them) and height (km), their outlines' irregularity (0 to 1),
 // how deep the billows cut a heap (the share of its height), the billows' size (km), how much the finer noise erodes

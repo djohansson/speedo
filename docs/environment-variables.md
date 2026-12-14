@@ -53,7 +53,8 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 | `SPEEDO_AUTOLOAD_VARIANT` | Material variant index. Default materials. | Scene. Loads one model with that `KHR_materials_variants` variant. |
 | `SPEEDO_AUTOLOAD_VARIANTS` | `all`, or indices and `default` separated by commas. None. | Scene. Loads a copy of the model per variant. |
 | `SPEEDO_AUTOLOAD_ARRANGEMENT` | `side-by-side`, `as-authored`, `behind-each-other`. Side by side for `;` lists, behind each other for variants. | Scene. How several files or variant copies are arranged. |
-| `SPEEDO_GROUND_PLANE` | `0` off. On. | Scene. A ground plane under the autoloaded model (the ocean in its place with `SPEEDO_OCEAN=1`). |
+| `SPEEDO_GROUND_PLANE` | `1` on. Off. | Scene. A ground plane under the models opened, or alone with none: the Environment window's Ground plane (the ocean takes its place with `SPEEDO_OCEAN=1`). |
+| `SPEEDO_GROUND_PATTERN` | `checker`, `zigzag`. `zigzag`. | Scene. What is drawn on the ground plane: squares of a meter, or a zigzag's bands (the Ground section's Pattern). |
 | `SPEEDO_UNITS` | `m`, `cm`, `mm`, `in`, `ft` (or full words). The profile's, else a guess. | Scene. The model's unit; wins over `SPEEDO_METERS_PER_UNIT`. |
 | `SPEEDO_METERS_PER_UNIT` | Meters, at least 0.000001. As `SPEEDO_UNITS`. | Scene. A unit of any size. |
 | `SPEEDO_AUTOLOAD_ENVIRONMENT` | A `.hdr` panorama, or `uniform:<r>,<g>,<b>`. The physical sky. | Scene. Lights the scene with it (center column is +X, three-quarter column +Z). |
@@ -69,7 +70,6 @@ On macOS from a checkout, set `VK_DRIVER_FILES` to KosmicKrisp first (see the [R
 | `SPEEDO_BROWSE_ENVIRONMENT` | Exactly `1` on. Off. | Opens the environment browser instead: every panorama below the folder. |
 | `SPEEDO_BROWSE_RECURSIVE` | `0` off. On. | Includes subfolders. |
 | `SPEEDO_BROWSE_KINDS` | Any of `models`, `archives`, `images`, `panoramas`. Models and archives. | File kinds listed. |
-| `SPEEDO_BROWSE_GROUND` | `0` off. On. | Whether opened models stand on a ground plane (the browser's Ground, which also offers the ocean). |
 | `SPEEDO_BROWSE_SELECT` | Entries as listed, separated by `;`. None. | Selects them once listed, previewing the last. |
 | `SPEEDO_BROWSE_OPEN` | `as-authored`, else side by side. None. | Opens the selection once listed, as the Open button does. |
 | `SPEEDO_BROWSE_OPEN_FRAME_COUNT` | Frames. 0. | Frames to wait after the preview starts loading before opening, to test giving up a preview. |
@@ -188,8 +188,8 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_ENVIRONMENT_INTENSITY` | Multiplier, 0 or more. 1. | Scene. Scales sky or panorama, sun or moon, and air light. |
 | `SPEEDO_SKY_WITH_MODEL_LIGHTS` | Not `0` on. Off. | Scene. Keeps the physical sky where the model has its own directional light (which otherwise replaces it). |
 | `SPEEDO_ENVIRONMENT_ROTATION` | Degrees. 0. | Scene. Turns the environment and its sun about the vertical axis. |
-| `SPEEDO_TIME_OF_DAY` | Hours (`18.5`) or `h:m` (`18:30`), 0 to 24. 7.5. | Scene. Local solar time: sun, moon, stars. |
-| `SPEEDO_TIME_SPEED` | Times real time, negative backwards, `0` stands still. 1. | Scene. Advances the time of day (60 is an hour a minute), and the winds (`SPEEDO_CLOUD_WIND`, `SPEEDO_FOG_BANK_WIND`) carry the clouds and the fog's banks as many times as fast, as the ocean's waves move (`SPEEDO_OCEAN`); at `0` they stand still with the time. |
+| `SPEEDO_TIME_OF_DAY` | Hours (`18.5`) or `h:m` (`18:30`), 0 to 24. 10.005. | Scene. Local solar time: sun, moon, stars. |
+| `SPEEDO_TIME_SPEED` | Times real time, negative backwards, `0` stands still. 1. | Scene. Advances the time of day (60 is an hour a minute), and the wind (`SPEEDO_WIND`) carries the clouds and the fog's banks as many times as fast, as the ocean's waves move (`SPEEDO_OCEAN`); at `0` they stand still with the time. |
 | `SPEEDO_LATITUDE` | Degrees, -90 to 90. 48.86. | Scene. Where on Earth the sky is seen from. |
 | `SPEEDO_DAY_OF_YEAR` | 1 to 365. 172. | Scene. The date: sun height and moon place. |
 | `SPEEDO_YEAR` | 1900 to 2200. Current year. | Scene. The year for the moon's place and phase. |
@@ -202,20 +202,18 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_FOG_COLOR` | `r,g,b`, each 0 to 1, or one value for a grey. 1. | Scene. What the fog scatters of the light it takes, per channel: darker for smoke, tinted for coloured haze. Its visibility stays the same. |
 | `SPEEDO_FOG_ANISOTROPY` | 0 to 0.95. 0.9. | Scene. How much more the fog scatters forward than sideways: 0 alike every way, 0.6 haze, 0.9 droplets. |
 | `SPEEDO_FOG_QUALITY` | `low`, `medium`, `high`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). How finely a thick fog's near volume is cut: 160x90 cells across a view and 64 slices, 200x112 and 96, 240x135 and 128. Finer for sharper shafts and tighter halos about the lamps; the Fog Scattering pass's time goes by the cells' count. |
-| `SPEEDO_FOG_BANKS` | `1` on. Off. | Scene. A second layer of fog, low and dense, in banks and wisps drifting with the wind. With the fog on. |
-| `SPEEDO_FOG_BANK_VISIBILITY` | km, 0.01 to 1000. 0.1. | Scene. Visibility within a bank at the ground. |
+| `SPEEDO_WIND` | m/s 10 m over the ground, 0 to 40. 10. | Scene. The wind of every environment system (the Environment window's Wind): it carries the clouds and the fog's banks, in the scene's time (`SPEEDO_TIME_SPEED`), and raises the ocean's waves. |
+| `SPEEDO_WIND_DIRECTION` | degrees, -360 to 360. 0. | Scene. Which way it blows: from the scene's +x toward its +z. |
+| `SPEEDO_FOG_BANKS` | `0` off. On. | Scene. A second layer of fog, low and dense, in banks and wisps drifting with the wind. With the fog on. |
+| `SPEEDO_FOG_BANK_VISIBILITY` | km, 0.01 to 1000. 0.1496. | Scene. Visibility within a bank at the ground. |
 | `SPEEDO_FOG_BANK_HEIGHT` | m, 1 to 5000. 10. | Scene. Height at which the banks are about a third as dense as at the ground. |
-| `SPEEDO_FOG_BANK_COVERAGE` | 0 to 1. 0.5. | Scene. How much of the ground the banks cover. |
-| `SPEEDO_FOG_BANK_SIZE` | m, 1 to 5000. 40. | Scene. How large the banks are across. |
-| `SPEEDO_FOG_BANK_WIND` | m/s, 0 to 30. 1.5. | Scene. How fast the banks drift, in the scene's time (`SPEEDO_TIME_SPEED`). |
-| `SPEEDO_FOG_BANK_WIND_DIRECTION` | degrees, -360 to 360. 0. | Scene. Which way the banks drift: from the scene's +x toward its +z. |
+| `SPEEDO_FOG_BANK_COVERAGE` | 0 to 1. 0.385. | Scene. How much of the ground the banks cover. |
+| `SPEEDO_FOG_BANK_SIZE` | m, 1 to 5000. 12.31. | Scene. How large the banks are across. |
 | `SPEEDO_CLOUDS` | `0` off. On. | Scene. A layer of clouds in the sky, where the physical sky lights the scene and its aerial perspective or the fog is on. |
 | `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.26. | Scene. How much of the sky they cover. |
 | `SPEEDO_CLOUD_BASE` | km, 0.1 to 12. 1.5. | Scene. The layer's base over the ground. |
 | `SPEEDO_CLOUD_THICKNESS` | km, 0.1 to 10. 1.5. | Scene. The layer's depth, to the tallest clouds' tops. |
 | `SPEEDO_CLOUD_VISIBILITY` | m, 5 to 5000. 30. | Scene. Visibility within a cloud where it is densest. |
-| `SPEEDO_CLOUD_WIND` | m/s, 0 to 60. 30. | Scene. How fast the clouds drift, in the scene's time (`SPEEDO_TIME_SPEED`). |
-| `SPEEDO_CLOUD_WIND_DIRECTION` | degrees, -360 to 360. 30. | Scene. Which way they drift: from the scene's +x toward its +z. |
 | `SPEEDO_CLOUD_FORMATION` | 0 to 1. 0.4. | Scene. From masses kilometres across (0) to separate cumulus heaps (1). |
 | `SPEEDO_CLOUD_HEAP_SIZE` | km, 0.3 to 10. 1.5. | Scene. How far apart the heaps stand, and so how large they are across. |
 | `SPEEDO_CLOUD_HEAP_HEIGHT` | km, 0.2 to 10. 3. | Scene. How tall a full heap rises over its base, within the layer's thickness. |
@@ -226,19 +224,17 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_CLOUD_SOFTNESS` | 0.01 to 0.5. 0.2. | Scene. How gradually a cloud's edge fades in. |
 | `SPEEDO_CLOUD_SHADOWS` | `0` off. On. | Scene. The clouds shade the sun's (or the moon's) light on the scene, and with `SPEEDO_LIGHT_SHAFTS` in the fog and the air under them: shafts between them. |
 | `SPEEDO_CLOUD_QUALITY` | `low`, `medium`, `high`, `ultra`. The quality's (`SPEEDO_QUALITY`). | Scene (written where set). How finely the clouds are marched: finer steps resolve finer detail farther, at their cost. |
-| `SPEEDO_OCEAN` | Exactly `1` on. Off. | Scene. The autoloaded model stands on the ocean in place of the ground plane ([plan](ocean-plan.md)), whatever `SPEEDO_GROUND_PLANE` says: its waves to the horizon, in the scene's time (`SPEEDO_TIME_SPEED`). |
-| `SPEEDO_OCEAN_WIND` | m/s 10 m over the sea, 0 to 40. 10. | Scene. The wind that raises the waves (Beaufort 5 by default). |
-| `SPEEDO_OCEAN_WIND_DIRECTION` | degrees, -360 to 360. 30. | Scene. Which way it blows: from the scene's +x toward its +z. |
-| `SPEEDO_OCEAN_FETCH` | km, 1 to 3000. 100. | Scene. How far the wind has blown over the sea: the farther, the higher and longer the waves, up to a fully developed sea. |
+| `SPEEDO_OCEAN` | `0` off. On. | Scene. The ocean ([plan](ocean-plan.md)): its waves to the horizon, in the scene's time (`SPEEDO_TIME_SPEED`). The autoloaded model stands on it in place of the ground plane, whatever `SPEEDO_GROUND_PLANE` says; with no model to load it is the sea alone. |
+| `SPEEDO_OCEAN_FETCH` | km, 1 to 3000. 88.66 (Beaufort 5's preset). | Scene. How far the wind has blown over the sea: the farther, the higher and longer the waves, up to a fully developed sea. |
 | `SPEEDO_OCEAN_DEPTH` | m, 0 to 1000, 0 deep. 0. | Scene. The water's depth: a shallow sea's waves are shorter and lower. |
-| `SPEEDO_OCEAN_SWELL` | m, 0 to 15, 0 none. 1. | Scene. The swell's significant height: waves from a storm far away. |
+| `SPEEDO_OCEAN_SWELL` | m, 0 to 15, 0 none. 2. | Scene. The swell's significant height: waves from a storm far away. |
 | `SPEEDO_OCEAN_SWELL_PERIOD` | s, 4 to 25. 11. | Scene. The swell's peak period: the longer, the longer and faster its waves. |
 | `SPEEDO_OCEAN_SWELL_DIRECTION` | degrees, -360 to 360. 75. | Scene. Which way the swell travels. |
-| `SPEEDO_OCEAN_SWELL_SPREAD` | 0 to 1. 0.5. | Scene. How widely its directions spread: 0 a swell from far away, 1 as broad as a wind's sea. |
+| `SPEEDO_OCEAN_SWELL_SPREAD` | 0 to 1. 0. | Scene. How widely its directions spread: 0 a swell from far away, 1 as broad as a wind's sea. |
 | `SPEEDO_OCEAN_CHOPPINESS` | 0 to 1.5. 0.8. | Scene. How far the waves' horizontal motion sharpens their crests and widens their troughs. |
 | `SPEEDO_OCEAN_CHOP` | 0 to 8. 4. | Scene. How steep the short waves riding the wind's sea are: their energy as a multiple of what its spectrum (JONSWAP) gives them. 1 is the spectrum's own; more crowds the sea with sharp crests. |
-| `SPEEDO_OCEAN_FOAM` | 0 to 10, 0 none. 1. | Scene. How much of the sea whitecaps cover, as a multiple of what its wind makes on the open ocean (Monahan and O'Muircheartaigh's coverage: about 1% at 10 m/s, 4% at 15). |
-| `SPEEDO_OCEAN_WHITECAP_SCALE` | m, 2 to 100. 8.8. | Scene. The shortest waves that break into whitecaps (their wavelength): shorter, more and smaller whitecaps scattered over the sea; longer, fewer and larger ones on the longest waves' crests. The foam's share of the sea stays the same. No shorter than a seventh of the wind sea's peak wavelength, so a storm breaks in larger whitecaps. |
+| `SPEEDO_OCEAN_FOAM` | 0 to 10, 0 none. 3. | Scene. How much of the sea whitecaps cover, as a multiple of what its wind makes on the open ocean (Monahan and O'Muircheartaigh's coverage: about 1% at 10 m/s, 4% at 15). |
+| `SPEEDO_OCEAN_WHITECAP_SCALE` | m, 2 to 100. 10.98. | Scene. The shortest waves that break into whitecaps (their wavelength): shorter, more and smaller whitecaps scattered over the sea; longer, fewer and larger ones on the longest waves' crests. The foam's share of the sea stays the same. No shorter than a seventh of the wind sea's peak wavelength, so a storm breaks in larger whitecaps. |
 | `SPEEDO_OCEAN_BREAK_LEAD` | s, -1 to 3. 0.5. | Scene. How far ahead of where a wave breaks its foam and spray are drawn, as the time its crest takes to get there: more moves the white water forward, down the wave's front; under 0, behind the crest. |
 | `SPEEDO_OCEAN_SPRAY` | 0 to 4, 0 none. 2.5. | Scene. How much spray the breaking whitecaps throw into the air: up to 1 more of their bursts, above it thicker ones. |
 | `SPEEDO_OCEAN_SPRAY_HEIGHT` | 0 to 2. 1.5. | Scene. How high they throw it: 0 along the water, more the higher. |
@@ -249,8 +245,8 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_OCEAN_FOAM_TRAIL_BLUR` | 0 to 4. 0.2. | Scene. How soft that foam's threads are: 0 distinct, more blurred. |
 | `SPEEDO_OCEAN_FOAM_TRAIL_CURL` | 0 to 3. 2. | Scene. How much its threads curl into eddies, and its streaks meander: 0 straight. |
 | `SPEEDO_OCEAN_FOAM_TRAIL_STREAKS` | 0 to 1. 0.6. | Scene. The least of that foam drawn out into long streaks along the wind: 0 by the wind alone, which draws none under 12 m/s and all of it from 28. |
-| `SPEEDO_OCEAN_WATER` | `I`, `IA`, `IB`, `II`, `III`, `1C`, `7C`, `9C`. `IB`. | Scene. The water's type, Jerlov's: the open ocean's from the clearest (`I`) to the most turbid (`III`), the coastal waters' from the clearest (`1C`) to the most turbid (`9C`); what it absorbs and scatters colors the light it gives back. |
-| `SPEEDO_OCEAN_TIME` | Seconds. Goes on from where it is (0 at start). | Scene. The waves' time to go to: a moment of the sea, which Copy Scene writes; it goes on from there as the scene's time does (`SPEEDO_TIME_SPEED`). |
+| `SPEEDO_OCEAN_WATER` | `I`, `IA`, `IB`, `II`, `III`, `1C`, `7C`, `9C`. `1C`. | Scene. The water's type, Jerlov's: the open ocean's from the clearest (`I`) to the most turbid (`III`), the coastal waters' from the clearest (`1C`) to the most turbid (`9C`); what it absorbs and scatters colors the light it gives back. |
+| `SPEEDO_OCEAN_TIME` | Seconds. Goes on from where it is (1753.374 at start). | Scene. The waves' time to go to: a moment of the sea, which Copy Scene writes; it goes on from there as the scene's time does (`SPEEDO_TIME_SPEED`). |
 
 ## Lighting, shadows and ray tracing
 
@@ -424,7 +420,7 @@ The debug views, by name (and number): `base-color` (1), `normal` (2), `geometry
 | `SPEEDO_GRAPHICS_API` | `vulkan`, `metal` (macOS), `d3d12` (Windows). `vulkan` on Windows and Linux, `metal` on macOS. | The graphics api to run on ([build](notes/build.md)); `metal` and `d3d12` need no `VK_DRIVER_FILES`. An unknown name or another platform's api fails at start. |
 | `SPEEDO_RAY_QUERY` | `1` hardware at start (macOS); `0` none. Hardware where the device has it, software on macOS. | How rays are traced at startup: hardware ray queries or software (shaders traverse BVHs); switchable in Ray Tracing... > Ray Queries. `0` leaves hardware off. Software is macOS's default because Metal's ray tracing restarts the gpu now and then ([indirect lighting](notes/indirect-lighting.md)). |
 | `SPEEDO_RAY_QUERY_SWITCH_FRAME` | Frame count. None. | Diagnostic. Switches ray query mode once, that many frames after the scene is ready. |
-| `SPEEDO_OCEAN_SWITCH_FRAME` | Frame count. None. | Diagnostic. Flips the Environment window's Ocean switch once, that many frames after the scene is ready. |
+| `SPEEDO_OCEAN_SWITCH_FRAME` | Frame count, or several separated by commas. None. | Diagnostic. Flips the Environment window's Ocean switch that many frames after the scene is ready with nothing loading, at each count given. With no model loaded it switches the sea alone off (to the ground plane alone with `SPEEDO_GROUND_PLANE=1`, else to nothing), then on again. |
 | `SPEEDO_EXECUTOR_THREAD_COUNT` | At least 1. Hardware threads less 2. | Task executor workers; `2` reproduces a small machine. |
 | `SPEEDO_GPU_HANG_TIMEOUT` | Seconds; 0 or text never. 20. | How long a gpu wait or the draw thread without heartbeat may last before a hang report (in the profile's `crashes`) and exit. |
 | `SPEEDO_D3D12_VALIDATION` | Exactly `1` on. Off (on in debug builds). | D3D12 debug layer; errors print as `D3D12 Validation Error`. Needs Windows' Graphics Tools (`SPEEDO_D3D12_DEBUG_LAYER`). |

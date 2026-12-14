@@ -202,6 +202,11 @@ $pinned = [ordered]@{
 	SPEEDO_TIME_OF_DAY = '10:30'
 	SPEEDO_TIME_SPEED = '0' # (the time stood still: it advances by default)
 	SPEEDO_LATITUDE = '57.7'
+	# (the models on the checkered ground plane, without the ocean and the fog's banks the scene has by default)
+	SPEEDO_OCEAN = '0'
+	SPEEDO_GROUND_PLANE = '1'
+	SPEEDO_GROUND_PATTERN = 'checker'
+	SPEEDO_FOG_BANKS = '0'
 	# (the pinhole, the default, pinned, without its glare's bloom: a prime has a focal length, vignetting, distortion and
 	# depth of field the references' expectations don't have, and neither has the bloom; and balanced upscaling, at which
 	# the thresholds were measured, where the default is performance: a check that needs another sets its own)

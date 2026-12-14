@@ -248,6 +248,9 @@ function Start-Scene($Scene, [int] $Slot, [switch] $Timing)
 		SPEEDO_AUTOLOAD_MODEL = $Scene.Model; SPEEDO_AUTOLOAD_EXIT = "$Frames"; SPEEDO_CAPTURE = $capture
 		SPEEDO_TIME_FRAME_SECONDS = '0.0166667'; SPEEDO_TIME_SPEED = '0' # (the time stood still: it advances by default)
 		SPEEDO_LENS = 'pinhole'; SPEEDO_LENS_GLARE = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_GRAIN = '0'; SPEEDO_UPSCALING = 'native'
+		# (no ocean or fog banks, which the scene has by default and the references haven't; the ground plane is the
+		# conditions' to say: none)
+		SPEEDO_OCEAN = '0'; SPEEDO_FOG_BANKS = '0'
 	}
 	if ($Timing)
 	{

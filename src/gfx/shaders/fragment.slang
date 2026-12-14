@@ -78,7 +78,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	color.rgb = lerp(color.rgb, kOceanFoamAlbedo, oceanFoam);
 	float sea = MaterialOcean(material) ? (1.0 - oceanFoam) * dot(waterColor, kLuminance) / max(dot(color.rgb, kLuminance), 1e-8) : 0.0;
 	if (material.checker != 0.0)
-		color.rgb *= GroundChecker(v.texCoord01.xy, material.checker);
+		color.rgb *= GroundPattern(v.texCoord01.xy, material.checker, material.groundPattern);
 
 	// cutouts (foliage, fences) keep their mask in the diffuse texture's alpha channel, or in a separate texture
 	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_TEXTURE) != 0u)

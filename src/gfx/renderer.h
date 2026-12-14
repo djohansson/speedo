@@ -200,11 +200,14 @@ struct FrameInputs
 	// its tables were made for (see environment::SkyAerosols: a change makes the views again)
 	bool sky = false;
 	float skyAerosols = 1.0F;
-	// the ocean's waves (see OceanData, gfx/ocean.h; simulated and drawn where the model stands on the ocean, see
-	// Model::GetOceanMaterial): their settings, and their time (s, the scene's) and how far it went since the last frame; and
+	// the ocean: whether the scene stands on it (a model on it or none: simulated and drawn then, at sceneFloor), its
+	// material's place in gMaterialData (the scene's own), and its waves (see OceanData, gfx/ocean.h): their settings, and
+	// their time (s, the scene's) and how far it went since the last frame; and
 	// the water's type (an index of ocean::kWaterTypes); and the Jacobian under which its surface is a whitecap (see
 	// ocean::WhitecapThreshold), how long each foam band's foam lasts (ocean::FoamLife), how fast its breaking waves go
 	// (ocean::BreakingSpeed) and the variance of the divergence of its waves too short to break (ocean::ShorterDivergence)
+	bool ocean = false;
+	uint32_t oceanMaterialSlot = 0;
 	ocean::Waves oceanWaves;
 	float oceanWhitecapThreshold = ocean::kNoWhitecaps;
 	std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> oceanFoamLives{};

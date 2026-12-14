@@ -316,13 +316,18 @@ void LoadAndInstallFile(
 	ModelGround ground = ModelGround::kNone,
 	bool conditions = true);
 
+// what a model opened now stands on (see ModelGround), by the Environment window's switches: the ocean where the scene
+// stands on it (its Ocean, with a model installed or none), else the ground plane where its Ground plane is on
+// (Scene::Settings::groundPlane), else nothing
+[[nodiscard]] ModelGround WishedGround();
+
 // what was opened (File > Open... or Open Recent): a file of any kind the client loads (see LoadAndInstallFile), or
-// several models as one (see Scene::LoadModels), arranged and standing on a ground as the browser said
+// several models as one (see Scene::LoadModels), arranged as the browser said. what its models stand on is the scene's
+// (see WishedGround), not the file's
 struct RecentFile
 {
 	std::vector<std::string> paths;
 	ModelArrangement arrangement = ModelArrangement::kSideBySide; // of several models
-	ModelGround ground = ModelGround::kNone;
 
 	bool operator==(const RecentFile&) const = default;
 };

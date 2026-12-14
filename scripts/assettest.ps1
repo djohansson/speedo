@@ -64,7 +64,8 @@ isn't woken then. Not with -Presentation, which tests what headless clients don'
 -Captures <dir> saves each client run's last frame as <dir>/<label>.bmp (SPEEDO_CAPTURE; not the presentation tests'),
 for scripts/quickcompare.ps1 to compare with the references (the visual A/B check, docs/visual-testing-plan.md): the
 runs pinned so that a frame repeats (SPEEDO_REPEATABLE=1, the date, time and place, a fixed time step for the sky, the animations paused, a manual exposure,
-the pinhole lens, no grain, motion blur or glare), without the ui, at -CaptureSize (default 480x270), unsettled (the exit's 30 frames).
+the pinhole lens, no grain, motion blur or glare, the models on the checkered ground plane with no ocean or fog banks),
+without the ui, at -CaptureSize (default 480x270), unsettled (the exit's 30 frames).
 
 -Presentation also runs the client through View > Presentation's options and fullscreen switches (SPEEDO_PRESENTATION_TEST:
 exclusive and borderless fullscreen in and out under each present mode and several image counts, resizes; on the
@@ -436,7 +437,11 @@ if ($Client)
 			SPEEDO_GRAIN = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_LENS_GLARE = '0'
 			# (the pinhole, the default, pinned as visualtest.ps1's: a prime has depth of field, vignetting and distortion)
 			SPEEDO_LENS = 'pinhole'
+			# (the models on the checkered ground plane, without the ocean and the fog's banks the scene has by default:
+			# the sets' references are of the models; the plane is pinned a run, see Start-ClientRun)
+			SPEEDO_OCEAN = '0'; SPEEDO_GROUND_PATTERN = 'checker'; SPEEDO_FOG_BANKS = '0'
 		}
+		$script:pinGroundPlane = -not $env:SPEEDO_GROUND_PLANE
 		foreach ($name in $pinned.Keys)
 		{
 			if (-not [Environment]::GetEnvironmentVariable($name)) { [Environment]::SetEnvironmentVariable($name, $pinned[$name]) }
@@ -508,6 +513,8 @@ if ($Client)
 		if ($Captures -and -not $Run.PresentationTest)
 		{
 			$variables['SPEEDO_CAPTURE'] = Join-Path $Captures "$($Run.Label).bmp"
+			# (the ground plane under a model; with none, the sky or the environment alone, as their references are)
+			if ($script:pinGroundPlane) { $variables['SPEEDO_GROUND_PLANE'] = if ($Run.Model) { '1' } else { '0' } }
 		}
 		if ($Run.Api)
 		{

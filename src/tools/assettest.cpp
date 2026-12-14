@@ -1627,12 +1627,22 @@ Report CheckOcean(core::TaskExecutor& executor)
 	// (its Jacobian rising through the threshold, a second) times the foam its texels keep after (ocean::BandFoamOf's, which
 	// prints with them); foam where any cascade's is, against Monahan and O'Muircheartaigh's coverage, within 15% (the
 	// model's exact for the spectrum's integral, the cascades' texels a little more of its variance, a few percent more of
-	// the tail; and at force 3 the whitecaps that end are rare, a tenth's noise in their count)
+	// the tail; and at force 3 the whitecaps that end are rare, a tenth's noise in their count). the presets' whitecaps from
+	// where the third cascade's band begins (the first two breaking whole), a Foam of 1 (Monahan's own), over a swell of 1 m
+	// of spread 0.5 and a chop of 4: not the settings' defaults, which are a look's
+	constexpr float kWholeBands = gfx::ocean::kCascadeSizes[2] / gfx::ocean::kBandStepCount;
 	for (auto [force, whitecapScale] : std::to_array<std::pair<size_t, float>>(
-			 {{3, gfx::ocean::kDefaultWhitecapScale}, {5, gfx::ocean::kDefaultWhitecapScale}, {7, gfx::ocean::kDefaultWhitecapScale}, {5, 3.0F}}))
+			 {{3, kWholeBands}, {5, kWholeBands}, {7, kWholeBands}, {5, 3.0F}}))
 	{
 		const auto& beaufort = gfx::ocean::kBeaufort[force];
-		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .whitecapScale = whitecapScale};
+		gfx::ocean::Waves waves{
+			.windSpeed = beaufort.wind,
+			.fetch = gfx::ocean::BeaufortFetch(force),
+			.swellHeight = 1.0F,
+			.swellSpread = 0.5F,
+			.chop = 4.0F,
+			.foam = 1.0F,
+			.whitecapScale = whitecapScale};
 		OceanData data{};
 		gfx::ocean::SetWaves(data, waves);
 		auto amplitudes = Amplitudes(data, forEach);
@@ -1751,14 +1761,15 @@ Report CheckOcean(core::TaskExecutor& executor)
 			report.Fail("foam at {} m/s covers {:.3f}% of the sea, Monahan's {:.3f}%", beaufort.wind, 100.0 * coverage, 100.0 * monahan);
 	}
 
-	// the default water's color (IB) against its reflectance's made linear sRGB with the CIE's tables at 1 nm (the 1931
+	// the open ocean's water's color (IB) against its reflectance's made linear sRGB with the CIE's tables at 1 nm (the 1931
 	// observer and D65, the spectrum linear between Solonenko and Mobley's wavelengths), within 1%: no red (a little under
 	// zero, past sRGB's gamut), green 0.00523 and blue 0.02108
 	{
-		auto color = gfx::ocean::WaterColor(gfx::ocean::kDefaultWater);
-		report.Info("the default water's color: {:.5f} {:.5f} {:.5f}", color[0], color[1], color[2]);
+		constexpr uint8_t kOpenOcean = 2; // gfx::ocean::kWaterTypes' IB
+		auto color = gfx::ocean::WaterColor(kOpenOcean);
+		report.Info("the open ocean's water's color (IB): {:.5f} {:.5f} {:.5f}", color[0], color[1], color[2]);
 		if (color[0] != 0.0F || std::abs(color[1] / 0.00523F - 1.0F) > 0.01F || std::abs(color[2] / 0.02108F - 1.0F) > 0.01F)
-			report.Fail("the default water's color is {:.5f} {:.5f} {:.5f}, not 0 0.00523 0.02108", color[0], color[1], color[2]);
+			report.Fail("the open ocean's water's color (IB) is {:.5f} {:.5f} {:.5f}, not 0 0.00523 0.02108", color[0], color[1], color[2]);
 	}
 
 	// the water's light against a Monte Carlo of it (step 3's reference): a deep sea under a flat surface, the sun overhead,
@@ -1771,7 +1782,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 	// estimate), which goes out through it. the particles' phase function is tabulated (its cumulative over the angle, to
 	// sample it): it must integrate to 1 and its backscattering share be 0.0183, within 1% and 2%. WaterReflectance, fitted
 	// to this over the types' wavelengths, against it where pure water's backscattering leads (I at 450 nm), where the
-	// particles' does (III at 550 nm) and the default type's blue (IB at 450 nm), within 4%
+	// particles' does (III at 550 nm) and the open ocean's blue (IB at 450 nm), within 4%
 	{
 		constexpr double kIndex = gfx::ocean::kSeaWaterIndex;
 		constexpr double kWaterAnisotropy = (1.0 - 0.039) / (1.0 + 0.039);

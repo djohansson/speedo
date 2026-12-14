@@ -52,10 +52,17 @@ SurfaceDerivatives SurfaceDerivativesAt(float3 position, TextureView view, float
 	return (SurfaceDerivatives)0;
 }
 
-// the ground plane's checkerboard at a pixel (see MaterialData::checker): the base color's factor, 1 + contrast on the
-// squares of the first texcoords whose integer parts sum to an even number, 1 - contrast on the others, box filtered over
-// the pixel's footprint in them (Quilez's analytic filter of the square waves' product: their integrals are triangle waves),
-// as wide as SampleView's mips take it, so that it fades to its mean toward the horizon rather than aliasing
+// the ground plane's pattern at a pixel (see MaterialData::checker and groundPattern): the base color's factor, 1 + contrast
+// on its light parts and 1 - contrast on its dark ones, box filtered over the pixel's footprint in the first texcoords
+// (Quilez's analytic filter of square waves: their integrals are triangle waves), as wide as SampleView's mips take it, so
+// that it fades to its mean toward the horizon rather than aliasing.
+// - 0, the checkerboard: squares of a meter, light where the texcoords' integer parts sum to an even number (the product
+//   of a square wave along each)
+// - 1, the zigzag: bands kGroundZigzagBand m wide, dark and light in turn along v, their edges a triangle wave along u,
+//   kGroundZigzagPeriod m from peak to peak with arms at 45 degrees (one square wave along v less the triangle wave's
+//   height; its footprint there is the sum of its two derivatives', since the arms' slope is 1)
+static const float kGroundZigzagPeriod = 2.0;
+static const float kGroundZigzagBand = 2.0 / 3.0;
 float4 FirstTexCoordDerivatives(float2 uv)
 {
 	__stage_switch
@@ -69,7 +76,7 @@ float4 FirstTexCoordDerivatives(float2 uv)
 	return 0.0;
 }
 
-float GroundChecker(float2 uv, float contrast)
+float GroundPattern(float2 uv, float contrast, uint pattern)
 {
 	// squares of a meter: the texcoords are the place in the scene's units (View > Units, see PushConstants::metersPerUnit;
 	// of a unit, a centimeter file's squares were a centimeter, Sponza's unseen from the camera's 14 m up)
@@ -78,6 +85,14 @@ float GroundChecker(float2 uv, float contrast)
 	uv *= metersPerUnit;
 	float scale = exp2(gViewData[gPushConstants.frameIndex][gShadingViewId].textureLodBias);
 	float2 width = max(abs(d.xy), abs(d.zw)) * scale + 1e-4;
+	if (pattern == 1u)
+	{
+		float rise = kGroundZigzagPeriod * abs(frac(uv.x / kGroundZigzagPeriod) - 0.5);
+		// (in pairs of bands: the square wave's period)
+		float along = (uv.y - rise) * (0.5 / kGroundZigzagBand);
+		float across = (width.x + width.y) * (0.5 / kGroundZigzagBand);
+		return 1.0 + contrast * (abs(frac(along - 0.5 * across) - 0.5) - abs(frac(along + 0.5 * across) - 0.5)) / across;
+	}
 	float2 wave = 2.0 * (abs(frac((uv - 0.5 * width) * 0.5) - 0.5) - abs(frac((uv + 0.5 * width) * 0.5) - 0.5)) / width;
 	return 1.0 + contrast * wave.x * wave.y;
 }
