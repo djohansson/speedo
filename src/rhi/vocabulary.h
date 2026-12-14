@@ -52,6 +52,7 @@ enum class Format : uint8_t
 	kR16G16Sfloat,
 	kR32G32Sfloat,
 	kR32G32Uint,
+	kB10G11R11UfloatPack32, // three unsigned floats in 32 bits (Vulkan names a packed format's components from its top bits)
 };
 
 enum class ImageLayout : uint8_t
@@ -128,6 +129,9 @@ enum class FormatFeature : uint8_t
 	kDepthStencilAttachment = 1U << 2U,
 	kTransferSource = 1U << 3U,
 	kTransferDestination = 1U << 4U,
+	// written by shaders as a storage image declared without a format (write only: Vulkan's StorageImageWriteWithoutFormat),
+	// so that the image's format may be the device's choice
+	kStorageWrite = 1U << 5U,
 };
 RHI_FLAGS(FormatFeature)
 
@@ -385,6 +389,7 @@ struct FormatBlock
 	case Format::kD32Sfloat:
 	case Format::kR32Sfloat:
 	case Format::kR16G16Sfloat:
+	case Format::kB10G11R11UfloatPack32:
 		return {.byteCount = 4};
 	case Format::kR16G16B16A16Sfloat:
 	case Format::kR32G32Sfloat:

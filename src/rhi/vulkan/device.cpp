@@ -98,13 +98,21 @@ std::string_view Device<kVk>::GetName() const
 template <>
 Format Device<kVk>::FindSupportedFormat(std::span<const Format> candidates, ImageTiling tiling, FormatFeature features) const
 {
+	// (the 1.3 core's flags2, which name a storage write without a format apart: kStorageWrite)
 	for (auto candidate : candidates)
 	{
-		VkFormatProperties properties;
-		vkGetPhysicalDeviceFormatProperties(GetPhysicalDevice(), vk::ToVk(candidate), &properties);
-		auto supported = tiling == ImageTiling::kLinear ? properties.linearTilingFeatures : properties.optimalTilingFeatures;
-		if ((supported & vk::ToVk(features)) == vk::ToVk(features))
-			return candidate;
+		VkFormatProperties3 properties3{.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3};
+		VkFormatProperties2 properties{.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2, .pNext = &properties3};
+		vkGetPhysicalDeviceFormatProperties2(GetPhysicalDevice(), vk::ToVk(candidate), &properties);
+		auto supported = tiling == ImageTiling::kLinear ? properties.formatProperties.linearTilingFeatures : properties.formatProperties.optimalTilingFeatures;
+		auto supported2 = tiling == ImageTiling::kLinear ? properties3.linearTilingFeatures : properties3.optimalTilingFeatures;
+		if ((supported & vk::ToVk(features)) != vk::ToVk(features))
+			continue;
+		if (Any(features & FormatFeature::kStorageWrite) &&
+			(supported2 & (VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT)) !=
+				(VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT))
+			continue;
+		return candidate;
 	}
 	return Format::kUndefined;
 }
@@ -275,7 +283,9 @@ Device<kVk>::Device(CreateDescType&& desc, const Instance<kVk>& instance)
 			 {physicalDeviceInfo.deviceFeatures13Ex.synchronization2, "synchronization2"},
 			 {physicalDeviceInfo.deviceFeatures11Ex.shaderDrawParameters, "shaderDrawParameters"}, // SV_StartInstanceLocation
 			 {physicalDeviceInfo.deviceFeatures12Ex.timelineSemaphore, "timelineSemaphore"},
-			 {physicalDeviceInfo.deviceFeatures14Ex.pushDescriptor, "pushDescriptor"}})
+			 {physicalDeviceInfo.deviceFeatures14Ex.pushDescriptor, "pushDescriptor"},
+			 // storage images written without a format (rhi::FormatFeature::kStorageWrite)
+			 {physicalDeviceInfo.deviceFeatures.features.shaderStorageImageWriteWithoutFormat, "shaderStorageImageWriteWithoutFormat"}})
 		REQUIREF(
 			supported == VK_TRUE, "The GPU, {}, lacks the Vulkan feature {}, which Speedo needs: update the GPU's driver.",
 			physicalDeviceInfo.deviceProperties.properties.deviceName, name);

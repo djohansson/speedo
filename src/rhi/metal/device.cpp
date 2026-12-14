@@ -356,17 +356,18 @@ template <>
 Format Device<kMetal>::FindSupportedFormat(std::span<const Format> candidates, ImageTiling /*tiling*/, FormatFeature features) const
 {
 	// the first Metal has (no 24 bit color, no depth 24 stencil 8 on Apple's gpus) that can be what features ask: a block
-	// compressed format no attachment, a color attachment a color format, a depth stencil attachment a depth format
+	// compressed format no attachment nor storage, a color attachment or a storage write (a write only texture: Apple's gpus
+	// write every uncompressed color format, RG11B10Float too) a color format, a depth stencil attachment a depth format
 	for (auto candidate : candidates)
 	{
 		if (candidate == Format::kUndefined || candidate == Format::kR8G8B8Unorm || candidate == Format::kB8G8R8Unorm ||
 			candidate == Format::kD24UnormS8Uint)
 			continue;
 		const bool compressed = BlockOf(candidate).width > 1;
-		const bool attachment = Any(features & (FormatFeature::kColorAttachment | FormatFeature::kDepthStencilAttachment));
+		const bool attachment = Any(features & (FormatFeature::kColorAttachment | FormatFeature::kDepthStencilAttachment | FormatFeature::kStorageWrite));
 		if (compressed && attachment)
 			continue;
-		if (Any(features & FormatFeature::kColorAttachment) && !HasColorComponent(candidate))
+		if (Any(features & (FormatFeature::kColorAttachment | FormatFeature::kStorageWrite)) && !HasColorComponent(candidate))
 			continue;
 		if (Any(features & FormatFeature::kDepthStencilAttachment) && !HasDepthComponent(candidate))
 			continue;

@@ -333,6 +333,9 @@ Format Device<kD3D12>::FindSupportedFormat(std::span<const Format> candidates, I
 			continue;
 		if (Any(features & FormatFeature::kDepthStencilAttachment) && !has(D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL))
 			continue;
+		if (Any(features & FormatFeature::kStorageWrite) &&
+			(!has(D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW) || (support.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE) == 0))
+			continue;
 		return candidate;
 	}
 	return Format::kUndefined;

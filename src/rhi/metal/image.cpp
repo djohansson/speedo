@@ -56,6 +56,7 @@ MTL::PixelFormat ToMetal(Format format)
 	case Format::kR16G16Sfloat: return MTL::PixelFormatRG16Float;
 	case Format::kR32G32Sfloat: return MTL::PixelFormatRG32Float;
 	case Format::kR32G32Uint: return MTL::PixelFormatRG32Uint;
+	case Format::kB10G11R11UfloatPack32: return MTL::PixelFormatRG11B10Float;
 	case Format::kR8G8B8Unorm:
 	case Format::kB8G8R8Unorm:
 	case Format::kD24UnormS8Uint:
