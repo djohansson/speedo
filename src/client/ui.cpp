@@ -5101,6 +5101,29 @@ void WindowedApplication::PrepareDraw()
 		setSplitScreenGrid((*gPastedLayout)[0], (*gPastedLayout)[1]);
 		gPastedLayout.reset();
 	}
+	// diagnostic: the layout switched between one view and four the n-th frame after the scene is ready with nothing
+	// loading (SPEEDO_LAYOUT_SWITCH_FRAME=<n>, or several separated by commas: switched at each), to test what is made per
+	// view (the renderer's volumes) as the views change
+	{
+		static const std::vector<int64_t> kSwitchFrames = []
+		{
+			std::vector<int64_t> frames;
+			const char* list = std::getenv("SPEEDO_LAYOUT_SWITCH_FRAME");
+			for (auto frame : std::views::split(std::string_view(list != nullptr ? list : ""), ','))
+				if (!frame.empty())
+					frames.push_back(std::strtoll(std::string(std::string_view(frame)).c_str(), nullptr, 10));
+			return frames;
+		}();
+		static int64_t gSwitchFrames = 0;
+		static bool gSwitchedToFour = false;
+		if (!kSwitchFrames.empty() && App().GetScene().IsReady() && gLoads.Empty() && !App().GetScene().HasPendingInstalls() &&
+			std::ranges::contains(kSwitchFrames, gSwitchFrames++))
+		{
+			gSwitchedToFour = !gSwitchedToFour;
+			std::println("layout: switching to {} (SPEEDO_LAYOUT_SWITCH_FRAME)", gSwitchedToFour ? "2x2" : "1x1");
+			setSplitScreenGrid(gSwitchedToFour ? 2 : 1, gSwitchedToFour ? 2 : 1);
+		}
+	}
 
 	// the menus' shortcuts: the labels MenuItem shows are only text. global routes, so they work whichever window has
 	// the focus, unless its active item takes the chord (a text field's ctrl+a). ImGuiMod_Ctrl is cmd on macOS

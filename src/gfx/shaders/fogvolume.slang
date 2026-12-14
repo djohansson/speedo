@@ -154,7 +154,7 @@ void FogVolumeAt(AerialPerspectiveData data, float2 local, uint viewIndex, float
 	uint3 volume = data.fogVolumeSize.xyz;
 	float slice = FogVolumeSlice(min(meters, reach), reach, volume.z);
 	// (the cells in use are the image's first each way: within their middles across, as the sampler clamps at the image's edge)
-	float3 extent = float3(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT);
+	float3 extent = float3(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * max(data.viewCount, 1u));
 	float2 across = clamp(local * float2(volume.xy), 0.5, float2(volume.xy) - 0.5);
 	float3 uvw = float3(across, float(viewIndex * volume.z) + slice + 0.5) / extent;
 	float4 stored = gFogVolume.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], uvw, 0.0);
@@ -532,7 +532,7 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 				// (the cells' middles: cell n's is slice n - 0.5; the first, the eye's, left out)
 				float last = clamp(previousSlice, 0.5, float(volume.z) - 1.5);
 				// (within the cells in use, the image's first each way: see FogVolumeAt)
-				float3 extent = float3(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * SHADER_TYPES_SPLIT_VIEW_COUNT);
+				float3 extent = float3(SHADER_TYPES_FOG_VOLUME_WIDTH, SHADER_TYPES_FOG_VOLUME_HEIGHT, SHADER_TYPES_FOG_VOLUME_SLICE_COUNT * max(data.viewCount, 1u));
 				float3 uvw = float3(clamp(uv * size, 0.5, size - 0.5), float(viewId * volume.z) + last + 1.0) / extent;
 				float4 kept = gFogScattering[data.historySlot ^ 1u].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], uvw, 0.0);
 				// (a hidden cell holds what it gathered as it is, its frames too, while it has any: the main depth's jitter

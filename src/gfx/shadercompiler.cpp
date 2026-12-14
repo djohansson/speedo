@@ -171,9 +171,10 @@ rhi::DescriptorType GetDescriptorType(slang::TypeReflection::Kind kind, SlangRes
 		case SLANG_TEXTURE_2D:
 		case SLANG_TEXTURE_3D:
 		case SLANG_TEXTURE_CUBE:
+			// (written only too: WTexture's, see rhi::FormatFeature::kStorageWrite)
 			type =
-				(access == SLANG_RESOURCE_ACCESS_READ_WRITE ? rhi::DescriptorType::kStorageImage
-															: rhi::DescriptorType::kSampledImage);
+				(access == SLANG_RESOURCE_ACCESS_READ_WRITE || access == SLANG_RESOURCE_ACCESS_WRITE ? rhi::DescriptorType::kStorageImage
+																									 : rhi::DescriptorType::kSampledImage);
 			break;
 		case SLANG_STRUCTURED_BUFFER:
 			type = rhi::DescriptorType::kStorageBuffer;

@@ -1238,8 +1238,14 @@ private:
 		std::unique_ptr<Image> image;
 		std::unique_ptr<ImageView> view;
 	};
-	std::array<AerialPerspectiveVolume, 2> myAerialPerspectiveImages;
-	std::array<FrameGraph::ImageId, 2> myAerialPerspective{};
+	std::array<AerialPerspectiveVolume, 3> myAerialPerspectiveImages;
+	std::array<FrameGraph::ImageId, 3> myAerialPerspective{};
+	rhi::Format myAerialPerspectiveLightFormat = rhi::Format::kUndefined; // its light's and its air's (see the constructor)
+	// the views the volumes (the aerial perspective's, its history, the fog's near volume and its cells) are made for, and
+	// those replaced, kept until the frames in flight are done
+	uint32_t myVolumeViewCount = 0;
+	std::vector<std::pair<uint64_t, AerialPerspectiveVolume>> myRetiredVolumes;
+	void InternalFitVolumes(Pipeline& pipeline, uint32_t viewCount);
 	FrameGraph::PassId myAerialPerspectivePass;
 	// and its history over frames (gAerialPerspectiveHistory, see AerialPerspectiveData::history): the frame's and the
 	// last's, by the frame's parity, valid where the pass ran last frame

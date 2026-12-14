@@ -1024,7 +1024,8 @@ float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray
 
 // a view's pixel's ray's (its place in the view's viewport local, of the view index'th view): CloudMarchFrom its eye as
 // finely as the clouds' quality, with the air in front from the aerial perspective's volume at the clouds' mean distance
-// (the light they add seen through it, the air's own where they hide what is behind)
+// (the light they add seen through it, the air's own where they hide what is behind), the air alone (AerialPerspectiveAirAt):
+// the composite lays the fog in front of them per pixel, as over the backdrop (CloudsOver)
 float4 CloudMarch(AerialPerspectiveData data, ViewData view, float3 ray, float2 local, uint viewIndex, float2 offset, float surface, float pixelAngle, out float distance)
 {
 	float4 clouds = CloudMarchFrom(data, view.eyePosition.xyz, ray, offset, surface, pixelAngle, data.cloudQuality, distance);
@@ -1032,7 +1033,7 @@ float4 CloudMarch(AerialPerspectiveData data, ViewData view, float3 ray, float2 
 		return clouds;
 	float3 airLight;
 	float3 airTransmittance;
-	AerialPerspectiveAt(data, local, viewIndex, distance * 1e3 / data.metersPerUnit, airLight, airTransmittance);
+	AerialPerspectiveAirAt(data, local, viewIndex, view.eyePosition.xyz, ray, distance * 1e3 / data.metersPerUnit, airLight, airTransmittance);
 	return float4(airTransmittance * clouds.rgb + (1.0 - clouds.a) * airLight, clouds.a);
 }
 
@@ -1503,7 +1504,7 @@ void ComputeCloudReference(uint3 id : SV_DispatchThreadID)
 	{
 		float3 airLight;
 		float3 airTransmittance;
-		AerialPerspectiveAt(data, local, viewIndex, distance * 1e3 / data.metersPerUnit, airLight, airTransmittance);
+		AerialPerspectiveAirAt(data, local, viewIndex, view.eyePosition.xyz, ray, distance * 1e3 / data.metersPerUnit, airLight, airTransmittance);
 		clouds.rgb = airTransmittance * clouds.rgb + airLight;
 	}
 	uint frames = min(data.cloudReferenceFrameCount, view.stillFrameCount);
@@ -1518,10 +1519,13 @@ void ComputeCloudReference(uint3 id : SV_DispatchThreadID)
 	image[pixel] = CloudRoundHalf(clouds, uint(CloudRandom(state) * 8192.0));
 }
 
-// what the clouds do to the backdrop at a pixel (of the render target) of view: its color through them, and the light
-// they add. the image is the view's without the upscaler's jitter, the pixel's ray with it: read where the ray is in it,
-// filtered, so that the upscaler gathers the image's detail from its jittered frames as it does the scene's
-float3 CloudsOver(AerialPerspectiveData data, ViewData view, uint2 pixel, float3 backdrop)
+// what the clouds do to the backdrop at a pixel (of the render target) of view (the view index'th): its color through them,
+// and the light they add. the image is the view's without the upscaler's jitter, the pixel's ray with it: read where the
+// ray is in it, filtered, so that the upscaler gathers the image's detail from its jittered frames as it does the scene's.
+// the backdrop is seen through the fog already, fogLight and fogTransmittance (FogToSkyFromEye: the near volume's, then in
+// closed form), the image's clouds without it (see CloudMarch): they are behind it, the fog near the ground, so what they
+// add goes through it, and what they hide of what is behind takes its share of it, not its light
+float3 CloudsOver(AerialPerspectiveData data, ViewData view, uint2 pixel, float3 backdrop, float3 fogLight, float3 fogTransmittance)
 {
 	if (!(data.clouds.x > 0.0))
 		return backdrop;
@@ -1530,13 +1534,13 @@ float3 CloudsOver(AerialPerspectiveData data, ViewData view, uint2 pixel, float3
 	image.GetDimensions(size.x, size.y);
 	float2 at = float2(pixel) + 0.5 - view.jitter.xy * 0.5 * view.viewport.zw;
 	float4 clouds = image.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], at / float2(size), 0.0);
-	return backdrop * clouds.a + clouds.rgb;
+	return backdrop * clouds.a + fogTransmittance * clouds.rgb + (1.0 - clouds.a) * fogLight;
 }
 
 // and to what was drawn there (its color after the air in front of it, its depth, reversed), of view: where it stands past
 // where the pixel's ray enters their layer (seen from in or over them), they hide it as they do the backdrop (the march
 // stopped at it, see CloudMarch); nearer, it is in front of them
-float3 CloudsOverSurface(AerialPerspectiveData data, ViewData view, uint2 pixel, float depth, float3 color)
+float3 CloudsOverSurface(AerialPerspectiveData data, ViewData view, uint viewIndex, uint2 pixel, float depth, float3 color)
 {
 	if (!(data.clouds.x > 0.0))
 		return color;
@@ -1549,7 +1553,12 @@ float3 CloudsOverSurface(AerialPerspectiveData data, ViewData view, uint2 pixel,
 	if (!CloudSpan(data, view.eyePosition.xyz, ViewRay(view, local * 2.0 - 1.0), origin, bottom, top, start, end) ||
 		!(CloudSurfaceDistance(data, view, local, depth) > start))
 		return color;
-	return CloudsOver(data, view, pixel, color);
+	// (the fog in front of them as the backdrop's: the surface's own is in its color, past them)
+	float3 fogLight = 0.0;
+	float3 fogTransmittance = 1.0;
+	if (data.fog.x > 0.0)
+		FogToSkyFromEye(data, view, viewIndex, local, ViewRay(view, local * 2.0 - 1.0), BackdropShadowsAt(local, viewIndex).a, fogLight, fogTransmittance);
+	return CloudsOver(data, view, pixel, color, fogLight, fogTransmittance);
 }
 
 // the clouds in the environment (docs/volumetrics-plan.md, step 7c): a map of the sky's upper half as the first view's
