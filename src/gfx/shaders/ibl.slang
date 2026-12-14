@@ -161,13 +161,35 @@ float3 SkyGlowSeen(EnvironmentData environment, float3 d)
 	return color;
 }
 
-// the same, below the horizon over the sea the sea's (SkySeaRadiance, as the environment's panorama has it: EnvironmentSky)
+// the same, below the horizon over the sea the sea's (SkySeaRadiance, as the environment's panorama has it: EnvironmentSky):
+// where the direction from the eye the sky is seen from (SkyGlowSeen's) meets the planet, the sky mirrored about the sea
+// there (the cosine of the direction's angle from its normal, by the eye's radius; the direction's own height from the
+// ground). an eye up in the air has its horizon under the horizontal, and what it sees between them is the sky past the
+// planet's edge: taken as the sea from the horizontal down, as it was, that was a dark band over the ocean's horizon from
+// 100 m up, as tall as the horizon's dip, wherever far clouds didn't hide it (the user's report)
 float3 SkyGlow(EnvironmentData environment, float3 d)
 {
 	if (!SkySeaOn(environment) || d.y >= 0.0)
 		return SkyGlowSeen(environment, d);
-	float3 mirrored = SkyGlowSeen(environment, float3(d.x, -d.y, d.z));
-	return SkySeaRadiance(environment.skySea, mirrored, -d.y, SkySunIrradiance(environment), environment.skySun.y);
+	float cosView = -d.y;
+	uint frameIndex = gPushConstants.frameIndex;
+	AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
+	if (aerial.skyEyeView != 0u && gShadingViewId < SHADER_TYPES_SPLIT_VIEW_COUNT)
+	{
+		// (the planet's radius squared less the direction's line's distance from its center squared: by the altitude, which
+		// keeps its precision)
+		const float radius = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
+		float altitude = AerialPerspectiveAltitude(aerial, gViewData[frameIndex][gShadingViewId].eyePosition.y);
+		float r = radius + altitude;
+		float under = r * d.y * r * d.y - altitude * (2.0 * radius + altitude);
+		if (!(under > 0.0))
+			return SkyGlowSeen(environment, d);
+		cosView = min(sqrt(under) / radius, 1.0);
+	}
+	float across = length(d.xz);
+	float2 level = across > 1e-6 ? d.xz / across : float2(1.0, 0.0);
+	float3 mirrored = SkyGlowSeen(environment, float3(level.x * sqrt(1.0 - cosView * cosView), cosView, level.y * sqrt(1.0 - cosView * cosView)));
+	return SkySeaRadiance(environment.skySea, mirrored, cosView, SkySunIrradiance(environment), environment.skySun.y);
 }
 
 // the sky's radiance in a direction, sun included (see EnvironmentData::skySun): its glow, and the sun's disk through the
