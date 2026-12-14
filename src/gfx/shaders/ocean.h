@@ -450,6 +450,27 @@ static const float kOceanWhitecapBlur = 1.0;
 // another of cells a third that size, a third as far, which keeps their share (the warp's mean area is the place's)
 static const float kOceanFoamRagged = 0.4;
 static const float kOceanFoamRaggedSize = 1.0;
+// how the waves too short to break gather foam (see OceanPixelAt): those shorter than the whitecap scale, but the finest
+// cascade's ripples. a share of foam (the dense's, the lace's, the streaks': each keeps its own texture) goes up where they
+// squeeze the surface, at their crests, and down where they stretch it, in their troughs: its normal quantile moved by
+// kOceanFoamCrests for each unit of their horizontal displacement's divergence (under 0 at the crests). so foam lies along
+// the small crests and tears open between them, and goes with them; and the divergence being normal, of a variance the cpu
+// knows (OceanData::shorterDivergence), the share's mean over the sea is kept (a normal's cdf of a normal is one), however
+// much of the waves a pixel's footprint averages away (crests: this times the divergence over the footprint, and its
+// square times the variance the footprint averages away and the whole). only foam thick enough: none of it where the share
+// is under kOceanFoamGatherShares.x, all from its y (which keeps the mean as well, the move a function of the share alone), so
+// that the thin foam left far from any breaker stays as the wind drew it, and no crest passing it makes a patch that comes
+// and goes
+static const float kOceanFoamCrests = 4.0;
+static const float2 kOceanFoamGatherShares = float2(0.05, 0.15);
+float OceanFoamGathered(float share, float3 crests)
+{
+	if (share <= 0.001 || share >= 0.999)
+		return share;
+	float thick = smoothstep(kOceanFoamGatherShares.x, kOceanFoamGatherShares.y, share);
+	crests *= float3(thick, thick * thick, thick * thick);
+	return OceanNormalCdf((OceanNormalQuantile(share) * sqrt(1.0 + crests.z) - crests.x) / sqrt(1.0 + crests.y));
+}
 
 // what a texel's foam covers so many steps of the time since its surface was a whitecap (see ComputeOceanFoamColumns), its
 // cascade's foam lasting so long (s, OceanData::foamLives): its share of the surface (OceanFoamFade's) apart by its age, the

@@ -543,6 +543,11 @@ double SlopeVariance(const OceanData& data)
 	return SlopesOver(data, 0.0, data.bandHigh[kCascadeSizes.size() - 1]).variance + data.surface[2];
 }
 
+double ShorterDivergence(const OceanData& data)
+{
+	return data.choppiness * data.choppiness * SlopesOver(data, data.whitecapWaveNumber, data.bandLow[kCascadeSizes.size() - 1]).variance;
+}
+
 void SetWaves(OceanData& data, const Waves& waves)
 {
 	for (size_t cascadeIt = 0; cascadeIt < kCascadeSizes.size(); cascadeIt++)

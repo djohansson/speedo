@@ -203,12 +203,13 @@ struct FrameInputs
 	// the ocean's waves (see OceanData, gfx/ocean.h; simulated and drawn where the model stands on the ocean, see
 	// Model::GetOceanMaterial): their settings, and their time (s, the scene's) and how far it went since the last frame; and
 	// the water's type (an index of ocean::kWaterTypes); and the Jacobian under which its surface is a whitecap (see
-	// ocean::WhitecapThreshold), how long each foam band's foam lasts (ocean::FoamLife) and how fast its breaking waves go
-	// (ocean::BreakingSpeed)
+	// ocean::WhitecapThreshold), how long each foam band's foam lasts (ocean::FoamLife), how fast its breaking waves go
+	// (ocean::BreakingSpeed) and the variance of the divergence of its waves too short to break (ocean::ShorterDivergence)
 	ocean::Waves oceanWaves;
 	float oceanWhitecapThreshold = ocean::kNoWhitecaps;
 	std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> oceanFoamLives{};
 	std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> oceanBreakingSpeeds{};
+	float oceanShorterDivergence = 0.0F;
 	double oceanTime = 0.0;
 	float oceanTimeStep = 0.0F;
 	uint8_t oceanWater = ocean::kDefaultWater;

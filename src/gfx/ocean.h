@@ -204,6 +204,10 @@ struct BandSlopes
 // the slope variance (both ways together) of the sea SetWaves made data for: its spectrum's up to the finest band's end, as the
 // cascades hold it, and the shorter waves' (UnresolvedSlopeVariance): what a pixel that sees the sea from afar averages
 [[nodiscard]] double SlopeVariance(const OceanData& data);
+// the variance of the horizontal displacement's divergence of the waves too short to break (OceanData::shorterDivergence):
+// the choppiness squared times the slopes' of the waves from the whitecap scale to the finest cascade's band's start (its
+// ripples left out, see kOceanFoamCrests)
+[[nodiscard]] double ShorterDivergence(const OceanData& data);
 // how many cascades break into foam (see OceanBreaks): of the first SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT, those whose bands
 // hold waves longer than the whitecap scale; and the one of them whose band it cuts (OceanWhitecapCut's:
 // SHADER_TYPES_OCEAN_CASCADE_COUNT where none)

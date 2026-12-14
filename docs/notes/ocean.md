@@ -174,6 +174,14 @@ buffer's shading alike.
     foam spreads and thins as it ages; all at a place moved by noise (`OceanFoamRagged`, and for a coarse cascade one of
     its texels' size, `OceanFoamRaggedTexels`, so its texels' corners don't show), so edges are ragged. Foam where any
     cascade's is.
+  - *Gathered* (`OceanFoamGathered`). The waves too short to break (shorter than the whitecap scale, but the finest cascade's
+    ripples) move the foam's shares: up where they squeeze the surface, at their crests, down in their troughs, each
+    share's normal quantile moved by `kOceanFoamCrests` times their displacement's divergence over the footprint. The
+    divergence is normal, of a variance the cpu knows (`OceanData::shorterDivergence`), so each share's mean over the sea
+    is kept, whatever of the waves a footprint averages away. Only foam thick enough is gathered (`kOceanFoamGatherShares`):
+    the thin foam far from any breaker stays as the wind drew it, or each crest passing it would make a patch that comes
+    and goes. What the crests gather of the lace and the streaks over their own shares is dense foam there. So foam lies
+    along the small crests and tears open between them, and goes with them, instead of fading through a fixed texture.
   - *Breakers.* A whitecap is whole at its front, a band `kOceanFoamFront` of its breaking waves' length deep where the
     surface just downwind isn't a whitecap yet (the crest collapsing); behind it, in the rest of the whitecap and its fresh
     foam, the wake: `kOceanFoamWake` of it dense foam breaking into clumps, the rest lace, swirling.

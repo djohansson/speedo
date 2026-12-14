@@ -1112,6 +1112,13 @@ struct OceanData
 	alignas(4) FLOAT1(sprayCell);
 	alignas(4) UINT1(sprayRecord);
 	alignas(4) FLOAT1(seaHeight);
+	// the variance of the horizontal displacement's divergence of the waves too short to break (shorter than the whitecap
+	// scale, but the finest cascade's: the choppiness squared times their slopes', ocean::ShorterDivergence), which gather the
+	// foam on their crests (see kOceanFoamCrests)
+	alignas(4) FLOAT1(shorterDivergence);
+	alignas(4) UINT1(padding0);
+	alignas(4) UINT1(padding1);
+	alignas(4) UINT1(padding2);
 };
 
 // a burst of the spray as ComputeOceanSpray leaves it for its draw (see OceanSprayVertex): the point of the surface it left,
