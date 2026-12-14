@@ -801,8 +801,17 @@ std::expected<rhi::ShaderSet, std::string> ShaderLoader::TryLoad(const std::file
 		return {};
 	};
 
-	auto loadResult = core::file::LoadAsset(
-		file, compile, loadBin, saveBin, ParametersHash(config), [&dependencies] { return dependencies; });
+	// (keyed by the compiler's binaries too, as round one's record is: a rebuilt library may reflect differently, and the
+	// set compiled before it, with its descriptors' types, loaded until a source changed)
+	auto executable = core::file::GetExecutablePath();
+	ENSUREF(executable, "the executable's path: {}", executable ? std::string() : executable.error().message());
+	const auto directory = executable->parent_path();
+	auto key = std::format(
+		"{}-{}", ParametersHash(config),
+		shaderloader::Sha256Hex(std::format(
+			"{}|{}", shaderloader::FileStamp(directory / SPEEDO_SHADERCOMPILEWORKER_FILE), shaderloader::FileStamp(directory / SPEEDO_SHADERCOMPILER_FILE)))
+			.substr(0, 16));
+	auto loadResult = core::file::LoadAsset(file, compile, loadBin, saveBin, key, [&dependencies] { return dependencies; });
 
 	if (!failure.empty())
 		return std::unexpected(failure);
