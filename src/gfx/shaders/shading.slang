@@ -43,6 +43,9 @@ struct Surface
 	// any diffuse; 0 for none. and the mean surface's normal (the planet's, at the sea level)
 	float sea;
 	float3 seaUp;
+	// the sea's foam's: how much of the rest of its diffuse (its foam's) the lights light through the mean surface instead
+	// of its facet (OceanFoamLight, kOceanFoamLevel); 0 off the sea
+	float seaFoam;
 };
 
 // the base layers' light (the diffuse, and the specular: GGX, height correlated Smith, Schlick; anisotropic if the surface
@@ -89,6 +92,14 @@ float3 OceanWaterLight(Surface surface, float3 view, float3 toLight)
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
 	return surface.sea * surface.diffuseColor / kPi *
 		   OceanWaterAngles(ocean.waterPure.rgb, ocean.waterParticles.rgb, surface.normal, surface.seaUp, view, toLight) * upDotL;
+}
+
+// the sea's foam's light from a light along toLight, n.l from its facet, per unit of the light's irradiance across its way:
+// what BaseLobe's diffuse times n.l leaves out of it, Surface::seaFoam of it lit by the mean surface's cosine in place of
+// the facet's (foam is translucent: the light that enters it anywhere near comes out of every side)
+float3 OceanFoamLight(Surface surface, float3 toLight, float nDotL)
+{
+	return surface.seaFoam * (1.0 - surface.sea) * surface.diffuseColor / kPi * (saturate(dot(surface.seaUp, toLight)) - saturate(nDotL));
 }
 
 // how much of what is below a clearcoat layer it reflects instead, seen from view (the spec's approximation, by the
@@ -530,6 +541,9 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		// the sea's water: lit through the mean surface, whichever way its facet faces
 		if (surface.sea > 0.0)
 			lit += OceanWaterLight(surface, view, toLight);
+		// and its foam, mostly so too
+		if (surface.seaFoam > 0.0)
+			lit += OceanFoamLight(surface, toLight, nDotL);
 		// KHR_materials_diffuse_transmission: lights behind the surface shine through its diffuse
 		if (surface.diffuseTransmission > 0.0 && nDotL < 0.0)
 			lit += surface.diffuseTransmission * surface.diffuseTransmissionColor / kPi * -nDotL;
