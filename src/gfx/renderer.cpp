@@ -5570,12 +5570,17 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			mySkyEyeViewAerosols = frame.skyAerosols;
 		}
 		myGraph.SetEnabled(mySkyEyeViewPass, data.skyEyeViewRedraw != 0);
-		// as far along each view as the scene goes, as the cascades reach (see shadows::Plan)
+		// as far along each view as the scene goes, as the cascades reach (see shadows::Plan): nowhere without one (an empty
+		// or flat box: no model, whose bounds are then a point at the origin, which took the scene as far as the origin was
+		// ahead, nothing the other way, the fog's banks there with it, see fogReach)
+		const auto& sceneMin = frame.sceneBounds.GetMin();
+		const auto& sceneMax = frame.sceneBounds.GetMax();
+		bool scene = glm::all(glm::lessThanEqual(sceneMin, sceneMax)) && glm::any(glm::lessThan(sceneMin, sceneMax));
 		for (size_t viewIt = 0; viewIt < std::min<size_t>(frame.cameras.size(), SHADER_TYPES_SPLIT_VIEW_COUNT); viewIt++)
 		{
 			const auto& camera = frame.cameras[viewIt];
 			float depth = 0.0F;
-			for (uint32_t cornerIt = 0; cornerIt < 8; cornerIt++)
+			for (uint32_t cornerIt = 0; scene && cornerIt < 8; cornerIt++)
 			{
 				glm::vec3 corner(
 					(cornerIt & 1U) != 0 ? frame.sceneBounds.GetMax().x : frame.sceneBounds.GetMin().x,
@@ -5815,7 +5820,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myCloudSettings = cloudSettings;
 		myCloudHistoryValid = clouds;
 		// the fog's near volume (see ComputeFogScattering): where the fog is on and as thick as kFogVolumeVisibility or
-		// thicker, or has banks, to each view's reach (meters), the last frame's cells kept where the passes ran then
+		// thicker, or has banks, to each view's reach (meters), the last frame's cells kept where the passes ran then: the
+		// scene's, or its farthest over the ocean, which goes on past the scene to the horizon every way
 		bool fogVolume = frame.aerialPerspective && (data.fog[0] >= 3.912F / renderer::kFogVolumeVisibility || banks);
 		data.fogVolume = fogVolume ? 1U : 0U;
 		// (its cells: the quality's, the first of the images' each way; the last frame's of another size aren't its history)
@@ -5831,7 +5837,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		for (uint32_t viewIt = 0; viewIt < 4; viewIt++)
 		{
 			float reach = fogVolume && viewIt < data.viewCount
-							  ? std::min(data.sceneDepths[viewIt] * data.metersPerUnit, static_cast<float>(SHADER_TYPES_FOG_VOLUME_FAR))
+							  ? (frame.ocean ? static_cast<float>(SHADER_TYPES_FOG_VOLUME_FAR)
+											 : std::min(data.sceneDepths[viewIt] * data.metersPerUnit, static_cast<float>(SHADER_TYPES_FOG_VOLUME_FAR)))
 							  : 0.0F;
 			data.fogReach[viewIt] = reach;
 			data.fogPreviousReach[viewIt] = myFogReaches[viewIt];
