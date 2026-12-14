@@ -168,9 +168,9 @@ buffer's shading alike.
     would otherwise appear whole, its filter showing it ahead of the front.
   - *At a pixel* (`OceanPixelAt`), per foam cascade and copy: the whitecap now (`OceanWhitecaps` of the cascade's own
     Jacobian over a footprint at least `kOceanWhitecapBlur` texels across, with the divergence's variance that footprint
-    averages away, taken as a sea alike every way whose share has a closed form, `OceanWhitecapShares`, and the rim's,
-    `SHADER_TYPES_OCEAN_WHITECAP_RIM`, so its edge is soft) and the kept foam faded since its last step
-    (`OceanData::foamAge`), the middle's and the old's sampled spread over a few texels and streaked along the wind, so
+    averages away, taken as a sea alike every way whose share has a closed form, `OceanWhitecapShares`: no softer, or a
+    crest that comes near the threshold without crossing it would carry foam its texels never keep) and the kept foam
+    faded since its last step (`OceanData::foamAge`), the middle's and the old's sampled spread over a few texels and streaked along the wind, so
     foam spreads and thins as it ages; all at a place moved by noise (`OceanFoamRagged`, and for a coarse cascade one of
     its texels' size, `OceanFoamRaggedTexels`, so its texels' corners don't show), so edges are ragged. Foam where any
     cascade's is.
@@ -202,8 +202,8 @@ buffer's shading alike.
     squared).
   - *Calibration.* The cpu finds the threshold (`ocean::WhitecapThreshold`) so that the foam covers the share of the sea
     Monahan and O'Muircheartaigh 1980 measured by the wind (3.84e-6 U^3.41, a fraction), times the Foam setting. Per foam
-    cascade (`ocean::BandFoamOf`, of its band up to the scale): the share of its area under the threshold now (the rim's
-    added), and how often a point's whitecap ends (Rice's formula) times the foam it leaves; foam where any cascade's is. A
+    cascade (`ocean::BandFoamOf`, of its band up to the scale): the share of its area under the threshold now, and how
+    often a point's whitecap ends (Rice's formula) times the foam it leaves; foam where any cascade's is. A
     band's derivatives are Gaussian, their covariances and their rates' from its spectrum's slope variance, frequency and
     directions (`ocean::SlopesOver`: the spreads' mean cosines and sines of twice and four times the angle from the wind, in
     closed form). The Jacobian is (1 + X/2)^2 - Y^2 - Dxz^2 (X the divergence, Y half Dxx - Dzz), and its tail is integrated
@@ -288,8 +288,8 @@ assettest's `ocean` check runs the kernels on the cpu:
   swell over shallow water) within 3%;
 - the foam at the presets of forces 3, 5 and 7, and at force 5's with whitecaps from 3 m (the third cascade's band cut):
   each foam cascade's derivatives and their rates sampled as a Gaussian of the covariances its amplitudes of the waves
-  longer than the scale make, the share of the sea's area (each place's by its Jacobian) under the threshold with the
-  rim's divergence added and how often a whitecap ends times the foam it leaves (the model's), against Monahan's coverage
+  longer than the scale make, the share of the sea's area (each place's by its Jacobian) under the threshold and how
+  often a whitecap ends times the foam it leaves (the model's), against Monahan's coverage
   within 15%; and `core::Erfc` and `ErfcScaled` against erfc's values;
 - the water's light: a Monte Carlo of a deep sea under a flat surface, the sun overhead (pure water's phase function and
   Fournier and Forand's of Petzold's backscattering share for the particles, tabulated: it integrates to 1 with that share;

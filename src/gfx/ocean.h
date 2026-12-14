@@ -226,10 +226,9 @@ constexpr double kFoamPeriods = 1.0;
 [[nodiscard]] double BreakingSpeed(const BandSlopes& band);
 // a band's foam where its surface is a whitecap under a threshold of its own Jacobian (see ComputeOceanFoamColumns), its
 // derivatives a Gaussian of its slopes' variance and directions (BandSlopes) times the choppiness squared: the share of its
-// area under the threshold now (as the waves move it, its rims' variance, SHADER_TYPES_OCEAN_WHITECAP_RIM, added to the
-// divergence's), how often a point's whitecap ends (a second: Rice's, its Jacobian's rate where it rises through the
-// threshold), and the foam it leaves (s: OceanFoamCover's share of a texel's surface over the time after, its band's life
-// FoamLife's)
+// area under the threshold now (as the waves move it), how often a point's whitecap ends (a second: Rice's, its Jacobian's
+// rate where it rises through the threshold), and the foam it leaves (s: OceanFoamCover's share of a texel's surface over
+// the time after, its band's life FoamLife's)
 struct BandFoam
 {
 	double whitecaps = 0.0;

@@ -615,18 +615,16 @@ BandFoam BandFoamOf(const BandSlopes& band, double choppiness, double threshold)
 	double variance = choppiness * choppiness * band.variance;
 	if (variance <= 0.0)
 		return {};
-	// (the derivatives' rates: each wave's frequency squared times its own; the whitecaps' rims a divergence of their own,
-	// uncorrelated with the waves', which the texels' whitecaps that end don't have)
+	// (the derivatives' rates: each wave's frequency squared times its own)
 	auto values = DerivativesOf(variance, band.directions);
 	auto rates = DerivativesOf(variance * band.frequency * band.frequency, band.rateDirections);
-	auto rimmed = values;
-	rimmed.x += SHADER_TYPES_OCEAN_WHITECAP_RIM;
+	auto tail = JacobianTailOf(values, rates, threshold);
 	// (OceanFoamCover's: from 1, faded by 1/e over the band's life, less what is left at the end, so that none is)
 	double life = FoamLife(band);
 	double end = core::Exp(-kKept / life);
 	return {
-		.whitecaps = JacobianTailOf(rimmed, rates, threshold).area,
-		.ends = JacobianTailOf(values, rates, threshold).ends,
+		.whitecaps = tail.area,
+		.ends = tail.ends,
 		.kept = ((life * (1.0 - end)) - (kKept * end)) / (1.0 - end)};
 }
 
