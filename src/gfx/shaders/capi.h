@@ -1104,11 +1104,13 @@ struct OceanData
 	// phase speed of deep water's waves), which throws their spray (see ComputeOceanSpray); the rest unused
 	alignas(16) FLOAT4(breakingSpeeds);
 	// the spray (see ComputeOceanSpray): how much (the Ocean section's Spray, ocean::Waves::spray: 0 none), the finest
-	// level's cells (m, by the eye's height), and the draw record it is drawn with (see SHADER_TYPES_DRAW_FLAG_SPRAY)
+	// level's cells (m, by the eye's height), and the draw record it is drawn with (see SHADER_TYPES_DRAW_FLAG_SPRAY); and how
+	// far the surface goes up or down from its level at most (m: ocean::kSeaHeightDeviations of its height's standard
+	// deviation, the wind sea's and the swell's), which bounds where a burst's sprites go (see OceanSprayInView)
 	alignas(4) FLOAT1(spray);
 	alignas(4) FLOAT1(sprayCell);
 	alignas(4) UINT1(sprayRecord);
-	alignas(4) UINT1(padding0);
+	alignas(4) FLOAT1(seaHeight);
 };
 
 // a burst of the spray as ComputeOceanSpray leaves it for its draw (see OceanSprayVertex): the point of the surface it left,

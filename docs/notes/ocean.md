@@ -222,11 +222,15 @@ buffer's shading alike.
     environment's mean; and the foam's light there (`OceanSprayBurst::settled`), which a clump takes most of in the air
     and all of once it has bounced, so it matches the foam it lands in; both through the aerial perspective.
   - *Drawn* (`OceanSprayVertex`, `FragmentSpray`): `ComputeOceanSpray` gathers each group's live bursts and
-    `ComputeOceanSprayCount` scans the groups' counts into an indexed indirect draw. A sprite faces the eye, drawn out
+    `ComputeOceanSprayCount` scans the groups' counts into an indexed indirect draw. A burst no view can see is none
+    (`OceanSprayInView`): the box that holds its sprites all their life (their fastest flights and hops at the least drag,
+    the wind's drift, their largest size, the sea's height within `OceanData::seaHeight`, a bound of its spectra's) outside
+    a plane of every view. A sprite faces the eye, drawn out
     along its velocity over a shutter's time, at least a fraction of a pixel across (a smaller one grown, fainter by the
     area). A clump's droplets are drawn in its fragments, a droplet a cell by hash (sized, stretched and turned apart),
     with a level of detail by the pixel: cells too small to see are merged into flecks. A coarser level's burst draws
-    fewer, larger clumps, laid flat along the water as the area they stand for looks from the eye. The sprites go into a
+    fewer, larger clumps, laid flat along the water as the area they stand for looks from the eye. A wisp's quad ends as far
+    as its shape can show (`kOceanSprayWispReach`), sparing the large wisps' empty pixels. The sprites go into a
     layer of their own by weighted blended transparency (the sum of light and coverage, the product of what passes:
     order independent, with no list to run out of), faded softly where they meet the depth behind; the composite lays it
     over the opaque surfaces, the clouds and the sun, under the transparent layers.
