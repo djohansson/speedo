@@ -146,21 +146,36 @@ buffer's shading alike.
     transform in a group row of their own after the cascades' and resolve into one more image
     (`SHADER_TYPES_OCEAN_WHITECAP_TEXTURE`); the other cascades' whitecaps take their own derivatives. A scale on a band's
     end cuts none and costs nothing more (`ocean::SetWaves` puts one within a hair of it on it).
-  - *Kept.* Each foam cascade's texel counts the steps of the time (1/16 s) since its surface was a whitecap, up to
-    `SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS` (16 s). `ComputeOceanFoamRows` and `ComputeOceanFoamColumns` transform the
-    Jacobian's two fields (of the waves longer than the scale) at each step the frame takes (at most
-    `SHADER_TYPES_OCEAN_FOAM_STEP_COUNT`, catching up after a jump; after a reset from none 16 s back), so the same steps
-    make the same foam however the frames took them. A texel is a point of the water: its foam moves, stretches and
-    squeezes with the waves. What it covers (`OceanFoamCover`) fades by 1/e over the cascade's life (`ocean::FoamLife`, a
-    period of its waves), to none at 16 s, apart by age: young, middle, old. The Ocean Foam Images pass copies the texels
-    into images with mips.
+  - *Kept.* Each foam cascade's texel keeps its last whitecap (`gOceanBreaks`, `OceanBreakPack`): the steps of the time
+    (1/16 s) since it, up to `SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS` (16 s), how many steps it ran (gaps of up to
+    `SHADER_TYPES_OCEAN_SPRAY_GAP_STEPS` bridged) and how old the texel's foam was as it began. `ComputeOceanFoamRows` and
+    `ComputeOceanFoamColumns` transform the Jacobian's two fields (of the waves longer than the scale) at each step the
+    frame takes (at most `SHADER_TYPES_OCEAN_FOAM_STEP_COUNT`, catching up after a jump; after a reset from none 16 s back),
+    so the same steps make the same foam however the frames took them. A texel is a point of the water: its foam moves,
+    stretches and squeezes with the waves. What it covers (`OceanFoamCover`) fades by 1/e over the cascade's life
+    (`ocean::FoamLife`, a period of its waves), to none at 16 s, apart by age: young, middle, old, and the fresh (the
+    young's first quarter of a life, the wake just behind the whitecap).
+  - *Cover at the frame's time.* The columns pass and the Ocean Foam Images pass (the texels into images with mips) run on
+    every frame the time moves, with no steps on most, so the cover follows the waves smoothly rather than at the steps. A
+    new whitecap's foam arrives over the time the cascade's breaking waves (`OceanData::breakingSpeeds`, g over the band's
+    frequency, `ocean::BreakingSpeed`) take to cross a texel, in place of the texel's prior foam: a coarse texel's foam
+    would otherwise appear whole, its filter showing it ahead of the front.
   - *At a pixel* (`OceanPixelAt`), per foam cascade and copy: the whitecap now (`OceanWhitecaps` of the cascade's own
     Jacobian over a footprint at least `kOceanWhitecapBlur` texels across, with the divergence's variance that footprint
     averages away, taken as a sea alike every way whose share has a closed form, `OceanWhitecapShares`, and the rim's,
     `SHADER_TYPES_OCEAN_WHITECAP_RIM`, so its edge is soft) and the kept foam faded since its last step
     (`OceanData::foamAge`), the middle's and the old's sampled spread over a few texels and streaked along the wind, so
-    foam spreads and thins as it ages; all at a place moved by noise (`OceanFoamRagged`), so edges are ragged. The
-    whitecaps and their young foam are dense, the rest lace; foam where any cascade's is.
+    foam spreads and thins as it ages; all at a place moved by noise (`OceanFoamRagged`, and for a coarse cascade one of
+    its texels' size, `OceanFoamRaggedTexels`, so its texels' corners don't show), so edges are ragged. Foam where any
+    cascade's is.
+  - *Breakers.* A whitecap is whole at its front, a band `kOceanFoamFront` of its breaking waves' length deep where the
+    surface just downwind isn't a whitecap yet (the crest collapsing); behind it, in the rest of the whitecap and its fresh
+    foam, the wake: `kOceanFoamWake` of it dense foam breaking into clumps, the rest lace, swirling.
+  - *Drawn by the wind* (`OceanFoamDrawn`, from 12 to 28 m/s): the young foam past its fresh part and the aged foam turn
+    into streaks (`OceanLace` drawn out: cells far longer along the wind along a meandering way, gathered into windrows
+    that churn, blurring as they fade), the aged foam's lookups spread further along the wind; the streaks give way to new
+    foam over them. The foam's texture is as much larger as the whitecap scale is over 8.8 m
+    (`kOceanFoamTextureScale`), so a storm's breakers have larger clumps and eddies.
   - *Texture* (`OceanFoam`, at the undisplaced place, so it moves and stretches with the water). The dense share dissolves
     through five octaves of Perlin noise down to a few centimeters, stretched along the wind (`OceanFoamDetail`): foam
     where the noise is under the level whose share the dense share is (a normal's quantile), softly, the octaves the
@@ -168,8 +183,9 @@ buffer's shading alike.
     for pinholes; as it fades it breaks into clumps and wisps with soft edges. The lace is thin threads where a bent,
     wrinkled noise crosses 0 (`OceanLace`, two scales), in patches the same dissolve cuts from its share, wider where it is
     denser, and swirling: the noises' gradients turn (Perlin and Neyret 2001's flow noise). It blocks part of the light.
-  - *Bubbles*: under the whitecaps and their young and middle foam (spread), the water's light goes toward that of water
-    with the bubbles' backscattering (`ocean::BubbleWaterColor`): the turquoise around and after a whitecap.
+  - *Bubbles*: under the whitecaps and their young foam (spread), the water's light goes toward that of water with the
+    bubbles' backscattering (`ocean::BubbleWaterColor`): the turquoise after a whitecap, gone quickly as they rise (both
+    squared).
   - *Calibration.* The cpu finds the threshold (`ocean::WhitecapThreshold`) so that the foam covers the share of the sea
     Monahan and O'Muircheartaigh 1980 measured by the wind (3.84e-6 U^3.41, a fraction), times the Foam setting. Per foam
     cascade (`ocean::BandFoamOf`, of its band up to the scale): the share of its area under the threshold now (the rim's
@@ -183,7 +199,37 @@ buffer's shading alike.
   - The shares are of the surface as the waves move it, each part by its Jacobian, which is what a view from above sees and
     photographs of the sea measure. Near, the surface is foam or not; far off, a pixel's share is the sea's. Foam is lit as
     a rough diffuse surface of albedo 0.4, flat across the visible (Dierssen 2019's measured whitecaps), with no specular.
-
+- **Spray**: water thrown off the crests where they break, particles as stateless as the sea (the same time, the same
+  spray).
+  - *Slots.* Grids about the first view's eye (`SHADER_TYPES_OCEAN_SPRAY_LEVEL_COUNT` levels of
+    `SHADER_TYPES_OCEAN_SPRAY_CELLS` cells each way, each twice as coarse as the one inside it, the finest the surface's
+    finest spacing, `OceanData::sprayCell`), faded across their outer quarters as the surface's rings are. A cell holds a
+    slot at a place by hash. Its burst begins as a whitecap's front passes the place (`OceanSprayBurstAt`): from the
+    texel just upwind and the one upwind of that in `gOceanBreaks`, the front's pace between their whitecaps' first steps
+    carried on to the place, so a front sweeps a coarse texel's places one after another; a whitecap growing back upwind
+    throws nothing, nor one that came up all at once but at its leading edge. It begins `kOceanSprayLead` early, so the
+    spray is there first and the foam comes up under it, and lives `SHADER_TYPES_OCEAN_SPRAY_LIFE_STEPS` steps.
+  - *Flight* (`OceanSprayVertex`), each sprite's in closed form from the burst's point of the surface now: thrown downwind
+    at a share of its breaker's speed (the front's pace, within a range of the cascade's breaking waves' speed) and up as
+    the wind tears it off, then gravity and linear drag toward the wind's drift. A burst is
+    `SHADER_TYPES_OCEAN_SPRAY_BURST_SPRITES` sprites: a few wisps of mist the wind carries, faded where they go under the
+    sea, and clumps of droplets from places of their own along the front, most rolling low over the crest. A clump hops:
+    where it falls back onto the water (its
+    height is over the sea under it, the longest cascades') it bounces a few times, each lower and turned, then skids on in
+    the foam and dissolves, each at its own time.
+  - *Light*, at the burst (`ComputeOceanSpray`): the air's light (through the clouds, the fog and the shadows) by the
+    drops' phase, a forward lobe and a Lambertian sphere's for the light a dense clump scatters many times, plus the
+    environment's mean; and the foam's light there (`OceanSprayBurst::settled`), which a clump takes most of in the air
+    and all of once it has bounced, so it matches the foam it lands in; both through the aerial perspective.
+  - *Drawn* (`OceanSprayVertex`, `FragmentSpray`): `ComputeOceanSpray` gathers each group's live bursts and
+    `ComputeOceanSprayCount` scans the groups' counts into an indexed indirect draw. A sprite faces the eye, drawn out
+    along its velocity over a shutter's time, at least a fraction of a pixel across (a smaller one grown, fainter by the
+    area). A clump's droplets are drawn in its fragments, a droplet a cell by hash (sized, stretched and turned apart),
+    with a level of detail by the pixel: cells too small to see are merged into flecks. A coarser level's burst draws
+    fewer, larger clumps, laid flat along the water as the area they stand for looks from the eye. The sprites go into a
+    layer of their own by weighted blended transparency (the sum of light and coverage, the product of what passes:
+    order independent, with no list to run out of), faded softly where they meet the depth behind; the composite lays it
+    over the opaque surfaces, the clouds and the sun, under the transparent layers.
 ## Settings
 
 The Environment window's Ocean section, the `SPEEDO_OCEAN_*` variables and Copy Scene (`Scene::Settings::oceanWindSpeed` and
@@ -204,6 +250,8 @@ the rest, `ocean::Waves`; `Scene::Settings::oceanWater`).
 - **Whitecap Scale**: the shortest wavelength that breaks (2 to 100 m): shorter, more and smaller whitecaps scattered over
   the sea; longer, fewer and larger ones on the longest waves' crests. The threshold keeps the coverage. A sea whose peak
   wavelength over seven is longer breaks at that.
+- **Spray**: the share of the slots under whitecaps whose bursts live (0 none, 1 all), and above 1 their coverage that
+  many times (to 4).
 - **Water**: the water's type (`ocean::kWaterTypes`, Jerlov's), whose light the sea gives back (above). Their coastal 3C
   and 5C are left out: Solonenko and Mobley's red rows for them repeat their ultraviolet's, and the absorption there is
   lost.

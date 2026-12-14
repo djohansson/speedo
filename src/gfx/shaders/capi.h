@@ -108,7 +108,8 @@ extern "C"
 // longer waves' crests gathering them, as a sea's do, they read as specks), of at most the first
 // SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT cascades (the finest's, under a couple of meters, break without the air that whitens
 // it), those that hold any (see OceanBreaks), and each texel of theirs keeps how many steps of the time (1/16 s each, the
-// time's own) it has been since its surface was a whitecap, up to SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS (16 s: none left); a frame
+// time's own) it has been since its surface was a whitecap, up to SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS (16 s: none left; see
+// gOceanBreaks); a frame
 // takes at most SHADER_TYPES_OCEAN_FOAM_STEP_COUNT steps, which catches up with a time that jumped over a few frames
 #define SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT 3u
 #define SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS 256u
@@ -117,6 +118,30 @@ extern "C"
 // vary by about its own now, so that a whitecap's foam thins over its rim into the lace (OceanLace) rather than ending on
 // the level line of its Jacobian
 #define SHADER_TYPES_OCEAN_WHITECAP_RIM 0.001
+// the spray (see ComputeOceanSpray, docs/ocean-plan.md): drops thrown up where whitecaps break, particles in slots of grids
+// about the first view's eye, SHADER_TYPES_OCEAN_SPRAY_LEVEL_COUNT levels of SHADER_TYPES_OCEAN_SPRAY_CELLS cells each way,
+// each twice as coarse as the one inside it, a slot a cell, its burst begun as a whitecap's front passes it and living
+// SHADER_TYPES_OCEAN_SPRAY_LIFE_STEPS steps of the time (3 s); a whitecap that stops for at most
+// SHADER_TYPES_OCEAN_SPRAY_GAP_STEPS steps goes on as the same (see gOceanBreaks). ComputeOceanSpray gathers each group's live
+// bursts (of SHADER_TYPES_OCEAN_SPRAY_GROUP_SIZE slots) at the start of its slots, and ComputeOceanSprayCount the groups'
+// counts into where each group's bursts start among the drawn and the draw's instance count (a burst
+// SHADER_TYPES_OCEAN_SPRAY_BURST_SPRITES sprites, wisps of mist and droplets, an instance
+// SHADER_TYPES_OCEAN_SPRAY_INSTANCE_SPRITES of them, six indices a sprite, see OceanSprayVertex: so that a vertex shader's
+// wave holds many sprites' corners)
+#define SHADER_TYPES_OCEAN_SPRAY_LEVEL_COUNT 5u
+#define SHADER_TYPES_OCEAN_SPRAY_CELLS 256u
+#define SHADER_TYPES_OCEAN_SPRAY_SLOT_COUNT (SHADER_TYPES_OCEAN_SPRAY_LEVEL_COUNT * SHADER_TYPES_OCEAN_SPRAY_CELLS * SHADER_TYPES_OCEAN_SPRAY_CELLS)
+#define SHADER_TYPES_OCEAN_SPRAY_GROUP_SIZE 256u
+#define SHADER_TYPES_OCEAN_SPRAY_GROUP_COUNT (SHADER_TYPES_OCEAN_SPRAY_SLOT_COUNT / SHADER_TYPES_OCEAN_SPRAY_GROUP_SIZE)
+#define SHADER_TYPES_OCEAN_SPRAY_LIFE_STEPS 48u
+#define SHADER_TYPES_OCEAN_SPRAY_GAP_STEPS 4u
+#define SHADER_TYPES_OCEAN_SPRAY_INSTANCE_SPRITES 64u
+#define SHADER_TYPES_OCEAN_SPRAY_BURST_SPRITES 128u
+// gOceanSprayCounts: each group's live bursts, then where each group's start among the drawn; gOceanSprayDraw the draw's
+// indexed indirect arguments (its index count, its instance count, its first index, its vertex offset, its first instance)
+#define SHADER_TYPES_OCEAN_SPRAY_STARTS SHADER_TYPES_OCEAN_SPRAY_GROUP_COUNT
+#define SHADER_TYPES_OCEAN_SPRAY_COUNT_SIZE (2u * SHADER_TYPES_OCEAN_SPRAY_GROUP_COUNT)
+#define SHADER_TYPES_OCEAN_SPRAY_DRAW_SIZE 5u
 // the ocean's surface (docs/ocean-plan.md, step 2; see OceanPlaceVertex): a clipmap about each view's eye, levels of quads
 // SHADER_TYPES_OCEAN_GRID_SIZE each way, each level twice as coarse as the one inside it, whose middle it leaves out; its two
 // draws' vertex counts: the finest level whole, and each coarser level's ring (three quarters of its quads)
@@ -410,9 +435,12 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	SHADER_TYPES_OCEAN_WHITECAP_TEXTURE,
 	// the whitecaps' foam of each cascade that breaks into it (see ComputeOceanFoamColumns), SHADER_TYPES_OCEAN_SIZE texels
 	// each way over its patch, repeating, with mips (RGBA16F: the share of the surface its foam covers, apart by its age, see
-	// OceanFoamCover: the young's, which the bubbles under it go with, the middle's, the steps since its surface was a
-	// whitecap, which the texel keeps, and the old's; at OceanData's foam step, which their mips average)
+	// OceanFoamCover: the young's, which the bubbles under it go with, the middle's, the fresh's (the young's first part, the
+	// wake just behind a whitecap), and the old's; at the frame's time, which their mips average)
 	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_FOAM_TEXTURE, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT),
+	// the spray's layer (see FragmentSpray), at the frame's size: the sum of its drops' light (rgb, each by its coverage) and
+	// of their coverages (a), RGBA16F; and what they let through, the product of their coverages' complements, R16F
+	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_SPRAY_TEXTURE, 2u),
 	// the slots before the models' textures (see the scene's kModelTextureFirstSlot)
 	SHADER_TYPES_FIXED_TEXTURE_COUNT
 };
@@ -1055,7 +1083,8 @@ struct OceanData
 	alignas(4) FLOAT1(whitecapThreshold);
 	// the foam's steps the frame takes (see ComputeOceanFoamColumns): the first (a whole step of the time, as timeSteps) and
 	// how many (at most SHADER_TYPES_OCEAN_FOAM_STEP_COUNT, 0: none), and whether the texels start from none (their steps
-	// as yet unknown: the time jumped, or what makes the foam changed); and how long it has been since the last of them (s)
+	// as yet unknown: the time jumped, or what makes the foam changed); and how long it has been since the last of them (s:
+	// the foam's cover is at the frame's time, and the spray's age)
 	alignas(4) UINT1(foamFirstStep);
 	alignas(4) UINT1(foamStepCount);
 	alignas(4) UINT1(foamReset);
@@ -1071,6 +1100,32 @@ struct OceanData
 	// the bubbles' (see OceanPixel::bubbles): rgb the water's color where they are densest (WaterColor's with their
 	// backscattering, ocean::kBubbleBackscattering), a unused
 	alignas(16) FLOAT4(bubbleWater);
+	// per cascade that breaks into foam, how fast its breaking waves go (m/s: g over their frequencies' root mean square, the
+	// phase speed of deep water's waves), which throws their spray (see ComputeOceanSpray); the rest unused
+	alignas(16) FLOAT4(breakingSpeeds);
+	// the spray (see ComputeOceanSpray): how much (the Ocean section's Spray, ocean::Waves::spray: 0 none), the finest
+	// level's cells (m, by the eye's height), and the draw record it is drawn with (see SHADER_TYPES_DRAW_FLAG_SPRAY)
+	alignas(4) FLOAT1(spray);
+	alignas(4) FLOAT1(sprayCell);
+	alignas(4) UINT1(sprayRecord);
+	alignas(4) UINT1(padding0);
+};
+
+// a burst of the spray as ComputeOceanSpray leaves it for its draw (see OceanSprayVertex): the point of the surface it left,
+// where that is now (world space), how long ago it began (s), its sprites' mean launch (m/s, along the world's axes) and its
+// slot's cell (m: how densely the bursts lie), its drops' light toward the eye through the air (per its coverage), its
+// coverage (a half float, the low bits) and its hash (the high: its sprites' own), and the light of the foam there, as seen
+// through the air (a clump's as it falls into it, see kOceanSprayFoamLight)
+struct OceanSprayBurst
+{
+	alignas(16) FLOAT3(position);
+	alignas(4) FLOAT1(age);
+	alignas(16) FLOAT3(launch);
+	alignas(4) FLOAT1(cell);
+	alignas(16) FLOAT3(light);
+	alignas(4) UINT1(coverageHash);
+	alignas(16) FLOAT3(settled);
+	alignas(4) UINT1(padding0);
 };
 
 // a view's camera's lens (the camera popup > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each
@@ -1699,6 +1754,10 @@ struct DrawRecord
 // the ocean's surface (see OceanPlaceVertex): its vertices from SV_VertexID, no index buffer, its instance a level of the
 // clipmap from its record's firstIndex up (its finest level's draw, then the rings')
 #define SHADER_TYPES_DRAW_FLAG_OCEAN 4u
+// the ocean's spray (see OceanSprayVertex): SHADER_TYPES_OCEAN_SPRAY_BURST_SPRITES quads a burst of gOceanSpray,
+// SHADER_TYPES_OCEAN_SPRAY_INSTANCE_SPRITES an instance, its vertices from the index buffer's values (the renderer's spray
+// indices: four vertices a quad), drawn by the Ocean Spray Draw pass alone
+#define SHADER_TYPES_DRAW_FLAG_SPRAY 8u
 // the visibility buffer's shading's tiles, of this many pixels a side (its kernels' thread groups): one with a pixel of a
 // material with an extended layer is left to the generic kernel (see gVisibilityTiles)
 #define SHADER_TYPES_VISIBILITY_TILE_SIZE 8u

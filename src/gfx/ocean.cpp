@@ -587,6 +587,7 @@ void SetWaves(OceanData& data, const Waves& waves)
 	for (size_t cascadeIt = 1; cascadeIt < kCascadeSizes.size(); cascadeIt++)
 		if (std::abs(data.whitecapWaveNumber - data.bandLow[cascadeIt]) < kBandEndTolerance * data.bandLow[cascadeIt])
 			data.whitecapWaveNumber = data.bandLow[cascadeIt];
+	data.spray = std::clamp(waves.spray, 0.0F, kMostSpray);
 }
 
 BandFoam BandFoamOf(const BandSlopes& band, double choppiness, double threshold)
@@ -705,6 +706,11 @@ double FoamLife(const BandSlopes& band)
 	return band.frequency > 0.0 ? kFoamPeriods * 2.0 * std::numbers::pi / band.frequency : 0.0;
 }
 
+double BreakingSpeed(const BandSlopes& band)
+{
+	return band.frequency > 0.0 ? kGravity / band.frequency : 0.0;
+}
+
 void SetTime(OceanData& data, double time, float step)
 {
 	// whole steps of the period, and what is left of one as a share of the period
@@ -814,6 +820,7 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 		if (viewIt < std::max<size_t>(eyeHeights.size(), 1))
 			levelCount = std::max(levelCount, LevelCount(height, data.finestSpacings[viewIt]));
 	}
+	data.sprayCell = std::max(data.finestSpacings[0], kLeastSprayCell);
 	std::ranges::copy(WaterColor(water), data.water);
 	data.water[3] = 0.0F;
 	std::ranges::copy(BubbleWaterColor(water), data.bubbleWater);

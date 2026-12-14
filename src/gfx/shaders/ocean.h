@@ -408,6 +408,30 @@ float OceanFoamFade(float age, float life)
 // foam spreads and streaks along the wind, thinner, as it goes
 static const float2 kOceanFoamSpread = float2(2.0, 6.0);
 static const float kOceanFoamStreak = 2.0;
+// how the wind draws foam out along it (see OceanFoamDrawn, OceanPixelAt, OceanLace): not at all up to kOceanFoamDrawnWinds.x
+// (m/s at 10 m), wholly from its y (Beaufort's scale: foam blown in streaks from 7, the sea white with dense streaks at 10).
+// drawn wholly, a whitecap's young foam is streaks at once, as its aged foam, which spreads 1 + kOceanFoamDrawnSpread times as
+// far along the wind (and less across it, over the same area)
+static const float2 kOceanFoamDrawnWinds = float2(12.0, 28.0);
+static const float kOceanFoamDrawnSpread = 5.0;
+// the lace drawn wholly (see OceanLace) is streaks: its cells 1 + kOceanStreakLonger times as long along the wind, its
+// threads 1 + kOceanStreakWider times as wide and bent kOceanStreakBend of a cell, covering up to kOceanStreakDensest of the
+// surface, along a way that meanders: moved across the wind by up to kOceanStreakMeander.z (m) times a noise of cells its x
+// across (m) and its y times that along, and another a third the size, a third as far. and gathered into windrows: its
+// patches by kOceanWindrowsShare of two noises of cells kOceanWindrows.x and y across (m), its w times that along (in the
+// foam's texture's place, so kOceanFoamStretch times that), the second's kOceanWindrows.z times as strong, and the rest
+// the foam's texture, so that the streaks come in bands, lenses along the wind, with ragged ends
+static const float kOceanStreakLonger = 20.0;
+static const float kOceanStreakWider = 1.0;
+static const float kOceanStreakBend = 0.3;
+static const float kOceanStreakDensest = 0.9;
+static const float3 kOceanStreakMeander = float3(1.1, 5.0, 0.8);
+static const float4 kOceanWindrows = float4(1.1, 0.35, 0.8, 6.0);
+static const float kOceanWindrowsShare = 0.8;
+// and the streaks change: the windrows churn at up to kOceanWindrowsSwirl (radians a second), and a streak's threads' edges
+// soften by up to kOceanStreakBlur of their half widths as its foam fades, so that it blurs as it dissolves
+static const float kOceanWindrowsSwirl = 0.35;
+static const float kOceanStreakBlur = 3.0;
 // how far a whitecap's edge is blurred (see OceanPixelAt): its Jacobian taken over a footprint at least so many texels of its
 // cascade across, the share its whitecaps cover there, so that its edges are soft and their mean share kept
 static const float kOceanWhitecapBlur = 1.0;
@@ -421,14 +445,26 @@ static const float kOceanFoamRaggedSize = 1.0;
 // cascade's foam lasting so long (s, OceanData::foamLives): its share of the surface (OceanFoamFade's) apart by its age, the
 // young's (x), the middle's (y) and the old's (z), each age's in turn as the foam ages: the young's from all of it at the
 // whitecap to none after its life, the middle's then all of it, the old's all of it after two lives more
-float3 OceanFoamCover(uint steps, float life)
+// (and w: its fresh foam's, the part of the young's of its first kOceanFoamFresh of a life, the wake just behind the whitecap)
+static const float kOceanFoamFresh = 0.25;
+float4 OceanFoamCover(float steps, float life)
 {
-	float age = float(steps) / kOceanStepsPerSecond;
+	float age = steps / kOceanStepsPerSecond;
 	float lives = life > 0.0 ? age / life : 0.0;
 	float young = saturate(1.0 - lives);
 	float old = saturate(0.5 * (lives - 1.0));
-	return OceanFoamFade(age, life) * float3(young, 1.0 - young - old, old);
+	return OceanFoamFade(age, life) * float4(young, 1.0 - young - old, old, saturate(1.0 - lives / kOceanFoamFresh));
 }
+// a breaking wave from above (see OceanPixelAt): a whitecap is whole at its front, a band kOceanFoamFront of its cascade's
+// breaking waves' length deep where the surface just ahead (downwind) isn't a whitecap yet, the crest collapsing; behind it,
+// in the rest of the whitecap and its fresh foam, the wake: kOceanFoamWake of it dense foam, breaking into clumps over the
+// bubbles, the rest lace, swirling
+static const float kOceanFoamFront = 0.1;
+static const float kOceanFoamWake = 0.7;
+// the foam's texture's sizes (OceanFoamDetail's, OceanLace's and its streaks') are for a sea whose whitecap scale
+// (OceanData::whitecapWaveNumber's) is this (m): a sea that breaks at a larger scale has clumps, eddies and streaks as much
+// larger (see OceanFoam)
+static const float kOceanFoamTextureScale = 8.8;
 
 // a lattice of cells at a place (in cells): two gradient noises (Perlin's, quintic) of a gradient at each corner by hash and
 // seed, 0 at the corners and within about 0.7 of it, each corner's gradients turning at up to swirl (radians a second of the
@@ -473,6 +509,19 @@ float2 OceanFoamRagged(float2 place)
 	return place + kOceanFoamRagged * (OceanFoamNoise(coarse, 24u) + OceanFoamNoise(3.0 * float2(0.8 * coarse.x - 0.6 * coarse.y, 0.6 * coarse.x + 0.8 * coarse.y), 25u) / 3.0);
 }
 
+// how far more the place a cascade's foam is looked up at is moved (m; see OceanFoamRagged), its texels so far across (m): by
+// a noise of cells kOceanFoamRaggedTexel.y texels across times its x texels, where those cells are over three of
+// kOceanFoamRaggedSize. a coarse cascade's texels are far larger than the foam's texture, which breaks up the finer ones'
+// edges, and filtered between its texels its foam and the bubbles under it would show their straight edges and corners
+static const float2 kOceanFoamRaggedTexel = float2(1.0, 1.2);
+float2 OceanFoamRaggedTexels(float2 place, float texel, uint cascade)
+{
+	float cell = kOceanFoamRaggedTexel.y * texel;
+	if (cell <= 3.0 * kOceanFoamRaggedSize)
+		return 0.0;
+	return kOceanFoamRaggedTexel.x * texel * OceanFoamNoise(float2(0.8 * place.x - 0.6 * place.y, 0.6 * place.x + 0.8 * place.y) / cell, 48u + cascade);
+}
+
 // the foam's texture (see OceanFoam): kOceanFoamDetailOctaveCount octaves of OceanFoamNoise, the coarsest's cells
 // kOceanFoamDetailCell (m across the wind; along it kOceanFoamStretch times that), each next kOceanFoamLacunarity times finer,
 // turned, and kOceanFoamPersistence times as strong, down to a few centimeters: the bubbles' clumps and the holes between them.
@@ -514,12 +563,17 @@ float2 OceanFoamDetail(float2 at, float footprint)
 // sigma and its softness's (the octaves' sum is within 0.7% of a normal), softly by what the footprint resolves of it, so
 // that the share's mean is kept however much of the texture a pixel resolves: thick foam whole but for pinholes, thinner
 // foam breaking into clumps and wisps with soft edges, and none
+// the variance of the foam's texture (OceanFoamDetail's sum, all its octaves kept)
+float OceanFoamDetailVariance()
+{
+	const float persistence2 = kOceanFoamPersistence * kOceanFoamPersistence;
+	return kOceanNoiseSigma * kOceanNoiseSigma * (1.0 - pow(persistence2, float(kOceanFoamDetailOctaveCount))) / (1.0 - persistence2);
+}
 float OceanFoamDissolve(float share, float2 detail)
 {
 	if (share <= 0.0)
 		return 0.0;
-	const float persistence2 = kOceanFoamPersistence * kOceanFoamPersistence;
-	float variance = kOceanNoiseSigma * kOceanNoiseSigma * (1.0 - pow(persistence2, float(kOceanFoamDetailOctaveCount))) / (1.0 - persistence2);
+	float variance = OceanFoamDetailVariance();
 	float soft = kOceanFoamSoftness * kOceanFoamSoftness * variance;
 	float level = OceanNormalQuantile(min(share, kOceanFoamDensest)) * sqrt(variance + soft);
 	return OceanNormalCdf((level - detail.x) / sqrt(detail.y + soft));
@@ -547,17 +601,47 @@ static const float kOceanLaceOpacity = 0.7;
 // OceanFoamDetail's) by the foam's texture there over a footprint (m): its threads, where the texture is under the level of
 // as much of them as the share is (OceanFoamDissolve), so that they break up as it fades, widened where it is more. a
 // thread's share of the surface its width over the distance between them (where the noise is within its half width of 0,
-// that over its gradient); over the footprint its edges filtered, and where it holds many threads their share
-float OceanLace(float2 at, float2 detail, float share, float footprint, uint timeSteps, float timeRest)
+// that over its gradient); over the footprint its edges filtered, and where it holds many threads their share. drawn out by
+// the wind as much as drawn is (0 none, 1 wholly: see kOceanStreakLonger), streaks gathered into windrows
+float OceanLace(float2 at, float2 detail, float share, float footprint, float drawn, uint timeSteps, float timeRest)
 {
 	if (share <= 0.0)
 		return 0.0;
-	float2 threads = kOceanLaceWidth * (kOceanNoiseGradient * kOceanNoiseDensity) / kOceanLaceCells;
+	float2 widths = kOceanLaceWidth * (1.0 + kOceanStreakWider * drawn);
+	float2 threads = widths * (kOceanNoiseGradient * kOceanNoiseDensity) / kOceanLaceCells;
 	float all = 1.0 - (1.0 - threads.x) * (1.0 - threads.y);
-	float patch = OceanFoamDissolve(min(share / all, kOceanLaceDensest), detail);
+	float densest = lerp(kOceanLaceDensest, kOceanStreakDensest, drawn);
+	float2 patches = detail;
+	// (drawn: along the meandering way, the windrows' place and the threads', each stretched along the wind; the patches' field
+	// the texture's and the windrows' by their shares of its variance, which it keeps, and of what the footprint fades)
+	if (drawn > 0.0)
+	{
+		float2 bends = float2(at.x / kOceanStreakMeander.y, at.y) / kOceanStreakMeander.x;
+		at.y += kOceanStreakMeander.z * drawn * (OceanFoamNoise(bends, 26u).x + OceanFoamNoise(3.0 * bends, 27u).x / 3.0);
+		float2 rows = float2(at.x / kOceanWindrows.w, at.y);
+		at.x /= 1.0 + kOceanStreakLonger * drawn;
+		float sum = 0.0;
+		float faded = 0.0;
+		float amplitude = 1.0;
+		[unroll]
+		for (uint row = 0u; row < 2u; row++)
+		{
+			float size = kOceanWindrows[row];
+			float kept = saturate(2.0 - 4.0 * footprint / size);
+			if (kept > 0.0)
+				sum += kept * amplitude * OceanFoamNoise(rows / size, 28u + row, kOceanWindrowsSwirl, timeSteps, timeRest).x;
+			faded += (1.0 - kept * kept) * amplitude * amplitude;
+			amplitude *= kOceanWindrows.z;
+		}
+		float scale = OceanFoamDetailVariance() / (kOceanNoiseSigma * kOceanNoiseSigma * (1.0 + kOceanWindrows.z * kOceanWindrows.z));
+		float gathered = kOceanWindrowsShare * drawn;
+		patches = float2(sqrt(1.0 - gathered) * detail.x + sqrt(gathered * scale) * sum, (1.0 - gathered) * detail.y + gathered * scale * faded * kOceanNoiseSigma * kOceanNoiseSigma);
+	}
+	float patch = OceanFoamDissolve(min(share / all, densest), patches);
 	if (patch <= 0.0)
 		return 0.0;
-	float widen = clamp(share / (all * kOceanLaceDensest), 1.0, kOceanLaceWidest);
+	float widen = clamp(share / (all * densest), 1.0, kOceanLaceWidest);
+	float softness = kOceanLaceSoftness + kOceanStreakBlur * drawn * (1.0 - saturate(share / (all * densest)));
 	float bare = 1.0;
 	[unroll]
 	for (uint octave = 0u; octave < 2u; octave++)
@@ -566,11 +650,11 @@ float OceanLace(float2 at, float2 detail, float share, float footprint, uint tim
 		// (bent, which keeps their share: the bends' mean area is the cells'; the noise's half width, in its own units, by its
 		// gradient where it is 0)
 		float2 cells = at / size;
-		cells += kOceanLaceBend * OceanFoamNoise(cells / kOceanLaceBendSize, 16u + octave, kOceanLaceSwirl, timeSteps, timeRest);
+		cells += lerp(kOceanLaceBend, kOceanStreakBend, drawn) * OceanFoamNoise(cells / kOceanLaceBendSize, 16u + octave, kOceanLaceSwirl, timeSteps, timeRest);
 		float noise = abs(OceanFoamNoise(cells, 40u + octave, 0.5 * kOceanLaceSwirl, timeSteps, timeRest).x + kOceanLaceWrinkle * detail.x);
 		float gradient = kOceanNoiseGradient / size;
-		float halfWidth = 0.5 * kOceanLaceWidth[octave] * gradient * widen;
-		float spread = sqrt(kOceanLaceSoftness * kOceanLaceSoftness * halfWidth * halfWidth + 0.25 * footprint * footprint * gradient * gradient);
+		float halfWidth = 0.5 * widths[octave] * gradient * widen;
+		float spread = sqrt(softness * softness * halfWidth * halfWidth + 0.25 * footprint * footprint * gradient * gradient);
 		float covered = OceanNormalCdf((halfWidth - noise) / spread) - OceanNormalCdf((-halfWidth - noise) / spread);
 		covered = lerp(threads[octave] * widen, covered, saturate(2.0 - 4.0 * footprint / size));
 		bare *= 1.0 - saturate(covered);
@@ -578,20 +662,30 @@ float OceanLace(float2 at, float2 detail, float share, float footprint, uint tim
 	return patch * (1.0 - bare);
 }
 
-// the share of a place on the sea foam covers (see OceanPixelAt), where whitecaps and their young foam cover a share of the
-// surface about it (dense) and their aged foam another (lace), at a place (m across the sea, the undisplaced place, so that
-// its texture moves and stretches with the water) over a footprint (m), at the sea's time (OceanData::timeSteps, timeRest): the
-// dense foam's as its texture dissolves it (OceanFoamDissolve), and the lace's threads (OceanLace), kOceanLaceOpacity of the
-// light through them blocked
-float OceanFoam(float2 place, float2 wind, float dense, float lace, float footprint, uint timeSteps, float timeRest)
+// how much of the foam the wind draws out along it (0: none, 1: all of it; see kOceanFoamDrawnWinds), blowing so fast (m/s)
+float OceanFoamDrawn(float windSpeed)
 {
-	if (dense <= 0.0 && lace <= 0.0)
+	return saturate((windSpeed - kOceanFoamDrawnWinds.x) / (kOceanFoamDrawnWinds.y - kOceanFoamDrawnWinds.x));
+}
+
+// the share of a place on the sea foam covers (see OceanPixelAt), where whitecaps and their fresh foam cover a share of the
+// surface about it (dense), the rest of their young foam another (lace) and their aged foam, drawn out by the wind, another
+// (streaks), at a place (m across the sea, the undisplaced place, so that its texture moves and stretches with the water) over
+// a footprint (m), at the sea's time (OceanData::timeSteps, timeRest), its texture scale times its sizes (the whitecap scale
+// over kOceanFoamTextureScale): the dense foam's as its texture dissolves it (OceanFoamDissolve), and the lace's and the
+// streaks' threads (OceanLace), kOceanLaceOpacity of the light through them blocked
+float OceanFoam(float2 place, float2 wind, float scale, float dense, float lace, float streaks, float footprint, uint timeSteps, float timeRest)
+{
+	if (dense <= 0.0 && lace <= 0.0 && streaks <= 0.0)
 		return 0.0;
-	float2 at = float2(dot(place, wind) / kOceanFoamStretch, wind.x * place.y - wind.y * place.x);
+	float2 at = float2(dot(place, wind) / kOceanFoamStretch, wind.x * place.y - wind.y * place.x) / scale;
+	footprint /= scale;
 	float2 detail = OceanFoamDetail(at, footprint);
-	float white = OceanFoamDissolve(dense, detail);
-	float threads = kOceanLaceOpacity * OceanLace(at, detail, lace, footprint, timeSteps, timeRest);
-	return 1.0 - (1.0 - white) * (1.0 - threads);
+	float bare = 1.0 - OceanFoamDissolve(dense, detail);
+	bare *= 1.0 - kOceanLaceOpacity * OceanLace(at, detail, lace, footprint, 0.0, timeSteps, timeRest);
+	if (streaks > 0.0)
+		bare *= 1.0 - kOceanLaceOpacity * OceanLace(at, detail, streaks, footprint, 1.0, timeSteps, timeRest);
+	return 1.0 - bare;
 }
 
 // the surface's clipmap (docs/ocean-plan.md, step 2; see OceanPlaceVertex): about each view's eye, levels of

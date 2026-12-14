@@ -250,8 +250,8 @@ constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
 // was 53, the lens's, once entry points were added before it, 79, the Glass History's, once that was, and 92 while the
 // GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92, 93 until the Cloud Volume's
-// took it, 94 until the ocean's took 94 to 96, and 97 until its foam's took 97 and 98)
-constexpr uint8_t kRayQueryReplayEntryPoint = 99;
+// took it, 94 until the ocean's took 94 to 96, 97 until its foam's took 97 and 98, and 99 until its spray's took 99 and 100)
+constexpr uint8_t kRayQueryReplayEntryPoint = 101;
 // the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
 // view shows
 constexpr uint8_t kGiNearReferenceEntryPoint = 90;
@@ -270,6 +270,9 @@ constexpr uint8_t kOceanColumnsEntryPoint = 96;
 // its foam's steps' rows' and columns' transforms (see ComputeOceanFoamRows, ComputeOceanFoamColumns)
 constexpr uint8_t kOceanFoamRowsEntryPoint = 97;
 constexpr uint8_t kOceanFoamColumnsEntryPoint = 98;
+// its spray's bursts, and their counts and draw (see ComputeOceanSpray, ComputeOceanSprayCount)
+constexpr uint8_t kOceanSprayEntryPoint = 99;
+constexpr uint8_t kOceanSprayCountEntryPoint = 100;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -726,6 +729,31 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				 .extent = {.width = SHADER_TYPES_OCEAN_SIZE, .height = SHADER_TYPES_OCEAN_SIZE},
 				 .mipChain = true,
 				 .persistent = true});
+		}
+		// (each foam texel's last whitecap, kept with it)
+		myOceanBreaksBuffer = Buffer(BufferCreateDesc{
+			device.CreateDeviceObjectCreateDesc("Ocean Breaks"),
+			SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT * kTexelCount * sizeof(uint32_t),
+			BufferUsage::kStorage,
+			MemoryProperty::kDeviceLocal});
+		myOceanBreaks = myGraph.ImportBuffer("Ocean Breaks");
+		// (its spray's: the bursts, their counts and their draw, its layer, and an instance's indices: two triangles a sprite)
+		myOceanSpray = myGraph.CreateBuffer({.name = "Ocean Spray", .size = uint64_t{SHADER_TYPES_OCEAN_SPRAY_SLOT_COUNT} * sizeof(OceanSprayBurst)});
+		myOceanSprayCounts = myGraph.CreateBuffer({.name = "Ocean Spray Counts", .size = SHADER_TYPES_OCEAN_SPRAY_COUNT_SIZE * sizeof(uint32_t)});
+		myOceanSprayDraw = myGraph.CreateBuffer({.name = "Ocean Spray Draw", .size = SHADER_TYPES_OCEAN_SPRAY_DRAW_SIZE * sizeof(uint32_t)});
+		myOceanSprayImages[0] = myGraph.CreateImage({.name = "Ocean Spray", .format = Format::kR16G16B16A16Sfloat});
+		myOceanSprayImages[1] = myGraph.CreateImage({.name = "Ocean Spray Through", .format = Format::kR16Sfloat});
+		{
+			constexpr std::array<uint32_t, 6> kCorners{0, 1, 2, 2, 1, 3};
+			std::array<uint32_t, kCorners.size() * SHADER_TYPES_OCEAN_SPRAY_INSTANCE_SPRITES> indices{};
+			for (uint32_t indexIt = 0; indexIt < indices.size(); indexIt++)
+				indices[indexIt] = (4 * (indexIt / kCorners.size())) + kCorners[indexIt % kCorners.size()];
+			myOceanSprayIndices = Buffer(BufferCreateDesc{
+				device.CreateDeviceObjectCreateDesc("Ocean Spray Indices"), sizeof(indices), BufferUsage::kIndex, MemoryProperty::kHostVisible});
+			auto memory = myOceanSprayIndices.Map();
+			std::memcpy(memory.data(), indices.data(), sizeof(indices));
+			myOceanSprayIndices.Flush(0, sizeof(indices));
+			myOceanSprayIndices.Unmap();
 		}
 		for (uint32_t texelsIt = 0; texelsIt < myOceanTexels.size(); texelsIt++)
 			myOceanTexels[texelsIt] = myGraph.CreateBuffer({.name = std::format("Ocean Texels {}", texelsIt), .size = kTexelCount * 4 * sizeof(uint16_t)});
@@ -1246,10 +1274,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				image.GenerateMips(context.cmd, ImageLayout::kTransferDestination);
 			}
 		});
-	// its foam (see ComputeOceanFoamColumns), on the frames that take steps of it (see Record): each step's fields
-	// transformed along the rows, then along the columns, each texel counting its steps since its surface was a whitecap,
-	// and its texels copied into the images with their mips (kept for the frames that take none): of the cascades that
-	// break into foam (the groups of the rest none)
+	// its foam (see ComputeOceanFoamColumns): on the frames that take steps of it (see Record), each step's fields
+	// transformed along the rows, then along the columns, each texel keeping its last whitecap (gOceanBreaks); and on every
+	// frame its time moved, the columns' texels' cover at that time, copied into the images with their mips: of the cascades
+	// that break into foam (the groups of the rest none)
 	myOceanFoamRowsPass = myGraph.AddPass(
 		"Ocean Foam Rows",
 		[this](FrameGraph::PassBuilder& builder)
@@ -1273,6 +1301,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myOceanFft, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto texels : myOceanFoamTexels)
 				builder.Use(texels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+			builder.Use(myOceanBreaks, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 		},
 		[kernel](FrameGraph::PassContext& context)
 		{
@@ -3149,6 +3178,55 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			kernel(context, ComputePipelineVariant{.entryPoint = kDepthSaveEntryPoint}, extent.width, extent.height);
 		});
 
+	// the sea's spray, where its whitecaps break (see ComputeOceanSpray): its slots' bursts, a thread a slot, each group's
+	// live ones gathered and counted, lit as the air is (through the clouds, the fog and the shadows) and seen through it;
+	// the groups' counts into their starts and the draw's arguments (ComputeOceanSprayCount); and their sprites into its
+	// layer (FragmentSpray: weighted blended, faded where they near what is drawn behind them, by the main depth), which the
+	// composite lays over the frame. after the main passes, for their depth
+	myOceanSprayPass = myGraph.AddPass(
+		"Ocean Spray",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			// the surface's point under a burst, and whether it broke at its birth
+			for (auto image : myOceanImages)
+				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myOceanBreaks, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			// the air's light at a burst, and the environment's (see LightAttenuation, EnvironmentMean), and the air in front of it
+			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
+				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto volume : myAerialPerspective)
+				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanSpray, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myOceanSprayCounts, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[kernel](FrameGraph::PassContext& context)
+		{ kernel(context, ComputePipelineVariant{.entryPoint = kOceanSprayEntryPoint}, SHADER_TYPES_OCEAN_SPRAY_SLOT_COUNT, 1); });
+	myOceanSprayCountPass = myGraph.AddPass(
+		"Ocean Spray Count",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myOceanSprayCounts, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+			builder.Use(myOceanSprayDraw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[kernel](FrameGraph::PassContext& context)
+		{ kernel(context, ComputePipelineVariant{.entryPoint = kOceanSprayCountEntryPoint}, SHADER_TYPES_OCEAN_SPRAY_GROUP_SIZE, 1); });
+	myOceanSprayDrawPass = myGraph.AddPass(
+		"Ocean Spray Draw",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.ColorAttachment(myOceanSprayImages[0], LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
+			builder.ColorAttachment(myOceanSprayImages[1], LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {1.0F, 1.0F, 1.0F, 1.0F}});
+			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kFragmentShader));
+			builder.Use(myOceanSpray, ResourceUse::Storage(PipelineStage::kVertexShader, Access::kShaderRead));
+			builder.Use(myOceanSprayCounts, ResourceUse::Storage(PipelineStage::kVertexShader, Access::kShaderRead));
+			builder.Use(myOceanSprayDraw, ResourceUse::Indirect());
+		},
+		[this](FrameGraph::PassContext& context) { InternalDrawSpray(context); });
+
 	// the frame's exposure histogram, emptied for ComputeMain to count into
 	myGraph.AddPass(
 		"Exposure Clear",
@@ -3206,6 +3284,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(clouds, ResourceUse::Sampled(PipelineStage::kComputeShader));
 		builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 		builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+		for (auto image : myOceanSprayImages) // the sea's spray's layer, where it has one
+			builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 		// (and their noises, for what they let through of the sun's and the moon's disks: see CloudDiskTransmittance)
 		for (auto noise : myCloudNoise)
 			builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -4495,6 +4575,20 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_OCEAN_FOAM_TEXTURE + cascadeIt);
 	}
+	// (its foam texels' last whitecaps, kept, and its spray's buffers and layer, after the foam's images)
+	static_assert(SHADER_TYPES_OCEAN_SPRAY_TEXTURE == SHADER_TYPES_OCEAN_FOAM_TEXTURE + SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT);
+	pipeline.SetDescriptorData(mainLayout, "gOceanBreaks", BufferBinding{.buffer = myOceanBreaksBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+	for (auto [name, buffer] : std::to_array<std::pair<std::string_view, FrameGraph::BufferId>>(
+			 {{"gOceanSpray", myOceanSpray}, {"gOceanSprayCounts", myOceanSprayCounts}, {"gOceanSprayDraw", myOceanSprayDraw}}))
+		pipeline.SetDescriptorData(
+			mainLayout, name, BufferBinding{.buffer = myGraph.GetBuffer(buffer), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+	for (uint32_t imageIt = 0; imageIt < myOceanSprayImages.size(); imageIt++)
+		pipeline.SetDescriptorData(
+			mainLayout,
+			"gTextures",
+			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myOceanSprayImages[imageIt]), .layout = ImageLayout::kShaderReadOnly},
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_OCEAN_SPRAY_TEXTURE + imageIt);
 	// (the pairs' type named: a slot is an enum's constant, or a range's later one a uint32_t)
 	for (auto [image, slot] : std::to_array<std::pair<FrameGraph::ImageId, uint32_t>>({
 			 std::pair{myScatter, SHADER_TYPES_SCATTER_TEXTURE},
@@ -5825,9 +5919,11 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	}
 	// the ocean's waves (see OceanData), where the model stands on the ocean: their spectrum made again where its settings
 	// changed, and the frame's at its time, into the images of its parity (the last frame's kept for its motion); and its
-	// surface, at the model's floor, its levels by the views' eyes' heights over it
+	// surface, at the model's floor, its levels by the views' eyes' heights over it (the frame's OceanData uploaded once its
+	// spray's record is known, with the draws')
 	{
-		OceanData data{};
+		auto& data = myOceanData;
+		data = OceanData{};
 		auto oceanMaterial = frame.model != nullptr ? frame.model->GetOceanMaterial() : std::nullopt;
 		bool simulated = oceanMaterial.has_value();
 		myOceanLevelCount = 0;
@@ -5844,6 +5940,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			data.history = myOceanHistory ? 1U : 0U;
 			data.whitecapThreshold = frame.oceanWhitecapThreshold;
 			std::ranges::copy(frame.oceanFoamLives, data.foamLives);
+			std::ranges::copy(frame.oceanBreakingSpeeds, data.breakingSpeeds);
 			float metersPerUnit = frame.metersPerUnit > 0.0F ? frame.metersPerUnit : 1.0F;
 			std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> heights{};
 			size_t viewCount = std::min(frame.cameras.size(), heights.size());
@@ -5894,13 +5991,19 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		{
 			myOceanFoamValid = false;
 		}
-		for (auto pass : {myOceanFoamRowsPass, myOceanFoamColumnsPass, myOceanFoamImagesPass})
-			myGraph.SetEnabled(pass, myOceanFoamStepCount > 0);
-		auto& buffer = myOceanDataBuffers[frame.frameIndex];
-		auto memory = buffer.Map();
-		std::memcpy(memory.data(), &data, sizeof(data));
-		buffer.Flush(0, sizeof(data));
-		buffer.Unmap();
+		// (its texels' cover is by the frame's time: made on each frame that takes steps or is another time's)
+		bool covers = myOceanFoamStepCount > 0 || (simulated && data.foamAge != myOceanFoamAge);
+		if (simulated)
+			myOceanFoamAge = data.foamAge;
+		myGraph.SetEnabled(myOceanFoamRowsPass, myOceanFoamStepCount > 0);
+		for (auto pass : {myOceanFoamColumnsPass, myOceanFoamImagesPass})
+			myGraph.SetEnabled(pass, covers);
+		// (its spray, where its Spray is on and a cascade breaks: else none in the frame's OceanData, which the composite asks)
+		myOceanSprayOn = simulated && data.spray > 0.0F && myOceanFoamCascadeCount > 0;
+		if (!myOceanSprayOn)
+			data.spray = 0.0F;
+		for (auto pass : {myOceanSprayPass, myOceanSprayCountPass, myOceanSprayDrawPass})
+			myGraph.SetEnabled(pass, myOceanSprayOn);
 	}
 	// the emissive surfaces as lights (see EmitterData), where the model has them and BVHs to trace their shadow rays
 	// through; the last frame's reservoirs and history count if they lit it (at this size: Resize clears them)
@@ -6197,10 +6300,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			count += lists[listIt]->items.size();
 			PlanDrawRuns(*lists[listIt], myDrawStreams[frame.frameIndex].GetMaxDrawCount());
 		}
-		// (and the ocean's two, after them)
+		// (and the ocean's two, after them, and its spray's)
 		size_t listRecordCount = count;
 		if (myOceanLevelCount > 0)
 			count += myOceanRecords.size();
+		if (myOceanSprayOn)
+			count++;
 		auto& buffer = InternalReserve(myDrawRecords, pipeline, frame.frameIndex, count);
 		std::vector<DrawRecord> records(count);
 		WriteDrawRecords(lists, std::span(records).first(listRecordCount));
@@ -6222,6 +6327,19 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 					.firstIndex = drawIt,
 					.primitiveBits = primitiveBits};
 			}
+		if (myOceanSprayOn)
+		{
+			myOceanSprayRecord = static_cast<uint32_t>(count - 1);
+			myOceanData.sprayRecord = myOceanSprayRecord;
+			records[myOceanSprayRecord] = DrawRecord{.materialId = myOceanMaterialSlot, .jointBase = SHADER_TYPES_NOT_SKINNED, .flags = SHADER_TYPES_DRAW_FLAG_SPRAY};
+		}
+		{
+			auto& oceanBuffer = myOceanDataBuffers[frame.frameIndex];
+			auto memory = oceanBuffer.Map();
+			std::memcpy(memory.data(), &myOceanData, sizeof(myOceanData));
+			oceanBuffer.Flush(0, sizeof(myOceanData));
+			oceanBuffer.Unmap();
+		}
 		// the pre-pass's: the main list's, its opaque draws as the pre-pass's fragments, one pipeline a topology
 		myPrepassList = myDrawLists[std::to_underlying(MainPassPhase::kOpaque)];
 		for (auto& item : myPrepassList.items)
@@ -6459,6 +6577,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myGraph.Bind(myOceanSpectrum, myOceanSpectrumBuffer);
 	for (uint32_t cascadeIt = 0; cascadeIt < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT; cascadeIt++)
 		myGraph.Bind(myOceanFoamTexels[cascadeIt], myOceanFoamBuffers[cascadeIt]);
+	myGraph.Bind(myOceanBreaks, myOceanBreaksBuffer);
 	myGraph.Bind(myPreviousDepth, myPreviousDepthBuffer);
 	myGraph.Bind(myCullStatisticsId, myCullStatisticsBuffers[frame.frameIndex]);
 	if (myVisibilityBuffer)
@@ -8083,6 +8202,52 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 	std::vector<CommandBuffer> secondaries;
 	secondaries.push_back(std::move(cmd));
 	CommandEncoder(context.cmd).ExecuteCommands(std::move(secondaries));
+}
+
+void Renderer::InternalDrawSpray(FrameGraph::PassContext& context)
+{
+	ZoneScopedN("Renderer::InternalDrawSpray");
+
+	// the Main layout's, through its record (see OceanSprayVertex), its instances' indices bound: drawn once its pipeline
+	// exists (see InternalDrawViews), its layer left cleared meanwhile
+	const auto& inputs = *myFrame.inputs;
+	auto& binding = InternalBinding(context);
+	auto cmd = context.cmd;
+	binding.SetRenderTarget(*context.target);
+	binding.BindLayoutAuto(myFrame.mainLayout, PipelineBindPoint::kGraphics);
+	const GraphicsPipelineVariant variant{.blend = kSprayBlend, .fragmentShader = kSprayFragmentShader};
+	if (auto missingCount = InternalRequestDrawListPipelines(context, binding, DrawList{}, {&variant, 1}, inputs.executor); missingCount > 0)
+	{
+		myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
+		return;
+	}
+	CommandEncoder encoder(cmd);
+	encoder.BindIndexBuffer(myOceanSprayIndices, 0, IndexType::kUint32);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+	binding.BindPipelineAuto(cmd, variant);
+	encoder.SetCullMode(CullMode::kNone);
+	encoder.SetFrontFace(FrontFace::kCounterClockwise);
+	encoder.SetStencilReference(0);
+	const auto extent = context.target->GetExtent();
+	auto pushConstants = inputs.pushConstants;
+	for (uint32_t viewIt = 0; viewIt < inputs.grid.x * inputs.grid.y; viewIt++)
+	{
+		auto viewport = renderer::ViewportOf(inputs, extent, viewIt);
+		encoder.SetViewport(viewport);
+		encoder.SetScissor(rhi::Rect{
+			.x = static_cast<int32_t>(viewport.x),
+			.y = static_cast<int32_t>(viewport.y),
+			.width = static_cast<uint32_t>(viewport.width),
+			.height = static_cast<uint32_t>(viewport.height)});
+		pushConstants.viewId = viewIt;
+		binding.PushConstants(cmd, std::as_bytes(std::span(&pushConstants, 1)));
+		encoder.DrawIndexedIndirect(context.graph.GetBuffer(myOceanSprayDraw), 0, 1, sizeof(DrawIndexedIndirectCommand));
+	}
 }
 
 void Renderer::InternalDrawFlares(FrameGraph::PassContext& context)
