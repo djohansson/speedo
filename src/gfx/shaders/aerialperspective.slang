@@ -887,9 +887,7 @@ void AerialPerspectiveAirAt(AerialPerspectiveData data, float2 local, uint viewI
 	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
 	Texture2D table = gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE];
 	float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + AerialPerspectiveAltitude(data, eye.y);
-	float kilometers = distance * data.metersPerUnit * 1e-3;
-	float there = sqrt(r * r + kilometers * kilometers + 2.0 * r * kilometers * ray.y);
-	transmittance = saturate(SkyTransmittance(table, linear, r, ray.y) / max(SkyTransmittance(table, linear, there, (r * ray.y + kilometers) / there), 1e-6));
+	transmittance = SkyTransmittanceAlong(table, linear, r, ray.y, distance * data.metersPerUnit * 1e-3);
 }
 
 // the aerial perspective at what a pixel sees a distance from the eye (in the scene's units): at local, its place in its
