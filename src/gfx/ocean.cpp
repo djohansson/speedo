@@ -588,6 +588,10 @@ void SetWaves(OceanData& data, const Waves& waves)
 		if (std::abs(data.whitecapWaveNumber - data.bandLow[cascadeIt]) < kBandEndTolerance * data.bandLow[cascadeIt])
 			data.whitecapWaveNumber = data.bandLow[cascadeIt];
 	data.spray = std::clamp(waves.spray, 0.0F, kMostSpray);
+	double heightVariance = windSpectrum[0] > 0.0 && windSpectrum[1] > 0.0 ? JonswapVariance(windSpectrum[0], windSpectrum[1], kGamma) : 0.0;
+	if (swellAlpha > 0.0)
+		heightVariance += (waves.swellHeight / 4.0) * (waves.swellHeight / 4.0);
+	data.seaHeight = static_cast<float>(kSeaHeightDeviations * std::sqrt(heightVariance));
 }
 
 BandFoam BandFoamOf(const BandSlopes& band, double choppiness, double threshold)

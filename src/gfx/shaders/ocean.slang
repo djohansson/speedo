@@ -740,6 +740,9 @@ static const float kOceanSpraySpread = 2.0;
 static const float kOceanSprayMistDrag = 3.0;
 static const float kOceanSprayMistFall = 0.6;
 static const float kOceanSprayMistSmear = 0.06;
+// (a wisp shows nothing farther than this of its radius from its streak, see FragmentSpray: its density, at most
+// (1 - r^2)^2, is over its cut (a sixth while it is new, more as it wears) inside r = (1 - 6^-1/2)^1/2 = 0.7693 alone)
+static const float kOceanSprayWispReach = 0.77;
 static const float kOceanSprayMistLife = 0.9;
 static const float2 kOceanSprayMistWind = float2(6.0, 20.0);
 static const float kOceanSprayJets = 0.6;
@@ -805,6 +808,52 @@ float3 OceanSprayDisplacement(OceanData ocean, float2 place, float spacing, uint
 	return displacement;
 }
 
+// whether a view may see a burst's sprites (see OceanSprayVertex): the box about its point (m) that holds every place they
+// go, as large as they get, outside none of a view's planes (the eye's and the four sides, Gribb and Hartmann's from its
+// matrix). they drift with the wind's drift all their life, and fly on at the fastest a sprite leaves at (half again its
+// launch and the scatter's), slowed by the least drag, on each of a clump's flights (its throw, its hops) and its skid, from
+// as far as a clump's own place is; as high as that and the drift (which a hop turns up) throws one, and the sea's surface
+// within OceanData::seaHeight of its level, curved by the planet as far out as they go; mist falling at its pace below that
+bool OceanSprayInView(OceanData ocean, float3 position, float2 place, float3 launch, float cell)
+{
+	float metersPerUnit = gPushConstants.metersPerUnit;
+	float speed = length(launch) / length(float2(kOceanSprayThrow, kOceanSprayLift));
+	float fastest = 1.5 * length(launch) + kOceanSprayScatter * speed;
+	float drift = kOceanSprayDrift * ocean.wind.z;
+	const float life = float(SHADER_TYPES_OCEAN_SPRAY_LIFE_STEPS + 1u) / kOceanStepsPerSecond;
+	float scale = speed * speed / kOceanGravity;
+	float coarser = max(cell / max(ocean.sprayCell, 1e-6), 1.0);
+	float clump = min(kOceanSprayClump, kOceanSprayClumpWaves * scale) * coarser * (1.0 + kOceanSprayClumpSpread) * (1.0 + 2.0 * kOceanSpraySplash);
+	float wisp = 1.4 * kOceanSprayMistRadius * scale * (1.0 + kOceanSpraySpread * life);
+	float size = max(clump, wisp) + (fastest + drift) * kOceanSprayMistSmear;
+	float flights = float(kOceanSprayBounces + 1u) * (fastest + 2.0 * drift) / kOceanSprayDrag + (fastest + drift) * kOceanSprayBounceKeep / kOceanSpraySkid;
+	float reach = kOceanSpraySpot * cell + drift * life + flights + size;
+	float up = max((fastest + drift) * (fastest + drift) / (2.0 * kOceanGravity), (fastest + kOceanSprayMistFall) / kOceanSprayMistDrag);
+	float from = length(place);
+	float level = ocean.surface.x * metersPerUnit - OceanDrop(from, ocean.surface.y);
+	float bend = reach * (from + reach) / ocean.surface.y;
+	float3 low = float3(position.x * metersPerUnit - reach, level - ocean.seaHeight - bend - size - kOceanSprayMistFall * life, position.z * metersPerUnit - reach);
+	float3 high = float3(position.x * metersPerUnit + reach, level + ocean.seaHeight + bend + size + up, position.z * metersPerUnit + reach);
+	low /= metersPerUnit;
+	high /= metersPerUnit;
+	uint frameIndex = gPushConstants.frameIndex;
+	for (uint viewIt = 0u; viewIt < max(gPushConstants.viewCount, 1u); viewIt++)
+	{
+		float4x4 m = gViewData[frameIndex][viewIt].viewProjection;
+		float4 planes[5] = { m[3], m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1] };
+		bool outside = false;
+		[unroll]
+		for (uint planeIt = 0u; planeIt < 5u; planeIt++)
+		{
+			float3 corner = select(planes[planeIt].xyz >= 0.0, high, low);
+			outside = outside || dot(planes[planeIt].xyz, corner) + planes[planeIt].w < 0.0;
+		}
+		if (!outside)
+			return true;
+	}
+	return false;
+}
+
 // the burst of a slot (a level's cells row by row, the levels one after the other), if it lives: its level's cell about the
 // first view's eye (0 at the eye to 1 at the level's edge: faded out across its outer quarter, and in where the finer level
 // fades out, as the surface's rings are), its place there by hash; begun when a whitecap's front passed that place
@@ -814,10 +863,10 @@ float3 OceanSprayDisplacement(OceanData ocean, float2 place, float spacing, uint
 // first steps, and on to the place at that pace, which is when the burst begins (so a front sweeps its texels' places one
 // after the other, however coarse they are, and a whitecap that grows back upwind throws nothing, nor one that came up all
 // at once but at its leading edge, see kOceanSprayFastest). at its point of the surface now (the cascades' displacement
-// there, at the level of its cells); lit by the air's light (through the clouds, the fog and the shadows) by the drops'
-// phase and by the environment's around, isotropically (its mean radiance, EnvironmentMean), and the foam there as the sea's
-// surface is (Lambertian, level, of kOceanFoamAlbedo: OceanSprayBurst::settled), both seen through the air (the aerial
-// perspective's, at its place in the first view)
+// there, at the level of its cells), where a view may see its sprites (OceanSprayInView); lit by the air's light (through
+// the clouds, the fog and the shadows) by the drops' phase and by the environment's around, isotropically (its mean
+// radiance, EnvironmentMean), and the foam there as the sea's surface is (Lambertian, level, of kOceanFoamAlbedo:
+// OceanSprayBurst::settled), both seen through the air (the aerial perspective's, at its place in the first view)
 bool OceanSprayBurstAt(OceanData ocean, uint slot, out OceanSprayBurst burst)
 {
 	burst = (OceanSprayBurst)0;
@@ -904,6 +953,20 @@ bool OceanSprayBurstAt(OceanData ocean, uint slot, out OceanSprayBurst burst)
 	float3 position = float3(place.x + displacement.x, displacement.y - curve, place.y + displacement.z) / metersPerUnit;
 	position.y += ocean.surface.x;
 
+	// (its breaker's speed: the front's, a texel in so many steps, as far as its cascade's breaking waves' goes)
+	float speed = ocean.breakingSpeeds[broke];
+	if (paced > 0.0)
+		speed = clamp(1.0 / paced, kOceanSprayFrontSpeeds.x * speed, kOceanSprayFrontSpeeds.y * speed);
+	float jet = saturate(0.5 + OceanFoamNoise(place / (kOceanSprayJets * speed * speed / kOceanGravity), 33u).x / (2.0 * kOceanNoiseSigma));
+	jet *= 2.0 * jet;
+	if (jet < 0.02)
+		return false;
+	float turn = (float(c.z >> 8u) * unit - 0.5) * kOceanSprayTurn;
+	float2 forward = float2(wind.x * cos(turn) - wind.y * sin(turn), wind.x * sin(turn) + wind.y * cos(turn));
+	float3 launch = float3(forward.x * kOceanSprayThrow, kOceanSprayLift, forward.y * kOceanSprayThrow) * (speed * (0.5 + 0.5 * jet));
+	if (!OceanSprayInView(ocean, position, place, launch, spacing))
+		return false;
+
 	gShadingViewId = 0u;
 	gFragmentShadowMask = false;
 	float3 toEye = normalize(view.eyePosition.xyz - position);
@@ -934,19 +997,9 @@ bool OceanSprayBurstAt(OceanData ocean, uint slot, out OceanSprayBurst burst)
 		settled = settled * transmittance + airLight;
 	}
 
-	// (its breaker's speed: the front's, a texel in so many steps, as far as its cascade's breaking waves' goes)
-	float speed = ocean.breakingSpeeds[broke];
-	if (paced > 0.0)
-		speed = clamp(1.0 / paced, kOceanSprayFrontSpeeds.x * speed, kOceanSprayFrontSpeeds.y * speed);
-	float jet = saturate(0.5 + OceanFoamNoise(place / (kOceanSprayJets * speed * speed / kOceanGravity), 33u).x / (2.0 * kOceanNoiseSigma));
-	jet *= 2.0 * jet;
-	if (jet < 0.02)
-		return false;
-	float turn = (float(c.z >> 8u) * unit - 0.5) * kOceanSprayTurn;
-	float2 forward = float2(wind.x * cos(turn) - wind.y * sin(turn), wind.x * sin(turn) + wind.y * cos(turn));
 	burst.position = position;
 	burst.age = age;
-	burst.launch = float3(forward.x * kOceanSprayThrow, kOceanSprayLift, forward.y * kOceanSprayThrow) * (speed * (0.5 + 0.5 * jet));
+	burst.launch = launch;
 	burst.cell = spacing;
 	burst.light = light;
 	burst.settled = settled;
@@ -1252,6 +1305,9 @@ VertexOutput OceanSprayVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 		reach = 0.0;
 	}
 	float2 corner = float2((vertexId & 1u) != 0u ? 1.0 : -1.0, (vertexId & 2u) != 0u ? 1.0 : -1.0);
+	// (a wisp's quad as far as any of it shows, kOceanSprayWispReach of its radius about its streak, see FragmentSpray)
+	if (mist && wide > 0.0)
+		corner *= float2((reach / wide + kOceanSprayWispReach) / (1.0 + reach / wide), kOceanSprayWispReach);
 
 	VertexOutput output = (VertexOutput)0;
 	output.vertex.position = center + side * (corner.x * (wide + reach)) + across * (corner.y * wide * flat);

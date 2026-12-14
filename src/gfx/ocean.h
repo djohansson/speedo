@@ -55,6 +55,9 @@ constexpr float kMostWhitecapScale = 100.0F;
 // kin, of phase speeds from about 0.4 of the peak's (a seventh of its length), and a storm's sea doesn't break at the scale a
 // breeze's does. the default sea's peak (61 m) over it is a little under the default scale, which it leaves
 constexpr float kPeakLengthsPerWhitecapScale = 7.0F;
+// how many of its height's standard deviations the surface goes from its level at most (OceanData::seaHeight): a linear sea's
+// height is normal, and one place in hundreds of millions goes past this many
+constexpr double kSeaHeightDeviations = 6.0;
 // the spray (Waves::spray, see OceanData::spray): how much of it its whitecaps throw (the share of its slots under them whose
 // drops live, see ComputeOceanSpray: 0 none, 1 all; above 1 their coverage that many times), within 0 and kMostSpray; and
 // its finest cells (m, OceanData::sprayCell): the surface's finest spacing (FinestSpacing, by the first view's eye's
