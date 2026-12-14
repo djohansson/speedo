@@ -1,5 +1,6 @@
 #pragma once
 
+#include <gfx/environment.h>
 #include <gfx/shaders/capi.h>
 
 #include <array>
@@ -26,16 +27,19 @@ constexpr float kGamma = 3.3F;
 constexpr float kSwellNarrowS = 75.0F;
 constexpr float kSwellBroadS = 10.0F;
 
-// the defaults: a fresh breeze (Beaufort 5) blowing over 100 km of sea (significant height 2.2 m, its peak's period 6.2 s:
-// Beaufort's probable 2 m), the clouds' wind's direction, deep water, a swell of 1 m and 11 s from another direction
-constexpr float kDefaultWindSpeed = 10.0F;
-constexpr float kDefaultWindDirection = 30.0F;
-constexpr float kDefaultFetch = 100.0F;
+// whether the scene starts on the ocean (SPEEDO_OCEAN=0 off, the Environment window's Ocean): on, the user's call
+constexpr bool kDefaultOcean = true;
+// the waves' time the scene starts at (s, see Scene::GetOceanTime): a moment of the default sea, the user's pick
+constexpr double kDefaultTime = 1753.374;
+// the defaults (the user's picks, a sea to look at rather than a calibrated one): the wind's (environment::kDefaultWindSpeed,
+// a fresh breeze, Beaufort 5) over its preset's fetch (see BeaufortFetch), deep water, a swell of 2 m and 11 s from another
+// direction, from far away (its spread the narrowest)
+constexpr float kDefaultFetch = 88.66F;
 constexpr float kDefaultDepth = 0.0F;
-constexpr float kDefaultSwellHeight = 1.0F;
+constexpr float kDefaultSwellHeight = 2.0F;
 constexpr float kDefaultSwellPeriod = 11.0F;
 constexpr float kDefaultSwellDirection = 75.0F;
-constexpr float kDefaultSwellSpread = 0.5F;
+constexpr float kDefaultSwellSpread = 0.0F;
 constexpr float kDefaultChoppiness = 0.8F;
 // the wind's sea's chop (Waves::chop, see OceanChop): how many times JONSWAP's energy its short waves hold (1: JONSWAP's own,
 // which the checks against the measured slopes and heights are at), within 0 and kMostChop
@@ -48,16 +52,16 @@ constexpr double kWhitecapCoefficient = 3.84e-6;
 constexpr double kWhitecapPower = 3.41;
 constexpr double kWhitecapMost = 0.99;
 constexpr float kNoWhitecaps = -1e4F;
-constexpr float kDefaultFoam = 1.0F;
+constexpr float kDefaultFoam = 3.0F;
 // the whitecap scale (m, Waves::whitecapScale): the shortest wavelength that breaks into foam (see
-// SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT), within kLeastWhitecapScale and kMostWhitecapScale; by default where the third
-// cascade's band begins (8.8 m), so that the first two break whole (none's band cut, see OceanWhitecapCut)
-constexpr float kDefaultWhitecapScale = kCascadeSizes[2] / kBandStepCount;
+// SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT), within kLeastWhitecapScale and kMostWhitecapScale; by default a little over
+// where the third cascade's band begins (8.8 m): the first breaks whole, the second's band cut there (see OceanWhitecapCut)
+constexpr float kDefaultWhitecapScale = 10.98F;
 constexpr float kLeastWhitecapScale = 2.0F;
 constexpr float kMostWhitecapScale = 100.0F;
 // and no shorter than the wind sea's peak wavelength over this: the waves that break into whitecaps are the dominant waves'
 // kin, of phase speeds from about 0.4 of the peak's (a seventh of its length), and a storm's sea doesn't break at the scale a
-// breeze's does. the default sea's peak (61 m) over it is a little under the default scale, which it leaves
+// breeze's does. the default sea's peak over it is under the default scale, which it leaves
 constexpr float kPeakLengthsPerWhitecapScale = 7.0F;
 // how many of its height's standard deviations the surface goes from its level at most (OceanData::seaHeight): a linear sea's
 // height is normal, and one place in hundreds of millions goes past this many
@@ -146,7 +150,7 @@ constexpr uint32_t kLevelMost = 16;
 // the water's types (the Environment window's Ocean's Water, SPEEDO_OCEAN_WATER): Jerlov's, by their absorption and scattering
 // (see WaterColor), the open ocean's from the clearest (I) to the most turbid (III) and the coastal waters' from the clearest
 // (1C) to the most turbid (9C); the coastal 3C and 5C left out, Solonenko and Mobley's red rows for them their ultraviolet's
-// again (their absorption there lost). the default, IB, between the clearest open ocean's and the turbid
+// again (their absorption there lost). the default, 1C, the clearest coastal water's (the user's pick)
 struct WaterType
 {
 	std::string_view name;
@@ -162,7 +166,7 @@ constexpr std::array<WaterType, 8> kWaterTypes{{
 	{.name = "7C", .description = "Turbid coastal water"},
 	{.name = "9C", .description = "Most turbid coastal water"},
 }};
-constexpr uint8_t kDefaultWater = 2;
+constexpr uint8_t kDefaultWater = 5;
 
 // the waves' settings (the Environment window's Ocean, docs/ocean-plan.md): the wind 10 m over the sea (m/s) and its direction
 // (degrees from +x toward +z, where it blows toward), the fetch (km: how far it has blown over the sea), the water's depth (m;
@@ -174,8 +178,8 @@ constexpr uint8_t kDefaultWater = 2;
 // ahead of the breaking the breakers' foam and spray are drawn (see kDefaultBreakLead)
 struct Waves
 {
-	float windSpeed = kDefaultWindSpeed;
-	float windDirection = kDefaultWindDirection;
+	float windSpeed = environment::kDefaultWindSpeed;
+	float windDirection = environment::kDefaultWindDirection;
 	float fetch = kDefaultFetch;
 	float depth = kDefaultDepth;
 	float swellHeight = kDefaultSwellHeight;

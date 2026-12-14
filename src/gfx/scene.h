@@ -343,26 +343,27 @@ public:
 		// and its banks, a second layer low and dense lying in banks and wisps, drifting with the wind (see
 		// environment::kFogBankDefault*; Fog > Fog Banks, SPEEDO_FOG_BANKS=1 and SPEEDO_FOG_BANK_*), off by default, with the
 		// fog alone: their visibility within a bank (km), their scale height (m), the share of the ground they cover, their
-		// size (m), and the wind (m/s, and the direction it blows toward, degrees)
-		std::atomic<bool> fogBanks = false;
+		// size (m); they drift with the wind (windSpeed)
+		std::atomic<bool> fogBanks = true;
 		std::atomic<float> fogBankVisibility = environment::kFogBankDefaultVisibility;
 		std::atomic<float> fogBankHeight = environment::kFogBankDefaultHeight;
 		std::atomic<float> fogBankCoverage = environment::kFogBankDefaultCoverage;
 		std::atomic<float> fogBankSize = environment::kFogBankDefaultSize;
-		std::atomic<float> fogBankWind = environment::kFogBankDefaultWind;
-		std::atomic<float> fogBankWindDirection = environment::kFogBankDefaultWindDirection;
+		// the wind (see environment::kDefaultWindSpeed; the Environment window's Wind, SPEEDO_WIND and SPEEDO_WIND_DIRECTION):
+		// its speed 10 m up (m/s) and the direction it blows toward (degrees from +x toward +z), which carries the clouds
+		// and the fog's banks and raises the ocean's waves
+		std::atomic<float> windSpeed = environment::kDefaultWindSpeed;
+		std::atomic<float> windDirection = environment::kDefaultWindDirection;
 		// the clouds, a layer of the air between two altitudes, lit by the physical sky's sun (see
 		// environment::kCloudDefault*; View > Environment... > Clouds, SPEEDO_CLOUDS=0 and SPEEDO_CLOUD_*), on by
 		// default: how much of the sky they cover, their base's altitude and thickness (km), their visibility within a cloud
-		// (m), the wind aloft (m/s, and the direction it blows toward, degrees), and their shape (Cloud Shape,
+		// (m), drifting with the wind (windSpeed), and their shape (Cloud Shape,
 		// SPEEDO_CLOUD_FORMATION and the rest: see environment::kCloudDefaultFormation)
 		std::atomic<bool> clouds = true;
 		std::atomic<float> cloudCoverage = environment::kCloudDefaultCoverage;
 		std::atomic<float> cloudBase = environment::kCloudDefaultBase;
 		std::atomic<float> cloudThickness = environment::kCloudDefaultThickness;
 		std::atomic<float> cloudVisibility = environment::kCloudDefaultVisibility;
-		std::atomic<float> cloudWind = environment::kCloudDefaultWind;
-		std::atomic<float> cloudWindDirection = environment::kCloudDefaultWindDirection;
 		std::atomic<float> cloudFormation = environment::kCloudDefaultFormation;
 		std::atomic<float> cloudHeapSize = environment::kCloudDefaultHeapSize;
 		std::atomic<float> cloudHeapHeight = environment::kCloudDefaultHeapHeight;
@@ -377,10 +378,15 @@ public:
 		// and whether they shade the sun's (or the moon's) light on the scene and in the fog and the air under them (Cloud
 		// Shadows, SPEEDO_CLOUD_SHADOWS=0 off)
 		std::atomic<bool> cloudShadows = true;
-		// the ocean's waves (docs/ocean-plan.md, see gfx/ocean.h; ocean::Waves', SPEEDO_OCEAN_*), where the installed model
-		// stands on the ocean (ModelGround::kOcean: SPEEDO_OCEAN=1)
-		std::atomic<float> oceanWindSpeed = ocean::kDefaultWindSpeed;
-		std::atomic<float> oceanWindDirection = ocean::kDefaultWindDirection;
+		// whether a model opened stands on a ground plane where the scene's ground isn't the ocean (the Environment
+		// window's Ground plane, SPEEDO_GROUND_PLANE=0 off: the wish, which the client loads by; SceneState::ground is
+		// what the installed one stands on), and the plane's pattern (a GroundPattern, SPEEDO_GROUND_PATTERN), which
+		// the installed model's plane follows at once
+		// (off and the zigzag by default, the user's picks: the scene starts on the ocean, ocean::kDefaultOcean)
+		std::atomic<bool> groundPlane = false;
+		std::atomic<uint8_t> groundPattern = std::to_underlying(GroundPattern::kZigzag);
+		// the ocean's waves (docs/ocean-plan.md, see gfx/ocean.h; ocean::Waves', SPEEDO_OCEAN_*), where the scene stands on
+		// the ocean (SceneState::ground: SPEEDO_OCEAN), under the wind (windSpeed)
 		std::atomic<float> oceanFetch = ocean::kDefaultFetch;
 		std::atomic<float> oceanDepth = ocean::kDefaultDepth;
 		std::atomic<float> oceanSwellHeight = ocean::kDefaultSwellHeight;
@@ -452,7 +458,9 @@ public:
 		uint32_t current = 0;
 		std::vector<std::string> variants;
 		std::optional<uint32_t> variant; // none: the default materials
-		ModelGround ground = ModelGround::kNone; // what it stands on (see Model::Load)
+		// what the scene stands on: the installed model's ground (see Model::Load; the ground plane alone's, with no file
+		// open), or with none installed the ocean alone (see SetGround)
+		ModelGround ground = ModelGround::kNone;
 		// where files' variants are laid out to compare (see LoadVariants): the variant of each of filePaths (none: the
 		// default materials), empty otherwise
 		std::vector<std::optional<uint32_t>> layout;
@@ -655,6 +663,12 @@ public:
 	// was loaded or it was cancelled
 	std::optional<std::string> LoadModelAgain(
 		std::atomic_uint8_t& progress, core::CancelledFn cancelled = core::NeverCancelled, std::optional<ModelGround> ground = std::nullopt);
+	// what the scene stands on, switched (SceneState::ground; the Environment window's Ocean and Ground plane): the model
+	// file open loaded again on it (LoadModelAgain), or with none the ground plane alone (Model::LoadGroundPlane), the
+	// ocean alone or nothing. the sea is the scene's, a model on it or none: at the origin's height then; the views are
+	// framed over what stands alone the first time. call from a load (see LoadModels). the model's path where it was
+	// loaded again
+	std::optional<std::string> SetGround(ModelGround ground, std::atomic_uint8_t& progress, core::CancelledFn cancelled = core::NeverCancelled);
 	// the glossy reflections' stride in effect (Settings::reflectionStride, or the device's where that is 0: 2 with ray
 	// queries, 4 through the BVHs)
 	[[nodiscard]] uint32_t GetReflectionStride() const noexcept;

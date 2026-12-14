@@ -5483,8 +5483,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// (and the clouds' lookups where there are none, SHADER_TYPES_LAYERS_CLOUDS: the main pass's shading, here, the
 	// Reflection Trace pass's kernel and the indirect lighting's trace and traced resolve)
 	myCloudsSkipped = mySpecializationConstants && !renderer::Clouds(frame) ? SHADER_TYPES_LAYERS_CLOUDS : 0;
-	// (and the sea's where the model doesn't stand on the ocean, SHADER_TYPES_LAYERS_OCEAN)
-	bool ocean = frame.model != nullptr && frame.model->GetOceanMaterial().has_value();
+	// (and the sea's where the scene doesn't stand on the ocean, SHADER_TYPES_LAYERS_OCEAN)
+	bool ocean = frame.ocean;
 	myShadingSkipped = static_cast<uint16_t>(
 		(specializes && worldOff && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE ? kShadingSkipped : 0U) | (specializes ? myCloudsSkipped : 0U) |
 		(specializes && !ocean ? SHADER_TYPES_LAYERS_OCEAN : 0U));
@@ -5923,15 +5923,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		buffer.Flush(0, sizeof(data));
 		buffer.Unmap();
 	}
-	// the ocean's waves (see OceanData), where the model stands on the ocean: their spectrum made again where its settings
+	// the ocean's waves (see OceanData), where the scene stands on the ocean: their spectrum made again where its settings
 	// changed, and the frame's at its time, into the images of its parity (the last frame's kept for its motion); and its
 	// surface, at the model's floor, its levels by the views' eyes' heights over it (the frame's OceanData uploaded once its
 	// spray's record is known, with the draws')
 	{
 		auto& data = myOceanData;
 		data = OceanData{};
-		auto oceanMaterial = frame.model != nullptr ? frame.model->GetOceanMaterial() : std::nullopt;
-		bool simulated = oceanMaterial.has_value();
+		bool simulated = frame.ocean;
 		myOceanLevelCount = 0;
 		myOceanFoamCascadeCount = 0;
 		myOceanWhitecapCut = SHADER_TYPES_OCEAN_CASCADE_COUNT;
@@ -5954,7 +5953,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			for (size_t viewIt = 0; viewIt < viewCount; viewIt++)
 				heights[viewIt] = (glm::inverse(frame.cameras[viewIt].view)[3].y - frame.sceneFloor) * metersPerUnit;
 			myOceanLevelCount = ocean::SetSurface(data, frame.sceneFloor, std::span(heights).first(viewCount), frame.oceanWater);
-			myOceanMaterialSlot = ModelMaterialSlot(static_cast<int32_t>(*oceanMaterial));
+			myOceanMaterialSlot = frame.oceanMaterialSlot;
 		}
 		std::array<float, 28> spectrum{};
 		static_assert(offsetof(OceanData, cascadeSizes) == 0 && offsetof(OceanData, swellShape) + sizeof(data.swellShape) == sizeof(spectrum));
@@ -8105,7 +8104,12 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 	binding.SetRenderTarget(*context.target);
 	binding.BindLayoutAuto(myFrame.mainLayout, PipelineBindPoint::kGraphics);
 
-	if (inputs.model == nullptr || list.indexBuffer == nullptr)
+	// the sea's surface (see SHADER_TYPES_DRAW_FLAG_OCEAN), where the scene stands on the ocean: by the pre-pass's first phase
+	// (its depth the occlusion culling's), or by the main pass's where there is no visibility buffer to shade it from. with
+	// no model installed it is all there is to draw
+	bool ocean = myOceanLevelCount > 0 && listId == ListId::kMain && !late && (prepass || !myVisibilityBuffer);
+	bool modelDrawn = inputs.model != nullptr && list.indexBuffer != nullptr;
+	if (!modelDrawn && !ocean)
 		return;
 
 	ZoneScopedN("Renderer::drawViews");
@@ -8119,9 +8123,6 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 		include = prepassed;
 	else if (listId == ListId::kMain && myVisibilityBuffer)
 		include = unshaded;
-	// the sea's surface (see SHADER_TYPES_DRAW_FLAG_OCEAN), where the model stands on the ocean: by the pre-pass's first phase
-	// (its depth the occlusion culling's), or by the main pass's where there is no visibility buffer to shade it from
-	bool ocean = myOceanLevelCount > 0 && listId == ListId::kMain && !late && (prepass || !myVisibilityBuffer);
 	const GraphicsPipelineVariant oceanVariant = prepass ? GraphicsPipelineVariant{.blend = kPrepassBlend, .fragmentShader = kPrepassFragmentShader}
 														 : GraphicsPipelineVariant{.blend = kOpaqueBlend, .depthTest = DepthTest::kEqual};
 	auto oceanVariants = ocean ? std::span<const GraphicsPipelineVariant>(&oceanVariant, 1) : std::span<const GraphicsPipelineVariant>{};
@@ -8150,7 +8151,8 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 	CommandEncoder encoder(cmd);
 
 	// vertices are pulled from gVertexBuffer by SV_VertexID, so there is no vertex input state to bind
-	encoder.BindIndexBuffer(*list.indexBuffer, 0, IndexType::kUint32);
+	if (modelDrawn)
+		encoder.BindIndexBuffer(*list.indexBuffer, 0, IndexType::kUint32);
 	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
 	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
@@ -8179,9 +8181,9 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 			.width = static_cast<uint32_t>(viewport.width),
 			.height = static_cast<uint32_t>(viewport.height)});
 
-		if (auto culled = InternalCulledDraws(listId, viewIt, late))
+		if (auto culled = modelDrawn ? InternalCulledDraws(listId, viewIt, late) : std::nullopt)
 			RecordCulledDrawList(cmd, binding, list, pushConstants, viewIt, *culled, inputs.executor, include);
-		else
+		else if (modelDrawn)
 		{
 			std::optional<Frustum> frustum;
 			if (inputs.culling && viewIt < inputs.viewProjections.size())

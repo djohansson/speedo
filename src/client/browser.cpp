@@ -185,8 +185,6 @@ struct State
 	std::optional<size_t> anchor; // the entry last clicked: what is previewed, and where shift-click ranges start
 	std::optional<size_t> scrollTo; // the entry the arrow keys moved to, scrolled into view when drawn
 	bool sideBySide = true;
-	// what the models opened stand on (see ModelGround): a ground plane by default (since 2026-11-04), none, or the ocean
-	ModelGround ground = ModelGround::kPlane;
 	// the unit the models opened are in (see gfx::SceneUnit): 0 as remembered for the file or guessed, else 1 + the
 	// unit's index in gfx::kSceneUnits, chosen for them as they install (ChooseSceneUnit) and remembered
 	int unit = 0;
@@ -334,19 +332,20 @@ void WindowedApplication::InternalOpen(const windowedapplication::RecentFile& fi
 	if (file.paths.size() == 1)
 		(void)gLoads.Enqueue(
 			file.paths.front(),
-			[&rhi, path = file.paths.front(), ground = file.ground, model](std::atomic_uint8_t& progress)
+			[&rhi, path = file.paths.front(), model](std::atomic_uint8_t& progress)
 			{
 				if (model)
 					UndoModelConditions(progress);
-				LoadAndInstallFile(rhi, path, progress, LoadChoice::kAsk, ground);
+				// (on what the Environment window says, once the last model's conditions are undone: see WishedGround)
+				LoadAndInstallFile(rhi, path, progress, LoadChoice::kAsk, model ? WishedGround() : ModelGround::kNone);
 			});
 	else if (file.paths.size() > 1)
 		(void)gLoads.Enqueue(
 			std::format("{} models", file.paths.size()),
-			[paths = file.paths, arrangement = file.arrangement, ground = file.ground](std::atomic_uint8_t& progress)
+			[paths = file.paths, arrangement = file.arrangement](std::atomic_uint8_t& progress)
 			{
 				UndoModelConditions(progress);
-				App().GetScene().LoadModels(paths, progress, {}, arrangement, ground);
+				App().GetScene().LoadModels(paths, progress, {}, arrangement, WishedGround());
 			});
 	AddRecentFile(file);
 }
@@ -391,9 +390,6 @@ void WindowedApplication::InternalDrawBrowser()
 		// SPEEDO_BROWSE_ENVIRONMENT=1: for an environment (as View > Environment... > Open Panorama...)
 		if (const char* environment = std::getenv("SPEEDO_BROWSE_ENVIRONMENT"); environment != nullptr && std::string_view(environment) == "1")
 			gBrowserPurpose = BrowserPurpose::kEnvironment;
-		// SPEEDO_BROWSE_GROUND=0: the models opened stand on no ground plane
-		if (const char* ground = std::getenv("SPEEDO_BROWSE_GROUND"); ground != nullptr && std::string_view(ground) == "0")
-			state.ground = ModelGround::kNone;
 		// SPEEDO_BROWSE_RECURSIVE=0: without subfolders, and SPEEDO_BROWSE_KINDS=<models,archives,images,panoramas> the
 		// kinds listed (by default every model and zip archive below the folder)
 		if (const char* recursive = std::getenv("SPEEDO_BROWSE_RECURSIVE"); recursive != nullptr && *recursive != '\0')
@@ -507,10 +503,9 @@ void WindowedApplication::InternalDrawBrowser()
 
 	// opens the selection: one model as it is, several as one (side by side, or as authored), and the rest each by its
 	// type; what holds several asks which (an archive's models, a model's material variants: see LoadChoice::kAsk), and
-	// what holds models stands on a ground plane, if asked for
+	// what holds models stands on what the Environment window says (see WishedGround)
 	auto open = [this, &state]
 	{
-		auto ground = state.ground;
 		std::vector<std::string> models;
 		for (size_t entryIt = 0; entryIt < state.entries.size(); entryIt++)
 		{
@@ -520,8 +515,7 @@ void WindowedApplication::InternalDrawBrowser()
 			if (entry.kind == Kind::kModel)
 				models.push_back(entry.path.string());
 			else if (entry.kind != Kind::kFolder)
-				InternalOpen(RecentFile{
-					.paths = {entry.path.string()}, .ground = entry.kind == Kind::kArchive ? ground : ModelGround::kNone});
+				InternalOpen(RecentFile{.paths = {entry.path.string()}});
 		}
 		if (!models.empty())
 		{
@@ -530,8 +524,7 @@ void WindowedApplication::InternalDrawBrowser()
 				ChooseSceneUnit(gfx::MetersPerUnit(gfx::kSceneUnits[static_cast<size_t>(state.unit) - 1]));
 			InternalOpen(RecentFile{
 				.paths = std::move(models),
-				.arrangement = state.sideBySide ? ModelArrangement::kSideBySide : ModelArrangement::kAsAuthored,
-				.ground = ground});
+				.arrangement = state.sideBySide ? ModelArrangement::kSideBySide : ModelArrangement::kAsAuthored});
 		}
 		gShowBrowser = false;
 	};
@@ -950,17 +943,6 @@ void WindowedApplication::InternalDrawBrowser()
 			SmallCheckbox("Side by side", &state.sideBySide);
 			EndDisabled();
 			SetItemTooltip("Several models: side by side, each scaled to the same size (a set of variants), or as authored, each where it is (the parts of one scene).");
-			SameLine();
-			// (by ModelGround's order)
-			{
-				constexpr std::array kGroundNames{"No ground", "Ground plane", "Ocean"};
-				static_assert(std::to_underlying(ModelGround::kOcean) + 1 == kGroundNames.size());
-				auto groundIndex = static_cast<int>(std::to_underlying(state.ground));
-				SetNextItemWidth(GetFontSize() * 7.0F);
-				if (Combo("##ground", &groundIndex, kGroundNames.data(), static_cast<int>(kGroundNames.size())))
-					state.ground = static_cast<ModelGround>(groundIndex);
-				SetItemTooltip("What the models opened stand on: nothing, a plane of light gray squares for their shadows and caustics to land on, or the ocean in its place.");
-			}
 			SameLine();
 			// the unit the models opened are in (see State::unit): as remembered for the file or guessed (a gltf's meters, an
 			// obj's by its size), or one chosen, which is then remembered for the file (View > Units changes it later)

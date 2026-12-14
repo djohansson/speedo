@@ -376,6 +376,26 @@ static void ApplyMaterialProperty(MaterialData& data, const ModelMaterial& desc,
 	return material;
 }
 
+// the sea's material, the scene's own (in gMaterialData after the installed model's, see Impl::mySeaMaterialSlot): a
+// model's defaults but water's index of refraction, and a roughness that the sea's shading doesn't take (its own per
+// pixel, the waves' slopes the pixel doesn't resolve, see OceanPixelAt)
+[[nodiscard]] static MaterialData SeaMaterialData()
+{
+	constexpr float kRoughness = 0.1F;
+	constexpr float kWaterIor = 1.333F;
+
+	MaterialData material = DefaultMaterialData();
+	material.alphaCutoff = ModelMaterial{}.alphaCutoff;
+	material.roughness = kRoughness;
+	material.specularColor[3] = kWaterIor;
+	material.ocean = 1;
+	return material;
+}
+
+// how far above the level a model on a ground (or the sea alone) is framed from, so that a set's back rows show over
+// its front ones (see model::Merge) and the shadows on the ground are in view
+constexpr float kGroundFramePitch = glm::radians(30.0F);
+
 std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shaderPath, bool rayQuery, bool rayQueryWatch)
 {
 	auto shaderSourceFile = shaderPath / "shaders.slang";
@@ -715,6 +735,13 @@ struct Scene::Impl
 	// (the default, textured by an opened image), which a grown buffer starts with
 	uint32_t myMaterialCapacity = SHADER_TYPES_MATERIAL_COUNT;
 	MaterialData myDefaultMaterial = DefaultMaterialData();
+	// the sea's material's place in gMaterialData (SeaMaterialData): after the installed model's, the first where there is
+	// none. and whether the sea is drawn with no model installed (Scene::SetGround; a model's ground says for it, see
+	// InternalOcean). the draw thread's
+	uint32_t mySeaMaterialSlot = 1;
+	bool mySeaAlone = false;
+	// the ground plane's pattern its materials were written with (Settings::groundPattern, see SyncGroundPattern)
+	uint8_t myGroundPattern = 0;
 	std::shared_ptr<Buffer> myTextureViews;
 	std::shared_ptr<Buffer> myModelInstances;
 	// bound as gSkinVertices, gJointMatrices, gMorphDeltas and gMorphWeights while the installed model has none (a model
@@ -726,7 +753,7 @@ struct Scene::Impl
 	std::shared_ptr<Buffer> myDefaultMorphWeights;
 	// bound as gBvhNodes and gBvhTriangles while the installed model has no BVH (see gfx/bvh.h): a node's worth of zeros,
 	// which GiData::trace never has the rays traverse, and as gEmitters and gEmitterTree while it has no emitters (see
-	// gfx/emitters.h: EmitterData::count is 0 then)
+	// gfx/emitters.h: EmitterData::count is 0 then), and as gVertexBuffer and gIndexBuffer while no model is installed
 	std::shared_ptr<Buffer> myDefaultBvh;
 	// bound as gBvhScene while the installed model has nothing the device's ray queries trace (see AccelerationStructures):
 	// top level structures of no instances. null where the device has no ray queries
@@ -870,7 +897,7 @@ struct Scene::Impl
 	glm::dvec3 myCloudDrift{0.0};
 	double myCloudRise = 0.0;
 	// the ocean's time (s, the scene's: its waves move in it), and how far it went in the last frame. the draw thread's
-	double myOceanTime = 0.0;
+	double myOceanTime = ocean::kDefaultTime;
 	double myOceanTimeStep = 0.0;
 	std::atomic<double> myOceanTimeShown = 0.0; // myOceanTime, for the ui (see Scene::GetOceanTime)
 
@@ -1301,8 +1328,8 @@ struct Scene::Impl
 	ocean::Waves OceanWaves() const
 	{
 		return {
-			.windSpeed = mySettings.oceanWindSpeed.load(std::memory_order_relaxed),
-			.windDirection = mySettings.oceanWindDirection.load(std::memory_order_relaxed),
+			.windSpeed = mySettings.windSpeed.load(std::memory_order_relaxed),
+			.windDirection = mySettings.windDirection.load(std::memory_order_relaxed),
 			.fetch = mySettings.oceanFetch.load(std::memory_order_relaxed),
 			.depth = mySettings.oceanDepth.load(std::memory_order_relaxed),
 			.swellHeight = mySettings.oceanSwellHeight.load(std::memory_order_relaxed),
@@ -1325,11 +1352,15 @@ struct Scene::Impl
 			.breakLead = mySettings.oceanBreakLead.load(std::memory_order_relaxed)};
 	}
 
-	// where the model stands on the ocean, its sea's slopes' variance along a direction (half the whole, see
+	// whether the sea is drawn: the installed model stands on the ocean, or with none installed the sea alone is on (see
+	// Scene::SetGround). the draw thread's
+	bool InternalOcean() const { return myModel ? myModel->GetGround() == ModelGround::kOcean : mySeaAlone; }
+
+	// where the scene stands on the ocean, its sea's slopes' variance along a direction (half the whole, see
 	// ocean::SlopeVariance), which the sky's environment draws the sea below the horizon by (EnvironmentData::skySea); else -1
 	float SeaVariance() const
 	{
-		if (!myModel || !myModel->GetOceanMaterial())
+		if (!InternalOcean())
 			return -1.0F;
 		return SeaOf(OceanWaves()).variance;
 	}
@@ -1511,15 +1542,16 @@ struct Scene::Impl
 		// across the ground
 		if (mySettings.fogBanks.load(std::memory_order_relaxed))
 		{
-			double direction = glm::radians(static_cast<double>(mySettings.fogBankWindDirection.load(std::memory_order_relaxed)));
-			double wind = mySettings.fogBankWind.load(std::memory_order_relaxed);
+			double direction = glm::radians(static_cast<double>(mySettings.windDirection.load(std::memory_order_relaxed)));
+			double wind = mySettings.windSpeed.load(std::memory_order_relaxed);
 			myFogBankDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * sceneElapsed);
 		}
-		// and the clouds with the wind aloft (km), their billows rising through them as they go
+		// and the clouds with it (km; aloft it would blow harder: one wind for now), their billows rising through them as
+		// they go
 		if (mySettings.clouds.load(std::memory_order_relaxed))
 		{
-			double direction = glm::radians(static_cast<double>(mySettings.cloudWindDirection.load(std::memory_order_relaxed)));
-			double wind = mySettings.cloudWind.load(std::memory_order_relaxed);
+			double direction = glm::radians(static_cast<double>(mySettings.windDirection.load(std::memory_order_relaxed)));
+			double wind = mySettings.windSpeed.load(std::memory_order_relaxed);
 			myCloudDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * sceneElapsed * 1e-3);
 			myCloudRise += environment::kCloudRise * sceneElapsed * 1e-3;
 		}
@@ -2218,6 +2250,8 @@ struct Scene::Impl
 			};
 
 			std::vector<MaterialData> materials(textures.size(), DefaultMaterialData());
+			uint8_t groundPattern = mySettings.groundPattern.load(std::memory_order_relaxed);
+			myGroundPattern = groundPattern;
 			for (size_t materialIt = 0; materialIt < materials.size(); materialIt++)
 			{
 				auto& material = materials[materialIt];
@@ -2225,9 +2259,10 @@ struct Scene::Impl
 				std::ranges::fill(material.color, 1.0F);
 				material.alphaCutoff = desc.alphaCutoff;
 				if (model->GetGroundMaterial() == materialIt || model->GetHorizonMaterial() == materialIt)
+				{
 					material.checker = kGroundChecker;
-				if (model->GetOceanMaterial() == materialIt)
-					material.ocean = 1;
+					material.groundPattern = groundPattern;
+				}
 				std::copy_n(glm::value_ptr(desc.emissive), 3, material.emissive);
 				material.metallic = desc.metallic;
 				material.roughness = desc.roughness;
@@ -2439,8 +2474,12 @@ struct Scene::Impl
 			else
 				myModelTextures = std::move(modelTextures);
 
-			GrowMaterials(rhi, graphics, 1 + materials.size());
+			// (and the sea's after them)
+			GrowMaterials(rhi, graphics, 2 + materials.size());
 			UpdateMaterials(rhi, graphics, 1, materials);
+			mySeaMaterialSlot = static_cast<uint32_t>(1 + materials.size());
+			auto seaMaterial = SeaMaterialData();
+			UpdateMaterials(rhi, graphics, mySeaMaterialSlot, std::span(&seaMaterial, 1));
 			myModelMaterialData = materials;
 			myAnimatedLights.clear();
 			myLightSizes.Write().Get().clear();
@@ -2531,7 +2570,8 @@ struct Scene::Impl
 			{
 				auto scenes = myScenes.Write();
 				scenes.Get() = SceneState{
-					.filePath = model->GetDesc().name,
+					// (none for the ground plane alone, see Model::LoadGroundPlane: no model is open)
+					.filePath = filePaths.empty() ? std::string() : model->GetDesc().name,
 					.filePaths = std::move(filePaths),
 					.arrangement = arrangement,
 					.names = model->GetDesc().scenes,
@@ -2581,9 +2621,8 @@ struct Scene::Impl
 
 			RetireAfterGraphicsWork(graphics, std::exchange(myModel, model));
 
-			// on a ground plane (or the ocean), framed from above, so that a set's back rows show over its front ones (see
-			// model::Merge) and the shadows on the ground are in view, and seen without a far plane: the ground reaches the horizon
-			constexpr float kGroundFramePitch = glm::radians(30.0F);
+			// on a ground plane (or the ocean), framed from above (kGroundFramePitch), and seen without a far plane: the
+			// ground reaches the horizon
 			// and a file's variants laid out, whole (a row of copies fills its bounding sphere: the nearest was cut off)
 			myViews.SetScene(
 				model->GetDesc().bounds,
@@ -2674,7 +2713,9 @@ struct Scene::Impl
 				.ground = ground,
 				.fileOptions = std::vector<mesh::ImportOptions>(fileOptions.begin(), fileOptions.end())};
 		}
-		auto model = (options.scene || options.variant) && filePaths.size() == 1
+		// (no files: the ground plane alone, see SetGround)
+		auto model = filePaths.empty() ? (ground == ModelGround::kPlane ? Model::LoadGroundPlane(bvh) : nullptr)
+					 : (options.scene || options.variant) && filePaths.size() == 1
 						 ? Model::Load(filePaths.front(), progress, options, bvh, ground, cancelled)
 						 : Model::Load(
 							   std::vector<std::string_view>(filePaths.begin(), filePaths.end()), progress, arrangement, bvh, ground, cancelled, fileOptions);
@@ -3138,7 +3179,9 @@ struct Scene::Impl
 			}
 
 			// white and untextured, until InstallModel and InstallImage fill them in
+			// (and the sea's after the default one, see mySeaMaterialSlot)
 			std::vector<MaterialData> materialData(SHADER_TYPES_MATERIAL_COUNT, DefaultMaterialData());
+			materialData[1] = SeaMaterialData();
 
 			core::TaskCreateInfo<void> materialTransfersDone;
 			auto materials = std::make_shared<Buffer>(
@@ -3281,6 +3324,7 @@ struct Scene::Impl
 
 			std::array<glm::vec4, SHADER_TYPES_BVH_NODE_FLOAT4_COUNT> defaultBvh{};
 			static_assert(sizeof(EmitterTriangle) <= sizeof(defaultBvh) && sizeof(EmitterNode) <= sizeof(defaultBvh)); // bound as gEmitters and gEmitterTree too
+			static_assert(sizeof(VertexP3fN3fTa4fT014fC4f) <= sizeof(defaultBvh)); // and as gVertexBuffer and gIndexBuffer
 			core::TaskCreateInfo<void> bvhTransfersDone;
 			auto bvh = std::make_shared<Buffer>(
 				BufferCreateDesc{
@@ -4011,6 +4055,44 @@ struct Scene::Impl
 			myRHI, last->filePaths, progress, last->options, last->arrangement, ground.value_or(last->ground), cancelled, last->fileOptions, true);
 	}
 
+	// what the scene stands on, switched (see Scene::SetGround): the model file installed loaded again on it; with none,
+	// the ground plane alone loaded (Model::LoadGroundPlane), or the sea alone or nothing in its place, on the draw thread.
+	// the views are framed over the room the first time something stands alone, and kept while one alone gives way to
+	// another
+	std::optional<std::string> SetGround(ModelGround ground, std::atomic_uint8_t& progress, core::CancelledFn cancelled)
+	{
+		auto [fileOpen, alone] = [this]
+		{
+			auto scenes = myScenes.Read();
+			return std::pair(!scenes.Get().filePath.empty(), scenes.Get().ground != ModelGround::kNone);
+		}();
+		if (fileOpen)
+			return LoadModelAgain(progress, cancelled, ground);
+		if (ground == ModelGround::kPlane)
+			return LoadAndInstallModels(myRHI, {}, progress, {}, ModelArrangement::kSideBySide, ground, cancelled, {}, alone);
+		if (!WaitUntilReady(cancelled))
+			return std::nullopt;
+		myRHI.drawCalls.enqueue(
+			[this, &rhi = myRHI, ocean = ground == ModelGround::kOcean, pending = std::make_shared<PendingInstall>(myPendingInstallCount)](QueueRecorder& graphics)
+			{
+				// (a model file installed meanwhile stands on its load's ground)
+				if (myModel && !myScenes.Read().Get().filePath.empty())
+					return;
+				bool keep = myScenes.Read().Get().ground != ModelGround::kNone;
+				UninstallModel(rhi, graphics);
+				mySeaAlone = ocean;
+				myScenes.Write().Get().ground = ocean ? ModelGround::kOcean : ModelGround::kNone;
+				// the views: over the sea, the room on the origin, framed from above as a model on it is, and seen without
+				// a far plane; without it they stay where they are, their far plane back
+				Bounds3f room(
+					glm::vec3(-0.5F * kGroundAloneRoom, 0.0F, -0.5F * kGroundAloneRoom),
+					glm::vec3(0.5F * kGroundAloneRoom, kGroundAloneRoom, 0.5F * kGroundAloneRoom));
+				myViews.SetScene(room, room, {}, kGroundFramePitch, ocean, false, keep || !ocean);
+			});
+		progress = std::numeric_limits<uint8_t>::max();
+		return std::nullopt;
+	}
+
 	// how far the compiles are, 0 to 1 (see Scene::GetShaderProgress): the entry points of the layouts done, or the time
 	// taken against how long the last cold compile took, whichever is further (slang says nothing of a compile's progress,
 	// and the main layout is most of it); kShaderProgressCap until it is done
@@ -4211,41 +4293,7 @@ struct Scene::Impl
 			BufferBinding{.buffer = *myTextureViews, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
 
-		for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
-		{
-			pipeline.SetDescriptorData(
-				mainLayout, "gModelInstances",
-				BufferBinding{.buffer = *myModelInstances, .offset = 0},
-				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
-				frameIt);
-			pipeline.SetDescriptorData(
-				mainLayout, "gJointMatrices",
-				BufferBinding{.buffer = *myDefaultJoints, .offset = 0},
-				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
-				frameIt);
-			pipeline.SetDescriptorData(
-				mainLayout, "gMorphWeights",
-				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
-				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
-				frameIt);
-			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
-				pipeline.SetDescriptorData(
-					mainLayout, binding,
-					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
-					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
-					frameIt);
-		}
-		pipeline.SetDescriptorData(
-			mainLayout, "gSkinVertices",
-			BufferBinding{.buffer = *myDefaultSkinVertices, .offset = 0},
-			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-		pipeline.SetDescriptorData(
-			mainLayout, "gMorphDeltas",
-			BufferBinding{.buffer = *myDefaultMorphDeltas, .offset = 0},
-			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree"})
-			pipeline.SetDescriptorData(
-				mainLayout, binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+		BindModelDefaults();
 
 		pipeline.SetDescriptorData(
 			mainLayout, "gSamplers",
@@ -4346,6 +4394,109 @@ struct Scene::Impl
 		
 		UpdateSky(myRHI, graphics);
 		SyncLights(myRHI, graphics);
+		SyncGroundPattern(myRHI, graphics);
+	}
+
+	// the ground plane's pattern (Settings::groundPattern), where it changed since its materials were written: the installed
+	// model's two written again with it
+	// what the shaders read of a model, with none installed: the defaults (at start, and where one is taken out, see
+	// UninstallModel)
+	void BindModelDefaults()
+	{
+		auto& pipeline = myPipeline;
+		const auto mainLayout = pipeline.GetLayoutHandle("Main");
+		for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
+		{
+			pipeline.SetDescriptorData(
+				mainLayout, "gModelInstances",
+				BufferBinding{.buffer = *myModelInstances, .offset = 0},
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				frameIt);
+			pipeline.SetDescriptorData(
+				mainLayout, "gJointMatrices",
+				BufferBinding{.buffer = *myDefaultJoints, .offset = 0},
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				frameIt);
+			pipeline.SetDescriptorData(
+				mainLayout, "gMorphWeights",
+				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+				frameIt);
+			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
+				pipeline.SetDescriptorData(
+					mainLayout, binding,
+					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
+					SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
+					frameIt);
+		}
+		pipeline.SetDescriptorData(
+			mainLayout, "gSkinVertices",
+			BufferBinding{.buffer = *myDefaultSkinVertices, .offset = 0},
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+		pipeline.SetDescriptorData(
+			mainLayout, "gMorphDeltas",
+			BufferBinding{.buffer = *myDefaultMorphDeltas, .offset = 0},
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+		// (and the model's vertices and indices: the sea alone is drawn and shaded by the passes that read them for a
+		// model's triangles, see Scene::SetGround)
+		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree", "gVertexBuffer", "gIndexBuffer"})
+			pipeline.SetDescriptorData(
+				mainLayout, binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+	}
+
+	// the installed model taken out (the ground plane alone, as the sea alone or nothing takes its place: see SetGround),
+	// on the draw thread: the shaders read the defaults again, its textures' slots go back to black, its lights and
+	// animations go, and it is retired once the gpu is done with it; nothing to load again (LoadModelAgain)
+	void UninstallModel(RHI& rhi, QueueRecorder& graphics)
+	{
+		if (!myModel)
+			return;
+		auto& pipeline = myPipeline;
+		const auto mainLayout = pipeline.GetLayoutHandle("Main");
+		BindModelDefaults();
+		if (myDefaultAccelerationStructures && myHardwareRayQueries.load(std::memory_order_relaxed))
+			BindAccelerationStructures(*myDefaultAccelerationStructures);
+		for (size_t slotIt = 0; slotIt < myModelTextures.size(); slotIt++)
+			pipeline.SetDescriptorData(
+				mainLayout, "gTextures",
+				ImageBinding{.sampler = {}, .imageView = *myBlackTextureView, .layout = ImageLayout::kShaderReadOnly},
+				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+				kModelTextureFirstSlot + slotIt);
+		if (!myModelTextures.empty())
+			RetireAfterGraphicsWork(graphics, std::make_shared<decltype(myModelTextures)>(std::exchange(myModelTextures, {})));
+		myAnimatedTextureViews.clear();
+		myModelMaterialData.clear();
+		// (the sea's material first after the default one again, see mySeaMaterialSlot)
+		mySeaMaterialSlot = 1;
+		auto seaMaterial = SeaMaterialData();
+		UpdateMaterials(rhi, graphics, mySeaMaterialSlot, std::span(&seaMaterial, 1));
+		myAnimatedLights.clear();
+		myLightSizes.Write().Get().clear();
+		UpdateLights({});
+		{
+			auto animation = myAnimation.Write();
+			animation.Get().names.clear();
+			animation.Get().durations.clear();
+			animation.Get().selected.reset();
+		}
+		RetireAfterGraphicsWork(graphics, std::exchange(myModel, nullptr));
+		myScenes.Write().Get() = SceneState{};
+		std::scoped_lock lock(myLastModelLoadMutex);
+		myLastModelLoad.reset();
+	}
+
+	void SyncGroundPattern(RHI& rhi, QueueRecorder& graphics)
+	{
+		uint8_t pattern = mySettings.groundPattern.load(std::memory_order_relaxed);
+		if (!myModel || pattern == myGroundPattern)
+			return;
+		myGroundPattern = pattern;
+		for (auto material : {myModel->GetGroundMaterial(), myModel->GetHorizonMaterial()})
+			if (material && *material < myModelMaterialData.size())
+			{
+				myModelMaterialData[*material].groundPattern = pattern;
+				UpdateMaterials(rhi, graphics, static_cast<uint32_t>(1 + *material), std::span(myModelMaterialData).subspan(*material, 1));
+			}
 	}
 
 	void Record(FrameQueues& queues, const FrameTarget& target)
@@ -4545,6 +4696,8 @@ struct Scene::Impl
 				.cloudShadows = mySettings.cloudShadows.load(std::memory_order_relaxed),
 				.sky = mySkyInstalled.load(std::memory_order_relaxed),
 				.skyAerosols = mySkyAerosolsDrawn,
+				.ocean = InternalOcean(),
+				.oceanMaterialSlot = mySeaMaterialSlot,
 				.oceanWaves = oceanWaves,
 				.oceanWhitecapThreshold = sea.whitecapThreshold,
 				.oceanFoamLives = sea.foamLives,
@@ -4749,6 +4902,11 @@ bool Scene::TakeModelReload() noexcept { return myImpl->myModelReloadWanted.exch
 std::optional<std::string> Scene::LoadModelAgain(std::atomic_uint8_t& progress, core::CancelledFn cancelled, std::optional<ModelGround> ground)
 {
 	return myImpl->LoadModelAgain(progress, cancelled, ground);
+}
+
+std::optional<std::string> Scene::SetGround(ModelGround ground, std::atomic_uint8_t& progress, core::CancelledFn cancelled)
+{
+	return myImpl->SetGround(ground, progress, cancelled);
 }
 const gi::Quality& Scene::GetGiQuality() const noexcept
 {

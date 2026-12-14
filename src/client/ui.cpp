@@ -221,21 +221,20 @@ constexpr float kMinFogVisibility = 0.05F;
 constexpr float kMaxFogVisibility = 1000.0F;
 constexpr float kMinFogHeight = 1.0F;
 constexpr float kMaxFogHeight = 5000.0F;
-// and its banks' (see Scene::Settings::fogBanks): their visibility within a bank (km, down to a few metres), their size
-// across (m) and the wind (m/s, a gale's at most)
+// and its banks' (see Scene::Settings::fogBanks): their visibility within a bank (km, down to a few metres) and their size
+// across (m)
 constexpr float kMinFogBankVisibility = 0.01F;
 constexpr float kMinFogBankSize = 1.0F;
 constexpr float kMaxFogBankSize = 5000.0F;
-constexpr float kMaxFogBankWind = 30.0F;
-// the clouds' (see Scene::Settings::clouds): their base's altitude and thickness (km), their visibility within a cloud (m)
-// and the wind aloft (m/s, a jet stream's at most)
+// the wind's (see Scene::Settings::windSpeed: m/s 10 m up, Beaufort 12, a hurricane's, from 32.7)
+constexpr float kMaxWind = 40.0F;
+// the clouds' (see Scene::Settings::clouds): their base's altitude and thickness (km) and their visibility within a cloud (m)
 constexpr float kMinCloudBase = 0.1F;
 constexpr float kMaxCloudBase = 12.0F;
 constexpr float kMinCloudThickness = 0.1F;
 constexpr float kMaxCloudThickness = 10.0F;
 constexpr float kMinCloudVisibility = 5.0F;
 constexpr float kMaxCloudVisibility = 5000.0F;
-constexpr float kMaxCloudWind = 60.0F;
 // and their shape's (see gfx::environment::kCloudDefaultFormation): the heaps' size and height, and the billows' size (km)
 constexpr float kMinCloudHeapSize = 0.3F;
 constexpr float kMaxCloudHeapSize = 10.0F;
@@ -243,9 +242,8 @@ constexpr float kMinCloudHeapHeight = 0.2F;
 constexpr float kMaxCloudHeapHeight = 10.0F;
 constexpr float kMinCloudBillowSize = 0.3F;
 constexpr float kMaxCloudBillowSize = 6.0F;
-// the ocean's waves' (see gfx::ocean::Waves): the wind (m/s: Beaufort 12, a hurricane's, from 32.7), the fetch (km: the widest
-// oceans'), the depth (m), the swell's height (m) and period (s), and the choppiness (the chop's range is ocean::kMostChop's)
-constexpr float kMaxOceanWind = 40.0F;
+// the ocean's waves' (see gfx::ocean::Waves): the fetch (km: the widest oceans'), the depth (m), the swell's height (m) and
+// period (s), and the choppiness (the chop's range is ocean::kMostChop's)
 constexpr float kMinOceanFetch = 1.0F;
 constexpr float kMaxOceanFetch = 3000.0F;
 constexpr float kMaxOceanDepth = 1000.0F;
@@ -707,24 +705,25 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 				return count == channels.size() ? std::optional(channels[channelIt]) : std::nullopt;
 			});
 	apply(settings.fogAnisotropy, kDefaults.fogAnisotropy, "SPEEDO_FOG_ANISOTROPY", number(0.0F, gfx::environment::kFogMostAnisotropy));
-	// and its banks (SPEEDO_FOG_BANKS=1 on), their visibility within a bank (km), scale height (m), the share of the ground
-	// they cover (0 to 1), their size (m), and the wind's speed (m/s) and direction (degrees from +x toward +z)
-	apply(settings.fogBanks, kDefaults.fogBanks, "SPEEDO_FOG_BANKS", [](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
+	// and its banks (SPEEDO_FOG_BANKS=0 off), their visibility within a bank (km), scale height (m), the share of the ground
+	// they cover (0 to 1) and their size (m)
+	apply(settings.fogBanks, kDefaults.fogBanks, "SPEEDO_FOG_BANKS", unless("0"));
 	apply(settings.fogBankVisibility, kDefaults.fogBankVisibility, "SPEEDO_FOG_BANK_VISIBILITY", number(kMinFogBankVisibility, kMaxFogVisibility));
 	apply(settings.fogBankHeight, kDefaults.fogBankHeight, "SPEEDO_FOG_BANK_HEIGHT", number(kMinFogHeight, kMaxFogHeight));
 	apply(settings.fogBankCoverage, kDefaults.fogBankCoverage, "SPEEDO_FOG_BANK_COVERAGE", number(0.0F, 1.0F));
 	apply(settings.fogBankSize, kDefaults.fogBankSize, "SPEEDO_FOG_BANK_SIZE", number(kMinFogBankSize, kMaxFogBankSize));
-	apply(settings.fogBankWind, kDefaults.fogBankWind, "SPEEDO_FOG_BANK_WIND", number(0.0F, kMaxFogBankWind));
-	apply(settings.fogBankWindDirection, kDefaults.fogBankWindDirection, "SPEEDO_FOG_BANK_WIND_DIRECTION", number(-360.0F, 360.0F));
-	// the clouds (SPEEDO_CLOUDS=0 off), how much of the sky they cover (0 to 1), their base and thickness (km), their
-	// visibility within a cloud (m), and the wind aloft (m/s and degrees)
+	// the wind, which carries the clouds and the fog's banks and raises the waves: its speed (m/s 10 m up) and direction
+	// (degrees from +x toward +z, where it blows toward)
+	apply(settings.windSpeed, kDefaults.windSpeed, "SPEEDO_WIND", number(0.0F, kMaxWind));
+	apply(settings.windDirection, kDefaults.windDirection, "SPEEDO_WIND_DIRECTION", number(-360.0F, 360.0F));
+	// the clouds (SPEEDO_CLOUDS=0 off), how much of the sky they cover (0 to 1), their base and thickness (km) and their
+	// visibility within a cloud (m)
 	apply(settings.clouds, kDefaults.clouds, "SPEEDO_CLOUDS", unless("0"));
 	apply(settings.cloudCoverage, kDefaults.cloudCoverage, "SPEEDO_CLOUD_COVERAGE", number(0.0F, 1.0F));
 	apply(settings.cloudBase, kDefaults.cloudBase, "SPEEDO_CLOUD_BASE", number(kMinCloudBase, kMaxCloudBase));
 	apply(settings.cloudThickness, kDefaults.cloudThickness, "SPEEDO_CLOUD_THICKNESS", number(kMinCloudThickness, kMaxCloudThickness));
 	apply(settings.cloudVisibility, kDefaults.cloudVisibility, "SPEEDO_CLOUD_VISIBILITY", number(kMinCloudVisibility, kMaxCloudVisibility));
-	apply(settings.cloudWind, kDefaults.cloudWind, "SPEEDO_CLOUD_WIND", number(0.0F, kMaxCloudWind));
-	apply(settings.cloudWindDirection, kDefaults.cloudWindDirection, "SPEEDO_CLOUD_WIND_DIRECTION", number(-360.0F, 360.0F));
+
 	// and their shape: masses to heaps (0 to 1), the heaps' size and height (km) and irregularity (0 to 1), how deep the
 	// billows cut them (0 to 1), the billows' size (km), the detail's erosion (0 to 1) and the edges' softness
 	apply(settings.cloudFormation, kDefaults.cloudFormation, "SPEEDO_CLOUD_FORMATION", number(0.0F, 1.0F));
@@ -737,6 +736,21 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.cloudSoftness, kDefaults.cloudSoftness, "SPEEDO_CLOUD_SOFTNESS", number(kMinCloudSoftness, kMaxCloudSoftness));
 	// their shadows (SPEEDO_CLOUD_SHADOWS=0 off)
 	apply(settings.cloudShadows, kDefaults.cloudShadows, "SPEEDO_CLOUD_SHADOWS", unless("0"));
+	// the ground plane under the models opened (SPEEDO_GROUND_PLANE=0 none: the Environment window's Ground plane) and its
+	// pattern (SPEEDO_GROUND_PATTERN=checker|zigzag, see gfx::kGroundPatternNames)
+	apply(settings.groundPlane, kDefaults.groundPlane, "SPEEDO_GROUND_PLANE", unless("0"));
+	apply(
+		settings.groundPattern,
+		kDefaults.groundPattern,
+		"SPEEDO_GROUND_PATTERN",
+		[](const char* value) -> std::optional<uint8_t>
+		{
+			for (size_t patternIt = 0; patternIt < gfx::kGroundPatternNames.size(); patternIt++)
+				if (gfx::kGroundPatternNames[patternIt] == value)
+					return static_cast<uint8_t>(patternIt);
+			std::println(stderr, "SPEEDO_GROUND_PATTERN={} not understood (checker or zigzag)", value);
+			return std::nullopt;
+		});
 	// and how finely they are marched (SPEEDO_CLOUD_QUALITY=low|medium|high|ultra, see gfx::environment::kCloudQualities;
 	// unset, the rendering's quality's)
 	apply(
@@ -751,11 +765,9 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			std::println(stderr, "SPEEDO_CLOUD_QUALITY={} not understood (low, medium, high or ultra)", value);
 			return std::nullopt;
 		});
-	// the ocean's waves (where the model stands on the ocean: SPEEDO_OCEAN=1, see the autoload), the wind (m/s, and degrees from
-	// +x toward +z), the fetch (km), the depth (m; 0 deep), the swell's height (m), period (s), direction (degrees) and spread (0
-	// to 1), the choppiness, and the chop (the wind's sea's short waves' energy, a multiple of JONSWAP's)
-	apply(settings.oceanWindSpeed, kDefaults.oceanWindSpeed, "SPEEDO_OCEAN_WIND", number(0.0F, kMaxOceanWind));
-	apply(settings.oceanWindDirection, kDefaults.oceanWindDirection, "SPEEDO_OCEAN_WIND_DIRECTION", number(-360.0F, 360.0F));
+	// the ocean's waves (where the scene stands on the ocean: SPEEDO_OCEAN, see the autoload), the fetch (km), the depth (m;
+	// 0 deep), the swell's height (m), period (s), direction (degrees) and spread (0 to 1), the choppiness, and the chop (the
+	// wind's sea's short waves' energy, a multiple of JONSWAP's)
 	apply(settings.oceanFetch, kDefaults.oceanFetch, "SPEEDO_OCEAN_FETCH", number(kMinOceanFetch, kMaxOceanFetch));
 	apply(settings.oceanDepth, kDefaults.oceanDepth, "SPEEDO_OCEAN_DEPTH", number(0.0F, kMaxOceanDepth));
 	apply(settings.oceanSwellHeight, kDefaults.oceanSwellHeight, "SPEEDO_OCEAN_SWELL", number(0.0F, kMaxOceanSwellHeight));
@@ -1032,16 +1044,20 @@ static std::optional<std::string> gPastedPose;
 	return std::nullopt;
 }
 
-// what an autoload's or a pasted pose's model stands on, by the variables its lookup gives: the ocean where SPEEDO_OCEAN=1 (in
-// the plane's place), none where SPEEDO_GROUND_PLANE=0, else the ground plane (the file browser's default since 2026-11-04,
-// the user's call)
+// what an autoload's or a pasted pose's scene stands on, by the variables its lookup gives: the ocean (a model on it, or
+// none) unless SPEEDO_OCEAN=0 (gfx::ocean::kDefaultOcean), else the ground plane (under a model, or alone) where
+// SPEEDO_GROUND_PLANE says, or by default (Scene::Settings::groundPlane's: off)
 [[nodiscard]] ModelGround AutoLoadGround(core::std_extra::function_ref<const char*(const char*)> lookup)
 {
-	if (const char* ocean = lookup("SPEEDO_OCEAN"); ocean != nullptr && std::string_view(ocean) == "1")
+	static const gfx::Scene::Settings kDefaults;
+	auto on = [&lookup](const char* name, bool byDefault)
+	{
+		const char* value = lookup(name);
+		return value != nullptr && *value != '\0' ? std::string_view(value) != "0" : byDefault;
+	};
+	if (on("SPEEDO_OCEAN", gfx::ocean::kDefaultOcean))
 		return ModelGround::kOcean;
-	if (const char* plane = lookup("SPEEDO_GROUND_PLANE"); plane != nullptr && std::string_view(plane) == "0")
-		return ModelGround::kNone;
-	return ModelGround::kPlane;
+	return on("SPEEDO_GROUND_PLANE", kDefaults.groundPlane.load(std::memory_order_relaxed)) ? ModelGround::kPlane : ModelGround::kNone;
 }
 
 // SPEEDO_AUTOLOAD_VARIANTS' variants (see Scene::LoadVariants), of a file of variantCount: "all" of them, else indices and
@@ -1118,7 +1134,7 @@ struct AutoModelLoad
 // loads it: its models' variants laid out (see LayOutVariants: a model file's, several files', or a folder's or a zip
 // archive's models'), one behind the other unless arranged otherwise, else several files as one, a model file of a scene
 // or variant, else by its type (a folder's or a zip archive's models all, side by side). call from a load
-void LoadAutoModel(RHI& rhi, const AutoModelLoad& load, std::atomic_uint8_t& progress)
+void LoadAutoModelFiles(RHI& rhi, const AutoModelLoad& load, std::atomic_uint8_t& progress)
 {
 	using namespace windowedapplication;
 
@@ -1154,6 +1170,18 @@ void LoadAutoModel(RHI& rhi, const AutoModelLoad& load, std::atomic_uint8_t& pro
 		App().GetScene().LoadModels(paths, progress, options, ModelArrangement::kSideBySide, ground);
 	else if (!paths.empty())
 		LoadAndInstallFile(rhi, paths.front(), progress, LoadChoice::kDefault, ground, false); // the conditions applied with the load's variables
+}
+
+// loads it (see LoadAutoModelFiles); where no model is installed after (one failed to load, or the file is a panorama or
+// an image) and none was before, the ground alone, as with no model named (see Scene::SetGround): the scene isn't left
+// empty. call from a load
+void LoadAutoModel(RHI& rhi, const AutoModelLoad& load, std::atomic_uint8_t& progress)
+{
+	using windowedapplication::App;
+
+	LoadAutoModelFiles(rhi, load, progress);
+	if (load.ground != ModelGround::kNone && !App().GetScene().HasPendingInstalls() && App().GetScene().GetScenes().Read().Get().filePath.empty())
+		(void)App().GetScene().SetGround(load.ground, progress);
 }
 
 // an environment the autoload or a pose names (SPEEDO_AUTOLOAD_ENVIRONMENT): a panorama, absolute or relative to the
@@ -1431,11 +1459,26 @@ void WindowedApplication::InternalCopyScene()
 			text += std::format(" SPEEDO_AUTOLOAD_SCENE={}", scenes.Get().current);
 		if (scenes.Get().variant)
 			text += std::format(" SPEEDO_AUTOLOAD_VARIANT={}", *scenes.Get().variant);
-		// (what it stands on: the ground plane by default, none, or the ocean)
-		if (scenes.Get().ground == ModelGround::kNone)
-			text += " SPEEDO_GROUND_PLANE=0";
-		else if (scenes.Get().ground == ModelGround::kOcean)
-			text += " SPEEDO_OCEAN=1";
+	}
+	// what it stands on (a model or none), where it isn't the default: off the ocean (on by default), on the ground plane
+	// (off by default: the plane the model open stands on where it isn't on the ocean, else the Ground plane's wish), and
+	// the plane's pattern
+	{
+		static const gfx::Scene::Settings kDefaults;
+		auto [ground, modelOpen] = [&scene]
+		{
+			auto scenes = scene.GetScenes().Read();
+			return std::pair(scenes.Get().ground, !scenes.Get().filePath.empty());
+		}();
+		bool ocean = ground == ModelGround::kOcean;
+		bool plane = modelOpen && !ocean ? ground == ModelGround::kPlane : settings.groundPlane.load(std::memory_order_relaxed);
+		if (ocean != gfx::ocean::kDefaultOcean)
+			text += std::format(" SPEEDO_OCEAN={}", ocean ? 1 : 0);
+		if (plane != kDefaults.groundPlane.load(std::memory_order_relaxed))
+			text += std::format(" SPEEDO_GROUND_PLANE={}", plane ? 1 : 0);
+		if (auto pattern = settings.groundPattern.load(std::memory_order_relaxed);
+			pattern != kDefaults.groundPattern.load(std::memory_order_relaxed) && pattern < gfx::kGroundPatternNames.size())
+			text += std::format(" SPEEDO_GROUND_PATTERN={}", gfx::kGroundPatternNames[pattern]);
 	}
 	// what moves: which of the model's animations (where not its first) and where it has got to, which
 	// SPEEDO_ANIMATION_TIME holds it at, paused: the frame as it is (the user's ask, 2026-11-18, to report what shows at
@@ -1506,10 +1549,11 @@ void WindowedApplication::InternalCopyScene()
 				" SPEEDO_FOG_COLOR={:.3g},{:.3g},{:.3g}", static_cast<double>(albedo[0]), static_cast<double>(albedo[1]), static_cast<double>(albedo[2]));
 		if (float anisotropy = settings.fogAnisotropy.load(std::memory_order_relaxed); anisotropy != gfx::environment::kFogDefaultAnisotropy)
 			text += std::format(" SPEEDO_FOG_ANISOTROPY={:.3g}", static_cast<double>(anisotropy));
-		// and its banks, where they are on
-		if (settings.fogBanks.load(std::memory_order_relaxed))
+		// and its banks: off, or their settings where they are on (the default)
+		if (!settings.fogBanks.load(std::memory_order_relaxed))
+			text += " SPEEDO_FOG_BANKS=0";
+		else
 		{
-			text += " SPEEDO_FOG_BANKS=1";
 			auto append = [&text](const char* name, float value, float defaultValue)
 			{
 				if (value != defaultValue)
@@ -1519,10 +1563,13 @@ void WindowedApplication::InternalCopyScene()
 			append("SPEEDO_FOG_BANK_HEIGHT", settings.fogBankHeight.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultHeight);
 			append("SPEEDO_FOG_BANK_COVERAGE", settings.fogBankCoverage.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultCoverage);
 			append("SPEEDO_FOG_BANK_SIZE", settings.fogBankSize.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultSize);
-			append("SPEEDO_FOG_BANK_WIND", settings.fogBankWind.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultWind);
-			append("SPEEDO_FOG_BANK_WIND_DIRECTION", settings.fogBankWindDirection.load(std::memory_order_relaxed), gfx::environment::kFogBankDefaultWindDirection);
 		}
 	}
+	// the wind, which moves the clouds, the fog's banks and the waves, where it isn't the default
+	if (float wind = settings.windSpeed.load(std::memory_order_relaxed); wind != gfx::environment::kDefaultWindSpeed)
+		text += std::format(" SPEEDO_WIND={:.4g}", static_cast<double>(wind));
+	if (float direction = settings.windDirection.load(std::memory_order_relaxed); direction != gfx::environment::kDefaultWindDirection)
+		text += std::format(" SPEEDO_WIND_DIRECTION={:.4g}", static_cast<double>(direction));
 	// the clouds: off, or their settings where they are on (the default)
 	if (!settings.clouds.load(std::memory_order_relaxed))
 		text += " SPEEDO_CLOUDS=0";
@@ -1537,8 +1584,7 @@ void WindowedApplication::InternalCopyScene()
 		append("SPEEDO_CLOUD_BASE", settings.cloudBase.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultBase);
 		append("SPEEDO_CLOUD_THICKNESS", settings.cloudThickness.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultThickness);
 		append("SPEEDO_CLOUD_VISIBILITY", settings.cloudVisibility.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultVisibility);
-		append("SPEEDO_CLOUD_WIND", settings.cloudWind.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultWind);
-		append("SPEEDO_CLOUD_WIND_DIRECTION", settings.cloudWindDirection.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultWindDirection);
+
 		append("SPEEDO_CLOUD_FORMATION", settings.cloudFormation.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultFormation);
 		append("SPEEDO_CLOUD_HEAP_SIZE", settings.cloudHeapSize.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultHeapSize);
 		append("SPEEDO_CLOUD_HEAP_HEIGHT", settings.cloudHeapHeight.load(std::memory_order_relaxed), gfx::environment::kCloudDefaultHeapHeight);
@@ -1552,7 +1598,7 @@ void WindowedApplication::InternalCopyScene()
 		if (auto quality = settings.cloudQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::environment::kCloudQualities.size())
 			text += std::format(" SPEEDO_CLOUD_QUALITY={}", gfx::environment::kCloudQualities[quality - 1].name);
 	}
-	// the ocean's waves, where the model stands on the ocean (SPEEDO_OCEAN=1, with the model above)
+	// the ocean's waves, where the scene stands on the ocean
 	if (scene.GetScenes().Read().Get().ground == ModelGround::kOcean)
 	{
 		auto append = [&text](const char* name, float value, float defaultValue)
@@ -1560,8 +1606,7 @@ void WindowedApplication::InternalCopyScene()
 			if (value != defaultValue)
 				text += std::format(" {}={:.4g}", name, static_cast<double>(value));
 		};
-		append("SPEEDO_OCEAN_WIND", settings.oceanWindSpeed.load(std::memory_order_relaxed), gfx::ocean::kDefaultWindSpeed);
-		append("SPEEDO_OCEAN_WIND_DIRECTION", settings.oceanWindDirection.load(std::memory_order_relaxed), gfx::ocean::kDefaultWindDirection);
+
 		append("SPEEDO_OCEAN_FETCH", settings.oceanFetch.load(std::memory_order_relaxed), gfx::ocean::kDefaultFetch);
 		append("SPEEDO_OCEAN_DEPTH", settings.oceanDepth.load(std::memory_order_relaxed), gfx::ocean::kDefaultDepth);
 		append("SPEEDO_OCEAN_SWELL", settings.oceanSwellHeight.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellHeight);
@@ -2812,13 +2857,18 @@ void WindowedApplication::PrepareDraw()
 		gShowBrowser = !(gShowBrowser && gBrowserPurpose == BrowserPurpose::kEnvironment);
 		gBrowserPurpose = BrowserPurpose::kEnvironment;
 	};
-	// its Ocean switch: the installed model loaded again on the ocean, or on the ground plane, the views kept
-	auto switchOcean = [](bool ocean)
+	// its Ocean and Ground plane switches (see Scene::SetGround): the scene on the ocean, or off it on what Ground plane
+	// says; the installed model loaded again on it, the views kept, or with no model open the sea alone on or off
+	auto setGround = [](const char* name, bool ocean)
 	{
 		(void)gLoads.Enqueue(
-			"Ocean",
-			[to = ocean ? ModelGround::kOcean : ModelGround::kPlane](std::atomic_uint8_t& progress)
-			{ (void)App().GetScene().LoadModelAgain(progress, core::NeverCancelled, to); });
+			name,
+			[ocean](std::atomic_uint8_t& progress)
+			{
+				auto& scene = App().GetScene();
+				bool plane = scene.GetSettings().groundPlane.load(std::memory_order_relaxed);
+				(void)scene.SetGround(ocean ? ModelGround::kOcean : (plane ? ModelGround::kPlane : ModelGround::kNone), progress);
+			});
 	};
 	// (SPEEDO_SHOW_ENVIRONMENT=1 opens it at start, as SPEEDO_SHOW_SKY=1 did the Physical Sky window it replaces)
 	static bool gShowEnvironment = []
@@ -2932,6 +2982,55 @@ void WindowedApplication::PrepareDraw()
 			bool skyLighting = App().GetScene().IsSkyLighting();
 			auto& fogSwitch = skyLighting ? settings.fog : settings.fogWithoutSky;
 			bool fog = fogSwitch.load(std::memory_order_relaxed);
+			// the wind (Scene::Settings::windSpeed and windDirection), one for all it moves: the clouds, the fog's banks and the
+			// ocean's waves; by a force of the Beaufort scale, which sets the sea's fetch with it, or each
+			if (CollapsingHeader("Wind##Section"))
+			{
+				PushID("Wind");
+				auto force = gfx::ocean::BeaufortOf(settings.windSpeed.load(std::memory_order_relaxed));
+				auto preview = std::format("{}: {}", force, gfx::ocean::kBeaufort[force].name);
+				if (BeginCombo("Beaufort", preview.c_str()))
+				{
+					for (size_t forceIt = 0; forceIt < gfx::ocean::kBeaufort.size(); forceIt++)
+					{
+						const auto& beaufort = gfx::ocean::kBeaufort[forceIt];
+						auto label = std::format("{}: {}", forceIt, beaufort.name);
+						if (Selectable(label.c_str(), forceIt == force))
+						{
+							settings.windSpeed.store(beaufort.wind, std::memory_order_relaxed);
+							settings.oceanFetch.store(gfx::ocean::BeaufortFetch(forceIt), std::memory_order_relaxed);
+						}
+						if (forceIt > 0)
+							SetItemTooltip("A wind of %.0f m/s, its probable waves %.1f m high.", static_cast<double>(beaufort.wind), static_cast<double>(beaufort.height));
+					}
+					EndCombo();
+				}
+				SetItemTooltip(
+					"The wind's force on the Beaufort scale. Picking one sets Wind Speed to its mean, and the ocean's Fetch to how "
+					"far that wind blows to raise the scale's probable waves (the open sea's), or a fully developed sea where it "
+					"can't; the swell is kept.");
+				dragBank(
+					"Wind Speed",
+					settings.windSpeed,
+					0.05F,
+					0.0F,
+					ui::kMaxWind,
+					"%.3g m/s",
+					ImGuiSliderFlags_None,
+					"The wind 10 m up: it carries the clouds and the fog's banks while the time advances (Advance Time, Time Speed "
+					"times as fast), and raises the ocean's waves, the stronger the higher, longer and faster. Drag, or "
+					"double-click to type.");
+				dragBank(
+					"Wind Direction",
+					settings.windDirection,
+					1.0F,
+					-360.0F,
+					360.0F,
+					"%.0f deg",
+					ImGuiSliderFlags_None,
+					"Which way the wind blows: degrees from the scene's +x toward its +z. Drag, or double-click to type.");
+				PopID();
+			}
 			if (CollapsingHeader("Air"))
 			{
 				// how clear the air is (see environment::SkyAerosols), the air between the eye and what it sees (see
@@ -3019,8 +3118,11 @@ void WindowedApplication::PrepareDraw()
 				EndDisabled();
 			}
 			// its banks (Scene::Settings::fogBanks; docs/volumetrics-plan.md, step 6)
+			// (each section's widgets in an ID scope of its own, so that a label may repeat in another: ImGui flags two widgets
+			// of one ID as a conflict, and dragging one could move the other)
 			if (CollapsingHeader("Fog Banks##Section"))
 			{
+				PushID("Fog Banks");
 				BeginDisabled(!fog);
 				bool banks = settings.fogBanks.load(std::memory_order_relaxed);
 				if (SmallCheckbox("Fog Banks", &banks))
@@ -3065,26 +3167,9 @@ void WindowedApplication::PrepareDraw()
 					"%.3g m",
 					ImGuiSliderFlags_Logarithmic,
 					"How large the banks are across. Drag, or double-click to type.");
-				dragBank(
-					"Wind",
-					settings.fogBankWind,
-					0.05F,
-					0.0F,
-					ui::kMaxFogBankWind,
-					"%.2g m/s",
-					ImGuiSliderFlags_None,
-					"How fast the banks drift while the time advances (Advance Time), Time Speed times as fast; they stand still with the time. Drag, or double-click to type.");
-				dragBank(
-					"Wind Direction",
-					settings.fogBankWindDirection,
-					1.0F,
-					-360.0F,
-					360.0F,
-					"%.0f deg",
-					ImGuiSliderFlags_None,
-					"Which way the banks drift: degrees from the scene's +x toward its +z. Drag, or double-click to type.");
 				EndDisabled();
 				EndDisabled();
+				PopID();
 			}
 			// the clouds (Scene::Settings::clouds; docs/volumetrics-plan.md, step 7), with the physical sky
 			bool clouds = settings.clouds.load(std::memory_order_relaxed);
@@ -3158,24 +3243,6 @@ void WindowedApplication::PrepareDraw()
 					"%.3g m",
 					ImGuiSliderFlags_Logarithmic,
 					"How far one sees within a cloud: less for denser, darker clouds. Drag, or double-click to type.");
-				dragBank(
-					"Cloud Wind",
-					settings.cloudWind,
-					0.1F,
-					0.0F,
-					ui::kMaxCloudWind,
-					"%.3g m/s",
-					ImGuiSliderFlags_None,
-					"How fast the clouds drift while the time advances (Advance Time), Time Speed times as fast; they stand still with the time. Drag, or double-click to type.");
-				dragBank(
-					"Cloud Wind Direction",
-					settings.cloudWindDirection,
-					1.0F,
-					-360.0F,
-					360.0F,
-					"%.0f deg",
-					ImGuiSliderFlags_None,
-					"Which way the clouds drift: degrees from the scene's +x toward its +z. Drag, or double-click to type.");
 				EndDisabled();
 				EndDisabled();
 			}
@@ -3261,70 +3328,57 @@ void WindowedApplication::PrepareDraw()
 					"How gradually a cloud's edge fades in: low for crisp edges, high for hazy ones. Drag, or double-click to type.");
 				EndDisabled();
 			}
-			// the ocean in the ground plane's place (docs/ocean-plan.md, step 2): switched by loading the installed model again
-			// on it (or on the ground plane), the views kept; and its waves' settings (Scene::Settings::oceanWindSpeed and the
-			// rest), by a force of the Beaufort scale or each
+			// the ground plane (Scene::Settings::groundPlane: the wish, which every model opened follows): switched by loading
+			// the model open again on it or off it, or with none by the plane alone (see Scene::SetGround), unless the scene
+			// stands on the ocean, which takes the plane's place; and its pattern, which the installed plane follows at once
+			if (CollapsingHeader("Ground##Section"))
+			{
+				ModelGround ground = App().GetScene().GetScenes().Read().Get().ground;
+				bool onOcean = ground == ModelGround::kOcean;
+				// (what the scene stands on, where it isn't the ocean: a model's conditions may have said otherwise than the
+				// wish, see LoadAndInstallModel)
+				bool plane = onOcean ? settings.groundPlane.load(std::memory_order_relaxed) : ground == ModelGround::kPlane;
+				BeginDisabled(!gLoads.Empty());
+				if (SmallCheckbox("Ground plane", &plane))
+				{
+					settings.groundPlane.store(plane, std::memory_order_relaxed);
+					if (!onOcean)
+						setGround("Ground plane", false);
+				}
+				SetItemTooltip(
+					"A plane to the horizon, for the models' shadows and caustics to land on: under the model open (loaded again "
+					"on it or off it, the views kept), or alone with none. The ocean takes its place while on.");
+				EndDisabled();
+				BeginDisabled(!plane);
+				auto pattern = std::min<size_t>(settings.groundPattern.load(std::memory_order_relaxed), gfx::kGroundPatternNames.size() - 1);
+				constexpr std::array kPatternLabels{"Checker", "Zigzag"};
+				static_assert(kPatternLabels.size() == gfx::kGroundPatternNames.size());
+				if (BeginCombo("Pattern", kPatternLabels[pattern]))
+				{
+					for (size_t patternIt = 0; patternIt < kPatternLabels.size(); patternIt++)
+						if (Selectable(kPatternLabels[patternIt], patternIt == pattern))
+							settings.groundPattern.store(static_cast<uint8_t>(patternIt), std::memory_order_relaxed);
+					EndCombo();
+				}
+				SetItemTooltip("What is drawn on the plane: squares of a meter, or a zigzag's bands.");
+				EndDisabled();
+			}
+			// the ocean (docs/ocean-plan.md): the scene's own, with a model open or none, in the ground plane's place under
+			// one (switched by loading it again on the ocean, or off it, the views kept); and its waves' settings
+			// (Scene::Settings::oceanFetch and the rest; the wind is the Wind section's)
 			if (CollapsingHeader("Ocean##Section"))
 			{
-				ModelGround ground = ModelGround::kNone;
-				bool installed = false;
-				{
-					auto scenes = App().GetScene().GetScenes().Read();
-					ground = scenes.Get().ground;
-					installed = !scenes.Get().filePaths.empty();
-				}
-				bool ocean = ground == ModelGround::kOcean;
-				BeginDisabled(!installed || !gLoads.Empty());
+				PushID("Ocean");
+				bool ocean = App().GetScene().GetScenes().Read().Get().ground == ModelGround::kOcean;
+				BeginDisabled(!gLoads.Empty());
 				if (SmallCheckbox("Ocean", &ocean))
-					switchOcean(ocean);
+					setGround("Ocean", ocean);
 				SetItemTooltip(
-					"The model stands on the open sea in place of the ground plane: waves to the horizon, raised by the wind and a "
-					"swell, moving in the scene's time. Off, it stands on the ground plane. Loads the model again, the views kept.");
+					"The open sea: waves to the horizon, raised by the wind and a swell, moving in the scene's time. With a "
+					"model open it takes the ground plane's place under it (the model is loaded again, the views kept); with "
+					"none it is the sea alone.");
 				EndDisabled();
 				BeginDisabled(!ocean);
-				// (the force of the wind's speed; picking one sets the wind and the fetch, see gfx::ocean::BeaufortFetch)
-				{
-					auto force = gfx::ocean::BeaufortOf(settings.oceanWindSpeed.load(std::memory_order_relaxed));
-					auto preview = std::format("{}: {}", force, gfx::ocean::kBeaufort[force].name);
-					if (BeginCombo("Beaufort", preview.c_str()))
-					{
-						for (size_t forceIt = 0; forceIt < gfx::ocean::kBeaufort.size(); forceIt++)
-						{
-							const auto& beaufort = gfx::ocean::kBeaufort[forceIt];
-							auto label = std::format("{}: {}", forceIt, beaufort.name);
-							if (Selectable(label.c_str(), forceIt == force))
-							{
-								settings.oceanWindSpeed.store(beaufort.wind, std::memory_order_relaxed);
-								settings.oceanFetch.store(gfx::ocean::BeaufortFetch(forceIt), std::memory_order_relaxed);
-							}
-							if (forceIt > 0)
-								SetItemTooltip("A wind of %.0f m/s, its probable waves %.1f m high.", static_cast<double>(beaufort.wind), static_cast<double>(beaufort.height));
-						}
-						EndCombo();
-					}
-					SetItemTooltip(
-						"The wind's force on the Beaufort scale. Picking one sets Wind Speed to its mean and Fetch to how far that wind "
-						"blows to raise the scale's probable waves (the open sea's), or a fully developed sea where it can't; the "
-						"swell is kept.");
-				}
-				dragBank(
-					"Wind Speed",
-					settings.oceanWindSpeed,
-					0.05F,
-					0.0F,
-					ui::kMaxOceanWind,
-					"%.3g m/s",
-					ImGuiSliderFlags_None,
-					"The wind 10 m over the sea, which raises its waves: the stronger, the higher, longer and faster. Drag, or double-click to type.");
-				dragBank(
-					"Wind Direction",
-					settings.oceanWindDirection,
-					1.0F,
-					-360.0F,
-					360.0F,
-					"%.0f deg",
-					ImGuiSliderFlags_None,
-					"Which way the wind blows: degrees from the scene's +x toward its +z. Drag, or double-click to type.");
 				dragBank(
 					"Fetch",
 					settings.oceanFetch,
@@ -3557,6 +3611,7 @@ void WindowedApplication::PrepareDraw()
 						"through the waves' motion, or double-click to type a moment.");
 				}
 				EndDisabled();
+				PopID();
 			}
 			PopItemWidth();
 		}
@@ -3592,20 +3647,25 @@ void WindowedApplication::PrepareDraw()
 			App().GetScene().GetSettings().hardwareRayQueries.store(hardware ? 1 : 0, std::memory_order_relaxed);
 		}
 	}
-	// diagnostic: the Ocean switch flipped once, the n-th frame after the scene is ready with nothing loading
-	// (SPEEDO_OCEAN_SWITCH_FRAME=<n>), to test it without the ui
+	// diagnostic: the Ocean switch flipped the n-th frame after the scene is ready with nothing loading
+	// (SPEEDO_OCEAN_SWITCH_FRAME=<n>, or several separated by commas: flipped at each), to test it without the ui
 	{
-		static const int64_t kSwitchFrame = []
+		static const std::vector<int64_t> kSwitchFrames = []
 		{
-			const char* frame = std::getenv("SPEEDO_OCEAN_SWITCH_FRAME");
-			return frame != nullptr && *frame != '\0' ? std::strtoll(frame, nullptr, 10) : int64_t{-1};
+			std::vector<int64_t> frames;
+			const char* list = std::getenv("SPEEDO_OCEAN_SWITCH_FRAME");
+			for (auto frame : std::views::split(std::string_view(list != nullptr ? list : ""), ','))
+				if (!frame.empty())
+					frames.push_back(std::strtoll(std::string(std::string_view(frame)).c_str(), nullptr, 10));
+			return frames;
 		}();
 		static int64_t gSwitchFrames = 0;
-		if (kSwitchFrame >= 0 && App().GetScene().IsReady() && gLoads.Empty() && !App().GetScene().HasPendingInstalls() && gSwitchFrames++ == kSwitchFrame)
+		if (!kSwitchFrames.empty() && App().GetScene().IsReady() && gLoads.Empty() && !App().GetScene().HasPendingInstalls() &&
+			std::ranges::contains(kSwitchFrames, gSwitchFrames++))
 		{
 			bool ocean = App().GetScene().GetScenes().Read().Get().ground != ModelGround::kOcean;
 			std::println("ocean: switching {} (SPEEDO_OCEAN_SWITCH_FRAME)", ocean ? "on" : "off");
-			switchOcean(ocean);
+			setGround("Ocean", ocean);
 		}
 	}
 	if (gShowRayTracing)
@@ -4267,6 +4327,9 @@ void WindowedApplication::PrepareDraw()
 	// angular radius in degrees, a point or spot light's radius), once it is installed (which clears them)
 	static std::vector<std::pair<size_t, float>> gAutoLightSizes;
 	static bool gAutoCameraAfterModel = false; // wait for the model's install (on the draw thread), which frames the views
+	// (or, with no model named, for the scene to stand on what is asked of it alone, the sea or the ground plane, which
+	// frames them over it: SPEEDO_OCEAN=1, or the plane by default)
+	static std::optional<ModelGround> gAutoGround;
 	// SPEEDO_CAMERA_TURN=<degrees per second>: the views turn about the vertical axis once the autoloads have installed
 	// (after SPEEDO_CAMERA's placement), for comparing renders and timings with a camera that moves
 	static float gAutoTurn = 0.0F;
@@ -4345,8 +4408,8 @@ void WindowedApplication::PrepareDraw()
 				return value;
 			return autoConditions ? autoConditions->Get(name) : nullptr;
 		};
-		// what it stands on (see ModelGround, ui::AutoLoadGround): the ground plane, as the file browser's option has it by
-		// default, unless SPEEDO_GROUND_PLANE=0, or the ocean (SPEEDO_OCEAN=1)
+		// what it stands on (see ModelGround, ui::AutoLoadGround): the ocean unless SPEEDO_OCEAN=0, else the ground plane
+		// with SPEEDO_GROUND_PLANE=1
 		auto autoLoadGround = ui::AutoLoadGround(autoLookup);
 		// SPEEDO_AUTOLOAD_VARIANTS=<all|indices and default, comma separated>: its models' variants laid out (see
 		// ui::LoadAutoModel and ui::ParseVariants: a model file's, several files', or a folder's or a zip archive's), one
@@ -4363,6 +4426,14 @@ void WindowedApplication::PrepareDraw()
 					 .arrangement = ui::AutoLoadArrangement(std::getenv("SPEEDO_AUTOLOAD_ARRANGEMENT")),
 					 .ground = autoLoadGround,
 					 .variants = variants})](std::atomic_uint8_t& progress) { ui::LoadAutoModel(rhi, *load, progress); }));
+		// with no model to load, the ground alone (see Scene::SetGround): the sea, or the ground plane, as above
+		else if (autoLoadGround != ModelGround::kNone)
+		{
+			gAutoLoads.emplace_back(gLoads.Enqueue(
+				autoLoadGround == ModelGround::kOcean ? "Ocean" : "Ground plane",
+				[autoLoadGround](std::atomic_uint8_t& progress) { (void)App().GetScene().SetGround(autoLoadGround, progress); }));
+			gAutoGround = autoLoadGround;
+		}
 		// the settings a pose names (see ui::ApplyPoseSettings: the tonemapper, the exposure, the shadows, the emissive
 		// lights, the indirect lighting, temporal upscaling, the debug view, the environment's rotation and intensity and the
 		// sky's sun), as View sets them; SPEEDO_GI_DEBUG=<n> first, the indirect lighting's n-th debug view, as GiData::debug
@@ -4406,9 +4477,10 @@ void WindowedApplication::PrepareDraw()
 		if (const char* walk = std::getenv("SPEEDO_CAMERA_WALK"); walk != nullptr && *walk != '\0')
 			gAutoWalk = std::strtof(walk, nullptr);
 		// either waits for the model's install, which frames the views (a big model's installs frames after its load is
-		// ready: Bistro's came after 30 frames of placements), as SPEEDO_AUTOLOAD_EXIT's count does
+		// ready: Bistro's came after 30 frames of placements), as SPEEDO_AUTOLOAD_EXIT's count does; with no model, for
+		// the sea alone
 		const char* model = std::getenv("SPEEDO_AUTOLOAD_MODEL");
-		gAutoCameraAfterModel = model != nullptr && *model != '\0';
+		gAutoCameraAfterModel = (model != nullptr && *model != '\0') || gAutoGround.has_value();
 		if (const char* camera = std::getenv("SPEEDO_CAMERA"); camera != nullptr && std::string_view(camera) == "frame")
 			gAutoFrame = true;
 		else if (camera != nullptr && *camera != '\0')
@@ -4418,7 +4490,7 @@ void WindowedApplication::PrepareDraw()
 			{
 				gAutoCamera = values;
 				const char* model = std::getenv("SPEEDO_AUTOLOAD_MODEL");
-				gAutoCameraAfterModel = model != nullptr && *model != '\0';
+				gAutoCameraAfterModel = (model != nullptr && *model != '\0') || gAutoGround.has_value();
 			}
 			else
 				std::println(stderr, "SPEEDO_CAMERA: expected x,y,z,pitch,yaw, got {}", camera);
@@ -4430,7 +4502,7 @@ void WindowedApplication::PrepareDraw()
 				gAutoViewsAround = true;
 				gAutoFrame = !gAutoCamera;
 				const char* model = std::getenv("SPEEDO_AUTOLOAD_MODEL");
-				gAutoCameraAfterModel = model != nullptr && *model != '\0';
+				gAutoCameraAfterModel = (model != nullptr && *model != '\0') || gAutoGround.has_value();
 			}
 			else if (auto poses = parseViewPoses(views))
 				gAutoViewCameras = std::move(*poses);
@@ -4540,6 +4612,7 @@ void WindowedApplication::PrepareDraw()
 			ui::ApplyPoseSettings(scene.GetSettings(), poseLookup, true, &poseRecord);
 			gAutoLens = ui::ApplyCameraVariables([&pose](const char* name) { return pose->Get(name); }, true);
 			gAutoCameraAfterModel = false;
+			gAutoGround.reset();
 			gAutoModel.reset();
 			if (const char* model = pose->Get("SPEEDO_AUTOLOAD_MODEL"))
 			{
@@ -4590,6 +4663,16 @@ void WindowedApplication::PrepareDraw()
 				else if (unitNamed)
 					windowedapplication::RememberUnit(
 						scene.GetScenes().Read().Get().filePath, scene.GetSettings().metersPerUnit.load(std::memory_order_relaxed));
+			}
+			// no model named: the model open is kept (or none), put on what the pose says it stands on where it doesn't
+			else if (auto wanted = ui::AutoLoadGround(poseLookup); wanted != scene.GetScenes().Read().Get().ground)
+			{
+				gAutoLoads.emplace_back(gLoads.Enqueue(
+					wanted == ModelGround::kOcean ? "Ocean" : "Ground plane",
+					[wanted](std::atomic_uint8_t& progress) { (void)App().GetScene().SetGround(wanted, progress); }));
+				gAutoGround = wanted;
+				gAutoCameraAfterModel = true;
+				gAutoLoadsReadyFrame.reset();
 			}
 			std::string environment;
 			if (const char* named = poseLookup("SPEEDO_AUTOLOAD_ENVIRONMENT"))
@@ -4656,14 +4739,17 @@ void WindowedApplication::PrepareDraw()
 	// the scene's unit, as a model installs (see windowedapplication::ResolveSceneUnit)
 	windowedapplication::ResolveSceneUnit();
 
-	// the autoloaded model installed (its file named by the scene; a pasted pose's, that one), or given up on 600 drawn
+	// the autoloaded model installed (its file named by the scene; a pasted pose's, that one; with none named, the scene
+	// standing on the ground asked for), or given up on 600 drawn
 	// frames after the loads were ready: one that failed never installs, and the run must still end (and report it)
 	bool autoLoadsReady = std::ranges::all_of(gAutoLoads, [](const auto& load) { return load.IsReady(); });
 	if (autoLoadsReady && !gAutoLoadsReadyFrame)
 		gAutoLoadsReadyFrame = gDrawnFrameCount.load(std::memory_order_relaxed);
 	constexpr uint64_t kInstallWaitFrameCount = 600;
-	bool modelInstalled = !gAutoCameraAfterModel ||
-						  (gAutoModel ? modelIs(*gAutoModel) : !App().GetScene().GetScenes().Read().Get().filePath.empty()) ||
+	bool sceneInstalled = gAutoGround
+							  ? App().GetScene().GetScenes().Read().Get().ground == *gAutoGround
+							  : (gAutoModel ? modelIs(*gAutoModel) : !App().GetScene().GetScenes().Read().Get().filePath.empty());
+	bool modelInstalled = !gAutoCameraAfterModel || sceneInstalled ||
 						  (gAutoLoadsReadyFrame && gDrawnFrameCount.load(std::memory_order_relaxed) > *gAutoLoadsReadyFrame + kInstallWaitFrameCount);
 	// SPEEDO_RUN_TIMINGS: the automation's milestones, each once
 	auto runTiming = [](bool& done, bool reached, std::string_view what)
@@ -4780,8 +4866,8 @@ void WindowedApplication::PrepareDraw()
 		static bool gPathEndTimed = false;
 		runTiming(gPathEndTimed, gAutoPathFollowed && !myViews->OnPath(), "the camera path ended");
 	}
-	if ((gAutoTurn != 0.0F || gAutoWalk != 0.0F) && std::ranges::all_of(gAutoLoads, [](const auto& load) { return load.IsReady(); }) &&
-		!App().GetScene().GetScenes().Read().Get().filePath.empty())
+	// (once the scene is installed: the autoloaded model, or with none the ground alone)
+	if ((gAutoTurn != 0.0F || gAutoWalk != 0.0F) && std::ranges::all_of(gAutoLoads, [](const auto& load) { return load.IsReady(); }) && sceneInstalled)
 	{
 		// from the frame after the placement
 		if (gAutoTurning && !gAutoCamera && !gAutoFrame)

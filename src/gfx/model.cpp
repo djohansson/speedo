@@ -1165,26 +1165,19 @@ struct GroundPlace
 	return place;
 }
 
-// the ocean under the model (ModelGround::kOcean, docs/ocean-plan.md): nothing of it drawn here (the renderer draws the sea's
-// surface, see SHADER_TYPES_DRAW_FLAG_OCEAN), its sea level where the plane would be (the model's floor, see PlaceGround), its
+// the ocean under the model (ModelGround::kOcean, docs/ocean-plan.md): nothing of it is the model's (the sea is the scene's,
+// with a model on it or none, and the renderer draws its surface: see Scene's SceneState::ground,
+// SHADER_TYPES_DRAW_FLAG_OCEAN) but its sea level where the plane would be (the model's floor, see PlaceGround) and its
 // bounds taking in the plane's patch (the shadows' cascades and the indirect lighting cover what the model casts on the sea
-// about it), and its material (the last, see Model::GetOceanMaterial): water's index of refraction, and a roughness that the
-// sea's shading doesn't take (its own per pixel, the waves' slopes the pixel doesn't resolve, see OceanPixelAt)
+// about it)
 static void AddOcean(Staged& staged)
 {
-	constexpr float kRoughness = 0.1F;
-	constexpr float kWaterIor = 1.333F;
-
 	auto& desc = staged.desc;
 	auto [height, tile, first, last] = PlaceGround(desc);
 	desc.floor = height;
 	desc.bounds.Merge(Bounds3f(
 		glm::vec3(static_cast<float>(first.x) * tile, height, static_cast<float>(first.y) * tile),
 		glm::vec3(static_cast<float>(last.x) * tile, height, static_cast<float>(last.y) * tile)));
-	auto& material = desc.materials.emplace_back();
-	material.name = "Ocean";
-	material.roughness = kRoughness;
-	material.ior = kWaterIor;
 }
 // a plane under the model (ModelGround::kPlane), added to its staged triangles: a patch around its center, 1.25 times its
 // largest dimension from the center to each side (where a shadow of its height falls with the sun 40 degrees up), a
@@ -1789,6 +1782,31 @@ std::shared_ptr<Model> Model::Load(
 	if (model)
 	{
 		model->myGround = ground;
+		model->myFramedBounds = framed;
+	}
+	return model;
+}
+
+std::shared_ptr<Model> Model::LoadGroundPlane(ModelBvh bvh)
+{
+	ZoneScopedN("gfx::Model::LoadGroundPlane");
+
+	auto* rhi = rhi::GetRHI<kGraphicsApi>();
+	ENSURE(rhi);
+	auto& device = rhi->GetPrimaryDevice();
+
+	// (nothing but the plane: what it goes around is the room, see PlaceGround)
+	model::Staged staged;
+	staged.desc.name = "Ground plane";
+	staged.desc.bounds = Bounds3f(
+		glm::vec3(-0.5F * kGroundAloneRoom, 0.0F, -0.5F * kGroundAloneRoom), glm::vec3(0.5F * kGroundAloneRoom, kGroundAloneRoom, 0.5F * kGroundAloneRoom));
+	auto framed = staged.desc.bounds;
+	if (!model::AddGround(device, staged, bvh))
+		return {};
+	auto model = model::UploadStaged(device, std::move(staged), bvh);
+	if (model)
+	{
+		model->myGround = ModelGround::kPlane;
 		model->myFramedBounds = framed;
 	}
 	return model;

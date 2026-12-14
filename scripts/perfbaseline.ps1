@@ -149,6 +149,8 @@ function Invoke-Client([hashtable] $Scene, [hashtable] $Variables, [string] $Log
 		SPEEDO_BACKGROUND = '1'; SPEEDO_PRESENT_MODE = 'fifo'; SPEEDO_UI = '0'; SPEEDO_QUALITY = 'device'; SPEEDO_GPU_TIMINGS = '1'; SPEEDO_GI = '1'
 		SPEEDO_WINDOW_SIZE = $Size; SPEEDO_AUTOLOAD_MODEL = $Scene.Model; SPEEDO_CAMERA = $Scene.Camera
 		SPEEDO_TIME_OF_DAY = $Scene.Time; SPEEDO_TIME_SPEED = '0'; SPEEDO_AUTOLOAD_EXIT = "$Frames"
+		# (the scenes as they were measured: on the ground plane, without the ocean and the fog's banks of the defaults)
+		SPEEDO_OCEAN = '0'; SPEEDO_GROUND_PLANE = '1'; SPEEDO_GROUND_PATTERN = 'checker'; SPEEDO_FOG_BANKS = '0'
 	}
 	$all = $common.Clone()
 	foreach ($name in $Variables.Keys)

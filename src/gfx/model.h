@@ -201,9 +201,10 @@ enum class ModelArrangement : uint8_t
 };
 
 // what a model is loaded standing on (see Model::Load): nothing, or a plane of light gray squares, checkered, under
-// it and out to the horizon, for its shadows and caustics to land on, and the sky's air to be seen over (the file
-// browser's option, on by default since 2026-11-04), or the ocean in its place (docs/ocean-plan.md: drawn by the renderer at
-// the plane's height, the sea level, nothing of it in the model but its material and the patch its bounds take in)
+// it and out to the horizon, for its shadows and caustics to land on, and the sky's air to be seen over (the Environment
+// window's Ground plane, on by default since 2026-11-04; alone with no model, see Model::LoadGroundPlane), or the ocean in its place (docs/ocean-plan.md: the scene's, drawn by the
+// renderer with a model on it or none; a model on it has its floor at the plane's height, the sea level, and the plane's
+// patch in its bounds, nothing else of it)
 enum class ModelGround : uint8_t
 {
 	kNone,
@@ -211,7 +212,20 @@ enum class ModelGround : uint8_t
 	kOcean,
 };
 
-// the ground plane's checkerboard (see MaterialData::checker): its squares' base color is its mean gray times 1 + this or
+// the room over a ground with no model on it, units a side, standing on the origin (Model::LoadGroundPlane, and the sea
+// alone, see Scene::SetGround): what the views frame
+constexpr float kGroundAloneRoom = 10.0F;
+
+// the ground plane's pattern (MaterialData::groundPattern, GroundPattern in texturing.slang; the Environment window's):
+// squares of a meter, checkered, or bands that zigzag
+enum class GroundPattern : uint8_t
+{
+	kChecker,
+	kZigzag,
+};
+constexpr std::array<std::string_view, 2> kGroundPatternNames{"checker", "zigzag"};
+
+// the ground plane's pattern's contrast (see MaterialData::checker): its base color is its mean gray times 1 + this or
 // 1 - this
 constexpr float kGroundChecker = 1.0F / 9.0F;
 
@@ -330,6 +344,10 @@ public:
 		ModelBvh bvh = ModelBvh::kBuild,
 		ModelGround ground = ModelGround::kNone,
 		core::CancelledFn cancelled = core::NeverCancelled);
+	// the ground plane alone, with no model file on it (the Environment window's Ground plane with no model open): its
+	// patch and rings (see ModelGround::kPlane) about the origin, under a room of kGroundAloneRoom units a side over it,
+	// which is what the views frame (GetFramedBounds). null if it doesn't fit the device
+	[[nodiscard]] static std::shared_ptr<Model> LoadGroundPlane(ModelBvh bvh = ModelBvh::kBuild);
 	// what a model file is imported with (its importer's version and its decoders'): part of its cache key, and of
 	// anything derived from how it looks (e.g. its thumbnail)
 	[[nodiscard]] static std::string ImportVersion(std::string_view filePath);
@@ -364,11 +382,7 @@ public:
 	{
 		return myGround == ModelGround::kPlane && myDesc.materials.size() >= 2 ? std::optional<size_t>(myDesc.materials.size() - 1) : std::nullopt;
 	}
-	// the ocean's material (its last, see AddOcean), if it stands on the ocean: what the renderer draws the sea's surface with
-	[[nodiscard]] std::optional<size_t> GetOceanMaterial() const noexcept
-	{
-		return myGround == ModelGround::kOcean && !myDesc.materials.empty() ? std::optional<size_t>(myDesc.materials.size() - 1) : std::nullopt;
-	}
+
 	[[nodiscard]] const Bounds3f& GetFramedBounds() const noexcept { return myFramedBounds; }
 	// where it lays files' material variants out (see Load of several): the variant each of its files was loaded with, in
 	// their order (none: its default materials; a file skipped too, see mesh::Unsupported), empty otherwise
