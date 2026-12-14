@@ -38,7 +38,9 @@ functions, which both the gpu's kernels (`ocean.slang`) and the cpu's checks (`s
   as the gpu's spectrum does (`ocean::SlopesOver`, `JonswapVariance`), so the lobe, the sky's sea, the whitecaps'
   threshold and the spray's bound follow it.
 - **Amplitudes.** A texel's initial amplitude h0 is complex normal (pcg3d on the texel and cascade, then Box-Muller), its
-  mean square S dk² / 2. `ComputeOceanSpectrum` writes each texel's h0 and its mirror's conjugate, and runs only when the
+  mean square half the spectrum's integral over its cell within the cascade's band (`OceanAmplitude2`, 8 points each way):
+  the spectrum at the cell's middle alone, with the band's circle cutting the coarse cascades' cells about the peak, made
+  the sea's variance depend on where the texels fell, and so on the wind's direction. `ComputeOceanSpectrum` writes each texel's h0 and its mirror's conjugate, and runs only when the
   spectrum's parameters change (the renderer compares the first seven vectors of `OceanData`).
 - **Time.** Each wave's angular frequency is rounded to a whole multiple of 2π over 2^16 s, so the sea repeats over that
   period and a phase stays exact however long it runs. The cpu passes the time as whole steps of 1/16 s, modulo 2^20, plus

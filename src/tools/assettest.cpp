@@ -1467,7 +1467,9 @@ Report CheckOcean(core::TaskExecutor& executor)
 	}
 
 	// the cascades' variance: twice their texels' mean square amplitudes (each's and its mirror's), against the spectrum's
-	// integral (its spread a unit integral over the directions), as significant heights (4 times their roots)
+	// integral (its spread a unit integral over the directions), as significant heights (4 times their roots); and the same
+	// sea's from another direction, within 0.5% (a wind along the texels' rows took 5.6% more of the variance than from 45, see
+	// OceanAmplitude2)
 	auto height = [&](const gfx::ocean::Waves& waves)
 	{
 		OceanData data{};
@@ -1486,6 +1488,12 @@ Report CheckOcean(core::TaskExecutor& executor)
 		report.Info("the wind's sea at {} m/s over {} km: significant height {:.3f} m, its spectrum's {:.3f}", waves.windSpeed, waves.fetch, made, expected);
 		if (std::abs(made / expected - 1.0) > 0.02)
 			report.Fail("the wind's sea's significant height is {:.3f} m, its spectrum's {:.3f}", made, expected);
+		auto turned = waves;
+		turned.windDirection += 45.0F;
+		double madeTurned = height(turned);
+		report.Info("from {} degrees: significant height {:.3f} m", turned.windDirection, madeTurned);
+		if (std::abs(madeTurned / made - 1.0) > 0.005)
+			report.Fail("the wind's sea's significant height from {} degrees is {:.3f} m, from {} degrees {:.3f}", turned.windDirection, madeTurned, waves.windDirection, made);
 	}
 	{
 		gfx::ocean::Waves waves{.windSpeed = 0.0F, .swellHeight = 2.0F, .swellPeriod = 12.0F};
