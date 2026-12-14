@@ -134,7 +134,9 @@ buffer's shading alike.
   under the surface alone, tabulated by quadrature (`kOceanWaterSky`), which the sky's irradiance takes for the water in
   place of its color straight down. The sea rays see still take its light straight down.
 - **Whitecaps and foam** (Dupuy and Bruneton 2012, the foam kept as the water carries it). The waves longer than the
-  whitecap scale (`OceanData::whitecapWaveNumber`, by default 8.8 m, where the third cascade's band begins) break where
+  whitecap scale (`OceanData::whitecapWaveNumber`, by default 8.8 m, where the third cascade's band begins; no shorter than
+  a seventh of the wind sea's peak wavelength, `ocean::kPeakLengthsPerWhitecapScale`, since the waves that break are the
+  dominant waves' kin and a storm's sea doesn't break at a breeze's scale) break where
   each cascade's own Jacobian of them is under a threshold (`OceanData::whitecapThreshold`): of at most the first
   `SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT` cascades, those whose bands hold any (`OceanBreaks`). The shorter ones don't,
   since their whitecaps, scattered over the sea with no longer crests gathering them, read as specks; the finest cascade's
@@ -200,7 +202,8 @@ the rest, `ocean::Waves`; `Scene::Settings::oceanWater`).
   waves while the time stands still); NaN asks for none, so a pose without it leaves the time going.
 - **Foam**: the whitecaps' coverage as a multiple of Monahan's (0 none, 1 theirs).
 - **Whitecap Scale**: the shortest wavelength that breaks (2 to 100 m): shorter, more and smaller whitecaps scattered over
-  the sea; longer, fewer and larger ones on the longest waves' crests. The threshold keeps the coverage.
+  the sea; longer, fewer and larger ones on the longest waves' crests. The threshold keeps the coverage. A sea whose peak
+  wavelength over seven is longer breaks at that.
 - **Water**: the water's type (`ocean::kWaterTypes`, Jerlov's), whose light the sea gives back (above). Their coastal 3C
   and 5C are left out: Solonenko and Mobley's red rows for them repeat their ultraviolet's, and the absorption there is
   lost.

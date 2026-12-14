@@ -51,6 +51,10 @@ constexpr float kDefaultFoam = 1.0F;
 constexpr float kDefaultWhitecapScale = kCascadeSizes[2] / kBandStepCount;
 constexpr float kLeastWhitecapScale = 2.0F;
 constexpr float kMostWhitecapScale = 100.0F;
+// and no shorter than the wind sea's peak wavelength over this: the waves that break into whitecaps are the dominant waves'
+// kin, of phase speeds from about 0.4 of the peak's (a seventh of its length), and a storm's sea doesn't break at the scale a
+// breeze's does. the default sea's peak (61 m) over it is a little under the default scale, which it leaves
+constexpr float kPeakLengthsPerWhitecapScale = 7.0F;
 
 // the Beaufort scale, the Ocean section's presets: each force's name, the least wind of its band (m/s, 10 m over the sea:
 // WMO's), its mean wind (m/s: the Met Office's table; force 12's, which it doesn't give, as far over its band's least as force

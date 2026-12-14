@@ -3380,7 +3380,8 @@ void WindowedApplication::PrepareDraw()
 					ImGuiSliderFlags_Logarithmic,
 					"The shortest waves that break into whitecaps (their wavelength): shorter, more and smaller whitecaps, scattered "
 					"over the sea; longer, fewer and larger ones, on the crests of the longest waves. The foam covers the same share "
-					"of the sea either way. Drag, or double-click to type.");
+					"of the sea either way. A rough sea breaks at a seventh of its peak wavelength at least. Drag, or double-click "
+					"to type.");
 				// the water's type (Jerlov's, see gfx::ocean::WaterColor)
 				{
 					auto water = settings.oceanWater.load(std::memory_order_relaxed);
