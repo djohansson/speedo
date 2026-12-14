@@ -1577,6 +1577,10 @@ struct TextureView
 // lookup, took Bistro's Reflection Trace from 1.59 ms to 1.92 and its Main Transmissive from 0.64 to 0.74 at 2560x1440
 // balanced (everything else off)
 #define SHADER_TYPES_LAYERS_CLOUDS 2048u
+// and the sea's (its surface's vertices, its pixels' normal, lobe and foam: OceanPlaceVertex, OceanPixelAt, MaterialOcean),
+// which the main pass's shading is specialized without where the model doesn't stand on the ocean (most scenes): never run
+// then, its code alone took Bistro's and Sponza's Main Visibility from 0.069 ms to 0.237 at 2560x1440 (the device's quality)
+#define SHADER_TYPES_LAYERS_OCEAN 4096u
 
 #define SHADER_TYPES_MATERIAL_FLAG_TEXTURE 1u // baseColorView: an srgb color (and alpha), multiplied in, and alpha tested against alphaCutoff
 #define SHADER_TYPES_MATERIAL_FLAG_ALPHA_TEXTURE 2u // alphaView: a mask in r, tested against alphaCutoff

@@ -161,7 +161,7 @@ VertexMainOutput VertexMain(InputStream input)
 	ViewData view = gViewData[frameIndex][gPushConstants.viewId];
 
 	// the sea's spray: its drops' sprites (the Ocean Spray Draw pass's alone)
-	if ((draw.flags & SHADER_TYPES_DRAW_FLAG_SPRAY) != 0u)
+	if (!Skipped(SHADER_TYPES_LAYERS_OCEAN) && (draw.flags & SHADER_TYPES_DRAW_FLAG_SPRAY) != 0u)
 	{
 		VertexOutput spray = OceanSprayVertex(draw, input.drawRecord, input.vertexId, input.instanceId, gPushConstants.viewId, frameIndex);
 		spray.hPos = ClipSpace(mul(view.viewProjection, float4(spray.vertex.position, 1.0)));
@@ -173,7 +173,7 @@ VertexMainOutput VertexMain(InputStream input)
 	}
 
 	// the sea's surface: its vertices its own (the pre-pass's alone, and the main pass's without the visibility buffer)
-	if ((draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN) != 0u)
+	if (!Skipped(SHADER_TYPES_LAYERS_OCEAN) && (draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN) != 0u)
 	{
 		VertexOutput ocean = OceanPlaceVertex(draw, input.drawRecord, input.vertexId, input.instanceId, gPushConstants.viewId, frameIndex, true);
 		ocean.hPos = ClipSpace(mul(view.viewProjection, float4(ocean.vertex.position, 1.0)));
