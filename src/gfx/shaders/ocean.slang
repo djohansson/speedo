@@ -424,6 +424,10 @@ struct OceanPixel
 // the foam's albedo: whitecaps' reflectance, about 40% and flat across the visible (Dierssen 2019's measurements, which put
 // Whitlock et al. 1982's 55% too high)
 static const float kOceanFoamAlbedo = 0.4;
+// how much of the foam's light it takes through the mean surface, whichever way its facet faces (Surface::seaFoam): a heap
+// of bubbles the light goes far through, so a wave's side away from the sun is nearly as bright as the one toward it; the
+// rest by its facet
+static const float kOceanFoamLevel = 0.8;
 
 // a cascade's image at uv (its own: one copy's, see OceanTiles) by Catmull-Rom's bicubic of its finest mip's texels, in five
 // bilinear taps (the four corners' weights, under 0.6% each, left out and the rest's renormalized): smooth across the texels'

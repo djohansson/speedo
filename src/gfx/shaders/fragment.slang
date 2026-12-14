@@ -159,6 +159,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	surface.geometryNormal = geometryNormal;
 	surface.sea = sea;
 	surface.seaUp = oceanUp;
+	surface.seaFoam = MaterialOcean(material) ? kOceanFoamLevel : 0.0;
 
 	// KHR_materials_clearcoat: its own normal map, else the geometry's normal (not the base's normal map)
 	surface.clearcoat = 0.0;

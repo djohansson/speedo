@@ -212,7 +212,9 @@ buffer's shading alike.
     `core::ErfcScaled`). The threshold is bisected, then found by the false position (Illinois's) on the coverage's log.
   - The shares are of the surface as the waves move it, each part by its Jacobian, which is what a view from above sees and
     photographs of the sea measure. Near, the surface is foam or not; far off, a pixel's share is the sea's. Foam is lit as
-    a rough diffuse surface of albedo 0.4, flat across the visible (Dierssen 2019's measured whitecaps), with no specular.
+    a rough diffuse surface of albedo 0.4, flat across the visible (Dierssen 2019's measured whitecaps), with no specular;
+    and as the translucent heap of bubbles it is: most of a light's share (`kOceanFoamLevel`) reaches it through the mean
+    surface, whichever way its facet faces (`OceanFoamLight`), so a wave's side away from the sun isn't dark.
 - **Spray**: water thrown off the crests where they break, particles as stateless as the sea (the same time, the same
   spray).
   - *Slots.* Grids about the first view's eye (`SHADER_TYPES_OCEAN_SPRAY_LEVEL_COUNT` levels of
