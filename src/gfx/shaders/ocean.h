@@ -145,9 +145,15 @@ float OceanSpectrum(OceanData ocean, float2 k)
 	return spectrum * tma * jacobian;
 }
 
-// a cascade's mean square amplitude at a texel (m^2: E|h0|^2, half its share of the height's variance, S(k) dk^2 / 2, the other
-// half its mirror's), 0 outside its band (bandLow <= |k| < bandHigh), at k = 0, and on the first row and column, the Nyquist
-// frequency's, which has no mirror
+// a cascade's mean square amplitude at a texel (m^2: E|h0|^2, half its share of the height's variance, the other half its
+// mirror's): half the spectrum's integral over the texel's cell (dk each way about its wave vector) within the cascade's band
+// (bandLow <= |k| < bandHigh), by kOceanCellSampleCount points each way; 0 at k = 0, and on the first row and column, the
+// Nyquist frequency's, which has no mirror. the cell's integral, not the spectrum at its middle times its area: a coarse
+// cascade's cells about the peak (its band beginning near it) differ a lot, and the band's circle cuts them, so that the middle's
+// alone took a share of the sea's variance that went by where the texels fell, by the wind's direction (aligned with the rows,
+// 11% more in the second cascade). so every cell's share is the spectrum's over it, the cascades' bands together hold the
+// whole, whatever the wind's direction
+static const uint kOceanCellSampleCount = 8u;
 float OceanAmplitude2(OceanData ocean, uint cascade, uint2 texel, uint size)
 {
 	if (texel.x == 0u || texel.y == 0u)
@@ -155,10 +161,21 @@ float OceanAmplitude2(OceanData ocean, uint cascade, uint2 texel, uint size)
 	float patchSize = ocean.cascadeSizes[cascade];
 	float2 k = OceanWaveVector(texel, size, patchSize);
 	float kLength = length(k);
-	if (kLength <= 0.0 || kLength < ocean.bandLow[cascade] || kLength >= ocean.bandHigh[cascade])
-		return 0.0;
 	float dk = 2.0 * kOceanPi / patchSize;
-	return 0.5 * OceanSpectrum(ocean, k) * dk * dk;
+	// (a cell reaches half its diagonal from its middle)
+	float reach = 0.70710678 * dk;
+	if (kLength <= 0.0 || kLength + reach < ocean.bandLow[cascade] || kLength - reach >= ocean.bandHigh[cascade])
+		return 0.0;
+	float sum = 0.0;
+	for (uint y = 0u; y < kOceanCellSampleCount; y++)
+		for (uint x = 0u; x < kOceanCellSampleCount; x++)
+		{
+			float2 at = k + ((float2(x, y) + 0.5) / float(kOceanCellSampleCount) - 0.5) * dk;
+			float atLength = length(at);
+			if (atLength >= ocean.bandLow[cascade] && atLength < ocean.bandHigh[cascade])
+				sum += OceanSpectrum(ocean, at);
+		}
+	return 0.5 * sum / float(kOceanCellSampleCount * kOceanCellSampleCount) * dk * dk;
 }
 
 // three random words of three (pcg3d, Jarzynski and Olano 2020)
