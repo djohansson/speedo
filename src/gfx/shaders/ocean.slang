@@ -507,8 +507,8 @@ OceanPixelCopy OceanPixelCopyAt(uint displacementImage, uint cascade, SamplerSta
 // whitecaps before (the foam's image, faded since its step: the young's, and the middle's and the old's spread over
 // kOceanFoamSpread's texels, streaked along the wind), all at the place moved a little, so that their edges are ragged
 // (kOceanFoamRagged), its copies' by their weights squared as the variances; the whitecaps and their young foam dense, the rest
-// lace, foam where any cascade's is, by its texture (OceanFoam); and bubbles under the whitecaps and their young and middle
-// foam, spread
+// lace, foam where any cascade's is, by its texture (OceanFoam), its shares gathered first on the crests of the waves too
+// short to break (OceanFoamGathered); and bubbles under the whitecaps and their young and middle foam, spread
 OceanPixel OceanPixelAt(float2 place)
 {
 	uint frameIndex = gPushConstants.frameIndex;
@@ -522,6 +522,7 @@ OceanPixel OceanPixelAt(float2 place)
 	float3 covariance = 0.5 * ocean.surface.z * (1.0 - ocean.surface.w) * float3(1.0, 1.0, 0.0) +
 						ocean.surface.z * ocean.surface.w * float3(wind.x * wind.x, wind.y * wind.y, wind.x * wind.y);
 	float4 slopesAcross = 0.0;
+	float2 shorter = 0.0;
 	float denseBare = 1.0;
 	float laceBare = 1.0;
 	float streaksBare = 1.0;
@@ -583,6 +584,19 @@ OceanPixel OceanPixelAt(float2 place)
 			dxz += weight * copy.dxz + tileDxz;
 			covariance += weight * weight * copy.covariance;
 			slopesAcross += weight * copy.across;
+			// (the waves too short to break: their divergence over the footprint and its variance the footprint averages away,
+			// the cascades' that don't break and the rest of the one the whitecap scale cuts, its own less its whitecaps' image's)
+			if ((!breaks || cascade == cut) && cascade + 1u < SHADER_TYPES_OCEAN_CASCADE_COUNT)
+			{
+				float2 divergence = float2(copy.slopes.z + copy.slopes.w, copy.displacement.w);
+				if (breaks)
+				{
+					float4 longer = gTextures[SHADER_TYPES_OCEAN_WHITECAP_TEXTURE].SampleGrad(wrap, uv + tiles.offsets[corner], dx, dy);
+					divergence -= float2(longer.x + longer.y, longer.w);
+					divergence.y -= 2.0 * (longer.x + longer.y) * divergence.x;
+				}
+				shorter += float2(weight * divergence.x, weight * weight * max(divergence.y - divergence.x * divergence.x, 0.0));
+			}
 			if (breaks)
 			{
 				// (at the ragged place: the copy's Jacobian there over the whitecaps' footprint, and the variance of its
@@ -647,7 +661,16 @@ OceanPixel OceanPixelAt(float2 place)
 	pixel.roughness = lobe.x;
 	pixel.anisotropy = lobe.y;
 	pixel.along = lobe.zw;
-	pixel.foam = OceanFoam(place, wind, 2.0 * kOceanPi / (ocean.whitecapWaveNumber * kOceanFoamTextureScale), 1.0 - denseBare, 1.0 - laceBare, (1.0 - streaksBare) * newBare, max(length(derivatives.xy), length(derivatives.zw)), ocean.timeSteps, ocean.timeRest);
+	float3 crests = float3(kOceanFoamCrests * shorter.x, kOceanFoamCrests * kOceanFoamCrests * float2(shorter.y, ocean.shorterDivergence));
+	// (gathered: thin foam the crests squeeze together is dense foam there, what they gather of the lace and the streaks over
+	// their own shares; stretched, it is thinner lace and streaks)
+	float lace = 1.0 - laceBare;
+	float streaks = (1.0 - streaksBare) * newBare;
+	float2 thin = float2(OceanFoamGathered(lace, crests), OceanFoamGathered(streaks, crests));
+	float dense = 1.0 - (1.0 - OceanFoamGathered(1.0 - denseBare, crests)) * (1.0 - max(thin.x - lace, 0.0)) * (1.0 - max(thin.y - streaks, 0.0));
+	lace = min(lace, thin.x);
+	streaks = min(streaks, thin.y);
+	pixel.foam = OceanFoam(place, wind, 2.0 * kOceanPi / (ocean.whitecapWaveNumber * kOceanFoamTextureScale), dense, lace, streaks, max(length(derivatives.xy), length(derivatives.zw)), ocean.timeSteps, ocean.timeRest);
 	pixel.bubbles = 1.0 - bubblesBare;
 	pixel.up = normalize(float3(place.x, ocean.surface.y, place.y));
 	return pixel;

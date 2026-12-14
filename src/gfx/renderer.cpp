@@ -5947,6 +5947,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			data.whitecapThreshold = frame.oceanWhitecapThreshold;
 			std::ranges::copy(frame.oceanFoamLives, data.foamLives);
 			std::ranges::copy(frame.oceanBreakingSpeeds, data.breakingSpeeds);
+			data.shorterDivergence = frame.oceanShorterDivergence;
 			float metersPerUnit = frame.metersPerUnit > 0.0F ? frame.metersPerUnit : 1.0F;
 			std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> heights{};
 			size_t viewCount = std::min(frame.cameras.size(), heights.size());

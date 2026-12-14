@@ -683,13 +683,15 @@ struct Scene::Impl
 	uint8_t mySkyWaterDrawn = ocean::kDefaultWater;
 	// what the waves make of the sea: its slopes' variance along a direction (see SeaVariance), the Jacobian under which its
 	// surface is a whitecap (ocean::WhitecapThreshold), how long each foam band's foam lasts (ocean::FoamLife) and how fast its
-	// breaking waves go (ocean::BreakingSpeed); with the waves it was found for, found again only when they change (SeaOf)
+	// breaking waves go (ocean::BreakingSpeed), and the variance of the divergence of its waves too short to break
+	// (ocean::ShorterDivergence); with the waves it was found for, found again only when they change (SeaOf)
 	struct Sea
 	{
 		float variance = 0.0F;
 		float whitecapThreshold = ocean::kNoWhitecaps;
 		std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> foamLives{};
 		std::array<float, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> breakingSpeeds{};
+		float shorterDivergence = 0.0F;
 	};
 	mutable std::mutex mySeaMutex;
 	mutable std::optional<ocean::Waves> mySeaWaves;
@@ -1339,6 +1341,7 @@ struct Scene::Impl
 				mySea.foamLives[bandIt] = static_cast<float>(ocean::FoamLife(bands[bandIt]));
 				mySea.breakingSpeeds[bandIt] = static_cast<float>(ocean::BreakingSpeed(bands[bandIt]));
 			}
+			mySea.shorterDivergence = static_cast<float>(ocean::ShorterDivergence(data));
 			mySeaWaves = waves;
 		}
 		return mySea;
@@ -4537,6 +4540,7 @@ struct Scene::Impl
 				.oceanWhitecapThreshold = sea.whitecapThreshold,
 				.oceanFoamLives = sea.foamLives,
 				.oceanBreakingSpeeds = sea.breakingSpeeds,
+				.oceanShorterDivergence = sea.shorterDivergence,
 				.oceanTime = myOceanTime,
 				.oceanTimeStep = static_cast<float>(myOceanTimeStep),
 				.oceanWater = OceanWater(),
