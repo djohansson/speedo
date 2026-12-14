@@ -55,7 +55,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	float oceanFoam = 0.0;
 	float oceanBubbles = 0.0;
 	float3 oceanUp = float3(0.0, 1.0, 0.0);
-	if (material.ocean != 0u)
+	if (MaterialOcean(material))
 	{
 		OceanPixel pixel = OceanPixelAt(v.texCoord01.xy);
 		v.normal = pixel.normal;
@@ -71,12 +71,12 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	float4 color = v.color * material.color;
 	// the water's light brighter where the whitecaps left bubbles under the surface, and where foam covers the sea, its white
 	// instead of it (the water's share of it lit by the angles, see Surface::sea)
-	if (material.ocean != 0u)
+	if (MaterialOcean(material))
 		color.rgb = lerp(color.rgb, gOceanData[gPushConstants.frameIndex][0].bubbleWater.rgb * material.color.rgb, oceanBubbles);
 	const float3 kLuminance = float3(0.2126, 0.7152, 0.0722);
 	float3 waterColor = color.rgb;
 	color.rgb = lerp(color.rgb, kOceanFoamAlbedo, oceanFoam);
-	float sea = material.ocean != 0u ? (1.0 - oceanFoam) * dot(waterColor, kLuminance) / max(dot(color.rgb, kLuminance), 1e-8) : 0.0;
+	float sea = MaterialOcean(material) ? (1.0 - oceanFoam) * dot(waterColor, kLuminance) / max(dot(color.rgb, kLuminance), 1e-8) : 0.0;
 	if (material.checker != 0.0)
 		color.rgb *= GroundChecker(v.texCoord01.xy, material.checker);
 
@@ -132,7 +132,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 
 	float metallic = material.metallic;
 	// (where foam covers the sea, a heap of bubbles facing every way: rougher, and the specular only the water's it leaves)
-	float roughness = material.ocean != 0u ? lerp(oceanRoughness, 1.0, oceanFoam) : material.roughness;
+	float roughness = MaterialOcean(material) ? lerp(oceanRoughness, 1.0, oceanFoam) : material.roughness;
 	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_METALLIC_ROUGHNESS_TEXTURE) != 0u)
 	{
 		float2 sample = SampleView(material.metallicRoughnessView, v.texCoord01).rg;
@@ -274,7 +274,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	}
 
 	// the sea's lobe, stretched along its slopes' larger variance (see OceanLobe), its foam's share round
-	if (material.ocean != 0u && oceanAnisotropy > 0.0)
+	if (MaterialOcean(material) && oceanAnisotropy > 0.0)
 	{
 		float3 t = float3(oceanAlong.x, 0.0, oceanAlong.y);
 		t -= normal * dot(normal, t);
@@ -629,7 +629,7 @@ void ShadeVisibility(int2 pixel)
 	VertexOutput corners[3];
 	float4 clip[3];
 	// (the sea's surface: its corners its own, three vertices a triangle, of no model instance, see OceanPlaceVertex)
-	bool ocean = (draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN) != 0u;
+	bool ocean = !Skipped(SHADER_TYPES_LAYERS_OCEAN) && (draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN) != 0u;
 	bool mirrored = false;
 	if (ocean)
 	{
@@ -857,7 +857,7 @@ PrepassOutput FragmentPrepass(VertexOutput input, bool isFrontFace : SV_IsFrontF
 		normal = normalize(eye - v.position);
 	}
 	// (and the sea, whose water is lit through the mean surface whichever way its facet faces: OceanWaterLight)
-	bool fromBehind = (material.flags & (SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION | SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER)) != 0u || material.ocean != 0u;
+	bool fromBehind = (material.flags & (SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION | SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER)) != 0u || MaterialOcean(material);
 	PrepassOutput output;
 	output.normal = float4(normal * 0.5 + 0.5, fromBehind ? 1.0 : 0.0);
 	ViewData view = gViewData[gPushConstants.frameIndex][gPushConstants.viewId];

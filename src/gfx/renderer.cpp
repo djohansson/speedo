@@ -396,16 +396,19 @@ std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t e
 		// compiled as DXIL, whose specializations are SlangConfiguration::specializations: D3D12's kernel checks the
 		// traced word alone)
 		variants.push_back(ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = SHADER_TYPES_LAYERS_GLASS_REFLECTIONS});
-		// (each with the clouds' lookups and without them, where there are none: myCloudsSkipped)
+		// (each with the clouds' lookups and without them, where there are none: myCloudsSkipped; the main pass's shading
+		// each with the sea's code and without it, where the model doesn't stand on the ocean, SHADER_TYPES_LAYERS_OCEAN)
 		for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
 		{
 			for (uint16_t layers : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_EXTENDED}})
-			{
-				variants.push_back(ComputePipelineVariant{
-					.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | kShadingSkipped | clouds)});
-				if (clouds != 0)
-					variants.push_back(ComputePipelineVariant{.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | clouds)});
-			}
+				for (uint16_t ocean : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_OCEAN}})
+				{
+					variants.push_back(ComputePipelineVariant{
+						.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | kShadingSkipped | clouds | ocean)});
+					if (clouds != 0 || ocean != 0)
+						variants.push_back(
+							ComputePipelineVariant{.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | clouds | ocean)});
+				}
 			if (clouds != 0)
 				for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
 					variants.push_back(ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = static_cast<uint16_t>(glass | clouds)});
@@ -5480,8 +5483,11 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// (and the clouds' lookups where there are none, SHADER_TYPES_LAYERS_CLOUDS: the main pass's shading, here, the
 	// Reflection Trace pass's kernel and the indirect lighting's trace and traced resolve)
 	myCloudsSkipped = mySpecializationConstants && !renderer::Clouds(frame) ? SHADER_TYPES_LAYERS_CLOUDS : 0;
+	// (and the sea's where the model doesn't stand on the ocean, SHADER_TYPES_LAYERS_OCEAN)
+	bool ocean = frame.model != nullptr && frame.model->GetOceanMaterial().has_value();
 	myShadingSkipped = static_cast<uint16_t>(
-		(specializes && worldOff && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE ? kShadingSkipped : 0U) | (specializes ? myCloudsSkipped : 0U));
+		(specializes && worldOff && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE ? kShadingSkipped : 0U) | (specializes ? myCloudsSkipped : 0U) |
+		(specializes && !ocean ? SHADER_TYPES_LAYERS_OCEAN : 0U));
 	// and the fragments' pipelines alone without what their traced rays do at glass where the model has none, and without
 	// the emissive surfaces as lights where none lights the scene (as the resolve's kernel, myResolveSkipped). each is
 	// code a fragment's rays never reach then, and a copy or several of the BVHs' traversal with what shades its hit: the
