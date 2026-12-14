@@ -933,6 +933,67 @@ float FogThroughIntegral(float depth, float least, float sine)
 	return total;
 }
 
+// the fog's optical depth along a direction from an altitude (km) in closed form: rising, to the sky; falling, down to
+// the surface where the direction meets it (the environment's ground is the surface). from up in the air the planet's
+// horizon is under the horizontal, by dip's sine, and a direction between them passes over it: down to its lowest point
+// over the surface, and from there out through the layer as a level ray, which is that twice less the way from the eye
+// out the other way. to the surface there as well, as it was, the sky over the ocean's horizon showed through a fog that
+// hid the far clouds next to it, from 100 m up. lowest: the lowest altitude along the way (km); sky: whether it ends in
+// the sky
+float FogDepthAlongDirection(AerialPerspectiveData data, float3 direction, float altitude, out float lowest, out bool sky)
+{
+	const float radius = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
+	float fall = -direction.y;
+	float dip = sqrt(altitude * (2.0 * radius + altitude)) / (radius + altitude);
+	lowest = altitude;
+	sky = fall <= dip;
+	if (fall <= 0.0)
+		return FogDepthToSky(data, altitude, direction.y);
+	if (fall <= dip)
+	{
+		lowest = max(altitude - (radius + altitude) * fall * fall / (1.0 + sqrt(1.0 - fall * fall)), 0.0);
+		return 2.0 * FogDepthToSky(data, lowest, 0.0) - FogDepthToSky(data, altitude, fall);
+	}
+	return FogDepthToGround(data, altitude, fall);
+}
+
+// what the fog scatters toward a direction's start at an altitude (km), per unit of its optical depth over its albedo,
+// in closed form: the sun's light through the layer above by the fog's phase, by the share the shadows leave of it,
+// sunShade, and the light around (FogAround)
+float3 FogSourceToward(AerialPerspectiveData data, float3 direction, float altitude, float sunShade)
+{
+	float3 sun = data.sun.xyz;
+	float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + altitude; // the planet's center straight below: the vertical is +y
+	// (the sky's sun's through the atmosphere, or the directional light's colour where the sky doesn't light the scene)
+	float3 sunLight = (data.skyLighting != 0u ? SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], gSamplers[SHADER_TYPES_CLAMP_SAMPLER], r, sun.y) *
+												   SkySunVisible(float3(0.0, r, 0.0), sun)
+											 : data.airColor.rgb) *
+					  exp(-FogDepthToSky(data, altitude, sun.y));
+	return sunLight * (SkyCornetteShanksPhase(dot(direction, sun), data.fogScattering.w) * data.sun.w * sunShade) + FogAroundShaded(gEnvironment[0], direction, data.fogForwardShare, sunShade);
+}
+
+// the fog between a height y in the scene and a distance (meters) farther along a direction, in closed form: its depth
+// from there less its depth from the farther point (FogDepthAlongDirection), the source the same along the way. for what
+// is in front of the clouds seen from in or over their layer (CloudFogAbove), where the fog near the ground is behind
+// them, and the air's share of the fog's light at the horizon (FogToSky) is past them
+void FogBetween(AerialPerspectiveData data, float3 direction, float y, float meters, float sunShade, out float3 light, out float3 transmittance)
+{
+	light = 0.0;
+	transmittance = 1.0;
+	if (data.enabled == 0u || data.fog.x <= 0.0 || !(meters > 0.0))
+		return;
+	float altitude = AerialPerspectiveAltitude(data, y);
+	// (the farther point's altitude over the planet's curve, the planet's center straight below the start)
+	const float radius = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
+	float farAltitude = length(float3(0.0, radius + altitude, 0.0) + direction * (meters * 1e-3)) - radius;
+	float lowest;
+	bool sky;
+	float depth = max(FogDepthAlongDirection(data, direction, altitude, lowest, sky) - FogDepthAlongDirection(data, direction, farAltitude, lowest, sky), 0.0);
+	float through = exp(-depth);
+	light = data.fogScattering.rgb * FogSourceToward(data, direction, altitude, sunShade) * (1.0 - through);
+	transmittance = float3(through);
+}
+
 // what the fog near the ground does to the environment seen along a direction from a height y in the scene, in closed
 // form (no shadows but sunShade's, the share of the sun's light they leave, over it and the ground's in the light
 // around: the aerial perspective's for the backdrop, see FogToSkyFromEye): what it lets through, exp of the optical depth
@@ -964,28 +1025,14 @@ void FogToSky(AerialPerspectiveData data, float3 direction, float y, float rough
 	float width = min(2.0 * roughness * roughness, 1.0);
 	if (width < 1e-3)
 	{
-		// (falling, down to the surface where the direction meets it. from up in the air the planet's horizon is under the
-		// horizontal, by dip's sine, and a direction between them passes over it: down to its lowest point over the
-		// surface, and from there out through the layer as a level ray, which is that twice less the way from the eye
-		// out the other way. to the surface there as well, as it was, the sky over the ocean's horizon showed through a
-		// fog that hid the far clouds next to it, from 100 m up)
-		const float radius = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
-		float fall = -direction.y;
-		float dip = sqrt(altitude * (2.0 * radius + altitude)) / (radius + altitude);
-		float lowest = altitude;
-		if (fall <= 0.0)
-			depth = FogDepthToSky(data, altitude, direction.y);
-		else if (fall <= dip)
-		{
-			lowest = max(altitude - (radius + altitude) * fall * fall / (1.0 + sqrt(1.0 - fall * fall)), 0.0);
-			depth = 2.0 * FogDepthToSky(data, lowest, 0.0) - FogDepthToSky(data, altitude, fall);
-		}
-		else
-			depth = FogDepthToGround(data, altitude, fall);
+		// (along the direction alone: FogDepthAlongDirection)
+		float lowest;
+		bool sky;
+		depth = FogDepthAlongDirection(data, direction, altitude, lowest, sky);
 		through = exp(-depth);
 		// (the air's optical depth along the fog's way, where the direction is the sky's and the volume holds the air: the
 		// way as long as the fog's depth over its extinction where it is densest along it)
-		if (fall <= dip && data.skyAir != 0u && depth > 1e-6)
+		if (sky && data.skyAir != 0u && depth > 1e-6)
 			airDepth = SkyMediumAlong(lowest, lowest, gEnvironment[0].skyAtmosphere.x).extinction * (depth / max(FogExtinction(data, lowest), 1e-12));
 	}
 	else
@@ -1002,14 +1049,7 @@ void FogToSky(AerialPerspectiveData data, float3 direction, float y, float rough
 					  FogThroughIntegral(down, downLeast, max(-low, 0.0)) - FogThroughIntegral(down, downLeast, max(-high, 0.0));
 		through = saturate(total / max(high - low, 1e-6));
 	}
-	float3 sun = data.sun.xyz;
-	float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + altitude; // the planet's center straight below: the vertical is +y
-	// (the sky's sun's through the atmosphere, or the directional light's colour where the sky doesn't light the scene)
-	float3 sunLight = (data.skyLighting != 0u ? SkyTransmittance(gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], gSamplers[SHADER_TYPES_CLAMP_SAMPLER], r, sun.y) *
-												   SkySunVisible(float3(0.0, r, 0.0), sun)
-											 : data.airColor.rgb) *
-					  exp(-FogDepthToSky(data, altitude, sun.y));
-	float3 source = sunLight * (SkyCornetteShanksPhase(dot(direction, sun), data.fogScattering.w) * data.sun.w * sunShade) + FogAroundShaded(gEnvironment[0], direction, data.fogForwardShare, sunShade);
+	float3 source = FogSourceToward(data, direction, altitude, sunShade);
 	light = data.fogScattering.rgb * source * (1.0 - through);
 	transmittance = float3(through);
 	// the air is along the same way as the fog, not behind it: where both are deep (toward the horizon) what shows is

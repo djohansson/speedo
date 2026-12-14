@@ -122,13 +122,17 @@ void ComputeMain(
 			color.rgb = max(color.rgb - shadows.rgb, 0.0);
 			if (aerial.fog.x > 0.0)
 			{
-				FogToSkyFromEye(aerial, pixelView, pixelViewIndex, local, ViewRay(pixelView, local * 2.0 - 1.0), shadows.a, fogLight, fogTransmittance);
+				float3 ray = ViewRay(pixelView, local * 2.0 - 1.0);
+				FogToSkyFromEye(aerial, pixelView, pixelViewIndex, local, ray, shadows.a, fogLight, fogTransmittance);
 				color.rgb = color.rgb * fogTransmittance + fogLight;
 				disks *= fogTransmittance;
+				// (from in or over the clouds' layer, the fog in front of them is what lies between the eye and it alone)
+				if (!CloudEyeUnder(aerial, pixelView.eyePosition.xyz))
+					CloudFogAbove(aerial, pixelView, pixelViewIndex, local, ray, shadows.a, fogLight, fogTransmittance);
 			}
 		}
 		// and the clouds over the backdrop (see ComputeCloudsResolve), after its fog: they have the air in front of them
-		// already (see CloudMarch), and take the backdrop's fog here (CloudsOver)
+		// already (see CloudMarch), and take the fog in front of them here (CloudsOver)
 		if (color.a == 0.0 && inView && gPushConstants.environmentBackdrop != 0u && !data && !voxelWorld)
 			color.rgb = CloudsOver(aerial, pixelView, xy, color.rgb, fogLight, fogTransmittance);
 		// (and the disks through the clouds, where the pixel is on one)
