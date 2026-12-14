@@ -108,9 +108,19 @@ float OceanSwellSpread(float theta, float omega, float peak, float peakS)
 	return exp(lnQ + 2.0 * s * log(c));
 }
 
+// the wind's sea's short waves (ocean::Waves::chop): how many times JONSWAP's energy its waves hold at so many times its peak's
+// frequency. JONSWAP's own up to kOceanChopPeaks.x of them, chop times it from its y on (smoothly between), so the tail falls
+// as JONSWAP's does, at a level of its own: JONSWAP's one alpha is fitted to the energy at the peak, and its tail leaves the
+// waves that ride the dominant ones low and round; steeper, they are the sharp crests that crowd a sea under a hard wind
+static const float2 kOceanChopPeaks = float2(2.0, 4.0);
+float OceanChop(float peaks, float chop)
+{
+	return 1.0 + (chop - 1.0) * smoothstep(kOceanChopPeaks.x, kOceanChopPeaks.y, peaks);
+}
+
 // the sea's directional spectrum at a wave vector (rad/m, not 0): the variance of its height per unit area of wave vectors (m^4),
-// the wind's sea's and the swell's, each by its angular frequency's spectrum, its spread and the change of variables from
-// (omega, theta) to k (d omega / dk over k)
+// the wind's sea's (its short waves' by its chop) and the swell's, each by its angular frequency's spectrum, its spread and
+// the change of variables from (omega, theta) to k (d omega / dk over k)
 float OceanSpectrum(OceanData ocean, float2 k)
 {
 	float kLength = length(k);
@@ -124,7 +134,7 @@ float OceanSpectrum(OceanData ocean, float2 k)
 	{
 		float theta = atan2(direction.y * ocean.wind.x - direction.x * ocean.wind.y, dot(direction, ocean.wind.xy));
 		spectrum += OceanJonswap(omega, ocean.windSpectrum.x, ocean.windSpectrum.y, ocean.windSpectrum.z) *
-					OceanWindSpread(theta, omega, ocean.windSpectrum.y);
+					OceanWindSpread(theta, omega, ocean.windSpectrum.y) * OceanChop(omega / ocean.windSpectrum.y, ocean.swellShape.z);
 	}
 	if (ocean.swell.z > 0.0)
 	{

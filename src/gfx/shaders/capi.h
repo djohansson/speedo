@@ -1049,7 +1049,8 @@ struct OceanData
 	alignas(16) FLOAT4(windSpectrum);
 	// the swell (the waves of a storm far away: a JONSWAP of its own by its height and period, spread by cos^2s, see
 	// OceanSwellSpread): xy toward where it travels, z its alpha (0: none), w its peak's angular frequency; swellShape: x its
-	// gamma, y its spread's s at the peak (the more, the narrower), zw unused
+	// gamma, y its spread's s at the peak (the more, the narrower); and its z the wind's sea's chop (how many times JONSWAP's
+	// energy its short waves hold, see OceanChop, ocean::Waves::chop), w unused
 	alignas(16) FLOAT4(swell);
 	alignas(16) FLOAT4(swellShape);
 	// the surface (see OceanPlaceVertex): x the sea level (world space, the scene's units: where the ground plane would be), y the

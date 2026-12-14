@@ -236,6 +236,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_OCEAN_SWELL_DIRECTION` | degrees, -360 to 360. 75. | Scene. Which way the swell travels. |
 | `SPEEDO_OCEAN_SWELL_SPREAD` | 0 to 1. 0.5. | Scene. How widely its directions spread: 0 a swell from far away, 1 as broad as a wind's sea. |
 | `SPEEDO_OCEAN_CHOPPINESS` | 0 to 1.5. 0.8. | Scene. How far the waves' horizontal motion sharpens their crests and widens their troughs. |
+| `SPEEDO_OCEAN_CHOP` | 0 to 8. 4. | Scene. How steep the short waves riding the wind's sea are: their energy as a multiple of what its spectrum (JONSWAP) gives them. 1 is the spectrum's own; more crowds the sea with sharp crests. |
 | `SPEEDO_OCEAN_FOAM` | 0 to 10, 0 none. 1. | Scene. How much of the sea whitecaps cover, as a multiple of what its wind makes on the open ocean (Monahan and O'Muircheartaigh's coverage: about 1% at 10 m/s, 4% at 15). |
 | `SPEEDO_OCEAN_WHITECAP_SCALE` | m, 2 to 100. 8.8. | Scene. The shortest waves that break into whitecaps (their wavelength): shorter, more and smaller whitecaps scattered over the sea; longer, fewer and larger ones on the longest waves' crests. The foam's share of the sea stays the same. No shorter than a seventh of the wind sea's peak wavelength, so a storm breaks in larger whitecaps. |
 | `SPEEDO_OCEAN_SPRAY` | 0 to 4, 0 none. 1. | Scene. How much spray the breaking whitecaps throw into the air: up to 1 more of their bursts, above it thicker ones. |

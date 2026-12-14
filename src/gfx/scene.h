@@ -388,6 +388,7 @@ public:
 		std::atomic<float> oceanSwellDirection = ocean::kDefaultSwellDirection;
 		std::atomic<float> oceanSwellSpread = ocean::kDefaultSwellSpread;
 		std::atomic<float> oceanChoppiness = ocean::kDefaultChoppiness;
+		std::atomic<float> oceanChop = ocean::kDefaultChop;
 		std::atomic<float> oceanFoam = ocean::kDefaultFoam;
 		std::atomic<float> oceanWhitecapScale = ocean::kDefaultWhitecapScale;
 		std::atomic<float> oceanSpray = ocean::kDefaultSpray;

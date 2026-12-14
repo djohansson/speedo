@@ -1308,6 +1308,7 @@ struct Scene::Impl
 			.swellDirection = mySettings.oceanSwellDirection.load(std::memory_order_relaxed),
 			.swellSpread = mySettings.oceanSwellSpread.load(std::memory_order_relaxed),
 			.choppiness = mySettings.oceanChoppiness.load(std::memory_order_relaxed),
+			.chop = mySettings.oceanChop.load(std::memory_order_relaxed),
 			.foam = mySettings.oceanFoam.load(std::memory_order_relaxed),
 			.whitecapScale = mySettings.oceanWhitecapScale.load(std::memory_order_relaxed),
 			.spray = mySettings.oceanSpray.load(std::memory_order_relaxed)};
