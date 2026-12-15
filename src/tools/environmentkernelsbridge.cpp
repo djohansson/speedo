@@ -69,7 +69,7 @@ struct CpuImage
 	{
 		auto& texels = levels.front().texels;
 		for (size_t texel = 0; texel < texels.size(); texel++)
-			texels[texel] = Texel{rgb[texel * 3], rgb[(texel * 3) + 1], rgb[(texel * 3) + 2], 1.0F};
+			texels[texel] = Texel{rgb[texel * 3], rgb[(texel * 3) + 1], rgb[(texel * 3) + 2], 0.0F}; // (as detail::PackHalf)
 	}
 };
 

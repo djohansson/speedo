@@ -308,7 +308,9 @@ void PackHalf(const environment::Panorama& panorama, std::span<std::byte> memory
 	{
 		for (size_t c = 0; c < 3; c++)
 			texels[(texel * 4) + c] = glm::packHalf1x16(panorama.rgb[(texel * 3) + c]);
-		texels[(texel * 4) + 3] = glm::packHalf1x16(1.0F);
+		// (none of a panorama's light is known to be the sun's on surfaces, which the environment's alpha holds: see
+		// EnvironmentSky)
+		texels[(texel * 4) + 3] = glm::packHalf1x16(0.0F);
 	}
 }
 
@@ -422,7 +424,7 @@ EnvironmentTexture LoadEnvironment(std::optional<std::string_view> filePath, std
 
 		// bump environment-vN when environment::Import or ExtractDominantLights change what they produce, cache-vN when
 		// what is cached does
-		std::string params = std::format("stb-{}|environment-v8|cache-v7", kStbVersion);
+		std::string params = std::format("stb-{}|environment-v8|cache-v8", kStbVersion);
 		std::string paramsHash;
 		static constexpr size_t kSha2Size = 32;
 		std::array<uint8_t, kSha2Size> sha2;

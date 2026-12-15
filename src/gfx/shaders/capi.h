@@ -869,7 +869,8 @@ struct ViewData
 // the environment the scene is lit by (image based lighting, see gfx/environment.h): gEnvironment[0]
 struct EnvironmentData
 {
-	// the irradiance divided by pi, as spherical harmonics (bands 0 to 2, rgb): what a white Lambertian surface reflects
+	// the irradiance divided by pi, as spherical harmonics (bands 0 to 2, rgb): what a white Lambertian surface reflects;
+	// w: the same of the prefiltered panorama's alpha (the luminance of the sun's light on surfaces, see EnvironmentSky)
 	alignas(16) FLOAT4_ARRAY(irradiance, 9);
 	// the prefiltered panorama (equirectangular, +y up, +x at its center and +z three quarters across, as Blender and the
 	// glTF research set have it): mip i for roughness i / (levelCount - 1)
