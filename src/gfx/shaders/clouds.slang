@@ -382,6 +382,11 @@ static const float kCloudFineShare = 1.0 / 12.0;
 static const float kCloudPixelReach = 1.5;
 static const float kCloudSearchWider = 1.5; // the search's cover fuller by this, per the step's length over the billows' size
 static const uint kCloudEmptyStepCount = 15u;
+// the search's steps no longer than a ray's way through the layer over this: a way shorter than a few of its steps (from in
+// the layer near its base or top, looking out of it) took two or three looks at it, and a wisp was found or missed by
+// where they fell, each ray's own: holes in the clouds in the noise's diagonal pattern, slow to fill (a ray a pixel every
+// 16th frame), from over the layer's base looking down
+static const float kCloudSearchStepCount = 16.0;
 static const float kCloudFarthestPath = 60.0;
 static const uint kCloudSunStepCount = 6u;
 
@@ -921,7 +926,8 @@ float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray
 	uint stepCount = uint(quality.z);
 	uint litStepCount = uint(quality.w);
 	uint closingStepCount = stepCount / 8u;
-	float along = start + max(start * stepRate, nearStep) / kCloudFineShare * offset.x;
+	float longestSearch = max((end - start) / kCloudSearchStepCount, nearStep);
+	float along = start + min(max(start * stepRate, nearStep) / kCloudFineShare, longestSearch) * offset.x;
 	bool inside = false;
 	uint emptyCount = 0;
 	float searched = start; // as far as the fine steps have been
@@ -941,7 +947,7 @@ float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray
 		uint left = stepCount - stepIt;
 		float least = left <= closingStepCount ? (end - along) / float(left) : 0.0;
 		float fine = max(along * stepRate, nearStep);
-		float coarse = fine / kCloudFineShare;
+		float coarse = min(fine / kCloudFineShare, max(longestSearch, fine));
 		if (!inside)
 		{
 			// (looking for cloud: back a step where there is some, to take it from its edge, no farther than the fine steps
