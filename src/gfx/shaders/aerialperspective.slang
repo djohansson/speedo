@@ -305,14 +305,13 @@ float4 AerialPerspectiveAmbient(float3 position)
 // the sky's tables, so the sky's whole light is light the fog scatters again): by the table alone, or the mean alone, a
 // fog along the ground darkened the horizon a tenth to a third below the clear sky's, a gray line between the sky and
 // the lit ground, the air's phase scattering a high sun sideways four times as much as the fog's.
-// ground: its share from below the horizon, the ground lit by the sun (the environment's, of the sky's tables, has no
-// other light: see SkyScatteredLight), which the clouds' shadow over the point takes (FogAroundShaded): the ground about a
-// point near it, most of the lower half's solid angle within ten times its height, is under the same shadow, kilometres
-// across. the ground's radiance the same every way below the horizon (Lambertian, lit by one sun at one angle, its rays
-// from the environment's eye metres long but in a sliver under the horizon), so the environment's straight down: half
-// the sphere's mean, and the forward lobe's weight below the horizon of it (GGX's slopes along one axis, alpha =
-// roughness^2, the reflected direction turned by twice the slope). the lobe's whole lookup there took the horizon's
-// bright band over the ground as the ground's: a dark band in the fog under it
+// ground: its part that is the sun's light on surfaces (the environment's alpha, which whatever makes it writes: the
+// sky's ground, the sea's water, see EnvironmentSky), which the clouds' shadow over the point takes (FogAroundShaded):
+// the surfaces about a point near them, most of the lower half's solid angle within ten times its height, are under the
+// same shadow, kilometres across. each lookup's by its share of the luminance, in its own colour, so that what the
+// shadow leaves is the lookup's colour too: the sky's light, and what mirrors it, it leaves. a lookup of the ground
+// straight down, taken whole over the sea (most of it the sky mirrored), took the sky's blue off the fog in the clouds'
+// shadows, brown there and changing with the view
 float3 FogAround(EnvironmentData environment, float3 direction, float forwardShare, out float3 ground)
 {
 	const float kForwardRoughness = 0.2;
@@ -322,12 +321,16 @@ float3 FogAround(EnvironmentData environment, float3 direction, float forwardSha
 	// streaks in the fog over the ground, as far below the horizon as the roughness fades them)
 	const float kForwardCloudRoughness = 0.6;
 	float3 mean = EnvironmentMean(environment);
-	float3 forward = EnvironmentRadiance(environment, direction, kForwardRoughness, kForwardCloudRoughness);
-	float3 groundRadiance = EnvironmentRadianceClear(environment, float3(0.0, -1.0, 0.0), kForwardRoughness);
-	float slope = direction.y / (2.0 * kForwardRoughness * kForwardRoughness);
-	float below = 0.5 - 0.5 * slope / sqrt(1.0 + slope * slope);
-	ground = forwardShare * min(below * groundRadiance, forward) + (1.0 - forwardShare) * min(0.5 * groundRadiance, mean);
-	return forwardShare * forward + (1.0 - forwardShare) * mean;
+	float4 forward = EnvironmentRadianceSunLit(environment, direction, kForwardRoughness, kForwardCloudRoughness);
+	ground = forwardShare * forward.rgb * FogSunLitShare(forward.rgb, forward.a) +
+			 (1.0 - forwardShare) * mean * FogSunLitShare(mean, EnvironmentMeanSunLit(environment));
+	return forwardShare * forward.rgb + (1.0 - forwardShare) * mean;
+}
+
+// the share of a radiance that is the sun's light on surfaces, from that part's luminance (the environment's alpha)
+float FogSunLitShare(float3 radiance, float sunLit)
+{
+	return saturate(sunLit / max(SkyLuminance(radiance), 1e-12));
 }
 
 // the light around the fog with the clouds' shadow over the point, shade (CloudShadowAt), on the ground about it
@@ -793,11 +796,12 @@ void ComputeSkyEyeView(uint3 id : SV_DispatchThreadID)
 	float3 sunDirection = float3(sqrt(max(1.0 - muSun * muSun, 0.0)), muSun, 0.0);
 	float sinZenith = sqrt(max(1.0 - viewZenithCos * viewZenithCos, 0.0));
 	float3 direction = float3(sinZenith * sunViewCos, viewZenithCos, sinZenith * sqrt(max(1.0 - sunViewCos * sunViewCos, 0.0)));
+	float3 sunLit;
 	float3 light = SkyScatteredLight(
 		gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], gTextures[SHADER_TYPES_SKY_MULTIPLE_SCATTERING_TEXTURE], gSamplers[SHADER_TYPES_CLAMP_SAMPLER],
-		float3(0.0, r, 0.0), direction, sunDirection, 32, gEnvironment[0].skyAtmosphere.x);
+		float3(0.0, r, 0.0), direction, sunDirection, 32, gEnvironment[0].skyAtmosphere.x, sunLit);
 	gRWTextures[SHADER_TYPES_SKY_EYE_VIEW_RW_TEXTURE][uint2(id.x, id.z * SHADER_TYPES_SKY_VIEW_HEIGHT + id.y)] =
-		float4(light * SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE, 1.0);
+		float4(light, SkyLuminance(sunLit)) * SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE;
 }
 
 // how a view's ray at ndc rises: its direction's y (ViewRay's) times a positive factor, which keeps its sign: the two

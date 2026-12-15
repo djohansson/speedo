@@ -176,11 +176,13 @@ float SkyMiePhase(float cosine)
 // sampleCount steps, the sun toward sunDirection: its single scattering by each phase function, and the multiple
 // scattering's (see SkyMultipleScattering); where the ray meets the ground, the ground's light, lit by the sun alone
 // (Lambertian, SHADER_TYPES_ATMOSPHERE_GROUND_ALBEDO). each step integrated as Hillaire's (the source constant over it,
-// the transmittance exponential), so that few steps keep the energy. aerosols: see SkyMediumAt
+// the transmittance exponential), so that few steps keep the energy. aerosols: see SkyMediumAt. sunLit: the part of it
+// that is the sun's light on a surface, the ground's, through the air to the eye (see EnvironmentSky)
 float3 SkyScatteredLight(
 	Texture2D transmittanceTable, Texture2D multipleTable, SamplerState linear, float3 origin, float3 direction, float3 sunDirection, uint sampleCount,
-	float aerosols)
+	float aerosols, out float3 sunLit)
 {
+	sunLit = 0.0;
 	float toBottom = SkySphere(origin, direction, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS);
 	float toTop = SkySphere(origin, direction, SHADER_TYPES_ATMOSPHERE_TOP_RADIUS);
 	float end = toBottom >= 0.0 ? (toTop >= 0.0 ? min(toTop, toBottom) : toBottom) : toTop;
@@ -210,8 +212,9 @@ float3 SkyScatteredLight(
 		float3 ground = origin + direction * toBottom;
 		float r = length(ground);
 		float muSun = dot(ground / r, sunDirection);
-		light += transmittance * SkyTransmittance(transmittanceTable, linear, r, muSun) * saturate(muSun) *
+		sunLit = transmittance * SkyTransmittance(transmittanceTable, linear, r, muSun) * saturate(muSun) *
 				 (SHADER_TYPES_ATMOSPHERE_GROUND_ALBEDO / kSkyPi);
+		light += sunLit;
 	}
 	return light;
 }
@@ -297,8 +300,20 @@ float SkySeaReflectance(float cosView, float slopeVariance)
 // sea)
 float3 SkySeaRadiance(float4 sea, float3 mirrored, float cosView, float3 sunIrradiance, float sunHeight)
 {
-	float reflectance = SkySeaReflectance(cosView, sea.w);
-	return reflectance * mirrored + (1.0 - reflectance) * sea.rgb / kSkyPi * sunIrradiance * saturate(sunHeight);
+	return SkySeaReflectance(cosView, sea.w) * mirrored + SkySeaWaterLight(sea, cosView, sunIrradiance, sunHeight);
+}
+
+// the water's part of it, the sun's light
+float3 SkySeaWaterLight(float4 sea, float cosView, float3 sunIrradiance, float sunHeight)
+{
+	return (1.0 - SkySeaReflectance(cosView, sea.w)) * sea.rgb / kSkyPi * sunIrradiance * saturate(sunHeight);
+}
+
+// a radiance's luminance (Rec. 709's): the environment's alpha is its part that is the sun's light on surfaces (see
+// EnvironmentSky)
+float SkyLuminance(float3 radiance)
+{
+	return dot(radiance, float3(0.2126, 0.7152, 0.0722));
 }
 
 // the sun's irradiance through the air on a surface facing it, from EnvironmentData::skySunRadiance (its disk's radiance
@@ -312,7 +327,13 @@ float3 SkySunIrradiance(EnvironmentData environment)
 // the sun's disk (per unit of the sun's illuminance): from the ground (the environment's table)
 float3 SkyViewRadiance(Texture2D view, SamplerState linear, float3 direction, float3 sunDirection)
 {
-	return view.SampleLevel(linear, SkyViewUv(direction.y, SkySunViewCos(direction, sunDirection)), 0.0).rgb;
+	return SkyViewSunLit(view, linear, direction, sunDirection).rgb;
+}
+
+// the same, and in a the luminance of its part that is the sun's light on the ground (SkyScatteredLight's sunLit)
+float4 SkyViewSunLit(Texture2D view, SamplerState linear, float3 direction, float3 sunDirection)
+{
+	return view.SampleLevel(linear, SkyViewUv(direction.y, SkySunViewCos(direction, sunDirection)), 0.0);
 }
 
 // the same from a view at radius r, of views' tables stacked along y (slab of slabCount: the sky's views from the eyes,

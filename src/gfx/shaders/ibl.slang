@@ -53,6 +53,13 @@ float3 EnvironmentMean(EnvironmentData environment)
 	return max(coefficient * 0.282095, 0.0) * gPushConstants.environmentIntensity;
 }
 
+// the luminance of that mean's part that is the sun's light on surfaces (the environment's alpha, projected with the
+// irradiance: see EnvironmentSky)
+float EnvironmentMeanSunLit(EnvironmentData environment)
+{
+	return max(environment.irradiance[0].w * 0.282095, 0.0) * gPushConstants.environmentIntensity;
+}
+
 // the moon's disk along d (see EnvironmentData::skyMoon): a sphere lit by the sun on its phase, its normal at the disk's
 // point facing the viewer at the middle (the moon's direction, reversed) and leaning out to its edge, Lambertian (its
 // radiance by the normal's cosine to the sun), skyMoonRadiance being the disk's mean over the share of a lit sphere's
@@ -238,12 +245,19 @@ float3 BackdropHorizon(EnvironmentData environment, float3 direction, float y)
 // has them)
 float3 EnvironmentRadianceClear(EnvironmentData environment, float3 r, float roughness)
 {
+	return EnvironmentRadianceClearSunLit(environment, r, roughness).rgb;
+}
+
+// the same, and in a the luminance of its part that is the sun's light on surfaces (the environment's alpha, see
+// EnvironmentSky; below the first level, where the sky is evaluated sharper, the levels')
+float4 EnvironmentRadianceClearSunLit(EnvironmentData environment, float3 r, float roughness)
+{
 	float lod = roughness * (environment.levelCount - 1.0);
 	float3 d = EnvironmentDirection(r);
 	float2 uv = EnvironmentCoordinates(d);
-	float3 sampled = gTextures[environment.textureId].SampleLevel(gSamplers[environment.samplerId], uv, lod).rgb;
+	float4 sampled = gTextures[environment.textureId].SampleLevel(gSamplers[environment.samplerId], uv, lod);
 	if (environment.skySunRadiance.w > 0.0 && lod < 1.0)
-		sampled = lerp(SkyRadiance(environment, d), sampled, lod);
+		sampled.rgb = lerp(SkyRadiance(environment, d), sampled.rgb, lod);
 	return sampled * gPushConstants.environmentIntensity;
 }
 
@@ -271,7 +285,14 @@ float3 BackdropRadiance(EnvironmentData environment, float3 r, out float3 disks)
 // fog's, see FogAround)
 float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughness, float cloudRoughness)
 {
-	float3 clear = EnvironmentRadianceClear(environment, r, roughness);
+	return EnvironmentRadianceSunLit(environment, r, roughness, cloudRoughness).rgb;
+}
+
+// the same, and in a the luminance of its part that is the sun's light on surfaces (EnvironmentRadianceClearSunLit's,
+// what the clouds before it let through: theirs is the sky's)
+float4 EnvironmentRadianceSunLit(EnvironmentData environment, float3 r, float roughness, float cloudRoughness)
+{
+	float4 clear = EnvironmentRadianceClearSunLit(environment, r, roughness);
 	// (none where the pipeline is specialized without them, SHADER_TYPES_LAYERS_CLOUDS)
 	if (Skipped(SHADER_TYPES_LAYERS_CLOUDS))
 		return clear;
@@ -279,7 +300,7 @@ float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughnes
 	if (!(data.cloudEnvironment.x > 0.0))
 		return clear;
 	float4 clouds = CloudEnvironmentAt(r, cloudRoughness);
-	return clear * clouds.a + clouds.rgb;
+	return float4(clear.rgb * clouds.a + clouds.rgb, clear.a * clouds.a);
 }
 
 float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughness)

@@ -77,9 +77,9 @@ bool OutputTexel(uint2 id, out float2 uv)
 	return id.x < width && id.y < height;
 }
 
-float3 SampleSource(float lod, float2 uv)
+float4 SampleSource(float lod, float2 uv)
 {
-	return gSource.SampleLevel(gSampler, uv, clamp(lod, 0.0, float(gFilter.sourceLevelCount - 1u))).rgb;
+	return gSource.SampleLevel(gSampler, uv, clamp(lod, 0.0, float(gFilter.sourceLevelCount - 1u)));
 }
 
 // a texel's solid angle at the equator of the source's level 0
@@ -214,8 +214,9 @@ void EnvironmentSkyView(uint3 id : SV_DispatchThreadID)
 	float sinZenith = sqrt(max(1.0 - viewZenithCos * viewZenithCos, 0.0));
 	float3 direction = float3(sinZenith * sunViewCos, viewZenithCos, sinZenith * sqrt(max(1.0 - sunViewCos * sunViewCos, 0.0)));
 	float3 origin = float3(0.0, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE, 0.0);
-	float3 light = SkyScatteredLight(gSkyTransmittance, gSkyMultipleScattering, gSampler, origin, direction, sunDirection, 32, gEnvironment[0].skyAtmosphere.x);
-	gOutput[id.xy] = float4(light * illuminance, 1.0);
+	float3 sunLit;
+	float3 light = SkyScatteredLight(gSkyTransmittance, gSkyMultipleScattering, gSampler, origin, direction, sunDirection, 32, gEnvironment[0].skyAtmosphere.x, sunLit);
+	gOutput[id.xy] = float4(light, SkyLuminance(sunLit)) * illuminance;
 }
 
 // the sky without its sun (a directional light, see gfx::environment::SunIrradiance): the source's level 0, from its view
@@ -228,17 +229,28 @@ void EnvironmentSky(uint3 id : SV_DispatchThreadID)
 	if (OutputTexel(id.xy, uv))
 	{
 		// the sun's sky, the moon's (where there is one) and the night's glow (the disks and the stars are the backdrop's
-		// alone, see SkyRadiance); below the horizon over the sea, the sea's (SkySeaRadiance)
+		// alone, see SkyRadiance); below the horizon over the sea, the sea's (SkySeaRadiance). a: the luminance of its part
+		// that is the sun's light on surfaces (the ground's, the sea's water's), which a cloud's shadow over them takes, as
+		// the light around the fog has it (FogAround); not the sky's own light, nor the moon's, nor what mirrors them.
+		// premultiplied, so that the pyramid and the prefiltered levels average it with the radiance. whatever makes the
+		// environment writes its own (a file's panorama none, see detail::PackHalf)
 		float3 direction = Direction(uv);
 		EnvironmentData environment = gEnvironment[0];
 		bool sea = SkySeaOn(environment) && direction.y < 0.0;
 		float3 seen = sea ? float3(direction.x, -direction.y, direction.z) : direction;
-		float3 radiance = SkyViewRadiance(gSkyView, gSampler, seen, environment.skySun.xyz) + environment.skyNight.z;
+		float4 sky = SkyViewSunLit(gSkyView, gSampler, seen, environment.skySun.xyz);
+		float3 radiance = sky.rgb + environment.skyNight.z;
+		float sunLit = sky.a;
 		if (environment.skyMoonRadiance.w > 0.0)
 			radiance += SkyViewRadiance(gSkyMoonView, gSampler, seen, environment.skyMoon.xyz);
 		if (sea)
-			radiance = SkySeaRadiance(environment.skySea, radiance, -direction.y, SkySunIrradiance(environment), environment.skySun.y);
-		gOutput[id.xy] = float4(radiance, 1.0);
+		{
+			float3 sunIrradiance = SkySunIrradiance(environment);
+			radiance = SkySeaRadiance(environment.skySea, radiance, -direction.y, sunIrradiance, environment.skySun.y);
+			sunLit = SkySeaReflectance(-direction.y, environment.skySea.w) * sunLit +
+					 SkyLuminance(SkySeaWaterLight(environment.skySea, -direction.y, sunIrradiance, environment.skySun.y));
+		}
+		gOutput[id.xy] = float4(radiance, sunLit);
 	}
 }
 
@@ -257,9 +269,9 @@ void EnvironmentDownsample(uint3 id : SV_DispatchThreadID)
 	float top = sin((float(2u * id.y) + 0.5) / float(height) * kPi);
 	float bottom = sin((float(2u * id.y + 1u) + 0.5) / float(height) * kPi);
 	int2 at = int2(id.xy) * 2;
-	float3 color = top * (gInput.Load(int3(at, 0)).rgb + gInput.Load(int3(at + int2(1, 0), 0)).rgb) +
-		bottom * (gInput.Load(int3(at + int2(0, 1), 0)).rgb + gInput.Load(int3(at + int2(1, 1), 0)).rgb);
-	gOutput[id.xy] = float4(color * (0.5 / (top + bottom)), 1.0);
+	float4 color = top * (gInput.Load(int3(at, 0)) + gInput.Load(int3(at + int2(1, 0), 0))) +
+		bottom * (gInput.Load(int3(at + int2(0, 1), 0)) + gInput.Load(int3(at + int2(1, 1), 0)));
+	gOutput[id.xy] = color * (0.5 / (top + bottom));
 }
 
 // a level as it is: the prefiltered levels' level 0 (the panorama, dominant lights included)
@@ -269,7 +281,7 @@ void EnvironmentCopy(uint3 id : SV_DispatchThreadID)
 {
 	float2 uv;
 	if (OutputTexel(id.xy, uv))
-		gOutput[id.xy] = float4(gInput.Load(int3(id.xy, 0)).rgb, 1.0);
+		gOutput[id.xy] = gInput.Load(int3(id.xy, 0));
 }
 
 // a GGX prefiltered level, for gFilter.roughness (see gfx::environment's PrefilterTexel): the source weighted by the lobe
@@ -292,7 +304,7 @@ void EnvironmentSpecular(uint3 id : SV_DispatchThreadID)
 	float equatorTexelSolidAngle = EquatorTexelSolidAngle();
 	float height = SourceHeight();
 
-	float3 sum = 0.0;
+	float4 sum = 0.0;
 	float weight = 0.0;
 	for (uint i = 0; i < kSampleCount; i++)
 	{
@@ -317,7 +329,7 @@ void EnvironmentSpecular(uint3 id : SV_DispatchThreadID)
 		sum += SampleSource(lod, sampleUv) * nDotL;
 		weight += nDotL;
 	}
-	gOutput[id.xy] = float4(weight > 0.0 ? sum / weight : SampleSource(0.0, uv), 1.0);
+	gOutput[id.xy] = weight > 0.0 ? sum / weight : SampleSource(0.0, uv);
 }
 
 // a sheen (Charlie) prefiltered level, for gFilter.roughness (see gfx::environment's PrefilterSheenTexel): l sampled over
@@ -341,7 +353,7 @@ void EnvironmentSheen(uint3 id : SV_DispatchThreadID)
 	float height = SourceHeight();
 	float exponent = 1.0 + 0.1 * inverseAlpha;
 
-	float3 sum = 0.0;
+	float4 sum = 0.0;
 	float weight = 0.0;
 	for (uint i = 0; i < kSampleCount; i++)
 	{
@@ -365,7 +377,7 @@ void EnvironmentSheen(uint3 id : SV_DispatchThreadID)
 		sum += SampleSource(lod, sampleUv) * w;
 		weight += w;
 	}
-	gOutput[id.xy] = float4(weight > 0.0 ? sum / weight : SampleSource(0.0, uv), 1.0);
+	gOutput[id.xy] = weight > 0.0 ? sum / weight : SampleSource(0.0, uv);
 }
 
 // the irradiance as 9 spherical harmonics coefficients into gEnvironment[0] (see gfx::environment::EvaluateIrradiance):
@@ -405,13 +417,13 @@ void EnvironmentIrradianceRows(uint3 id : SV_DispatchThreadID)
 		return;
 	float v = (float(y) + 0.5) / float(height);
 	float solidAngle = (2.0 * kPi / float(width)) * (kPi / float(height)) * sin(v * kPi);
-	float3 sum = 0.0;
+	float4 sum = 0.0;
 	for (uint x = 0; x < width; x++)
 	{
 		float3 d = Direction(float2((float(x) + 0.5) / float(width), v));
-		sum += gInput.Load(int3(x, y, 0)).rgb * (solidAngle * ShBasis(c, d));
+		sum += gInput.Load(int3(x, y, 0)) * (solidAngle * ShBasis(c, d));
 	}
-	gOutput[uint2(c, y)] = float4(sum, 0.0);
+	gOutput[uint2(c, y)] = sum;
 }
 
 // the irradiance: a thread per coefficient summing its column of the partials (gInput, see EnvironmentIrradianceRows),
@@ -427,9 +439,9 @@ void EnvironmentIrradiance(uint3 id : SV_GroupThreadID)
 	uint width;
 	uint height;
 	gInput.GetDimensions(width, height);
-	float3 sum = 0.0;
+	float4 sum = 0.0;
 	for (uint y = 0; y < height; y++)
-		sum += gInput.Load(int3(c, y, 0)).rgb;
+		sum += gInput.Load(int3(c, y, 0));
 	float band = c == 0 ? 1.0 : c < 4 ? 2.0 / 3.0 : 0.25;
-	gEnvironment[0].irradiance[c] = float4(sum * band, 0.0);
+	gEnvironment[0].irradiance[c] = sum * band;
 }
