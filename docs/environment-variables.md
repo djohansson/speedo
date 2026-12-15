@@ -206,9 +206,9 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_WIND_DIRECTION` | degrees, -360 to 360. 0. | Scene. Which way it blows: from the scene's +x toward its +z. |
 | `SPEEDO_FOG_BANKS` | `0` off. On. | Scene. A second layer of fog, low and dense, in banks and wisps drifting with the wind. With the fog on. |
 | `SPEEDO_FOG_BANK_VISIBILITY` | km, 0.01 to 1000. 0.1496. | Scene. Visibility within a bank at the ground. |
-| `SPEEDO_FOG_BANK_HEIGHT` | m, 1 to 5000. 10. | Scene. Height at which the banks are about a third as dense as at the ground. |
-| `SPEEDO_FOG_BANK_COVERAGE` | 0 to 1. 0.385. | Scene. How much of the ground the banks cover. |
-| `SPEEDO_FOG_BANK_SIZE` | m, 1 to 5000. 12.31. | Scene. How large the banks are across. |
+| `SPEEDO_FOG_BANK_HEIGHT` | m, 1 to 5000. 15. | Scene. Height at which the banks are about a third as dense as at the ground. |
+| `SPEEDO_FOG_BANK_COVERAGE` | 0 to 1. 0.7. | Scene. How much of the ground the banks cover. |
+| `SPEEDO_FOG_BANK_SIZE` | m, 1 to 5000. 50. | Scene. How large the banks are across. |
 | `SPEEDO_CLOUDS` | `0` off. On. | Scene. A layer of clouds in the sky, where the physical sky lights the scene and its aerial perspective or the fog is on. |
 | `SPEEDO_CLOUD_COVERAGE` | 0 to 1. 0.26. | Scene. How much of the sky they cover. |
 | `SPEEDO_CLOUD_BASE` | km, 0.1 to 12. 1.5. | Scene. The layer's base over the ground. |
