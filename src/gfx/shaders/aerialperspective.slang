@@ -479,7 +479,9 @@ static const float kAerialPerspectiveGraze = 0.001;
 // fog alone (AerialPerspectiveData::skyAir, skyLighting), lit by the strongest directional light in its colour (airColor)
 // rather than the sun through the atmosphere. and the punctual lights scatter in the fog (FogLightsAt), and the emitters a
 // slice at a time (FogEmittersAt), within the scene's reach (docs/volumetrics-plan.md, steps 2, 4 and 5). where the fog's
-// near volume is made (see ComputeFogScattering), the fog here starts at its reach (fogStart): the air alone before it
+// near volume is made (see ComputeFogScattering), the fog here starts at its reach (fogStart): the air alone before it, and
+// what is drawn takes the fog past it per pixel (AerialPerspectiveAt), so that here it is for what the shadows take of the
+// backdrop alone (gBackdropShadows), without the lights and the emitters
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
@@ -621,9 +623,9 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			ambient = middle <= sceneReach ? AerialPerspectiveAmbient(eye + middleRay * (middle / metersPerUnit)) : 0.0;
 		// the emitters' light at the slice's middle, for its steps' fog to scatter (kFogEmitterCandidateCount), no nearer than
 		// the slice is long: a slice at a time rather than a step, a ray each
-		// (the slices within the near volume's reach have no fog here: fogStart)
+		// (none where the near volume is made: fogStart)
 		float3 emittersLight = 0.0;
-		if (fog && emitters && middle <= sceneReach && distance > fogStart)
+		if (fog && emitters && middle <= sceneReach && fogStart <= 0.0)
 		{
 			float3 point = eye + middleRay * (middle / metersPerUnit);
 			float nearest = sliceLength / metersPerUnit;
@@ -696,7 +698,7 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 							around * medium.scattering + fogAlbedo * fogAround * fogExtinction;
 			// the punctual lights' in the fog, within the scene's reach (where their shadow views and clusters are): every one
 			// of the point's cluster, or kFogLightCandidateCount of them resampled
-			if (fogExtinction > 0.0 && at <= sceneReach)
+			if (fogExtinction > 0.0 && at <= sceneReach && fogStart <= 0.0)
 				source += fogAlbedo * (fogExtinction * FogLightsAt(data, eye + toward * (at / metersPerUnit), toward, 0.0, lightRandom));
 			source += fogAlbedo * (fogExtinction * emittersLight);
 			float3 through = exp(-extinction * stepLength);
@@ -890,19 +892,69 @@ void AerialPerspectiveAirAt(AerialPerspectiveData data, float2 local, uint viewI
 	transmittance = SkyTransmittanceAlong(table, linear, r, ray.y, distance * data.metersPerUnit * 1e-3);
 }
 
+// how long the fog's way past the near volume (FogWayBetween's, meters) is where its sun's light is lit as the backdrop's
+// fog (BackdropShadowsAt's mean along the ray) rather than at its middle (see AerialPerspectiveAt), in proportion up to it
+static const float kFogShadeWay = 1000.0;
+
 // the aerial perspective at what a pixel sees a distance from the eye (in the scene's units): at local, its place in its
 // view's viewport (0 to 1), of the view index'th volume. light: what the air scatters toward the eye up to it, transmittance:
-// what it lets through of it. the fog's near volume's first, where it is made (FogVolumeAt), then the volume's, whose fog
-// starts past it (its air from the eye: within the near volume's reach the air's light is a sliver of the fog's, and it
-// lets through as much either way round)
+// what it lets through of it. the fog's near volume's first, where it is made (FogVolumeAt; its air from the eye: within
+// the near volume's reach the air's light is a sliver of the fog's, and it lets through as much either way round), then
+// the volume's, whose fog starts past it. where the near volume is made, the fog past it is per pixel, in closed form
+// (FogWayBetween, FogLightAlong), with the air alone (AerialPerspectiveAirAt, FogWithAir): a dense layer a few metres deep
+// is in a slice or two of the volume, and the volume's light and transmittance between its slices are linear along the
+// ray. seen from above, the sea took the fog of the slice it is in by its place along it, rather than all of the banks
+// just above it: rings about the eye, a slice apart, moving with it. its sun's light by the shadows'
+// share at the fog's middle (the clouds', CloudShaftAt, and the scene's, AerialPerspectiveShadow), and toward the
+// backdrop's along the ground (kFogShadeWay): the volume's cells' mean along the ray drew the clouds' shadows on the
+// banks seen from above in blocks 12 pixels wide. the scene's lights and emitters scatter in the near volume's fog, not
+// past it
 void AerialPerspectiveAt(AerialPerspectiveData data, float2 local, uint viewIndex, float distance, out float3 light, out float3 transmittance)
 {
-	AerialPerspectiveTaps taps = AerialPerspectiveTapsAt(data, local, viewIndex, AerialPerspectiveSlice(distance * data.metersPerUnit), 1u);
-	light = AerialPerspectiveRead(0u, taps);
-	transmittance = AerialPerspectiveRead(1u, taps);
+	float meters = distance * data.metersPerUnit;
 	float3 fogLight;
 	float fogTransmittance;
-	FogVolumeAt(data, local, viewIndex, distance * data.metersPerUnit, fogLight, fogTransmittance);
+	FogVolumeAt(data, local, viewIndex, meters, fogLight, fogTransmittance);
+	float reach = data.fogVolume != 0u ? data.fogReach[min(viewIndex, 3u)] : 0.0;
+	if (reach > 0.0)
+	{
+		ViewData view = gViewData[gPushConstants.frameIndex][viewIndex];
+		float3 eye = view.eyePosition.xyz;
+		float3 ray = ViewRay(view, local * 2.0 - 1.0);
+		AerialPerspectiveAirAt(data, local, viewIndex, eye, ray, min(meters, reach) / data.metersPerUnit, light, transmittance);
+		if (meters > reach)
+		{
+			float3 farAirLight;
+			float3 farAirTransmittance;
+			AerialPerspectiveAirAt(data, local, viewIndex, eye, ray, distance, farAirLight, farAirTransmittance);
+			float y = eye.y + ray.y * (reach / data.metersPerUnit);
+			float way;
+			float middle;
+			float depth = FogWayBetween(data, ray, y, meters - reach, way, middle);
+			float wayShare = saturate(way / kFogShadeWay);
+			float3 point = eye + ray * ((reach + middle) / data.metersPerUnit);
+			float sunShade = CloudShaftAt(data, point, data.sun.xyz);
+			if (data.shaftLight != SHADER_TYPES_NO_SHADOW)
+				sunShade *= AerialPerspectiveShadow(data.shaftLight, point);
+			if (wayShare > 0.0)
+				sunShade = lerp(sunShade, BackdropShadowsAt(local, viewIndex).a, wayShare);
+			float3 pastFogLight;
+			float3 pastFogTransmittance;
+			FogLightAlong(data, ray, y, depth, sunShade, pastFogLight, pastFogTransmittance);
+			float3 pastLight;
+			float3 pastTransmittance;
+			FogWithAir(pastFogLight, depth, saturate(way / (meters - reach)), max(farAirLight - light, 0.0) / max(transmittance, 1e-6),
+				saturate(farAirTransmittance / max(transmittance, 1e-6)), pastLight, pastTransmittance);
+			light += transmittance * pastLight;
+			transmittance *= pastTransmittance;
+		}
+	}
+	else
+	{
+		AerialPerspectiveTaps taps = AerialPerspectiveTapsAt(data, local, viewIndex, AerialPerspectiveSlice(meters), 1u);
+		light = AerialPerspectiveRead(0u, taps);
+		transmittance = AerialPerspectiveRead(1u, taps);
+	}
 	light = fogLight + fogTransmittance * light;
 	transmittance *= fogTransmittance;
 }
@@ -955,10 +1007,10 @@ float FogDepthAlongDirection(AerialPerspectiveData data, float3 direction, float
 	return FogDepthToGround(data, altitude, fall);
 }
 
-// what the fog scatters toward a direction's start at an altitude (km), per unit of its optical depth over its albedo,
-// in closed form: the sun's light through the layer above by the fog's phase, by the share the shadows leave of it,
-// sunShade, and the light around (FogAround)
-float3 FogSourceToward(AerialPerspectiveData data, float3 direction, float altitude, float sunShade)
+// the sun's share of what the fog scatters toward a direction's start at an altitude (km), per unit of its optical depth
+// over its albedo, in closed form: the sun's light through the layer above by the fog's phase, by the share the shadows
+// leave of it, sunShade
+float3 FogSunToward(AerialPerspectiveData data, float3 direction, float altitude, float sunShade)
 {
 	float3 sun = data.sun.xyz;
 	float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + altitude; // the planet's center straight below: the vertical is +y
@@ -967,29 +1019,111 @@ float3 FogSourceToward(AerialPerspectiveData data, float3 direction, float altit
 												   SkySunVisible(float3(0.0, r, 0.0), sun)
 											 : data.airColor.rgb) *
 					  exp(-FogDepthToSky(data, altitude, sun.y));
-	return sunLight * (SkyCornetteShanksPhase(dot(direction, sun), data.fogScattering.w) * data.sun.w * sunShade) + FogAroundShaded(gEnvironment[0], direction, data.fogForwardShare, sunShade);
+	return sunLight * (SkyCornetteShanksPhase(dot(direction, sun), data.fogScattering.w) * data.sun.w * sunShade);
 }
 
-// the fog between a height y in the scene and a distance (meters) farther along a direction, in closed form: its depth
-// from there less its depth from the farther point (FogDepthAlongDirection), the source the same along the way. for what
-// is in front of the clouds seen from in or over their layer (CloudFogAbove), where the fog near the ground is behind
-// them, and the air's share of the fog's light at the horizon (FogToSky) is past them
-void FogBetween(AerialPerspectiveData data, float3 direction, float y, float meters, float sunShade, out float3 light, out float3 transmittance)
+// what the fog scatters toward a direction's start at an altitude (km), per unit of its optical depth over its albedo,
+// in closed form: the sun's (FogSunToward) and the light around (FogAround)
+float3 FogSourceToward(AerialPerspectiveData data, float3 direction, float altitude, float sunShade)
 {
-	light = 0.0;
-	transmittance = 1.0;
+	return FogSunToward(data, direction, altitude, sunShade) + FogAroundShaded(gEnvironment[0], direction, data.fogForwardShare, sunShade);
+}
+
+// the fog between a height y in the scene and a distance (meters) farther along a direction, in closed form: its optical
+// depth, from there less from the farther point (FogDepthAlongDirection). way: how long it is (meters), its depth over its
+// densest extinction along it; middle: where it is (meters from the start), the way's half in from its lowest point (the
+// farther end, falling to a surface; the start, rising; where the direction passes over the planet's curve, from high up)
+float FogWayBetween(AerialPerspectiveData data, float3 direction, float y, float meters, out float way, out float middle)
+{
+	way = 0.0;
+	middle = 0.0;
 	if (data.enabled == 0u || data.fog.x <= 0.0 || !(meters > 0.0))
-		return;
+		return 0.0;
 	float altitude = AerialPerspectiveAltitude(data, y);
 	// (the farther point's altitude over the planet's curve, the planet's center straight below the start)
 	const float radius = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
 	float farAltitude = length(float3(0.0, radius + altitude, 0.0) + direction * (meters * 1e-3)) - radius;
 	float lowest;
+	float farLowest;
 	bool sky;
-	float depth = max(FogDepthAlongDirection(data, direction, altitude, lowest, sky) - FogDepthAlongDirection(data, direction, farAltitude, lowest, sky), 0.0);
+	float depth = max(FogDepthAlongDirection(data, direction, altitude, lowest, sky) - FogDepthAlongDirection(data, direction, farAltitude, farLowest, sky), 0.0);
+	float fall = -direction.y;
+	float over = fall > 0.0 ? (radius + altitude) * fall * 1e3 : 0.0; // (where it passes over the curve, meters)
+	float least = altitude;
+	float at = 0.0;
+	if (over > 0.0 && meters > over)
+	{
+		least = lowest;
+		at = over;
+	}
+	else if (farAltitude < altitude)
+	{
+		least = farAltitude;
+		at = meters;
+	}
+	way = depth / max(FogExtinction(data, least), 1e-12) * 1e3;
+	float half = 0.5 * min(way, meters);
+	middle = clamp(at, half, meters - half);
+	return depth;
+}
+
+// what a depth of the fog along a direction from a height y in the scene scatters toward its start, and lets through
+// (FogWayBetween's), in closed form, the light around the same along the way. the sun's light reaches the fog farther
+// down through more of it: falling, the sun's at the start by its mean over the way, as through a level layer (a step
+// down the way as much deeper in for the sun as its fall over the sun's rise), as the aerial perspective's volume has it
+// a step at a time; at the start's alone, the banks seen from above took their tops' light all through, deep in brighter
+// by the sun's rise and the way's fall over the sun's rise. sunShade: the share the shadows leave of the sun's light
+void FogLightAlong(AerialPerspectiveData data, float3 direction, float y, float depth, float sunShade, out float3 light, out float3 transmittance)
+{
+	light = 0.0;
+	transmittance = 1.0;
+	if (!(depth > 0.0))
+		return;
+	float altitude = AerialPerspectiveAltitude(data, y);
 	float through = exp(-depth);
-	light = data.fogScattering.rgb * FogSourceToward(data, direction, altitude, sunShade) * (1.0 - through);
+	float fall = -direction.y;
+	float sunShare = 1.0;
+	float muSun = data.sun.y;
+	if (fall > 0.0 && muSun > 0.0 && depth > 1e-4)
+	{
+		float deeper = 1.0 + fall / muSun;
+		sunShare = (1.0 - exp(-depth * deeper)) / (deeper * (1.0 - through));
+	}
+	light = data.fogScattering.rgb * (FogSunToward(data, direction, altitude, sunShade) * sunShare + FogAroundShaded(gEnvironment[0], direction, data.fogForwardShare, sunShade)) *
+			(1.0 - through);
 	transmittance = float3(through);
+}
+
+// the fog between a height y in the scene and a distance (meters) farther along a direction, in closed form
+// (FogWayBetween, FogLightAlong): for what is in front of the clouds seen from in or over their layer (CloudFogAbove), where
+// the fog near the ground is behind them, and the air's share of the fog's light at the horizon (FogToSky) is past them
+void FogBetween(AerialPerspectiveData data, float3 direction, float y, float meters, float sunShade, out float3 light, out float3 transmittance)
+{
+	float way;
+	float middle;
+	FogLightAlong(data, direction, y, FogWayBetween(data, direction, y, meters, way, middle), sunShade, light, transmittance);
+}
+
+// x over 1 - exp(-x): the mean source over a depth x along a way, per the light it scatters (1 at none)
+float3 FogSourceShare(float3 x)
+{
+	return select(x < 1e-4, 1.0 + 0.5 * x, x / (1.0 - exp(-x)));
+}
+
+// the fog and the air along the same way, each's light and depth over it alone given: the air's in front of the fog for
+// as much of the way as isn't the fog's (the fog's way over the whole, share), and the two mixed over the rest, the light
+// there their sources' mean by their depths (as FogToSky has them at the horizon). seen from above the fog is at the way's
+// end, where a surface stands in it, the air in front; along the ground the two are along the whole of it
+void FogWithAir(float3 fogLight, float fogDepth, float share, float3 airLight, float3 airTransmittance, out float3 light, out float3 transmittance)
+{
+	float3 airDepth = -log(max(airTransmittance, 1e-6));
+	float3 frontDepth = airDepth * (1.0 - share);
+	float3 frontTransmittance = exp(-frontDepth);
+	float3 mixedDepth = fogDepth + airDepth * share;
+	float3 mixedLight = (fogLight * FogSourceShare(float3(fogDepth)) + airLight * share * FogSourceShare(airDepth)) / FogSourceShare(mixedDepth);
+	float3 frontLight = airLight * (1.0 - share) * FogSourceShare(airDepth) / FogSourceShare(frontDepth);
+	light = frontLight + frontTransmittance * mixedLight;
+	transmittance = frontTransmittance * exp(-mixedDepth);
 }
 
 // what the fog near the ground does to the environment seen along a direction from a height y in the scene, in closed
