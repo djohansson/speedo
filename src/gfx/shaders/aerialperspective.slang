@@ -880,8 +880,9 @@ float3 AerialPerspectiveRead(uint image, AerialPerspectiveTaps taps)
 
 // the air alone in front of what a pixel sees a distance from the eye (in the scene's units), without the fog, for the
 // clouds (see CloudMarch): at local, its place in its view's viewport (0 to 1), of the view index'th volume, along ray
-// from eye. light: the volume's air's (gAerialPerspective[2]); transmittance: the sky's transmittance table's from the eye
-// to there, as the clouds' environment has it (ComputeCloudEnvironment); none where the sky's air is off (skyAir)
+// from eye. light: the volume's air's (gAerialPerspective[2]); transmittance: the air's along the ray from the eye to
+// there (SkyTransmittanceAlong), as the clouds' environment has it (ComputeCloudEnvironment); none where the sky's
+// air is off (skyAir)
 void AerialPerspectiveAirAt(AerialPerspectiveData data, float2 local, uint viewIndex, float3 eye, float3 ray, float distance, out float3 light, out float3 transmittance)
 {
 	light = 0.0;
@@ -890,10 +891,8 @@ void AerialPerspectiveAirAt(AerialPerspectiveData data, float2 local, uint viewI
 		return;
 	float slice = AerialPerspectiveSlice(distance * data.metersPerUnit);
 	light = AerialPerspectiveRead(2u, AerialPerspectiveTapsAt(data, local, viewIndex, slice, SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE));
-	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
-	Texture2D table = gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE];
 	float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + AerialPerspectiveAltitude(data, eye.y);
-	transmittance = SkyTransmittanceAlong(table, linear, r, ray.y, distance * data.metersPerUnit * 1e-3);
+	transmittance = SkyTransmittanceAlong(r, ray.y, distance * data.metersPerUnit * 1e-3, gEnvironment[0].skyAtmosphere.x);
 }
 
 // how long the fog's way past the near volume (FogWayBetween's, meters) is where its sun's light is lit as the backdrop's
