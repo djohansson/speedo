@@ -116,11 +116,11 @@ constexpr float kFogMostAnisotropy = 0.95F;
 // the fog's banks (see AerialPerspectiveData::fogBanks; docs/volumetrics-plan.md, step 6): a second layer, low and dense,
 // lying in banks and wisps over the ground rather than evenly, drifting with the wind, on by default. its visibility
 // within a bank at the ground (km), its scale height (m), the share of the ground its banks cover, their size across (m),
-// drifting with the wind (kDefaultWindSpeed), by default patches of mist over the sea (the user's picks)
+// drifting with the wind (kDefaultWindSpeed), by default banks of mist over most of the sea (the user's picks)
 constexpr float kFogBankDefaultVisibility = 0.1496F;
-constexpr float kFogBankDefaultHeight = 10.0F;
-constexpr float kFogBankDefaultCoverage = 0.385F;
-constexpr float kFogBankDefaultSize = 12.31F;
+constexpr float kFogBankDefaultHeight = 15.0F;
+constexpr float kFogBankDefaultCoverage = 0.7F;
+constexpr float kFogBankDefaultSize = 50.0F;
 
 // the wind (Scene::Settings::windSpeed and windDirection; the Environment window's Wind, SPEEDO_WIND and
 // SPEEDO_WIND_DIRECTION): its speed 10 m over the ground or the sea (m/s) and the direction it blows toward (degrees from +x
