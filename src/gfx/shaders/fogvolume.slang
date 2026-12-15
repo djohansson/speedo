@@ -232,6 +232,10 @@ static const float kFogFireflyFloor = 1.0 / 64.0;
 // how far short of the surface its pixel sees a cell's point is at most, in meters (see ComputeFogScattering): off the
 // surface for the shadows' lookups and the rays from it
 static const float kFogSurfaceMargin = 0.05;
+// the most of a cell's light a frame takes for how far the cell moved (see ComputeFogScattering's history): all of it
+// walking through Bistro's night fog, the cells near the eye a cell or more a frame, showed each frame's lone samples,
+// the fog in blotches
+static const float kFogHistoryMotionMost = 0.25;
 
 // the emitters' candidates a block of the near volume's cells shares (see ComputeFogScattering): kFogBlockCandidateCount
 // points picked down the light tree (EmitterPickAt) at the block's middle, each's place (xyz) and density per area there (w;
@@ -544,7 +548,12 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 					cell = kept;
 				else
 				{
-					float weight = max(1.0 / (kept.a + 1.0), 1.0 - data.fogHistoryBlend);
+					// (and no less than how far the cell's middle moved since the last frame, in cells: once the view moves the
+					// history is read between cells, each frame's lookup a mix of the cell's neighbours, which builds up over
+					// the frames the blend keeps. a layer a few metres deep, a fog bank's seen from above, was smeared and
+					// trailed the view, its clouds' shadows where they had been, and settled for half a second after a stop)
+					float3 moved = float3(uv * size - (float2(cellAt.xy) + 0.5), last - (float(slice) - 0.5));
+					float weight = max(max(1.0 / (kept.a + 1.0), 1.0 - data.fogHistoryBlend), min(length(moved), kFogHistoryMotionMost));
 					// (a frame's light no more than kFogFireflyRise times the most the cell and its neighbours across hold,
 					// or kFogFireflyFloor of white at the view's exposure more, by the light the slice adds over its length,
 					// once it holds kFogFireflyFrameCount frames: an emitter point far brighter here than its density at the
