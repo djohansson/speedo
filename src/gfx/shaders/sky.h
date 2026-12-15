@@ -127,17 +127,47 @@ float3 SkyTransmittance(Texture2D table, SamplerState linear, float r, float mu)
 	return table.SampleLevel(linear, SkyTransmittanceUv(r, mu), 0.0).rgb;
 }
 
-// the transmittance from radius r at mu to the point a distance (km) along it: the table's from the nearer to the top of
-// the atmosphere over the farther's; looking down, from the farther up through the nearer over the nearer's up (Bruneton
-// 2017's GetTransmittance): the table's way up from the nearer then goes through the planet, which its mapping takes as
-// the horizon's (SkyTransmittanceUv), and the clouds seen under the horizon from over them were black
-float3 SkyTransmittanceAlong(Texture2D table, SamplerState linear, float r, float mu, float distance)
+// the altitude (km) of the point a distance (km) along a ray from radius r at mu, no lower than the ground's (as the
+// transmittance table has it): the radius's difference from the ground's without subtracting the two (in floats a radius
+// over 6000 km is a quarter of a metre apart)
+float SkyAltitudeAlong(float r, float mu, float distance)
 {
-	float there = sqrt(max(r * r + distance * distance + 2.0 * r * distance * mu, 1e-6));
-	float muThere = clamp((r * mu + distance) / there, -1.0, 1.0);
-	if (mu < 0.0)
-		return saturate(SkyTransmittance(table, linear, there, -muThere) / max(SkyTransmittance(table, linear, r, -mu), 1e-6));
-	return saturate(SkyTransmittance(table, linear, r, mu) / max(SkyTransmittance(table, linear, there, muThere), 1e-6));
+	const float bottom = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
+	float there = sqrt(max(r * r + distance * distance + 2.0 * r * distance * mu, 0.0));
+	return max((distance * (distance + 2.0 * r * mu) + (r - bottom) * (r + bottom)) / (there + bottom), 0.0);
+}
+
+// how many pieces of a segment on each side of its lowest point SkyTransmittanceAlong takes the air's medium over: each
+// exact for the exponential layers if its altitude were linear along it, which over the planet's curve it isn't (most
+// near the lowest point, where it is quadratic): from the ground along the horizon, the optical depth to 30 km is within
+// 2e-4 of a fine march's, to 300 km within 1.2%
+static const uint kSkyDepthPieceCount = 4u;
+
+// the transmittance from radius r at mu to the point a distance (km) along it: the air's optical depth along the way
+// (SkyMediumAlong over kSkyDepthPieceCount pieces each side of its lowest point), of the air's aerosols (SkyMediumAt's).
+// not as the table's to the top of the atmosphere from the nearer over the farther's (Bruneton 2017's GetTransmittance):
+// along the horizon both are nearly nothing, the blue's under what the table's half floats hold, and the sea under it
+// took the blue's transmittance as none, a yellow band at the horizon
+float3 SkyTransmittanceAlong(float r, float mu, float distance, float aerosols)
+{
+	float lowest = clamp(-r * mu, 0.0, distance);
+	float3 depth = 0.0;
+	for (uint sideIt = 0; sideIt < 2u; sideIt++)
+	{
+		float start = sideIt == 0u ? 0.0 : lowest;
+		float end = sideIt == 0u ? lowest : distance;
+		if (!(end > start))
+			continue;
+		float step = (end - start) / float(kSkyDepthPieceCount);
+		float from = SkyAltitudeAlong(r, mu, start);
+		for (uint pieceIt = 1u; pieceIt <= kSkyDepthPieceCount; pieceIt++)
+		{
+			float to = SkyAltitudeAlong(r, mu, start + float(pieceIt) * step);
+			depth += SkyMediumAlong(from, to, aerosols).extinction * step;
+			from = to;
+		}
+	}
+	return exp(-depth);
 }
 
 // whether the sun is above the planet's horizon from a point

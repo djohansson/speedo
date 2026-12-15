@@ -1658,7 +1658,7 @@ static const float kCloudEnvironmentTexelAngle = 2.5 / float(SHADER_TYPES_CLOUD_
 // blocks' side). its direction's ray from the first view's eye through
 // the clouds (CloudMarchFrom, its steps' offset the texel's own, the same every time: nothing gathers it over frames),
 // and the air in front of them: the light they add through what the atmosphere lets through from the eye to their mean
-// distance (the transmittance table's to the atmosphere's top from the eye over the same from there), and as much of
+// distance (SkyTransmittanceAlong), and as much of
 // the clear sky's radiance along the direction as it doesn't, where they hide the sky: far clouds fade into the sky's
 // colour toward the horizon, as the backdrop's do into the aerial perspective's
 [shader("compute")]
@@ -1680,10 +1680,8 @@ void ComputeCloudEnvironment(uint3 id : SV_DispatchThreadID)
 	float4 clouds = CloudMarchFrom(data, view.eyePosition.xyz, direction, offset, kCloudNothingDrawn, kCloudEnvironmentTexelAngle, kCloudEnvironmentQuality, distance);
 	if (distance > 0.0)
 	{
-		SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
-		Texture2D table = gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE];
 		float r = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + AerialPerspectiveAltitude(data, view.eyePosition.y);
-		float3 air = SkyTransmittanceAlong(table, linear, r, direction.y, distance);
+		float3 air = SkyTransmittanceAlong(r, direction.y, distance, gEnvironment[0].skyAtmosphere.x);
 		float3 sky = SkyGlow(gEnvironment[0], EnvironmentDirection(direction)) * gPushConstants.environmentIntensity;
 		clouds.rgb = clouds.rgb * air + sky * (1.0 - air) * (1.0 - clouds.a);
 	}
