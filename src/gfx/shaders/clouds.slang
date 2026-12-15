@@ -1652,6 +1652,9 @@ uint2 CloudEnvironmentTurn(uint frame, uint side)
 // and the angle between its neighbouring texels' directions, about (radians)
 static const float4 kCloudEnvironmentQuality = float4(0.012, 0.03, 64.0, 4.0);
 static const float kCloudEnvironmentTexelAngle = 2.5 / float(SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE);
+// half the width of a lookup's lobe at half its peak, per alpha (radians: a GGX lobe's reflection is 2.6 alpha wide
+// there), for the share of it under the sea's horizon (CloudEnvironmentAt)
+static const float kCloudLobeHalfWidth = 1.3;
 
 // a thread per texel of the map's first level made this frame: a texel of each block in turn, of blocks as small as
 // the clouds' drift asks, every texel where the map isn't whole (AerialPerspectiveData::cloudEnvironment's y: the
@@ -1696,7 +1699,12 @@ void ComputeCloudEnvironment(uint3 id : SV_DispatchThreadID)
 // texels 2 degrees wide for a lobe of 13, and MetalRoughSpheres' rough spheres showed the clouds with sharp edges where
 // what they reflected of each other was a blur. none below the horizon, fading in over as much of it as the roughness (a
 // lobe across the horizon takes its upper part's); over the sea (EnvironmentData::skySea), there the clouds mirrored about
-// it, by the sea's mean reflectance, their shade on its water's light (see SkySeaRadiance)
+// it, by the sea's mean reflectance, their shade on its water's light (see SkySeaRadiance), for the share of the lobe
+// under the horizon (the lobe as wide as at half its peak about the direction, kCloudLobeHalfWidth, each side's lookup
+// for its share: the horizon's on the other). by the direction's side of the horizon alone, the fog's light around
+// (FogAround: a lobe 54 degrees wide) took the clouds whole just over it and under it their mirror by the sea's
+// reflectance at grazing, a fraction of them, and the horizon under the fog's banks was a line, sharper with the clouds
+// than without
 float4 CloudEnvironmentAt(float3 direction, float roughness)
 {
 	Texture2D map = gTextures[SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE];
@@ -1706,10 +1714,21 @@ float4 CloudEnvironmentAt(float3 direction, float roughness)
 	map.GetDimensions(0u, width, height, levelCount);
 	float level = clamp(log2(max(2.6 * roughness * roughness / kCloudEnvironmentTexelAngle, 1.0)), 0.0, float(levelCount - 1u));
 	EnvironmentData environment = gEnvironment[0];
-	if (SkySeaOn(environment) && direction.y < 0.0)
+	if (SkySeaOn(environment))
 	{
-		float4 mirrored = map.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], CloudEnvironmentUv(float3(direction.x, -direction.y, direction.z)), level);
-		return float4(mirrored.rgb * SkySeaReflectance(-direction.y, environment.skySea.w), mirrored.a);
+		// (the sine of the lobe's half width, no more than a quarter turn: a sharp lookup's side is its direction's)
+		float reach = sin(min(kCloudLobeHalfWidth * roughness * roughness, 0.5 * kPi));
+		float under = reach > 1e-6 ? saturate(0.5 - 0.5 * direction.y / reach) : (direction.y < 0.0 ? 1.0 : 0.0);
+		float4 seen = 0.0;
+		if (under < 1.0)
+			seen += (1.0 - under) * map.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], CloudEnvironmentUv(direction), level);
+		if (under > 0.0)
+		{
+			float fall = max(-direction.y, 0.0);
+			float4 mirrored = map.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], CloudEnvironmentUv(float3(direction.x, fall, direction.z)), level);
+			seen += under * float4(mirrored.rgb * SkySeaReflectance(fall, environment.skySea.w), mirrored.a);
+		}
+		return seen;
 	}
 	float4 clouds = map.SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], CloudEnvironmentUv(direction), level);
 	return lerp(float4(0.0, 0.0, 0.0, 1.0), clouds, saturate(1.0 + direction.y / max(roughness, 0.05)));
