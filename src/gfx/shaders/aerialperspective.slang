@@ -1201,6 +1201,15 @@ void FogToSky(AerialPerspectiveData data, float3 direction, float y, float rough
 	}
 }
 
+// the fog toward the sky along a direction from a point in the scene (FogToSky), its sun's light under the clouds' shadow
+// there (CloudShaftAt): what a surface reflects or a ray from it misses, whose way out of the layer is about it. lit
+// whole, the sea in a cloud's shadow under the banks glittered with the bright fog its waves reflect, where without the
+// banks it is dark
+void FogToSkyFrom(AerialPerspectiveData data, float3 direction, float3 position, float roughness, out float3 light, out float3 transmittance)
+{
+	FogToSky(data, direction, position.y, roughness, CloudShaftAt(data, position, data.sun.xyz), light, transmittance);
+}
+
 // the air between two distances from the eye (the scene's units) along the shading pixel's ray (gFragmentPixel, in
 // gShadingViewId's view), by the volume: what it lets through of what is at the farther and what it adds, from the
 // integrals from the eye (the farther's light is the nearer's plus the nearer's transmittance times the air's between).

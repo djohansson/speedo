@@ -270,7 +270,7 @@ float3 TransmittedLight(
 	// ComputeTransmissionCopy), and ComputeMain applies the eye's stretch to this surface once this fragment is drawn, so
 	// that stretch is taken out here, by this surface's distance at the copy's place, leaving the air between the surface
 	// and what it shows; the environment, where nothing was drawn, is seen through the fog near the ground toward the sky
-	// along the ray (FogToSky: the sky has the rest of the air already)
+	// along the ray (FogToSkyFrom: the sky has the rest of the air already)
 	AerialPerspectiveData aerial = gAerialPerspectiveData[gPushConstants.frameIndex][0];
 	float3 seen = TransmissionDecompress(behind.rgb, viewData.exposure);
 	if (aerial.enabled != 0u && behind.a > 0.0)
@@ -284,7 +284,7 @@ float3 TransmittedLight(
 	{
 		float3 fogLight;
 		float3 fogTransmittance;
-		FogToSky(aerial, ray, position.y, roughness, 1.0, fogLight, fogTransmittance);
+		FogToSkyFrom(aerial, ray, position, roughness, fogLight, fogTransmittance);
 		environment = environment * fogTransmittance + fogLight;
 	}
 	seen += (1.0 - behind.a) * environment;

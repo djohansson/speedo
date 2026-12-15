@@ -1483,10 +1483,10 @@ float3 TracedShade(
 	if (!BvhHitSomething(hit))
 	{
 		t = kTracedMissDistance;
-		// through the fog near the ground toward the sky along the ray (FogToSky), as the shading's environment is
+		// through the fog near the ground toward the sky along the ray (FogToSkyFrom), as the shading's environment is
 		float3 fogLight;
 		float3 fogTransmittance;
-		FogToSky(gAerialPerspectiveData[gPushConstants.frameIndex][0], direction, origin.y, roughness, 1.0, fogLight, fogTransmittance);
+		FogToSkyFrom(gAerialPerspectiveData[gPushConstants.frameIndex][0], direction, origin, roughness, fogLight, fogTransmittance);
 		return EnvironmentRadiance(gEnvironment[0], direction, roughness) * fogTransmittance + fogLight;
 	}
 	t = hit.t;
