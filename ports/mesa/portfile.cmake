@@ -11,8 +11,8 @@
 vcpkg_from_github(
 	OUT_SOURCE_PATH SOURCE_PATH
 	REPO djohansson/mesa
-	REF 93dc1b0ddc03666814b7c7b6cab9b03b38e58962
-	SHA512 ab10ddaff9d19a00d1f4d61f56ff9ed08b6bad85257baf80dcc41e0fa8d118b7510de280fd989dfe3328311afc0370404365507b250acd72df3f177ca943dce9
+	REF c80cade1b4c88a0e66ecca021759d6f997643337
+	SHA512 3f67f7cf20e130e3c66c6fa4eaa29313ce2ae6e9a900b7c06f1c7e6c454b0c7e3950c4e795dde3cd5758fa8026304ab0c1690fec53f68daa36a804f298edcf5d
 	HEAD_REF kk-ray-query
 	PATCHES
 		# KK_WORKAROUND_63, local until Apple fixes its bug: a compute kernel with Metal ray tracing, beside other gpu work
@@ -22,27 +22,11 @@ vcpkg_from_github(
 		# rare: on devices with ray queries only, off with MESA_KK_DISABLE_WORKAROUNDS=63 (numbered from the top, clear of
 		# upstream's). Rarer, not gone: it narrows a race of unknown mechanism. See docs/notes/indirect-lighting.md
 		0001-kk-workaround-63-encoder-end-resolve.patch
-		# clang-cl (Windows' host triplet, lavapipe) has the _Interlocked* intrinsics but not MSVC's lower-case ones, which
-		# u_atomic.h's MSVC path calls (mesa issue 8902): defined from the others under clang, MSVC unchanged. Local until
-		# upstream has a fix
-		0002-u-atomic-clang-cl-interlocked.patch
 		# KosmicKrisp compiles every shader, its own as well, in Metal's fast math, which assumes no infinity or NaN (kept
 		# only where a shader asks, SPV_KHR_float_controls2): relaxed math instead, which keeps them, as the other drivers
 		# and the Metal backend do (the user's call, 2026-11-15; safe math and the precise functions cost a third to a half
 		# of a frame, see docs/notes/build.md). Local: a choice of this project's, not a fix
 		0003-kk-relaxed-math.patch
-		# upstream's 5dc61ba5 (mesa issue 16833, for stable; the fork's base is older): lavapipe encodes every leaf of an
-		# acceleration structure, where it encoded the first active_leaf_count of them, but the leaves stay at their
-		# primitive's or instance's index: the top level structure's glass instance (the third, after an inactive one for
-		# what moves) was left unwritten, and a query that went into it followed whatever the memory held, a segfault in
-		# the emitters visual check (CornellBox's water). Drop with a fork based past it
-		0004-lavapipe-encode-all-ir-leaf-nodes.patch
-		# upstream's 88c65221e2b (merge request 45954; the fork's base predates it): KosmicKrisp's Metal source declared
-		# every SSA value at the top of its function with a zero initializer, a second store beside the one assignment,
-		# which kept the Metal compiler's mem2reg off its single-store path: a large kernel took 2 to 3 GB and three times
-		# as long, and its compiler service aborted on a failed allocation, every time with several at once (macOS 27.2).
-		# Drop with a fork based past it
-		0005-kk-ssa-values-without-initializer.patch
 )
 
 # Windows: pip bootstrapped here, which x_vcpkg_get_python_packages then takes (it runs get-pip only where vcpkg's Python

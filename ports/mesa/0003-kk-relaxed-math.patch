@@ -13,7 +13,7 @@ diff --git a/src/kosmickrisp/vulkan/kk_device_lib.c b/src/kosmickrisp/vulkan/kk_
 diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
 --- a/src/kosmickrisp/vulkan/kk_shader.c
 +++ b/src/kosmickrisp/vulkan/kk_shader.c
-@@ -1200,7 +1200,7 @@ kk_compile_compute_pipeline(struct kk_device *device,
+@@ -1297,7 +1297,7 @@ kk_compile_compute_pipeline(struct kk_device *device,
  
     mtl_library *library = mtl_new_library(
        device->mtl_compiler_handle, data->code, pdev->info.msl_version,
@@ -22,7 +22,7 @@ diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shad
     if (library == NULL)
        return VK_ERROR_INVALID_SHADER_NV;
  
-@@ -1445,7 +1445,7 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
+@@ -1570,7 +1570,7 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
     const struct msl_compile_data *vs_data = &vs->msl_data[vs_stage];
     mtl_library *vertex_library = mtl_new_library(
        device->mtl_compiler_handle, vs_data->code, pdev->info.msl_version,
@@ -31,7 +31,7 @@ diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shad
     if (vertex_library == NULL)
        return VK_ERROR_INVALID_SHADER_NV;
  
-@@ -1456,7 +1456,7 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
+@@ -1581,7 +1581,7 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
     const struct msl_compile_data *fs_data = &vs->msl_data[MESA_SHADER_FRAGMENT];
     mtl_library *fragment_library = mtl_new_library(
        device->mtl_compiler_handle, fs_data->code, pdev->info.msl_version,

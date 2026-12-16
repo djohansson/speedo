@@ -1,13 +1,12 @@
 diff --git a/src/kosmickrisp/vulkan/kk_cmd_buffer.c b/src/kosmickrisp/vulkan/kk_cmd_buffer.c
 --- a/src/kosmickrisp/vulkan/kk_cmd_buffer.c
 +++ b/src/kosmickrisp/vulkan/kk_cmd_buffer.c
-@@ -345,6 +345,14 @@
+@@ -433,6 +433,13 @@ end_encoder(struct kk_cmd_buffer *cmd, mtl_command_encoder *encoder)
     }
  
     util_dynarray_clear(&cmd->ts_resolves);
 +
 +   /* KK_WORKAROUND_63 */
-+   struct kk_device *dev = kk_cmd_buffer_device(cmd);
 +   if (dev->encoder_end_heap) {
 +      mtl_command_resolve_counter_heap(cmd->metal.cmd_buf,
 +                                       dev->encoder_end_heap, 0u, 1u,
@@ -15,11 +14,11 @@ diff --git a/src/kosmickrisp/vulkan/kk_cmd_buffer.c b/src/kosmickrisp/vulkan/kk_
 +   }
  }
  
- static void
+ void
 diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_device.c
 --- a/src/kosmickrisp/vulkan/kk_device.c
 +++ b/src/kosmickrisp/vulkan/kk_device.c
-@@ -345,6 +345,21 @@
+@@ -345,6 +345,21 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
           dev, dev->empty_acceleration_structure);
     }
  
@@ -38,10 +37,10 @@ diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_devi
 +         goto fail_encoder_end_heap;
 +   }
 +
-    if (pdev->settings.gpu_capture_enabled) {
-       const char *capture_directory =
-          debug_get_option("MESA_KK_GPU_CAPTURE_DIRECTORY", NULL);
-@@ -355,6 +370,14 @@
+    if (pdev->settings.gpu_capture_immediately) {
+       mtl_start_gpu_capture(dev->mtl_handle, pdev->settings.gpu_capture_dir);
+       dev->gpu_capture_active = true;
+@@ -354,6 +369,14 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
  
     return VK_SUCCESS;
  
@@ -56,7 +55,7 @@ diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_devi
  fail_lib:
     kk_device_finish_lib(dev);
  fail_sampler_heap:
-@@ -416,6 +439,12 @@
+@@ -414,6 +437,12 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
        dev->has_queue = false;
     }
  
@@ -72,7 +71,7 @@ diff --git a/src/kosmickrisp/vulkan/kk_device.c b/src/kosmickrisp/vulkan/kk_devi
 diff --git a/src/kosmickrisp/vulkan/kk_device.h b/src/kosmickrisp/vulkan/kk_device.h
 --- a/src/kosmickrisp/vulkan/kk_device.h
 +++ b/src/kosmickrisp/vulkan/kk_device.h
-@@ -109,6 +109,10 @@
+@@ -112,6 +112,10 @@ struct kk_device {
      * acceleration structure of nothing, with acceleration structures */
     mtl_acceleration_structure *empty_acceleration_structure;
     uint64_t empty_acceleration_structure_id;
