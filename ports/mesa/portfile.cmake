@@ -37,6 +37,11 @@ vcpkg_from_github(
 		# what moves) was left unwritten, and a query that went into it followed whatever the memory held, a segfault in
 		# the emitters visual check (CornellBox's water). Drop with a fork based past it
 		0004-lavapipe-encode-all-ir-leaf-nodes.patch
+		# KosmicKrisp's Metal source declares every SSA value at the top of its function with a zero initializer, a second
+		# store beside the one assignment, which keeps the Metal compiler's mem2reg off its single-store path: a large
+		# kernel took 2 to 3 GB and three times as long, and its compiler service aborted on a failed allocation, every
+		# time with several at once (macOS 27.2). Declared without one. Local until upstream takes it (still there)
+		0005-kk-ssa-values-without-initializer.patch
 )
 
 # Windows: pip bootstrapped here, which x_vcpkg_get_python_packages then takes (it runs get-pip only where vcpkg's Python
