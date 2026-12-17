@@ -4,10 +4,12 @@
 # on the ocean, SPEEDO_OCEAN=1, the sea stands there, not under the model's lowest point):
 # - the pier, along x from -16 to 2 and 3 m wide, its deck 3 m over the water on six pairs of round posts 3 m apart from
 #   the floor up, a beam under the deck at each pair, two mooring posts at its head, and a rail along its -z side;
-# - a hull 9 m long by the pier's +z side, its bottom at the water's level (it doesn't float with the waves: they wash
-#   along its sides), with a cabin;
+# - a hull 9 m long by the pier's +z side, half a meter of it under the water, with a cabin;
 # - a buoy 10 m off the pier's +z side, a red sphere 1.4 m across with a pole and a lamp on it (an emissive sphere: a
-#   light over the water by night).
+#   light over the water by night), half of it under the water.
+# the hull and the buoy float on the waves, rigid bodies (KHR_physics_rigid_bodies) of the masses those drafts take in
+# still water, the pier a still one they meet (the hull's shape its mesh's and its cabin's convex hull, the buoy's its
+# float's sphere, KHR_implicit_shapes; their moorings later: docs/ocean-plan.md, step 10).
 # its camera is off the pier's +z side, the eye 3 m over the water, looking at the hull with the pier's posts behind it
 # and the buoy to its left.
 # run it again after changing it: pwsh scripts/test-assets/oceanpier.ps1 (it writes
@@ -207,11 +209,14 @@ $meshes = @(
 foreach ($entry in $meshes) { CheckWinding $entry.Mesh $entry.Name }
 
 # the hull by the pier's +z side, its bow a little off the pier's line; the buoy farther out on that side, by the pier's
-# foot
-$hullTranslation = @(-5.0, 0.0, 4.2)
+# foot. each at its draft: the hull's 0.5 m (6.37 m³ of its sections under it, 6370 kg in water of 1000 kg/m³), the
+# buoy's float's center at the water (half its sphere's 1.437 m³, 718 kg); their centers of mass low in them, ballasted
+$hullTranslation = @(-5.0, -0.5, 4.2)
 $hullTurn = -8.0 * [Math]::PI / 180.0
 $hullRotation = @(0.0, [Math]::Sin($hullTurn / 2), 0.0, [Math]::Cos($hullTurn / 2))
-$buoyTranslation = @(-9.0, 0.0, 10.0)
+$hullMass = 6370.0
+$buoyTranslation = @(-9.0, -0.7, 10.0)
+$buoyMass = 718.0
 
 # the camera: off the pier's +z side past its head, the eye 3 m over the water, looking back at the hull and the pier (a
 # node looks along its -z: turned about +y, then pitched)
@@ -285,15 +290,29 @@ $bytes = $stream.ToArray()
 
 $gltf = [ordered]@{
 	asset = [ordered]@{ version = '2.0'; generator = 'speedo test assets' }
-	extensionsUsed = @('KHR_materials_emissive_strength')
+	extensionsUsed = @('KHR_materials_emissive_strength', 'KHR_physics_rigid_bodies', 'KHR_implicit_shapes')
+	extensions = [ordered]@{ KHR_implicit_shapes = [ordered]@{ shapes = @([ordered]@{ type = 'sphere'; sphere = [ordered]@{ radius = 0.7 } }) } }
 	scene = 0
-	scenes = @([ordered]@{ name = 'OceanPier'; nodes = @(0, 1, 2, 3, 4, 5, 6); extras = [ordered]@{ waterLine = 0.0 } })
+	scenes = @([ordered]@{ name = 'OceanPier'; nodes = @(0, 1, 2, 4, 6); extras = [ordered]@{ waterLine = 0.0 } })
+	# the cabin rides on the hull and the lamp on the buoy, their children; the buoy's float a child of its own, its sphere's
+	# center
 	nodes = @(
-		[ordered]@{ name = 'pier'; mesh = 0 }, [ordered]@{ name = 'rail'; mesh = 1 },
-		[ordered]@{ name = 'hull'; mesh = 2; translation = $hullTranslation; rotation = $hullRotation },
-		[ordered]@{ name = 'cabin'; mesh = 3; translation = $hullTranslation; rotation = $hullRotation },
-		[ordered]@{ name = 'buoy'; mesh = 4; translation = $buoyTranslation }, [ordered]@{ name = 'lamp'; mesh = 5; translation = $buoyTranslation },
-		[ordered]@{ name = 'camera'; camera = 0; translation = $eye; rotation = $cameraRotation }
+		[ordered]@{ name = 'pier'; mesh = 0; extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{ collider = [ordered]@{ geometry = [ordered]@{ node = 0 } } } } },
+		[ordered]@{ name = 'rail'; mesh = 1 },
+		[ordered]@{
+			name = 'hull'; mesh = 2; translation = $hullTranslation; rotation = $hullRotation; children = @(3)
+			extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{
+				motion = [ordered]@{ mass = $hullMass; centerOfMass = @(0.0, 0.4, 0.0) }
+				collider = [ordered]@{ geometry = [ordered]@{ node = 2; convexHull = $true } } } }
+		},
+		[ordered]@{ name = 'cabin'; mesh = 3 },
+		[ordered]@{
+			name = 'buoy'; mesh = 4; translation = $buoyTranslation; children = @(5, 7)
+			extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{ motion = [ordered]@{ mass = $buoyMass; centerOfMass = @(0.0, 0.4, 0.0) } } }
+		},
+		[ordered]@{ name = 'lamp'; mesh = 5 },
+		[ordered]@{ name = 'camera'; camera = 0; translation = $eye; rotation = $cameraRotation },
+		[ordered]@{ name = 'buoy float'; translation = @(0.0, 0.7, 0.0); extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{ collider = [ordered]@{ geometry = [ordered]@{ shape = 0 } } } } }
 	)
 	cameras = @([ordered]@{ type = 'perspective'; perspective = [ordered]@{ yfov = 0.9; znear = 0.1; zfar = 5000.0 } })
 	meshes = $gltfMeshes

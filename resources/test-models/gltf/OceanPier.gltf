@@ -4,8 +4,22 @@
     "generator": "speedo test assets"
   },
   "extensionsUsed": [
-    "KHR_materials_emissive_strength"
+    "KHR_materials_emissive_strength",
+    "KHR_physics_rigid_bodies",
+    "KHR_implicit_shapes"
   ],
+  "extensions": {
+    "KHR_implicit_shapes": {
+      "shapes": [
+        {
+          "type": "sphere",
+          "sphere": {
+            "radius": 0.7
+          }
+        }
+      ]
+    }
+  },
   "scene": 0,
   "scenes": [
     {
@@ -14,9 +28,7 @@
         0,
         1,
         2,
-        3,
         4,
-        5,
         6
       ],
       "extras": {
@@ -27,7 +39,16 @@
   "nodes": [
     {
       "name": "pier",
-      "mesh": 0
+      "mesh": 0,
+      "extensions": {
+        "KHR_physics_rigid_bodies": {
+          "collider": {
+            "geometry": {
+              "node": 0
+            }
+          }
+        }
+      }
     },
     {
       "name": "rail",
@@ -38,7 +59,7 @@
       "mesh": 2,
       "translation": [
         -5.0,
-        0.0,
+        -0.5,
         4.2
       ],
       "rotation": [
@@ -46,40 +67,61 @@
         -0.0697564737441253,
         0.0,
         0.9975640502598242
-      ]
+      ],
+      "children": [
+        3
+      ],
+      "extensions": {
+        "KHR_physics_rigid_bodies": {
+          "motion": {
+            "mass": 6370.0,
+            "centerOfMass": [
+              0.0,
+              0.4,
+              0.0
+            ]
+          },
+          "collider": {
+            "geometry": {
+              "node": 2,
+              "convexHull": true
+            }
+          }
+        }
+      }
     },
     {
       "name": "cabin",
-      "mesh": 3,
-      "translation": [
-        -5.0,
-        0.0,
-        4.2
-      ],
-      "rotation": [
-        0.0,
-        -0.0697564737441253,
-        0.0,
-        0.9975640502598242
-      ]
+      "mesh": 3
     },
     {
       "name": "buoy",
       "mesh": 4,
       "translation": [
         -9.0,
-        0.0,
+        -0.7,
         10.0
-      ]
+      ],
+      "children": [
+        5,
+        7
+      ],
+      "extensions": {
+        "KHR_physics_rigid_bodies": {
+          "motion": {
+            "mass": 718.0,
+            "centerOfMass": [
+              0.0,
+              0.4,
+              0.0
+            ]
+          }
+        }
+      }
     },
     {
       "name": "lamp",
-      "mesh": 5,
-      "translation": [
-        -9.0,
-        0.0,
-        10.0
-      ]
+      "mesh": 5
     },
     {
       "name": "camera",
@@ -95,6 +137,23 @@
         0.018767651343479647,
         0.9156272506569528
       ]
+    },
+    {
+      "name": "buoy float",
+      "translation": [
+        0.0,
+        0.7,
+        0.0
+      ],
+      "extensions": {
+        "KHR_physics_rigid_bodies": {
+          "collider": {
+            "geometry": {
+              "shape": 0
+            }
+          }
+        }
+      }
     }
   ],
   "cameras": [
