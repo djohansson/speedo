@@ -39,9 +39,11 @@
 
 // the most vertices a path has with its branches (a turbid water's scatter many times; one that has more is ended, its
 // light so far kept), and the most steps a ray takes to the surface, then to within a part of its last step of it (one
-// that runs out of them is magenta)
+// that runs out of them is magenta; many steps, since a ray that leaves the sea low over it gains clearance, and its
+// steps length with it, by a few percent a step: one toward a sun 10 degrees up by 9%, from a part of the footprint's
+// spacing to clear of the sea's bounds)
 static const uint kOceanReferenceVertexCount = 128u;
-static const uint kOceanReferenceStepCount = 192u;
+static const uint kOceanReferenceStepCount = 1024u;
 static const uint kOceanReferenceRefineCount = 5u;
 // about how many paths a frame traces: a frame of more pixels traces one tile of each block of its tiles in turn (2, 4,
 // 8 or 16 tiles each way: see ComputeOceanReference), since a path takes microseconds and all of a large frame's would
