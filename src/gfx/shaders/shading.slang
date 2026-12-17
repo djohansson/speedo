@@ -48,6 +48,17 @@ struct Surface
 	float seaFoam;
 };
 
+// the specular's Fresnel at the cosine of the light's angle from a facet: Schlick's of the surface's f0 and f90. the sea's
+// (all of it has Surface::seaFoam) is Fresnel's own of seawater's index, of what its foam leaves of the specular (its
+// f90): water's f0 is so low that Schlick's rise toward grazing misses its reflectance by a quarter at 50 degrees from
+// the normal, and the sea is mostly the sky's mirror
+float3 SpecularFresnel(Surface surface, float cosine)
+{
+	if (surface.seaFoam > 0.0)
+		return surface.f90 * OceanFresnelIn(cosine);
+	return FresnelSchlick(surface.f0, surface.f90, cosine);
+}
+
 // the base layers' light (the diffuse, and the specular: GGX, height correlated Smith, Schlick; anisotropic if the surface
 // is; its multiple scattering given back, SpecularEnergyCompensation) from a light along toLight, seen from view, per
 // unit of irradiance (times n.l). without sheen, clearcoat or transmission. the diffuse color is what the specular above
@@ -60,7 +71,7 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 	float3 halfway = normalize(toLight + view);
 	float vDotH = saturate(dot(view, halfway));
 	float nDotH = saturate(dot(normal, halfway));
-	float3 fresnel = lerp(FresnelSchlick(surface.f0, surface.f90, vDotH), surface.iridescenceFresnel, surface.iridescence);
+	float3 fresnel = lerp(SpecularFresnel(surface, vDotH), surface.iridescenceFresnel, surface.iridescence);
 	// (the sea's water's share lit apart, OceanWaterLight)
 	float3 diffuse = (1.0 - surface.diffuseTransmission) * (1.0 - surface.sea) * surface.diffuseColor / kPi;
 	float3 specular;
@@ -110,10 +121,16 @@ float ClearcoatFresnel(Surface surface, float3 view)
 }
 
 // the specular's share of the environment's light, seen from view: the split sum's terms (n.v of the surface's normal),
-// the iridescent film's Fresnel mixed in
+// the iridescent film's Fresnel mixed in. the sea's is its lobe's own integral of Fresnel's (the table's third channel,
+// as SpecularFresnel has it a facet), of what its foam leaves of the specular
 float3 EnvironmentSpecular(Surface surface, float3 view)
 {
 	float nDotV = max(dot(surface.normal, view), 1e-4);
+	if (surface.seaFoam > 0.0)
+	{
+		float3 texel = EnvironmentBrdfTexel(surface.roughness, nDotV);
+		return surface.f90 * texel.z * SpecularEnergyCompensation(surface.f0, texel.xy);
+	}
 	return lerp(EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV), surface.iridescenceFresnel, surface.iridescence);
 }
 

@@ -377,17 +377,17 @@ static void ApplyMaterialProperty(MaterialData& data, const ModelMaterial& desc,
 }
 
 // the sea's material, the scene's own (in gMaterialData after the installed model's, see Impl::mySeaMaterialSlot): a
-// model's defaults but water's index of refraction, and a roughness that the sea's shading doesn't take (its own per
-// pixel, the waves' slopes the pixel doesn't resolve, see OceanPixelAt)
+// model's defaults but seawater's index of refraction (the shading takes Fresnel's own of it for the sea: see
+// EnvironmentSpecular), and a roughness that the sea's shading doesn't take (its own per pixel, the waves' slopes the pixel
+// doesn't resolve, see OceanPixelAt)
 [[nodiscard]] static MaterialData SeaMaterialData()
 {
 	constexpr float kRoughness = 0.1F;
-	constexpr float kWaterIor = 1.333F;
 
 	MaterialData material = DefaultMaterialData();
 	material.alphaCutoff = ModelMaterial{}.alphaCutoff;
 	material.roughness = kRoughness;
-	material.specularColor[3] = kWaterIor;
+	material.specularColor[3] = static_cast<float>(ocean::kSeaWaterIndex);
 	material.ocean = 1;
 	return material;
 }
@@ -677,7 +677,8 @@ struct Scene::Impl
 	std::shared_ptr<ImageView> myLoadedImageView;
 	std::shared_ptr<Image> myBlackTexture;
 	std::shared_ptr<ImageView> myBlackTextureView;
-	// the specular's reflectance of a uniform environment (kEnvironmentBrdf, SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE)
+	// the specular's reflectance of a uniform environment (kEnvironmentBrdf and the sea's, kEnvironmentBrdfSea:
+	// SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE)
 	std::shared_ptr<Image> myEnvironmentBrdf;
 	std::shared_ptr<ImageView> myEnvironmentBrdfView;
 	// the environment (see InstallEnvironment): gEnvironment's buffer, and the prefiltered panorama in
@@ -3120,12 +3121,13 @@ struct Scene::Impl
 		myBlackTexture = blackTexture;
 		myBlackTextureView = blackTextureView;
 
-		// the specular's environment table, uploaded below (as half floats, which every backend filters)
+		// the specular's environment table, uploaded below (as half floats, which every backend filters): the split sum's terms
+		// and the sea's (kEnvironmentBrdf's pairs and kEnvironmentBrdfSea), a texel of four
 		myEnvironmentBrdf = std::make_shared<Image>(
 			ImageCreateDesc{
 				device.CreateDeviceObjectCreateDesc("Environment BRDF"),
 				{.width = kEnvironmentBrdfSize, .height = kEnvironmentBrdfSize},
-				Format::kR16G16Sfloat,
+				Format::kR16G16B16A16Sfloat,
 				ImageTiling::kOptimal,
 				ImageUsage::kSampled | ImageUsage::kTransferDestination,
 				MemoryProperty::kDeviceLocal,
@@ -3163,13 +3165,18 @@ struct Scene::Impl
 			blackTexture->Transition(cmd, ImageLayout::kShaderReadOnly);
 
 			{
+				constexpr size_t kChannelCount = 4;
 				auto staging = std::make_shared<Buffer>(Buffer::CreateStaging(
-					device.CreateDeviceObjectCreateDesc("Environment BRDF Staging"), kEnvironmentBrdf.size() * sizeof(uint16_t)));
+					device.CreateDeviceObjectCreateDesc("Environment BRDF Staging"), kEnvironmentBrdfSea.size() * kChannelCount * sizeof(uint16_t)));
 				auto bytes = staging->Map();
-				for (size_t valueIt = 0; valueIt < kEnvironmentBrdf.size(); valueIt++)
+				for (size_t texelIt = 0; texelIt < kEnvironmentBrdfSea.size(); texelIt++)
 				{
-					auto half = static_cast<uint16_t>(glm::packHalf1x16(kEnvironmentBrdf[valueIt]));
-					std::memcpy(bytes.data() + (valueIt * sizeof(uint16_t)), &half, sizeof(uint16_t));
+					const std::array<float, kChannelCount> texel{kEnvironmentBrdf[2 * texelIt], kEnvironmentBrdf[(2 * texelIt) + 1], kEnvironmentBrdfSea[texelIt], 0.0F};
+					for (size_t channelIt = 0; channelIt < kChannelCount; channelIt++)
+					{
+						auto half = static_cast<uint16_t>(glm::packHalf1x16(texel[channelIt]));
+						std::memcpy(bytes.data() + (((texelIt * kChannelCount) + channelIt) * sizeof(uint16_t)), &half, sizeof(uint16_t));
+					}
 				}
 				staging->Unmap();
 				myEnvironmentBrdf->Transition(cmd, ImageLayout::kTransferDestination);

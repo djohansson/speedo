@@ -96,8 +96,8 @@ constexpr double kPureWaterScatteringPower = 4.322;
 constexpr double kParticleBackscattering = 0.0183;
 constexpr std::array<double, 2> kPureWaterReflectance{0.1176, 0.0062};
 constexpr std::array<double, 2> kParticleReflectance{0.0753, 0.1982};
-// water's reflectance straight down (its f0), which the specular's share takes off the base color under it
-constexpr double kWaterF0 = 0.02;
+// seawater's reflectance straight down (its f0), which the specular's share takes off the base color under it
+constexpr double kWaterF0 = (kSeaWaterIndex - 1.0) * (kSeaWaterIndex - 1.0) / ((kSeaWaterIndex + 1.0) * (kSeaWaterIndex + 1.0));
 // the light scattered once and seen at an angle goes by the absorption, the backscattering and this share of the rest of the
 // scattering (forward, most of it nearly along the light's way, as if not scattered): a + bb + 0.3 (b - bb). assettest's
 // Monte Carlo at the sun 30 and 60 degrees from overhead holds IB best by 0.2 and I, III and 9C by more

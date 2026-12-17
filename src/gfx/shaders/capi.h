@@ -392,8 +392,9 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// last frame, where they are of the same voxels (GiSidesKey), and traces only what it finds none for
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_SIDES_HISTORY_TEXTURE, 2u),
 	// the specular's reflectance of a uniform environment, the split sum's second term: A and B of the glTF brdf (f0 * A +
-	// f90 * B) by n.v (u) and roughness (v), SHADER_TYPES_ENVIRONMENT_BRDF_SIZE texels each, RG16F, sampled filtered (see
-	// EnvironmentBrdf; the table, gfx/environmentbrdf.h)
+	// f90 * B) by n.v (u) and roughness (v), SHADER_TYPES_ENVIRONMENT_BRDF_SIZE texels each, and in its third channel the
+	// sea's, Fresnel's own of seawater's index in Schlick's place; RGBA16F, sampled filtered (see EnvironmentBrdf,
+	// EnvironmentSpecular; the tables, gfx/environmentbrdf.h)
 	SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE,
 	// the opaque scene's pixels' surfaces, which the Transmission pass writes beside its copy (SHADER_TYPES_TRANSMISSION_
 	// TEXTURE): each pixel's distance from the eye and its normal (EmitterPackNormal), -1 where nothing opaque is drawn, by
