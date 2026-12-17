@@ -3018,10 +3018,59 @@ Report CheckPhysics(core::TaskExecutor& executor)
 			report.Fail("a ball with no gravity fell to {:.4f} m", simulation.Get(weightless).position.y);
 		report.Info("shapes dropped 5 cm, after {} s above where they'd rest: {}", seconds, heights);
 	}
+	// joints (Simulation::Join): a ball on a line of 2 m from a point in the world, 1 m from it, after 3 s hanging at the
+	// line's length below the point; two balls a joint joins, half inside each other and weightless, left so for a second
+	// (they don't collide), and pushed apart where the joint says they collide; a joint of an angular limit refused
+	{
+		using asset::physics::Joint;
+		using asset::physics::JointLimit;
+		constexpr uint8_t kAllAxes = 7;
+		Joint line{.position = glm::vec3(0.0F, 10.0F, 0.0F), .connectedBody = 0, .limits = {JointLimit{.linearAxes = kAllAxes, .max = 2.0F}}};
+		Simulation hanging(1, executor);
+		BodyId ball = added(hanging.Add(body(asset::physics::Sphere{.radius = 0.25F}, glm::vec3(1.0F, 10.0F, 0.0F))));
+		if (auto joined = hanging.Join(line, std::nullopt, ball); !joined)
+			report.Fail("a line from the world isn't joined: {}", joined.error());
+		constexpr uint32_t kHangStepCount = 180;
+		for (uint32_t stepIt = 0; stepIt < kHangStepCount; stepIt++)
+			hanging.Step(kStepSeconds, calm);
+		glm::vec3 place = hanging.Get(ball).position;
+		float length = glm::length(place - line.position);
+		report.Info("a ball on a line of 2 m after 3 s: {:.4f} m from where it hangs, {:.4f} m under it", length, line.position.y - place.y);
+		if (length < 1.95F || length > 2.01F || place.y > 9.0F)
+			report.Fail("a ball on a line of 2 m isn't hanging on it: {:.4f} m from its point, at {:.4f} m", length, place.y);
+		auto overlapping = [&](bool collide)
+		{
+			Simulation simulation(2, executor);
+			Motion weightless{.gravityFactor = 0.0F};
+			BodyId first = added(simulation.Add(body(asset::physics::Sphere{.radius = 0.25F}, glm::vec3(0.0F, 5.0F, 0.0F), weightless)));
+			BodyId second = added(simulation.Add(body(asset::physics::Sphere{.radius = 0.25F}, glm::vec3(0.25F, 5.0F, 0.0F), weightless)));
+			Joint loose{.body = 0, .connectedBody = 1, .limits = {JointLimit{.linearAxes = kAllAxes, .max = 10.0F}}, .collide = collide};
+			if (auto joined = simulation.Join(loose, first, second); !joined)
+				report.Fail("two bodies aren't joined: {}", joined.error());
+			constexpr uint32_t kStepCount = 60;
+			for (uint32_t stepIt = 0; stepIt < kStepCount; stepIt++)
+				simulation.Step(kStepSeconds, calm);
+			return glm::length(simulation.Get(second).position - simulation.Get(first).position);
+		};
+		float apart = overlapping(false);
+		float colliding = overlapping(true);
+		if (std::abs(apart - 0.25F) > 1e-4F)
+			report.Fail("two joined balls collided: {:.4f} m apart after 1 s, from 0.25", apart);
+		report.Info("two balls joined, half inside each other: {:.4f} m apart after 1 s, {:.4f} where their joint says they collide", apart, colliding);
+		// (pushed apart from 0.25 m to their radii's 0.5, less the 2 cm Jolt lets touching bodies sink into each other)
+		if (colliding < 0.45F)
+			report.Fail("two joined balls whose joint says they collide didn't: {:.4f} m apart after 1 s", colliding);
+		Simulation turning(1, executor);
+		BodyId turned = added(turning.Add(body(asset::physics::Sphere{}, glm::vec3(0.0F))));
+		Joint hinge{.connectedBody = 0, .limits = {JointLimit{.angularAxes = 1, .min = 0.0F, .max = 1.0F}}};
+		if (turning.Join(hinge, std::nullopt, turned))
+			report.Fail("a joint of an angular limit is joined, which isn't simulated yet");
+	}
 	// world's bodies stepped by number (world/bodies.h, what the server is to run): a box of half the water's density on
 	// world's default sea for 2 s, riding it (its middle within half its height of the water under it), its snapshots the
 	// last two steps', the same to the bit stepped again; the time jumping ahead, at rest again; and a box in centimeters
-	// dropped onto the frame's floor, without the sea, resting in centimeters where it would in meters
+	// dropped onto the frame's floor, without the sea, resting in centimeters where it would in meters; a ball in centimeters on a
+	// line of 200 cm from a point in the world, hanging on it after 2 s
 	{
 		using asset::physics::Box;
 		constexpr double kTime = world::ocean::kDefaultTime;
@@ -3068,6 +3117,24 @@ Report CheckPhysics(core::TaskExecutor& executor)
 		float rest = dropped.GetLast().bodies[0].position.y;
 		if (!dropped.GetErrors().empty() || std::abs(rest - 70.0F) > 0.01F || glm::length(dropped.GetLast().bodies[0].velocity) > kStillSpeed)
 			report.Fail("a box of 100 cm dropped onto a floor at 20 cm rests at {:.4f} cm, not 70", rest);
+		constexpr uint8_t kAllLinearAxes = 7; // x, y and z
+		// (the line from the world at 1000 cm high to the ball's middle, 100 cm aside)
+		asset::physics::Bodies hung{
+			.bodies = {body(asset::physics::Sphere{.radius = 25.0F}, glm::vec3(100.0F, 1000.0F, 0.0F))},
+			.joints = {
+				asset::physics::Joint{
+					.position = glm::vec3(0.0F, 1000.0F, 0.0F),
+					.connectedBody = 0,
+					.limits = {asset::physics::JointLimit{.linearAxes = kAllLinearAxes, .max = 200.0F}},
+				},
+			},
+		};
+		world::Bodies hanging(hung, {.metersPerUnit = 0.01F}, std::nullopt, kTime, executor);
+		stepTwoSeconds(hanging);
+		float line = glm::length(hanging.GetLast().bodies[0].position - glm::vec3(0.0F, 1000.0F, 0.0F));
+		report.Info("a ball in centimeters on a line of 200 cm after 2 s: {:.2f} cm from where it hangs", line);
+		if (!hanging.GetErrors().empty() || std::abs(line - 200.0F) > 1.0F)
+			report.Fail("a ball in centimeters on a line of 200 cm isn't hanging on it: {:.2f} cm from its point", line);
 	}
 	// the extension's combining's precedence: average, minimum, maximum, multiply; neither asking, the average
 	{
@@ -3085,8 +3152,9 @@ Report CheckPhysics(core::TaskExecutor& executor)
 
 // the glTF importer's physics (KHR_physics_rigid_bodies with KHR_implicit_shapes), on a file made up for it: a moving body,
 // scaled 2, with a box on a child node and a mesh collider's convex hull; a sphere and a capsule standing still, the
-// capsule's node mirroring (its size the absolute of its scale) and joined (a joint, which isn't read: a warning); a
-// sphere scaled to nothing, turned off (no body); a material
+// capsule's node mirroring (its size the absolute of its scale) and joined to the moving body by a line of 2 m (its frame
+// the world's: no motion above it; its drive isn't read, a warning); a sphere scaled to nothing, turned off (no body); a
+// material
 Report CheckPhysicsImport()
 {
 	Report report;
@@ -3097,7 +3165,9 @@ Report CheckPhysicsImport()
 	"KHR_implicit_shapes": {"shapes": [{"type": "box", "box": {"size": [1, 2, 3]}}, {"type": "sphere", "sphere": {"radius": 0.25}},
 		{"type": "capsule", "capsule": {"height": 1}}]},
 	"KHR_physics_rigid_bodies": {"physicsMaterials": [{"staticFriction": 0.9, "dynamicFriction": 0.8, "restitution": 0.5,
-		"frictionCombine": "minimum"}]}},
+		"frictionCombine": "minimum"}],
+		"physicsJoints": [{"limits": [{"linearAxes": [0, 1, 2], "max": 2}],
+			"drives": [{"type": "linear", "mode": "force", "axis": 0, "velocityTarget": 1, "damping": 1}]}]}},
 "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/"}],
 "bufferViews": [{"buffer": 0, "byteLength": 36}],
 "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 0, 1]}],
@@ -3112,7 +3182,7 @@ Report CheckPhysicsImport()
 		"extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"node": 2, "convexHull": true}}}}},
 	{"name": "ball", "translation": [5, 0, 0], "extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"shape": 1}}}}},
 	{"name": "post", "scale": [1, -2, 3],
-		"extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"shape": 2}}, "joint": {"connectedNode": 3}}}},
+		"extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"shape": 2}}, "joint": {"connectedNode": 0, "joint": 0}}}},
 	{"name": "off", "scale": [0, 0, 0], "extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"shape": 1}}}}}]})";
 	auto directory = std::filesystem::temp_directory_path() / "assettest";
 	std::error_code error;
@@ -3180,8 +3250,15 @@ Report CheckPhysicsImport()
 		if (!near(moving.scale, {2, 2, 2}) || !near(glm::vec3(worlds[2][3]), {1, 2, 3}) || std::abs(glm::length(glm::vec3(worlds[2][0])) - 2.0F) > 1e-6F)
 			report.Fail("the moving body's mesh isn't where its body is put, its node's scale 2 kept");
 	}
-	if (!std::ranges::any_of(mesh->stats.warnings, [](const std::string& warning) { return warning.contains("aren't read"); }))
-		report.Fail("no warning of the joint, which isn't read");
+	// the joint: from the post, in the world (no motion above it), to the moving body's origin, a line of 2 m
+	const auto& joints = mesh->physics.joints;
+	constexpr uint8_t kAllAxes = 7;
+	if (joints.size() != 1 || joints[0].node != 4 || joints[0].body != asset::physics::Joint::kWorld || joints[0].connectedBody != 0 ||
+		!near(joints[0].position, {0, 0, 0}) || !near(joints[0].connectedPosition, {0, 0, 0}) || joints[0].limits.size() != 1 ||
+		joints[0].limits[0].linearAxes != kAllAxes || joints[0].limits[0].max != 2.0F || joints[0].limits[0].min || joints[0].collide)
+		report.Fail("the joint isn't the post's in the world to the moving body's origin, a line of 2 m");
+	if (!std::ranges::any_of(mesh->stats.warnings, [](const std::string& warning) { return warning.contains("drives aren't read"); }))
+		report.Fail("no warning of the joint's drive, which isn't read");
 	// the model cache's round trip: read back, they write the same bytes
 	std::vector<std::byte> bytes;
 	std::vector<std::byte> again;
@@ -3189,7 +3266,7 @@ Report CheckPhysicsImport()
 	if (zpp::bits::failure(zpp::bits::out(bytes)(mesh->physics)) || zpp::bits::failure(zpp::bits::in(bytes)(read)) ||
 		zpp::bits::failure(zpp::bits::out(again)(read)) || bytes != again)
 		report.Fail("the bodies don't come back from the cache as they went in");
-	report.Info("3 bodies, 4 colliders, a material, the moving body's mesh on its node and where its body is put; {} bytes in the cache", bytes.size());
+	report.Info("3 bodies, 4 colliders, a material, a joint, the moving body's mesh on its node and where its body is put; {} bytes in the cache", bytes.size());
 	return report;
 }
 

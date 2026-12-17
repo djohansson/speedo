@@ -4,6 +4,7 @@
 #include <core/assert.h>
 #include <core/task.h>
 #include <core/taskexecutor.h>
+#include <core/utils.h>
 
 // Jolt's own first, then what it builds on
 #include <Jolt/Jolt.h>
@@ -15,6 +16,7 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -30,6 +32,7 @@
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/TaperedCylinderShape.h>
+#include <Jolt/Physics/Constraints/DistanceConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -40,6 +43,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <format>
+#include <limits>
 #include <mutex>
 #include <print>
 #include <type_traits>
@@ -123,6 +127,31 @@ float CombineRestitution(const JPH::Body& body, const JPH::SubShapeID& subShape,
 }
 
 using ShapeRef = JPH::RefConst<JPH::Shape>;
+
+// what keeps the bodies a joint joins from colliding with each other (the extension's default, see Simulation::Join): their
+// pairs, made before the steps, which read them from the step's jobs
+class JoinedContacts final : public JPH::ContactListener
+{
+public:
+	void Add(JPH::BodyID body, JPH::BodyID other) { myPairs.insert(InternalKeyOf(body, other)); }
+
+	JPH::ValidateResult OnContactValidate(
+		const JPH::Body& body, const JPH::Body& other, JPH::RVec3Arg /*baseOffset*/, const JPH::CollideShapeResult& /*result*/) override
+	{
+		return myPairs.contains(InternalKeyOf(body.GetID(), other.GetID())) ? JPH::ValidateResult::RejectAllContactsForThisBodyPair
+																	 : JPH::ValidateResult::AcceptAllContactsForThisBodyPair;
+	}
+
+private:
+	static uint64_t InternalKeyOf(JPH::BodyID body, JPH::BodyID other)
+	{
+		uint32_t first = body.GetIndexAndSequenceNumber();
+		uint32_t second = other.GetIndexAndSequenceNumber();
+		return (uint64_t{std::min(first, second)} << 32U) | std::max(first, second);
+	}
+
+	core::UnorderedSet<uint64_t> myPairs;
+};
 
 std::expected<ShapeRef, std::string> Made(const JPH::ShapeSettings::ShapeResult& result)
 {
@@ -346,6 +375,7 @@ struct Simulation::Impl
 		system.SetGravity(JPH::Vec3(0.0F, -static_cast<float>(ocean::kGravity), 0.0F));
 		system.SetCombineFriction(CombineFriction);
 		system.SetCombineRestitution(CombineRestitution);
+		system.SetContactListener(&joined);
 		bodies.reserve(bodyCount);
 		colliderMaterials.reserve(bodyCount);
 	}
@@ -357,6 +387,7 @@ struct Simulation::Impl
 	std::unique_ptr<JPH::ObjectVsBroadPhaseLayerFilterTable> layerVsBroadPhase;
 	// each body's colliders' materials (its user data points to them; before the system, to outlive its bodies)
 	std::vector<std::unique_ptr<ColliderMaterials>> colliderMaterials;
+	JoinedContacts joined; // (before the system, which calls it)
 	JPH::PhysicsSystem system;
 	std::vector<JPH::BodyID> bodies;
 	// the floating bodies, and the water's buoyancy for each (its density over theirs)
@@ -469,6 +500,45 @@ Simulation::Add(const asset::physics::Body& body, std::span<const asset::physics
 	myImpl->bodies.push_back(created->GetID());
 	myImpl->colliderMaterials.push_back(std::move(colliderMaterials));
 	return static_cast<BodyId>(myImpl->bodies.size() - 1);
+}
+
+std::expected<void, std::string>
+Simulation::Join(const asset::physics::Joint& joint, std::optional<BodyId> body, std::optional<BodyId> connected)
+{
+	ENSUREF(body || connected, "node {}'s joint joins the world to itself", joint.node);
+	constexpr uint8_t kAllAxes = 7; // x, y and z
+	if (joint.limits.size() != 1 || joint.limits[0].linearAxes != kAllAxes)
+		return std::unexpected(std::format(
+			"node {}'s joint: only a distance between its frames is simulated yet (one limit on all three linear axes)", joint.node));
+	const auto& limit = joint.limits[0];
+	float min = std::max(limit.min.value_or(0.0F), 0.0F);
+	float max = limit.max.value_or(std::numeric_limits<float>::max());
+	if (min > max)
+		return std::unexpected(std::format("node {}'s joint: its distance's least {} is past its most {}", joint.node, min, max));
+
+	// (the frames in the world, where the bodies are now: Jolt's constraint takes them as they are there)
+	auto& bodyInterface = myImpl->system.GetBodyInterface();
+	auto idOf = [this](std::optional<BodyId> which) { return which ? myImpl->bodies[static_cast<size_t>(*which)] : JPH::BodyID(); };
+	auto worldOf = [&](std::optional<BodyId> which, const glm::vec3& position)
+	{
+		if (!which)
+			return JPH::RVec3(ToJolt(position));
+		JPH::BodyID joltId = idOf(which);
+		return bodyInterface.GetPosition(joltId) + (bodyInterface.GetRotation(joltId) * ToJolt(position));
+	};
+	JPH::DistanceConstraintSettings settings;
+	settings.mSpace = JPH::EConstraintSpace::WorldSpace;
+	settings.mPoint1 = worldOf(body, joint.position);
+	settings.mPoint2 = worldOf(connected, joint.connectedPosition);
+	settings.mMinDistance = min;
+	settings.mMaxDistance = max;
+	if (limit.stiffness)
+		settings.mLimitsSpringSettings = JPH::SpringSettings(JPH::ESpringMode::StiffnessAndDamping, *limit.stiffness, limit.damping);
+	// (a world's side is Jolt's fixed body)
+	myImpl->system.AddConstraint(bodyInterface.CreateConstraint(&settings, idOf(body), idOf(connected)));
+	if (!joint.collide && body && connected)
+		myImpl->joined.Add(idOf(body), idOf(connected));
+	return {};
 }
 
 void Simulation::Step(float seconds, WaterHeights water)
