@@ -174,6 +174,9 @@ struct GlobalRwTexturesSet
 	[[vk::image_format("rgba16f")]] RWTexture3D<float4> gCloudVolumeImage;
 	// the bloom's levels (see ComputeBloomDown), a storage view per level of its chain (SHADER_TYPES_BLOOM_TEXTURE sampled)
 	[[vk::image_format("rgba16f")]] RWTexture2D<float4> gBloomLevels[SHADER_TYPES_BLOOM_LEVEL_COUNT];
+	// the sea's path traced reference's image (see ComputeOceanReference): each pixel's paths' mean (rgb) and how many they
+	// are (a), read and written in place
+	[[vk::image_format("rgba16f")]] RWTexture2D<float4> gOceanReference;
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES)]]
 ParameterBlock<GlobalRwTexturesSet> gSetGlobalRwTextures;
@@ -191,6 +194,7 @@ ParameterBlock<GlobalRwTexturesSet> gSetGlobalRwTextures;
 #define gCloudNoiseImages gSetGlobalRwTextures.gCloudNoiseImages
 #define gCloudVolumeImage gSetGlobalRwTextures.gCloudVolumeImage
 #define gBloomLevels gSetGlobalRwTextures.gBloomLevels
+#define gOceanReference gSetGlobalRwTextures.gOceanReference
 
 struct GlobalSamplersSet
 {

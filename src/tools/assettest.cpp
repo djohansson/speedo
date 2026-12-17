@@ -1869,17 +1869,117 @@ Report CheckOcean(core::TaskExecutor& executor)
 			return angles[index - 1] + ((angles[index] - angles[index - 1]) * share);
 		};
 
+		// what the reference's paths scatter by (shaders/ocean.h's, on the cpu) against this table. the shader's table of the
+		// particles' cumulative, at the angles pi (i / 64)^3, and its cone, a node's angle and the table's value there, within
+		// 2e-5. per ring between the table's nodes, at the middle of its cosines: the phase function a scattering sees (none
+		// within the cone, past it the particles' over what the cone leaves of their light; and by 10 degrees, where its first
+		// part is 0 over 0), within 0.5%, and how densely the angles are drawn (past the cone the ring's share of what it
+		// leaves, over the ring's directions), within 0.1%. per number drawn, the middle of each 64th: the particles' angle, by
+		// this table's cumulative there against the number's share of the light past the cone, within 0.01, and pure water's
+		// cosine, by its cumulative's closed form against the number, within 1e-5. and a water's optics as a scattering sees
+		// them (the default water's green): its absorption and pure water's scattering as they were, the particles' without
+		// the cone's share, each within 1e-4 of itself
+		constexpr size_t kNodeCount = 65;
+		constexpr size_t kNodeStep = kTableCount / (kNodeCount - 1);
+		// (degrees: the first part is 0 over 0 at 9.936)
+		constexpr std::array kNearOneAngles{9.9, 9.936, 10.0};
+		std::vector<oceankernels::bridge::ScatterCase> scatterCases;
+		for (size_t ringIt = 0; ringIt + 1 < kNodeCount; ringIt++)
+			scatterCases.push_back(
+				{.cosine = static_cast<float>(0.5 * (core::Cos(angles[ringIt * kNodeStep]) + core::Cos(angles[(ringIt + 1) * kNodeStep]))),
+				 .number = static_cast<float>((static_cast<double>(ringIt) + 0.5) / (kNodeCount - 1)),
+				});
+		for (double angle : kNearOneAngles)
+			scatterCases.push_back({.cosine = static_cast<float>(core::Cos(angle * kPi / 180.0)), .number = 0.5F});
+		auto scatterOptics = gfx::ocean::WaterOpticsAt(gfx::ocean::kDefaultWater, 6);
+		double scatterAttenuation = scatterOptics.absorption + scatterOptics.scattering;
+		auto scatter = oceankernels::bridge::ScatterOf(
+			scatterCases,
+			{static_cast<float>(scatterAttenuation), static_cast<float>(scatterOptics.scattering / scatterAttenuation), static_cast<float>(scatterOptics.pureScattering / scatterOptics.scattering)});
+		// (the shader's cone in this table: where it ends and the particles' light within it)
+		size_t coneOutIndex = std::min<size_t>(scatter.coneNode, kNodeCount - 1) * kNodeStep;
+		double coneOutShare = cumulative[coneOutIndex] / total;
+		if (scatter.nodeCount != kNodeCount || scatter.cumulative.size() != kNodeCount)
+		{
+			report.Fail("the shader's table of the particles' cumulative has {} nodes, not {}", scatter.nodeCount, kNodeCount);
+		}
+		else
+		{
+			double tableOff = 0.0;
+			for (size_t nodeIt = 0; nodeIt < kNodeCount; nodeIt++)
+				tableOff = std::max(tableOff, std::abs(static_cast<double>(scatter.cumulative[nodeIt]) - (cumulative[nodeIt * kNodeStep] / total)));
+			double coneOff = std::max(std::abs(static_cast<double>(scatter.cone) - angles[coneOutIndex]), std::abs(static_cast<double>(scatter.coneShare) - coneOutShare));
+			double phaseOff = 0.0;
+			double drawnOff = 0.0;
+			double particleOff = 0.0;
+			double pureOff = 0.0;
+			for (size_t caseIt = 0; caseIt < scatterCases.size(); caseIt++)
+			{
+				const auto& result = scatter.cases[caseIt];
+				double angle = core::Acos(static_cast<double>(scatterCases[caseIt].cosine));
+				bool past = angle > angles[coneOutIndex];
+				double phase = past ? particleAt(angle) / (1.0 - coneOutShare) : 0.0;
+				phaseOff = std::max(phaseOff, past ? std::abs((static_cast<double>(result.phase) / phase) - 1.0) : std::abs(static_cast<double>(result.phase)));
+				if (caseIt + 1 >= kNodeCount)
+					continue;
+				size_t low = caseIt * kNodeStep;
+				size_t high = low + kNodeStep;
+				double drawn = past ? (cumulative[high] - cumulative[low]) / (total * (1.0 - coneOutShare) * 2.0 * kPi * (core::Cos(angles[low]) - core::Cos(angles[high]))) : 0.0;
+				drawnOff = std::max(drawnOff, past ? std::abs((static_cast<double>(result.drawn) / drawn) - 1.0) : std::abs(static_cast<double>(result.drawn)));
+				double drawnAngle = core::Acos(std::clamp(static_cast<double>(result.particleCosine), -1.0, 1.0));
+				double tableAt = core::Cbrt(drawnAngle / kPi) * kTableCount;
+				size_t index = std::min(static_cast<size_t>(tableAt), kTableCount - 1);
+				double reached = cumulative[index] + ((cumulative[index + 1] - cumulative[index]) * (tableAt - static_cast<double>(index)));
+				auto number = static_cast<double>(scatterCases[caseIt].number);
+				particleOff = std::max(particleOff, std::abs((((reached / total) - coneOutShare) / (1.0 - coneOutShare)) - number));
+				auto cosine = static_cast<double>(result.pureCosine);
+				double pure = (cosine + (kWaterAnisotropy * cosine * cosine * cosine / 3.0) + 1.0 + (kWaterAnisotropy / 3.0)) / (2.0 * (1.0 + (kWaterAnisotropy / 3.0)));
+				pureOff = std::max(pureOff, std::abs(pure - number));
+			}
+			auto seenAttenuation = static_cast<double>(scatter.optics[0]);
+			double seenScattering = seenAttenuation * static_cast<double>(scatter.optics[1]);
+			auto seenPure = static_cast<double>(scatter.optics[2]);
+			double particlesLeft = (scatterOptics.scattering - scatterOptics.pureScattering) * (1.0 - coneOutShare);
+			double opticsOff = std::max(
+				{std::abs(((seenAttenuation - seenScattering) / scatterOptics.absorption) - 1.0),
+				 std::abs((seenScattering * seenPure / scatterOptics.pureScattering) - 1.0),
+				 std::abs((seenScattering * (1.0 - seenPure) / particlesLeft) - 1.0),
+				});
+			report.Info(
+				"the reference's scattering: the shader's table within {:.1e} of this one, its cone ({:.2f} degrees, {:.4f} of the particles' light) within {:.1e}; the phase function seen within {:.2f}%, the angles' density within {:.3f}%; the particles' angles drawn within {:.4f} of their numbers, pure water's cosines within {:.1e}; the optics seen within {:.1e}",
+				tableOff,
+				angles[coneOutIndex] * 180.0 / kPi,
+				coneOutShare,
+				coneOff,
+				100.0 * phaseOff,
+				100.0 * drawnOff,
+				particleOff,
+				pureOff,
+				opticsOff);
+			if (tableOff > 2e-5 || coneOff > 2e-5)
+				report.Fail("the shader's table of the particles' cumulative is {:.1e} off this one, its cone {:.1e}", tableOff, coneOff);
+			if (phaseOff > 0.005 || drawnOff > 0.001)
+				report.Fail("the particles' phase function as a scattering sees it is {:.2f}% off, the angles' density {:.3f}%", 100.0 * phaseOff, 100.0 * drawnOff);
+			if (particleOff > 0.01 || pureOff > 1e-5)
+				report.Fail("the particles' angles drawn are {:.4f} off their numbers, pure water's cosines {:.1e}", particleOff, pureOff);
+			if (opticsOff > 1e-4)
+				report.Fail("a water's optics as a scattering sees them are {:.1e} off", opticsOff);
+		}
+
 		// (the Monte Carlo of a type at a wavelength, the sun sunZenith (rad) from overhead: the radiance under the surface toward
 		// each view (the way the light goes up to it under the surface, a unit vector: z down, x the sun's light's way across the
 		// sea) over the irradiance above it, and its standard error by its chunks' spread; kChunkCount chunks of
-		// kChunkPhotonCount photons, each its own random numbers)
+		// kChunkPhotonCount photons, each its own random numbers. coneOut: the particles' light within the shader's cone goes
+		// on as it went, neither scattered nor lost, as the reference's paths take it)
 		constexpr uint32_t kChunkCount = 64;
 		constexpr size_t kChunkPhotonCount = size_t{1} << 14U;
-		auto carlo = [&](const gfx::ocean::WaterOptics& optics, double sunZenith, std::span<const glm::dvec3> views)
+		auto carlo = [&](const gfx::ocean::WaterOptics& optics, double sunZenith, std::span<const glm::dvec3> views, bool coneOut = false)
 		{
-			double attenuation = optics.absorption + optics.scattering;
-			double albedo = optics.scattering / attenuation;
-			double pureShare = optics.pureScattering / optics.scattering;
+			double coneShare = coneOut ? coneOutShare : 0.0;
+			double scattering = optics.scattering - (coneShare * (optics.scattering - optics.pureScattering));
+			double attenuation = optics.absorption + scattering;
+			double albedo = scattering / attenuation;
+			double pureShare = optics.pureScattering / scattering;
 			double sunCosine = core::Cos(sunZenith);
 			double sunSine = core::Sin(sunZenith) / kIndex;
 			std::vector<double> sums(kChunkCount * views.size());
@@ -1921,7 +2021,10 @@ Report CheckOcean(core::TaskExecutor& executor)
 								double toward = glm::dot(direction, views[viewIt]);
 								double mu = -views[viewIt].z;
 								double angle = 2.0 * core::Asin(std::min(0.5 * std::sqrt(std::max(2.0 * (1.0 - toward), 0.0)), 1.0));
-								sum[viewIt] += weight * ((pureShare * waterPhase(toward)) + ((1.0 - pureShare) * particleSeen(angle))) * core::Exp(-attenuation * depth / mu) / mu;
+								double particle = particleSeen(angle);
+								if (coneOut)
+									particle = angle < angles[coneOutIndex] ? 0.0 : particleAt(angle) / (1.0 - coneShare);
+								sum[viewIt] += weight * ((pureShare * waterPhase(toward)) + ((1.0 - pureShare) * particle)) * core::Exp(-attenuation * depth / mu) / mu;
 							}
 							// (the scattering: pure water's, by rejection, or the particles', by the table, about the way it went)
 							double cosine = 0.0;
@@ -1932,7 +2035,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 								while (uniform() * (1.0 + kWaterAnisotropy) > 1.0 + (kWaterAnisotropy * cosine * cosine));
 							}
 							else
-								cosine = core::Cos(sampleParticle(uniform()));
+								cosine = core::Cos(sampleParticle(coneShare + (uniform() * (1.0 - coneShare))));
 							double sine = std::sqrt(std::max(1.0 - (cosine * cosine), 0.0));
 							double turn = 2.0 * kPi * uniform();
 							glm::dvec3 across = std::abs(direction.z) < 0.9 ? glm::dvec3(0.0, 0.0, 1.0) : glm::dvec3(1.0, 0.0, 0.0);
@@ -1971,8 +2074,10 @@ Report CheckOcean(core::TaskExecutor& executor)
 		{
 			size_t water;
 			size_t sample;
+			// (also with the particles' light within the shader's cone unscattered)
+			bool coneOut;
 		};
-		for (const auto& point : {Point{0, 2}, Point{2, 2}, Point{4, 6}})
+		for (const auto& point : {Point{0, 2, false}, Point{2, 2, false}, Point{4, 6, true}})
 		{
 			auto optics = gfx::ocean::WaterOpticsAt(point.water, point.sample);
 			const std::array up{glm::dvec3(0.0, 0.0, -1.0)};
@@ -1996,6 +2101,24 @@ Report CheckOcean(core::TaskExecutor& executor)
 					wavelength,
 					closed,
 					reflectance);
+			if (!point.coneOut)
+				continue;
+			// (the reference's paths take the particles' light within the shader's cone as unscattered: the Monte Carlo so
+			// against itself with all of the phase function, within 5%, where the particles' scattering leads and the light
+			// scattered many times with it)
+			auto [without, withoutError] = carlo(optics, 0.0, up, true)[0];
+			report.Info(
+				"the water's light ({} at {} nm), the sun overhead, seen straight down, with the particles' light within the cone unscattered: {:.3f} times the Monte Carlo's with all of it (+- {:.1f}%)",
+				gfx::ocean::kWaterTypes[point.water].name,
+				wavelength,
+				without / under,
+				100.0 * withoutError / without);
+			if (std::abs((without / under) - 1.0) > 0.05)
+				report.Fail(
+					"the water's light ({} at {} nm) with the particles' light within the cone unscattered is {:.3f} times the Monte Carlo's with all of it",
+					gfx::ocean::kWaterTypes[point.water].name,
+					wavelength,
+					without / under);
 		}
 
 		// the water's light by angle (the shader's OceanWaterAngles, on the cpu) against it where its model holds best, the

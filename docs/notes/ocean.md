@@ -259,6 +259,42 @@ no model the passes that draw it bind the default buffers in the model's place.
     layer of their own by weighted blended transparency (the sum of light and coverage, the product of what passes:
     order independent, with no list to run out of), faded softly where they meet the depth behind; the composite lays it
     over the opaque surfaces, the clouds and the sun, under the transparent layers.
+- **The reference** (`ComputeOceanReference`, the Ocean (reference) debug view): what the sea's light should come to,
+  to fit the shading's against at the same pose. The sea path traced from the eye, a path a sea pixel a frame, each
+  pixel's paths' mean and count kept in an image of its own (`gOceanReference`) while the camera, the sea's data and the
+  lights stay as they are (`OceanData::referenceFrameCount`, which starts over when any of them changes: the sea's time
+  stands still for it). A frame of more pixels than `kOceanReferencePathCount` traces one tile of each block of its tiles,
+  in turn (Bayer's order; a tile is a thread group of the kernel, which so either traces or doesn't), so that a frame's
+  time doesn't grow with its size: all of a large frame's paths would be seconds in one dispatch. A pixel shows the
+  shading's light until its first path.
+  A path starts on the surface as the pixel resolves it, with the shading's own normal and lobe, and at every surface
+  takes a facet of the lobe (GGX's, by its visible normals) and is reflected or refracted by Fresnel's of seawater's
+  index, from either side. The surfaces it meets after the first are found by stepping along its ray over the cascades'
+  heights at the pixel's footprint (`OceanReferenceCross`: each step as long as the ray's clearance lets a sea of the
+  steepest slope taken, several deviations of the mean sea's, then by false position), with a lobe there too of what
+  the footprint averages away.
+  In the water a path carries one wavelength of the type's thirteen (`OceanData::waterOptics`, the frames taking them
+  in turn) and its light that wavelength's share of red, green and blue (`waterRgb`), so the water's colors come of its
+  spectra, not of a coefficient a channel. It flies on by the attenuation and is scattered by pure water's phase
+  function or the particles', Fournier and Forand's, drawn from a table of its cumulative (`kOceanParticleCumulative`).
+  The particles send over half of their light on within a few degrees of its way (`kOceanParticleCone`), where their
+  phase function grows without bound: that light is taken as not scattered at all and the water as that much clearer
+  (`OceanParticlePhaseSeen`, `OceanSeenOptics`), which halves the scatterings to walk and leaves the light seen from
+  above as it was (the checks' Monte Carlo, with and without). A path's way on goes by the phase functions alone, so its
+  weight never grows; and since such a path is rarely turned back up or along the sun's way, each scattering sends a
+  branch there besides, the light along a way shared between the two by how densely each draws it (the path waits
+  while its branch runs; a branch sends none of its own).
+  The sun's light is taken at each scattering through the surface over it: a way up drawn from the lobe of the surface
+  its light comes down by (found by one round of refraction from the mean plane), from the mean sea's lobe or over the
+  whole sky, traced to the surface it does meet, whose own lobe says how much of the sun's light it sends down that way;
+  and off or through the surfaces a path meets (the glitter, and a crest's thin water lit through its back), and onto
+  the foam; each shadowed by the waves, the clouds and the fog. The sky's light is the environment's where a path
+  leaves the sea, and at each scattering what its way on would carry out through the surface it meets.
+  It leaves out the model, the bubbles under the foam, the spray, polarization, and a facet's light scattered again by
+  the lobe it is of; a ray that runs out of steps shows magenta. Its pictures are measured with the upscaler and the
+  glare off (`SPEEDO_UPSCALING=off`, `SPEEDO_LENS_GLARE=0`): the temporal upscaler holds a noisy pixel to its
+  neighbors' range, which darkens the mean, and the bloom veils the sun's glitter over the rest of the sea.
+
 ## Settings
 
 The Environment window's Ocean section, the `SPEEDO_OCEAN_*` variables and Copy Scene (`Scene::Settings::oceanSwellHeight`
@@ -312,6 +348,13 @@ assettest's `ocean` check runs the kernels on the cpu:
   backscattering leads, where the particles' does and in the open ocean's (IB's) blue, within 4%; and, the sun 60 degrees from
   overhead, against the light by angle (`OceanWaterAngles`, the shader's own) in the clearest water's blue, seen straight
   down, toward the sun, away from it and across, within 4%;
+- what the reference's paths scatter by: the shader's table of the particles' cumulative and its cone against the Monte
+  Carlo's own table; the particles' phase function as a scattering sees it, how densely their angles are drawn and the
+  angles drawn (`OceanParticlePhaseSeen`, `OceanParticleDrawn`, `OceanParticleCosine`) against that table past the cone,
+  and pure water's drawn cosines (`OceanPureCosine`) against its cumulative's closed form; a water's optics as a
+  scattering sees them (`OceanSeenOptics`): the absorption and pure water's scattering as they were, the particles'
+  without the cone's share; and the Monte Carlo with the particles' light within the cone unscattered against itself
+  with all of the phase function, where the particles' scattering leads (III at 550 nm), within 5%;
 - the water's light under a sky alike in every direction: the shader's table (`OceanWaterSkyAt`) against the light by
   angle's mean over the sky by quadrature, at the table's cosines and halfway between, each part's error times the largest
   coefficient a water type gives it within 0.5% of the rest;

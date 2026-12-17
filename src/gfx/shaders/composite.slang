@@ -96,9 +96,9 @@ void ComputeMain(
 
 		// the aerial perspective (see AerialPerspectiveData): the air between the eye and what was drawn, which the sky's
 		// own (the backdrop) has already but for the fog near the ground; the light alone, not the debug views (but the
-		// clouds' reference, the light with its clouds path traced)
+		// clouds' reference and the sea's, the light with them path traced)
 		AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
-		bool aerialOn = aerial.enabled != 0u && inView && (debugView == SHADER_TYPES_DEBUG_VIEW_NONE || debugView == SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE) && !voxelWorld;
+		bool aerialOn = aerial.enabled != 0u && inView && (debugView == SHADER_TYPES_DEBUG_VIEW_NONE || debugView == SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE || debugView == SHADER_TYPES_DEBUG_VIEW_OCEAN_REFERENCE) && !voxelWorld;
 		// (the fog over the backdrop, which the clouds in front of it take too: see CloudsOver)
 		float3 fogLight = 0.0;
 		float3 fogTransmittance = 1.0;

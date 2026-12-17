@@ -186,9 +186,9 @@ static std::vector<DescriptorPoolSize> DescriptorPoolSizes()
 		{.type = rhi::DescriptorType::kStorageImage,
 		 // gRWTextures, gDepthPyramid, gShadowDepthPyramid, gGiVolumeImages, gMainColor, gShadowTransmittanceImage,
 		 // gAerialPerspectiveLightImages, gAerialPerspectiveTransmittanceImage, gAerialPerspectiveHistoryImages,
-		 // gFogVolumeImage, gFogScatteringImages, gCloudNoiseImages and gCloudVolumeImage
+		 // gFogVolumeImage, gFogScatteringImages, gCloudNoiseImages, gCloudVolumeImage and gOceanReference
 		 .count = kGlobalResourceBaseCount * (SHADER_TYPES_GLOBAL_RW_TEXTURE_COUNT + SHADER_TYPES_DEPTH_PYRAMID_LEVEL_COUNT +
-											  SHADER_TYPES_SHADOW_DEPTH_PYRAMID_LEVEL_COUNT + SHADER_TYPES_GI_VOLUME_COUNT + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 1)},
+											  SHADER_TYPES_SHADOW_DEPTH_PYRAMID_LEVEL_COUNT + SHADER_TYPES_GI_VOLUME_COUNT + 2 + 2 + 1 + 2 + 1 + 2 + 2 + 1 + 1)},
 		{.type = rhi::DescriptorType::kUniformTexelBuffer, .count = kBufferBaseCount},
 		{.type = rhi::DescriptorType::kStorageTexelBuffer, .count = kBufferBaseCount},
 		{.type = rhi::DescriptorType::kUniformBuffer, .count = kBufferBaseCount},
@@ -520,6 +520,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeOceanFoamColumns", SLANG_STAGE_COMPUTE},
 			{"ComputeOceanSpray", SLANG_STAGE_COMPUTE}, // see the Ocean Spray and Ocean Spray Count passes
 			{"ComputeOceanSprayCount", SLANG_STAGE_COMPUTE},
+			{"ComputeOceanReference", SLANG_STAGE_COMPUTE}, // see the Ocean Reference pass (the sea's path traced reference's view)
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,

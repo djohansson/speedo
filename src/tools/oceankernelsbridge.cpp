@@ -2,6 +2,8 @@
 
 #include <slang-cpp-prelude.h>
 
+#include <algorithm>
+
 // the kernels (oceankernels.generated.cpp): each runs its groups from varyingInput's start to its end
 extern "C"
 {
@@ -12,6 +14,7 @@ void OceanClipmapCheck(ComputeVaryingInput* varyingInput, void* entryPointParams
 void OceanWaterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanSkyCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanTilesCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanScatterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 }
 
 namespace oceankernels::bridge
@@ -238,6 +241,45 @@ std::vector<Tiles> TilesAt(std::span<const TilesCase> cases)
 		tiles[caseIt].gradients = {std::array<float, 2>{at[2].y, at[2].z}, std::array<float, 2>{at[2].w, at[3].x}, std::array<float, 2>{at[3].y, at[3].z}};
 	}
 	return tiles;
+}
+
+Scatter ScatterOf(std::span<const ScatterCase> cases, std::array<float, 3> optics)
+{
+	using namespace detail;
+
+	auto count = static_cast<uint32_t>(cases.size());
+	UInt4 sizes{kMostScatterNodeCount, 0, 0, count};
+	OceanData ocean{};
+	auto globals = Make(ocean, sizes);
+	std::vector<Float4> water((2 * cases.size()) + 3 + kMostScatterNodeCount, Float4{0.0F, 0.0F, 0.0F, 0.0F});
+	for (size_t caseIt = 0; caseIt < cases.size(); caseIt++)
+		water[caseIt] = Float4{cases[caseIt].cosine, cases[caseIt].number, 0.0F, 0.0F};
+	water[cases.size()] = Float4{optics[0], optics[1], optics[2], 0.0F};
+	globals.water.data = water.data();
+	globals.water.count = water.size();
+	ComputeVaryingInput input{};
+	input.startGroupID = {0, 0, 0};
+	input.endGroupID = {1, 1, 1};
+	OceanScatterCheck(&input, nullptr, &globals);
+
+	Scatter result;
+	result.cases.resize(cases.size());
+	for (size_t caseIt = 0; caseIt < cases.size(); caseIt++)
+	{
+		const auto& values = water[cases.size() + 1 + caseIt];
+		result.cases[caseIt] = {.phase = values.x, .drawn = values.y, .particleCosine = values.z, .pureCosine = values.w};
+	}
+	const auto& seen = water[(2 * cases.size()) + 1];
+	result.optics = {seen.x, seen.y, seen.z};
+	result.cone = seen.w;
+	const auto& table = water[(2 * cases.size()) + 2];
+	result.nodeCount = static_cast<uint32_t>(table.x);
+	result.coneNode = static_cast<uint32_t>(table.y);
+	result.coneShare = table.z;
+	result.cumulative.resize(std::min(result.nodeCount, kMostScatterNodeCount));
+	for (size_t nodeIt = 0; nodeIt < result.cumulative.size(); nodeIt++)
+		result.cumulative[nodeIt] = water[(2 * cases.size()) + 3 + nodeIt].x;
+	return result;
 }
 
 } // namespace oceankernels::bridge

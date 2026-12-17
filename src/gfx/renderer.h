@@ -1225,6 +1225,15 @@ private:
 	FrameGraph::PassId myOceanSprayDrawPass;
 	bool myOceanSprayOn = false;
 	uint32_t myOceanSprayRecord = 0;
+	// its path traced reference (see ComputeOceanReference): its image (each pixel's paths' mean and count, kept), its pass,
+	// whether it ran last frame, the frames it has accumulated (OceanData::referenceFrameCount), and what they are of: the
+	// sea (its frame's data, but what a frame changes of it with the sea as it is) and the scene's lights
+	FrameGraph::ImageId myOceanReference;
+	FrameGraph::PassId myOceanReferencePass;
+	bool myOceanReferenceOn = false;
+	uint32_t myOceanReferenceFrameCount = 0;
+	OceanData myOceanReferenceSea{};
+	std::vector<LightData> myOceanReferenceLights;
 	OceanData myOceanData{};
 	// its surface's levels the frame draws (see ocean::SetSurface; 0: none), the material it is drawn with, and its two draws'
 	// records (the finest level's, the rings': see SHADER_TYPES_DRAW_FLAG_OCEAN), after the draw lists' in gDrawRecords

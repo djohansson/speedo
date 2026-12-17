@@ -80,5 +80,35 @@ struct Tiles
 	std::array<std::array<float, 2>, 3> gradients{};
 };
 [[nodiscard]] std::vector<Tiles> TilesAt(std::span<const TilesCase> cases);
+// what the reference's paths scatter by (shaders/ocean.h): per case the particles' phase function as a scattering sees it
+// and how densely their angles are drawn (OceanParticlePhaseSeen and OceanParticleDrawn, per steradian) at the cosine of an
+// angle from the way the light goes, and the cosines drawn for a number, the particles' and pure water's
+// (OceanParticleCosine, OceanPureCosine); a water's optics (as OceanData::waterOptics') as a scattering sees them
+// (OceanSeenOptics); and the particles' table (kOceanParticleCumulative, its first kMostScatterNodeCount nodes) with its
+// node count, and the cone's angle (rad), node and share (kOceanParticleCone, ConeNode and ConeShare)
+struct ScatterCase
+{
+	float cosine = 0.0F;
+	float number = 0.0F;
+};
+struct Scatter
+{
+	struct Case
+	{
+		float phase = 0.0F;
+		float drawn = 0.0F;
+		float particleCosine = 0.0F;
+		float pureCosine = 0.0F;
+	};
+	std::vector<Case> cases;
+	std::array<float, 3> optics{};
+	std::vector<float> cumulative;
+	uint32_t nodeCount = 0;
+	float cone = 0.0F;
+	uint32_t coneNode = 0;
+	float coneShare = 0.0F;
+};
+constexpr uint32_t kMostScatterNodeCount = 128;
+[[nodiscard]] Scatter ScatterOf(std::span<const ScatterCase> cases, std::array<float, 3> optics);
 
 } // namespace oceankernels::bridge
