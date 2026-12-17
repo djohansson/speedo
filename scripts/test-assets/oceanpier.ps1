@@ -211,11 +211,14 @@ foreach ($entry in $meshes) { CheckWinding $entry.Mesh $entry.Name }
 
 # the hull by the pier's +z side, its bow a little off the pier's line; the buoy farther out on that side, by the pier's
 # foot. each at its draft: the hull's 0.5 m (6.37 m³ of its sections under it, 6370 kg in water of 1000 kg/m³), the
-# buoy's float's center at the water (half its sphere's 1.437 m³, 718 kg); their centers of mass low in them, ballasted
+# buoy's float's center at the water (half its sphere's 1.437 m³, 718 kg); their centers of mass low in them, ballasted,
+# and the hull's over its center of buoyancy (0.815 m aft of its origin: its stern is the wider, its bow tapers), so that
+# it floats level
 $hullTranslation = @(-5.0, -0.5, 4.2)
 $hullTurn = -8.0 * [Math]::PI / 180.0
 $hullRotation = @(0.0, [Math]::Sin($hullTurn / 2), 0.0, [Math]::Cos($hullTurn / 2))
 $hullMass = 6370.0
+$hullCenterOfMass = @(-0.82, 0.4, 0.0)
 $buoyTranslation = @(-9.0, -0.7, 10.0)
 $buoyMass = 718.0
 
@@ -336,7 +339,7 @@ $gltf = [ordered]@{
 		[ordered]@{
 			name = 'hull'; mesh = 2; translation = $hullTranslation; rotation = $hullRotation; children = @(3, 8, 9)
 			extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{
-				motion = [ordered]@{ mass = $hullMass; centerOfMass = @(0.0, 0.4, 0.0) }
+				motion = [ordered]@{ mass = $hullMass; centerOfMass = $hullCenterOfMass }
 				collider = [ordered]@{ geometry = [ordered]@{ node = 2; convexHull = $true } } } }
 		},
 		[ordered]@{ name = 'cabin'; mesh = 3 },
