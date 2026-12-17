@@ -59,3 +59,11 @@ if(PORT STREQUAL "mimalloc")
 	# (__cxa_throw, operator new, ...), giving the process two C++ runtimes ("mi_free: invalid pointer")
 	list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS -DMI_USE_CXX=OFF)
 endif()
+if(PORT STREQUAL "joltphysics")
+	# its results the same on every platform, as ours are (docs/notes/core.md: IEEE 754, no fused multiply-add), and
+	# static: for a shared build vcpkg's portfile writes defines into its installed Core.h that clang doesn't build the
+	# library with (JPH_FLOATING_POINT_EXCEPTIONS_ENABLED, which its CMake sets for MSVC alone), so its users' build
+	# configuration would differ from the library's
+	set(VCPKG_LIBRARY_LINKAGE static)
+	list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS -DCROSS_PLATFORM_DETERMINISTIC=ON)
+endif()

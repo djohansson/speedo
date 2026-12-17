@@ -130,6 +130,7 @@
             "wchar32"
           ]
         },
+        "joltphysics",
         {
           "name": "ktx",
           "default-features": false
