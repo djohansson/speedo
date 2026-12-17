@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 
@@ -73,6 +74,12 @@ public:
 	[[nodiscard]] std::expected<BodyId, std::string>
 	Add(const asset::physics::Body& body, std::span<const asset::physics::Material> materials = {}, bool floats = false);
 
+	// a joint between two bodies added, or a body and the world (none), as they are: its frames (each in its body's space,
+	// the world's for none) held within its limits; the two bodies no longer collide with each other unless it says so. an
+	// error where its limits aren't simulated yet: only a distance between its frames is (one limit on all three linear
+	// axes, hard or a spring past it)
+	[[nodiscard]] std::expected<void, std::string>
+	Join(const asset::physics::Joint& joint, std::optional<BodyId> body, std::optional<BodyId> connected);
 	// a step of seconds: the water's buoyancy and drag on the floating bodies first, by a plane through its heights at their
 	// footprints' corners and middles (still water, flowing nowhere), then the bodies moved and their contacts solved
 	void Step(float seconds, WaterHeights water);

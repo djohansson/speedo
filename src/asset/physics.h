@@ -11,8 +11,8 @@
 
 // what a model file says moves and collides (glTF's KHR_physics_rigid_bodies, with KHR_implicit_shapes for its shapes),
 // as the file says it: its bodies at rest, their colliders and materials. world simulates them (world/physics.h). the
-// extensions are drafts (KhronosGroup/glTF pull requests 2424 and 2370); their joints, triggers and collision filters aren't
-// read yet
+// extensions are drafts (KhronosGroup/glTF pull requests 2424 and 2370); their joints are read but not their drives, nor
+// triggers and collision filters
 namespace asset::physics
 {
 
@@ -134,10 +134,45 @@ struct Body
 	std::vector<Collider> colliders;
 };
 
+// one of a joint's limits (KHR_physics_rigid_bodies' joint limits): linear, on its frames' distance along its axes, or
+// angular, on their angle about them (the axes of the joint's own frame: bits 1, 2 and 4 for x, y and z). by the axes'
+// count: a linear one keeps the distance from a plane (one axis), from a line along the axis left (two) or between the
+// frames (three) within min and max (the file's units); an angular one the twist about its axis (one), the cone about the
+// axis left (two) or the whole turn (three), in radians. a side left out is unbounded. without a stiffness the limit is
+// hard, else a spring past it (stiffness and damping: N/m and N·s/m by the file's units, N·m/rad and N·m·s/rad)
+struct JointLimit
+{
+	uint8_t linearAxes = 0;
+	uint8_t angularAxes = 0;
+	std::optional<float> min;
+	std::optional<float> max;
+	std::optional<float> stiffness;
+	float damping = 0.0F;
+};
+
+// a joint (KHR_physics_rigid_bodies' node joint): its two frames held within its limits, each in its body's space (the
+// nearest moving body above its node: kWorld where there is none, a frame in the world). the bodies it joins don't
+// collide with each other unless it says so
+struct Joint
+{
+	static constexpr int32_t kWorld = -1;
+
+	uint32_t node = 0; // the file's node it is on (its first frame)
+	int32_t body = kWorld; // into Bodies::bodies
+	glm::vec3 position{0.0F};
+	glm::quat rotation = glm::identity<glm::quat>();
+	int32_t connectedBody = kWorld; // its connected node's
+	glm::vec3 connectedPosition{0.0F};
+	glm::quat connectedRotation = glm::identity<glm::quat>();
+	std::vector<JointLimit> limits;
+	bool collide = false; // the joined bodies collide with each other (its enableCollision)
+};
+
 struct Bodies
 {
 	std::vector<Body> bodies;
 	std::vector<Material> materials;
+	std::vector<Joint> joints;
 
 	[[nodiscard]] bool Empty() const noexcept { return bodies.empty(); }
 };

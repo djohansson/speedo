@@ -967,6 +967,61 @@ template <glm::length_t Length>
 	return materials;
 }
 
+// KHR_physics_rigid_bodies' joints' definitions, by index: their limits, none where one is unreadable (neither or both of
+// its axes' kinds, an axis past z), and whether they have drives, which aren't read
+struct JointDefinition
+{
+	std::optional<std::vector<physics::JointLimit>> limits;
+	bool drives = false;
+};
+
+[[nodiscard]] std::vector<JointDefinition> PhysicsJoints(const cgltf_data& data)
+{
+	std::vector<JointDefinition> joints;
+	const char* text = ExtensionJson(data.data_extensions, data.data_extensions_count, "KHR_physics_rigid_bodies");
+	if (text == nullptr)
+		return joints;
+	libraries::Json json(text);
+	for (const auto& value : json.Root()["physicsJoints"].Elements())
+	{
+		auto& joint = joints.emplace_back();
+		joint.drives = !value["drives"].Elements().empty();
+		auto& limits = joint.limits.emplace();
+		// the axes as bits, none where one is unreadable
+		auto axesOf = [](const libraries::Json::Value& axes) -> std::optional<uint8_t>
+		{
+			uint8_t bits = 0;
+			for (const auto& axis : axes.Elements())
+			{
+				auto number = axis.Number();
+				if (!number || (*number != 0.0 && *number != 1.0 && *number != 2.0))
+					return std::nullopt;
+				bits |= static_cast<uint8_t>(1U << static_cast<uint32_t>(*number));
+			}
+			return bits;
+		};
+		for (const auto& entry : value["limits"].Elements())
+		{
+			auto linear = axesOf(entry["linearAxes"]);
+			auto angular = axesOf(entry["angularAxes"]);
+			if (!linear || !angular || (*linear == 0) == (*angular == 0))
+			{
+				joint.limits.reset();
+				break;
+			}
+			limits.push_back(physics::JointLimit{
+				.linearAxes = *linear,
+				.angularAxes = *angular,
+				.min = FloatOf(entry["min"]),
+				.max = FloatOf(entry["max"]),
+				.stiffness = FloatOf(entry["stiffness"]),
+				.damping = FloatOf(entry["damping"]).value_or(0.0F),
+			});
+		}
+	}
+	return joints;
+}
+
 // a node's KHR_physics_rigid_bodies: its motion, and its collider's geometry (an implicit shape, or a node's meshes) and
 // material
 struct NodePhysics
@@ -977,7 +1032,11 @@ struct NodePhysics
 	std::optional<uint32_t> geometryNode;
 	bool convexHull = false;
 	std::optional<uint32_t> material;
-	bool unread = false; // a trigger, a joint or a collision filter, which aren't read yet
+	// its joint: its connected node, its definition (into PhysicsJoints'), whether the joined bodies collide
+	std::optional<uint32_t> connectedNode;
+	std::optional<uint32_t> joint;
+	bool enableCollision = false;
+	bool unread = false; // a trigger or a collision filter, which aren't read yet
 };
 
 [[nodiscard]] NodePhysics NodePhysicsOf(const cgltf_node& node)
@@ -1017,7 +1076,13 @@ struct NodePhysics
 		result.material = index(collider["physicsMaterial"]);
 		result.unread |= static_cast<bool>(collider["collisionFilter"]);
 	}
-	result.unread |= static_cast<bool>(root["trigger"]) || static_cast<bool>(root["joint"]);
+	if (auto joint = root["joint"]; joint.IsObject())
+	{
+		result.connectedNode = index(joint["connectedNode"]);
+		result.joint = index(joint["joint"]);
+		result.enableCollision = joint["enableCollision"].Bool().value_or(false);
+	}
+	result.unread |= static_cast<bool>(root["trigger"]);
 	return result;
 }
 
@@ -2522,6 +2587,7 @@ std::expected<Mesh, std::string> Import(
 		};
 		size_t unread = 0;
 		size_t skippedColliders = 0;
+		std::vector<size_t> jointNodes; // (made once every body is)
 		std::vector<const cgltf_node*> stack(roots.rbegin(), roots.rend());
 		while (!stack.empty())
 		{
@@ -2533,6 +2599,8 @@ std::expected<Mesh, std::string> Import(
 			auto nodeIndex = static_cast<size_t>(node - data.nodes);
 			const auto& own = nodePhysics[nodeIndex];
 			unread += own.unread ? 1 : 0;
+			if (own.joint || own.connectedNode)
+				jointNodes.push_back(nodeIndex);
 			if (own.motion)
 			{
 				bodyOf[nodeIndex] = static_cast<int32_t>(mesh.physics.bodies.size());
@@ -2617,8 +2685,56 @@ std::expected<Mesh, std::string> Import(
 			if (still)
 				mesh.physics.bodies.push_back(std::move(*still));
 		}
+		// the joints: each frame its node's in the space of the nearest moving body above it, else in the world. one whose frames
+		// are both the world's (nothing to move) or both one body's joins nothing
+		auto definitions = PhysicsJoints(data);
+		auto frameOf = [&](size_t nodeIndex)
+		{
+			int32_t body = physics::Joint::kWorld;
+			for (const auto* above = &data.nodes[nodeIndex]; above != nullptr && body < 0; above = above->parent)
+				body = bodyOf[above - data.nodes];
+			Matrix frame = worldOf(data.nodes[nodeIndex]);
+			if (body >= 0)
+			{
+				const auto& owner = mesh.physics.bodies[static_cast<size_t>(body)];
+				frame = glm::inverse(glm::translate(Matrix(1.0F), owner.position) * glm::mat4_cast(owner.rotation)) * frame;
+			}
+			return std::pair(body, PlacementOf(frame));
+		};
+		size_t skippedJoints = 0;
+		size_t drivenJoints = 0;
+		for (size_t nodeIndex : jointNodes)
+		{
+			const auto& own = nodePhysics[nodeIndex];
+			if (!own.connectedNode || *own.connectedNode >= data.nodes_count || !own.joint || *own.joint >= definitions.size() ||
+				!definitions[*own.joint].limits)
+			{
+				skippedJoints++;
+				continue;
+			}
+			drivenJoints += definitions[*own.joint].drives ? 1 : 0;
+			auto [body, frame] = frameOf(nodeIndex);
+			auto [connectedBody, connectedFrame] = frameOf(*own.connectedNode);
+			if (body == connectedBody)
+				continue;
+			mesh.physics.joints.push_back(physics::Joint{
+				.node = static_cast<uint32_t>(nodeIndex),
+				.body = body,
+				.position = frame.position,
+				.rotation = frame.rotation,
+				.connectedBody = connectedBody,
+				.connectedPosition = connectedFrame.position,
+				.connectedRotation = connectedFrame.rotation,
+				.limits = *definitions[*own.joint].limits,
+				.collide = own.enableCollision,
+			});
+		}
 		if (unread > 0)
-			warn("{} nodes' physics triggers, joints or collision filters (KHR_physics_rigid_bodies) aren't read", unread);
+			warn("{} nodes' physics triggers or collision filters (KHR_physics_rigid_bodies) aren't read", unread);
+		if (skippedJoints > 0)
+			warn("{} joints skipped: no connected node, or a joint that doesn't exist or whose limits can't be read", skippedJoints);
+		if (drivenJoints > 0)
+			warn("{} joints' drives aren't read (their limits are)", drivenJoints);
 		if (skippedColliders > 0)
 			warn("{} colliders skipped: their geometry names no shape or mesh that can be read", skippedColliders);
 	}
