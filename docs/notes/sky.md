@@ -6,6 +6,8 @@ The default environment is a physically based model of Earth's atmosphere lit by
 
 The sky is the default environment (View > Environment... > Physical Sky; used when `SPEEDO_AUTOLOAD_ENVIRONMENT` is unset). It follows Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique": air (Rayleigh), aerosols (Mie, Cornette and Shanks phase function) and ozone absorption, with Bruneton's coefficients.
 
+The air's medium (its densities, scattering and extinction, their means along a segment, the transmittance along a ray in steps, the phase functions) and the atmosphere's constants (`SHADER_TYPES_ATMOSPHERE_*`) are world's, the cpu's as well as the gpu's (`world/shaders/atmosphere.h`, `world/shaders/air.h`; docs/ocean-plan.md, step 10); the tables and passes are gfx's.
+
 Tables and passes, all storage images made by `gfx::EnvironmentFilter`:
 
 - **Transmittance** to the top of the atmosphere (Bruneton's mapping), and **multiple scattering** (Hillaire's isotropic approximation, serial loops because the tests run the kernels on the cpu). Both are made once.
