@@ -25,15 +25,15 @@ View > Environment... holds every environment setting in sections that fold (the
 
 ### How clear the air is
 
-Visibility (`SPEEDO_VISIBILITY=<km>`) is the meteorological visibility at the ground: Koschmieder's relation (a dark object keeps 2% contrast at the horizon, 3.912 over the extinction at 550 nm). It sets the aerosol density (`environment::SkyAerosols`, relative to Hillaire's at `kSkyDefaultVisibility`; none at `kSkyClearestVisibility`), carried in `EnvironmentData::skyAtmosphere` and applied by `SkyMediumAt` in the tables, sky view, sun transmittance and aerial perspective. A change redraws the sky and its lights.
+Visibility (`SPEEDO_VISIBILITY=<km>`) is the meteorological visibility at the ground: Koschmieder's relation (a dark object keeps 2% contrast at the horizon, 3.912 over the extinction at 550 nm). It sets the aerosol density (`world::sky::SkyAerosols`, relative to Hillaire's at `kSkyDefaultVisibility`; none at `kSkyClearestVisibility`), carried in `EnvironmentData::skyAtmosphere` and applied by `SkyMediumAt` in the tables, sky view, sun transmittance and aerial perspective. A change redraws the sky and its lights.
 
 ### The sun
 
-A directional light (`environment::SkySun`) of `SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE`, attenuated by `environment::SunTransmittance` (the same optical depth integrated in doubles on the cpu; `assettest` checks it against the table), zero below the horizon. `environment::SunDirection` places it: declination by day of year, hour angle by local solar time (15 degrees an hour from noon), +x east and -z north. Defaults: Paris, 21 June, 7:30, the time advancing 5 times as fast as real time; the sun's illuminance was set at 10:30 (`kSkyReferenceTimeOfDay`).
+A directional light (`environment::SkySun`) of `SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE`, attenuated by `world::sky::SunTransmittance` (the same optical depth integrated in doubles on the cpu; `assettest` checks it against the table), zero below the horizon. `world::sky::SunDirection` places it: declination by day of year, hour angle by local solar time (15 degrees an hour from noon), +x east and -z north. Defaults: Paris, 21 June, 7:30, the time advancing 5 times as fast as real time; the sun's illuminance was set at 10:30 (`kSkyReferenceTimeOfDay`).
 
 ### The moon, the stars and the night
 
-- **Moon**: `environment::MoonAt` is a low precision ephemeris (leading terms of Schlyter and Meeus, from the days since J2000), with the hour angle from `LocalSiderealTime`; accurate to a degree or two. The year matters (`environment::CurrentYear` by default).
+- **Moon**: `world::sky::MoonAt` is a low precision ephemeris (leading terms of Schlyter and Meeus, from the days since J2000), with the hour angle from `LocalSiderealTime`; accurate to a degree or two. The year matters (`environment::CurrentYear` by default).
 - **Light**: illuminance follows phase and elongation (`SHADER_TYPES_ATMOSPHERE_MOON_ILLUMINANCE`; `SHADER_TYPES_ATMOSPHERE_LUX` is a real lux). It is a directional light through the atmosphere (`environment::SkyMoon`) while the sun is below the horizon (`SkyLights`), with traced shadows. The air is lit by whichever is up (`FrameInputs::airLight`).
 - **Sky**: `EnvironmentSkyView` draws a second sky view for the moon (`SHADER_TYPES_SKY_MOON_VIEW_TEXTURE`), added to the sun's in the panorama with a uniform night glow (`SHADER_TYPES_ATMOSPHERE_NIGHT_RADIANCE`: airglow and starlight).
 - **Disk** (`SkyMoonDisk`): a Lambertian sphere lit by the sun, its mean radiance scaled by the lit share `(sin e - e cos e) / pi` for elongation e, so it reproduces the moon's illuminance.

@@ -281,7 +281,7 @@ target_link_libraries(
 ###############################################################################
 
 # the world (docs/ocean-plan.md, step 10): what the server and the client simulate alike, on the cpu, the same to the bit on
-# every platform: the weather, the sea's waves, rigid bodies. on core and asset, compiled once (no graphics api); gfx draws
+# every platform: the weather, the sun and moon, the sea's waves, rigid bodies. on core and asset, compiled once (no graphics api); gfx draws
 # it. its shared slang (src/world/shaders) is the gpu's too, which gfx's shaders include
 # the cpu's sea (world/sea.h): its kernels (world/sea.slang, the waves' functions the gpu runs) compiled to c++ by slang's
 # c++ target, then built with SLANG_LLVM, under which slang's prelude declares its math (F32_sin and the rest) rather than
@@ -315,6 +315,7 @@ set(WORLD_SOURCE_FILES
 	${SPEEDO_SOURCE_DIR}/world/ocean.cpp
 	${SPEEDO_SOURCE_DIR}/world/physics.cpp
 	${SPEEDO_SOURCE_DIR}/world/sea.cpp
+	${SPEEDO_SOURCE_DIR}/world/sky.cpp
 	${SPEEDO_SOURCE_DIR}/world/slangmath.cpp
 	${SEA_KERNELS_CPP})
 add_library(world STATIC ${WORLD_SOURCE_FILES})
