@@ -67,9 +67,11 @@ Status: steps 0 to 2 done: the sea is drawn in place of the ground plane (`SPEED
      - Measured: its passes' times at 2560x1440 at the user's storm poses and a default sea; judged by the user's eye in the client. Open: the froth seen from above (round mounds on each whitecap), and the spray's draw's cost right by a breaker (a burst under the eye covering a quarter of the frame: some 20 ms at 1920x1080 on the M4 Pro; about 5 ms with the sea's time running at the default sea's poses).
    - The reference debug view, and the fit against it.
 4. **The light under the surface.** One account of the sun's and the sky's light below the surface, which the surfaces there and the water itself read, from whichever side they are seen. Judged from under the surface before the water itself is there (step 5): the caustics on a hull, a pier's posts and the seabed, and their shadows.
-   - **The water by distance.** Water absorbs too unevenly within a color channel for a coefficient a channel: pure water takes nearly three times as much at 700 nm as at 600, so red dimmed by one coefficient goes too fast. The colors come from the type's spectra by the light's whole way through the water, as tables per water type (`ocean::kWaterTypes`), made by the tool that runs the checks' Monte Carlo and kept as constants, which the check holds to a fresh run:
+   - **The water by distance.** Water absorbs too unevenly within a color channel for a coefficient a channel: pure water takes nearly three times as much at 700 nm as at 600, so red dimmed by one coefficient goes too fast. The colors come from the type's spectra by the light's whole way through the water. Along a beam they are exact sums over the type's wavelengths, which OceanData holds (the first is `OceanWaterLeft`; the second comes with step 5's shafts, which take it):
      - what is left of white light after a length;
-     - what pure water and the particles scatter of it per meter after a length (apart, each with its phase function, as the water's light from above keeps them);
+     - what pure water and the particles scatter of it per meter after a length (apart, each with its phase function, as the water's light from above keeps them).
+
+     The diffuse light's need its many scatterings: tables per water type (`ocean::kWaterTypes`), made by the tool that runs the checks' Monte Carlo and kept as constants, which the check holds to a fresh run (with step 5, which takes them):
      - the diffuse light's irradiance by depth;
      - what a point scatters of the diffuse light toward an eye, by depth and the height of the eye's direction.
      

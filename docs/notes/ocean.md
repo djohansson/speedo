@@ -344,6 +344,24 @@ no model the passes that draw it bind the default buffers in the model's place.
   waters' light: a pixel shows none of a channel whose paths' mean is under zero, so while its paths are few the red of
   the water's light reads over its mean (measure the water's light in green).
 
+## Under the surface
+
+What the model holds under the sea's level (`Scene::Settings::oceanSeaLevel`, below) is lit by the light that comes
+through the surface (`LightWater`, after the shadows, which go by the light's way in the air), where the scene stands on
+the sea (`OceanData::present`; the sea's own pixels are lit as they are above it):
+
+- **The sky's light** (a directional light): in through the mean surface at its angle, Fresnel's share of it, bent by
+  Snell's law and narrowed as much, so that a level surface under the water takes what went in; the shading takes the
+  bent way as the light's.
+- **A lamp's**: over the part of its straight way under the level, Fresnel's share where that crosses it.
+- **The water by distance** (`OceanWaterLeft`): what is left of white light after a length along a beam, each of the
+  type's wavelengths by its attenuation as a path sees it (`OceanSeenOptics`: the particles' forward cone stays in the
+  beam), summed as the water's color weighs them. Not a coefficient a channel: water absorbs too unevenly within one
+  (pure water three times as much at 700 nm as at 600), and red dimmed by one goes too fast.
+
+This is the mean the waves' focusing and the surface's own shadow vary about (docs/ocean-plan.md, step 4: the Ocean Light
+volume). The sky's light and the rest come by the probes, which see the air's environment under the water until step 5.
+
 ## Settings
 
 The Environment window's Ocean section, the `SPEEDO_OCEAN_*` variables and Copy Scene (`Scene::Settings::oceanSwellHeight`
@@ -363,6 +381,8 @@ fog's banks (`Scene::Settings::windSpeed` and `windDirection`, `SPEEDO_WIND`): o
 - **Time**: the waves' time is the scene's (`Scene::GetOceanTime`). `Settings::oceanTime` asks for a time, which the next
   frame takes (`SPEEDO_OCEAN_TIME`, written by Copy Scene to the millisecond, and the section's Time, to scrub through the
   waves while the time stands still); NaN asks for none, so a pose without it leaves the time going.
+- **Sea Level**: how high the sea stands over the model's floor, where the ground plane would be (m, -1000 to 1000; 0
+  there): what the model holds under it is under the water.
 - **Chop**: the wind sea's short waves' energy as a multiple of JONSWAP's (0 to 8; 1 its own).
 - **Foam**: the whitecaps' coverage as a multiple of Monahan's (0 none, 1 theirs).
 - **Whitecap Scale**: the shortest wavelength that breaks (2 to 100 m): shorter, more and smaller whitecaps scattered over

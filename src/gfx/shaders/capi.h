@@ -1156,6 +1156,12 @@ struct OceanData
 	// cascades hold it and the shorter waves'): the sea's own shadow on its glitter, a light's share of a pixel's facets
 	// by all the sea's waves and not its lobe's alone (BaseLobe)
 	alignas(4) FLOAT1(slopeVariance);
+	// 1 where the scene stands on the sea (else this is all none): what is under its level takes the light under the
+	// surface (LightWater)
+	alignas(4) UINT1(present);
+	alignas(4) UINT1(padding0);
+	alignas(4) UINT1(padding1);
+	alignas(4) UINT1(padding2); // to the next 16 byte aligned field, explicit (see the top of the file)
 	// the water's optics at each of its type's wavelengths (see SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT, ocean::WaterOpticsAt),
 	// for the reference's paths through it: x its attenuation (1/m: its absorption and its scattering), y its albedo (the
 	// scattering's share of that), z pure water's share of the scattering (the rest the particles'), w unused; and the
