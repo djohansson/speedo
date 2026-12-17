@@ -292,6 +292,7 @@ struct ScenePlacement
 	glm::vec3 position{0.0F};
 	glm::quat rotation = glm::identity<glm::quat>();
 	glm::vec3 scale{1.0F};
+	bool operator==(const ScenePlacement&) const = default;
 };
 
 // the nodes' world transforms with pose crossfaded in over from: their local transforms blended by weight (0: from's,
