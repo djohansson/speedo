@@ -89,8 +89,13 @@ no model the passes that draw it bind the default buffers in the model's place.
   vertex's; the displaced surface's, tilted by the planet's curve. Where a footprint is under a cascade's texel, the
   bilinear filter's kinks at the texels' edges would show (the foam's edges straight and cornered, the glints' creases), so
   from half a texel down the slopes and derivatives are Catmull-Rom's bicubic of the finest mip (`OceanCatmullRom`). The
-  material is a dielectric of water's index of refraction, its base color the water's (below, as the vertex color), lit as
-  any surface, its roughness the pixel's own (below).
+  material is a dielectric of seawater's index of refraction (`ocean::kSeaWaterIndex`), its base color the water's
+  (below, as the vertex color), lit as any surface but for its specular's Fresnel term, which is Fresnel's own and not
+  Schlick's fit of it: water's reflectance straight on is so low that the fit's rise toward grazing misses (a quarter
+  under at 50 degrees from the normal, a seventh over at 80), and most of the sea's light is the sky's mirrored. Under a
+  light it is Fresnel's at the facet's angle (`SpecularFresnel`); under the environment the lobe's integral of it,
+  tabulated by the roughness and the eye's angle beside the split sum's terms (`kEnvironmentBrdfSea`, the Environment
+  BRDF texture's third channel), since no one angle's Fresnel is a rough lobe's. Its roughness is the pixel's own (below).
 - **The lobe** (Bruneton et al. 2010): what a pixel doesn't resolve is its roughness, so the waves are geometry near, normals
   farther and a rough mirror toward the horizon, with no seam. Its slopes' covariance (along x and z, and across) is each
   cascade's the footprint averages away and the waves' shorter than the finest cascade's. A cascade's is its texels' (the
@@ -342,6 +347,8 @@ assettest's `ocean` check runs the kernels on the cpu:
   longer than the scale make, the share of the sea's area (each place's by its Jacobian) under the threshold and how
   often a whitecap ends times the foam it leaves (the model's), against Monahan's coverage
   within 15%; and `core::Erfc` and `ErfcScaled` against erfc's values;
+- the sea's specular's table (`kEnvironmentBrdfSea`): a mirror's row against Fresnel's closed form, and entries of three
+  rows against the lobe's integral of it made there, within 1%;
 - the water's light: a Monte Carlo of a deep sea under a flat surface, the sun overhead (pure water's phase function and
   Fournier and Forand's of Petzold's backscattering share for the particles, tabulated: it integrates to 1 with that share;
   Fresnel's surface both ways; local estimates toward each view, within 5 degrees of the particles' forward peak its mean
