@@ -1261,73 +1261,6 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				image.GenerateMips(context.cmd, ImageLayout::kTransferDestination);
 			}
 		});
-	// its Ocean Light volume (see OceanData::light), where the frame has it: its grid of the surface's points, the light
-	// refracted at each (ComputeOceanLightGrid), and their cells' beams drawn into its slices (FragmentOceanLight, added),
-	// before the passes that light what is under the surface read it (LightWater)
-	myOceanLightGridPass = myGraph.AddPass(
-		"Ocean Light Grid",
-		[this](FrameGraph::PassBuilder& builder)
-		{
-			for (auto image : myOceanImages)
-				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
-			builder.Use(myOceanLightGrid, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
-		},
-		[kernel](FrameGraph::PassContext& context)
-		{
-			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightGridEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE);
-		});
-	myOceanLightDrawPass = myGraph.AddPass(
-		"Ocean Light Draw",
-		[this](FrameGraph::PassBuilder& builder)
-		{
-			builder.ColorAttachment(myOceanLightDrawn, LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
-			builder.Use(myOceanLightGrid, ResourceUse::Storage(PipelineStage::kVertexShader, Access::kShaderRead));
-		},
-		[this](FrameGraph::PassContext& context) { InternalDrawOceanLight(context); });
-	// (and blurred, along x and then y, by each slice's light's disk and what the water spreads, see OceanData::lightBlurs;
-	// into a buffer, copied into the image the lighting reads)
-	myOceanLightBlurXPass = myGraph.AddPass(
-		"Ocean Light Blur X",
-		[this](FrameGraph::PassBuilder& builder)
-		{
-			builder.Use(myOceanLightDrawn, ResourceUse::Sampled(PipelineStage::kComputeShader));
-			builder.Use(myOceanLightBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
-		},
-		[kernel](FrameGraph::PassContext& context)
-		{
-			kernel(
-				context, ComputePipelineVariant{.entryPoint = kOceanLightBlurXEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT);
-		});
-	myOceanLightBlurYPass = myGraph.AddPass(
-		"Ocean Light Blur Y",
-		[this](FrameGraph::PassBuilder& builder)
-		{
-			builder.Use(myOceanLightBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myOceanLightTexels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
-		},
-		[kernel](FrameGraph::PassContext& context)
-		{
-			// (a thread two texels side by side)
-			kernel(
-				context,
-				ComputePipelineVariant{.entryPoint = kOceanLightBlurYEntryPoint},
-				SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH / 2,
-				SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT);
-		});
-	myOceanLightImagesPass = myGraph.AddPass(
-		"Ocean Light Images",
-		[this](FrameGraph::PassBuilder& builder)
-		{
-			builder.Use(myOceanLightTexels, ResourceUse::TransferSource());
-			builder.Use(myOceanLightImage, ResourceUse::TransferDestination());
-		},
-		[this](FrameGraph::PassContext& context)
-		{
-			CommandEncoder(context.cmd).CopyBufferToImage(
-				context.graph.GetBuffer(myOceanLightTexels),
-				context.graph.GetImage(myOceanLightImage),
-				Rect{.width = SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, .height = SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT});
-		});
 	// its foam (see ComputeOceanFoamColumns): on the frames that take steps of it (see Record), each step's fields
 	// transformed along the rows, then along the columns, each texel keeping its last whitecap (gOceanBreaks); and on every
 	// frame its time moved, the columns' texels' cover at that time, copied into the images with their mips: of the cascades
@@ -1664,6 +1597,76 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				auto frustum = Frustum::FromViewProjection(glm::make_mat4(&myShadowPlan.views[viewIt].viewProjection[0][0]));
 				RecordDrawList(cmd, binding, myShadowTransmittanceList, pushConstants, 0, *myDrawStream, inputs.culling ? &frustum : nullptr);
 			}
+		});
+
+	// the ocean's Ocean Light volume (see OceanData::light), where the frame has it: its grid of the surface's points, the
+	// light refracted at each and what the scene lets through of it (ComputeOceanLightGrid: the shadow atlas, once drawn,
+	// and rays), and their cells' beams drawn into its slices (FragmentOceanLight, added), before the passes that light what
+	// is under the surface read it (LightWater)
+	myOceanLightGridPass = myGraph.AddPass(
+		"Ocean Light Grid",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto image : myOceanImages)
+				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myOceanLightGrid, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[kernel](FrameGraph::PassContext& context)
+		{
+			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightGridEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE);
+		});
+	myOceanLightDrawPass = myGraph.AddPass(
+		"Ocean Light Draw",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.ColorAttachment(myOceanLightDrawn, LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
+			builder.Use(myOceanLightGrid, ResourceUse::Storage(PipelineStage::kVertexShader, Access::kShaderRead));
+		},
+		[this](FrameGraph::PassContext& context) { InternalDrawOceanLight(context); });
+	// (and blurred, along x and then y, by each slice's light's disk and what the water spreads, see OceanData::lightBlurs;
+	// into a buffer, copied into the image the lighting reads)
+	myOceanLightBlurXPass = myGraph.AddPass(
+		"Ocean Light Blur X",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myOceanLightDrawn, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myOceanLightBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[kernel](FrameGraph::PassContext& context)
+		{
+			kernel(
+				context, ComputePipelineVariant{.entryPoint = kOceanLightBlurXEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT);
+		});
+	myOceanLightBlurYPass = myGraph.AddPass(
+		"Ocean Light Blur Y",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myOceanLightBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightTexels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[kernel](FrameGraph::PassContext& context)
+		{
+			// (a thread two texels side by side)
+			kernel(
+				context,
+				ComputePipelineVariant{.entryPoint = kOceanLightBlurYEntryPoint},
+				SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH / 2,
+				SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT);
+		});
+	myOceanLightImagesPass = myGraph.AddPass(
+		"Ocean Light Images",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myOceanLightTexels, ResourceUse::TransferSource());
+			builder.Use(myOceanLightImage, ResourceUse::TransferDestination());
+		},
+		[this](FrameGraph::PassContext& context)
+		{
+			CommandEncoder(context.cmd).CopyBufferToImage(
+				context.graph.GetBuffer(myOceanLightTexels),
+				context.graph.GetImage(myOceanLightImage),
+				Rect{.width = SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, .height = SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT});
 		});
 
 	// the caustics (see ComputeCaustics): the photons' light emptied, the photons of each shadow view drawn again whose
@@ -6066,6 +6069,17 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 						(seaLevel - eye.y) * metersPerUnit,
 						frame.oceanSeaLevel,
 						frame.oceanWater);
+					// (its beams' ways traced through the model where it has the structures, within its bounds)
+					if (frame.model != nullptr && frame.model->HasBvh())
+					{
+						auto pad = glm::vec3(1e-3F * glm::length(frame.casterBounds.Size()));
+						auto casterMin = frame.casterBounds.GetMin() - pad;
+						auto casterMax = frame.casterBounds.GetMax() + pad;
+						std::copy_n(glm::value_ptr(casterMin), 3, data.lightCasterMin);
+						std::copy_n(glm::value_ptr(casterMax), 3, data.lightCasterMax);
+						data.lightCasterMin[3] = 1.0F;
+						data.lightCasterMax[3] = frame.model->HasMovingBvh() ? 1.0F : 0.0F;
+					}
 				}
 			}
 		}

@@ -54,36 +54,65 @@ float LightFog(LightData light, float3 position, float3 toLight)
 // directional light's (the sky's) in through the mean surface, Fresnel's share of it, bent by Snell's law and narrowed
 // as much (so that a level surface under the water takes what went in, the cosine's of the bent way), and what the water
 // leaves of it over the way down to position (OceanWaterLeft); a point or spot light's what the water leaves of it over
-// the part of its straight way under the level, Fresnel's share where that crosses it. after the shadows, which go by
-// the light's way in the air. the directional light of the Ocean Light volume (by its gLights index, lightIndex) by the
-// waves' focusing there too (OceanLightAt, of which the rest is the mean)
-float3 LightWater(uint lightIndex, LightData light, float3 position, inout float3 toLight)
+// the part of its straight way under the level, Fresnel's share where that crosses it. times the point's own shadow
+// (shadow: the caller's, by the light's way in the air), but for the directional light of the Ocean Light volume (by its
+// gLights index, lightIndex) where the volume holds the point: there the volume's light takes its place, the waves'
+// focusing times what the scene lets through of the beam that came in where it did (OceanLightAt, of which the rest is
+// the mean), and between them at the volume's edges (see LightWaterHeld, which says where the caller needn't make its own)
+float3 LightWater(uint lightIndex, LightData light, float3 position, inout float3 toLight, float3 shadow)
 {
 	if (Skipped(SHADER_TYPES_LAYERS_OCEAN))
-		return 1.0;
+		return shadow;
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
 	if (ocean.present == 0u)
-		return 1.0;
+		return shadow;
 	float metersPerUnit = gPushConstants.metersPerUnit;
 	float depth = (ocean.surface.x - position.y) * metersPerUnit;
 	if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
 	{
 		if (!(depth > 0.0))
-			return 1.0;
+			return shadow;
 		float cosine = saturate(toLight.y);
 		float2 across = toLight.xz / kOceanWaterIndex;
 		float bent = sqrt(max(1.0 - dot(across, across), 1e-6));
 		toLight = float3(across.x, bent, across.y);
-		float focusing = OceanLightAt(ocean, lightIndex, position.xz * metersPerUnit, depth);
-		return (OceanLightMean(cosine) * focusing / bent) * OceanWaterLeft(ocean, depth / bent);
+		float held;
+		float beam = OceanLightAt(ocean, lightIndex, position.xz * metersPerUnit, depth, held);
+		return (OceanLightMean(cosine) / bent) * OceanWaterLeft(ocean, depth / bent) * lerp(shadow, float3(beam), held);
 	}
 	float lightDepth = (ocean.surface.x - light.positionRange.y) * metersPerUnit;
 	if (!(depth > 0.0) && !(lightDepth > 0.0))
-		return 1.0;
+		return shadow;
 	float meters = distance(light.positionRange.xyz, position) * metersPerUnit;
 	float under = depth > 0.0 && lightDepth > 0.0 ? 1.0 : max(depth, lightDepth) / max(abs(depth - lightDepth), 1e-6);
 	float3 left = OceanWaterLeft(ocean, meters * under);
-	return depth > 0.0 && lightDepth > 0.0 ? left : (1.0 - OceanFresnelIn(abs(toLight.y))) * left;
+	return (depth > 0.0 && lightDepth > 0.0 ? left : (1.0 - OceanFresnelIn(abs(toLight.y))) * left) * shadow;
+}
+
+// how much the Ocean Light volume's light takes the place of a point's own shadow of a light (see LightWater): 1 where
+// the caller needn't make it, 0 where all of it is the caller's
+float LightWaterHeld(uint lightIndex, LightData light, float3 position)
+{
+	if (Skipped(SHADER_TYPES_LAYERS_OCEAN) || light.type != SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
+		return 0.0;
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	if (ocean.present == 0u)
+		return 0.0;
+	float metersPerUnit = gPushConstants.metersPerUnit;
+	float depth = (ocean.surface.x - position.y) * metersPerUnit;
+	float2 at;
+	return depth > 0.0 ? OceanLightHeld(ocean, lightIndex, position.xz * metersPerUnit, depth, at) : 0.0;
+}
+
+// LightAttenuation's under the sea (LightWater's), the light's way bent there (toLight), its own shadow made only where
+// the Ocean Light volume doesn't take its place
+float3 LightAttenuationWater(uint lightIndex, LightData light, float3 position, float3 geometryNormal, out float3 toLight)
+{
+	float falloff = LightFalloff(light, position, toLight);
+	if (falloff <= 0.0)
+		return 0.0;
+	float3 shadow = LightWaterHeld(lightIndex, light, position) < 1.0 ? ShadowFactor(lightIndex, light, position, geometryNormal, toLight) : float3(1.0);
+	return falloff * LightWater(lightIndex, light, position, toLight, shadow);
 }
 
 // how much of a light's intensity the clouds let through to position, toward it (toLight): the air's light's (the sky's

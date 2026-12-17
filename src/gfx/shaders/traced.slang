@@ -521,16 +521,22 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 		float nDotL = dot(normal, toLight);
 		if (falloff <= 0.0 || nDotL <= 0.0)
 			continue;
-		float side = dot(hit.normal, toLight) >= 0.0 ? 1.0 : -1.0;
-		float reach = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? kTracedFar : distance(light.positionRange.xyz, position) - push;
-		if (ShadowOccluder(position + hit.normal * side * push, toLight, reach, true) >= 0.0)
-			continue;
+		// (its own shadow, where the Ocean Light volume's doesn't take its place under the sea, see LightWater)
 		float3 through = 1.0;
-		ShadowMapPlace place;
-		if (transmittance && PlaceInShadowMap(lightIndex, light, position, hit.normal, toLight, place) == kShadowMapPlaced)
-			through = ShadowTransmittance(place, true);
+		if (LightWaterHeld(lightIndex, light, position) < 1.0)
+		{
+			float side = dot(hit.normal, toLight) >= 0.0 ? 1.0 : -1.0;
+			float reach = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? kTracedFar : distance(light.positionRange.xyz, position) - push;
+			if (ShadowOccluder(position + hit.normal * side * push, toLight, reach, true) >= 0.0)
+				through = 0.0;
+			ShadowMapPlace place;
+			if (any(through > 0.0) && transmittance && PlaceInShadowMap(lightIndex, light, position, hit.normal, toLight, place) == kShadowMapPlaced)
+				through = ShadowTransmittance(place, true);
+		}
 		// (under the sea: what it lets through, the light bent, see LightWater)
-		through *= LightWater(lightIndex, light, position, toLight);
+		through = LightWater(lightIndex, light, position, toLight, through);
+		if (all(through <= 0.0))
+			continue;
 		nDotL = dot(normal, toLight);
 		if (nDotL <= 0.0)
 			continue;
@@ -1149,11 +1155,18 @@ float3 TracedLobeLights(TracedLobe at)
 		float3 gives = at.through * TracedGlossyDensity(at.normal, at.view, at.alpha, toLight) * light.intensity.rgb * falloff;
 		if (!(dot(gives, float3(0.2126, 0.7152, 0.0722)) >= least))
 			continue;
-		float reach = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? kTracedFar : distance(light.positionRange.xyz, at.position) - at.push;
-		if (ShadowOccluder(at.position + at.geometryNormal * at.push, toLight, reach, true) >= 0.0)
-			continue;
+		// (its own shadow, where the Ocean Light volume's doesn't take its place under the sea, see LightWater)
+		float shadow = 1.0;
+		if (LightWaterHeld(lightIndex, light, at.position) < 1.0)
+		{
+			float reach = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? kTracedFar : distance(light.positionRange.xyz, at.position) - at.push;
+			if (ShadowOccluder(at.position + at.geometryNormal * at.push, toLight, reach, true) >= 0.0)
+				shadow = 0.0;
+		}
 		// (under the sea: what it lets through, the light bent, see LightWater)
-		float3 water = LightWater(lightIndex, light, at.position, toLight);
+		float3 water = LightWater(lightIndex, light, at.position, toLight, float3(shadow));
+		if (all(water <= 0.0))
+			continue;
 		total += any(water != 1.0) ? at.through * TracedGlossyDensity(at.normal, at.view, at.alpha, toLight) * light.intensity.rgb * falloff * water : gives;
 	}
 	return total;
