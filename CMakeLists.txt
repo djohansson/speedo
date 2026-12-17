@@ -295,6 +295,7 @@ add_custom_command(
 # generated: its warnings aren't ours
 set_source_files_properties(${SEA_KERNELS_CPP} PROPERTIES COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS SLANG_LLVM)
 set(WORLD_SOURCE_FILES
+	${SPEEDO_SOURCE_DIR}/world/bodies.cpp
 	${SPEEDO_SOURCE_DIR}/world/ocean.cpp
 	${SPEEDO_SOURCE_DIR}/world/physics.cpp
 	${SPEEDO_SOURCE_DIR}/world/sea.cpp
