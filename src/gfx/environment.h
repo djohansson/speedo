@@ -3,6 +3,7 @@
 #include <gfx/asset.h>
 #include <gfx/quality.h>
 #include <gfx/shaders/capi.h>
+#include <world/sky.h>
 #include <world/weather.h>
 
 #include <glm/vec3.hpp>
@@ -47,10 +48,13 @@ constexpr float kSkyReferenceTimeOfDay = 10.5F;
 // speed by default)
 constexpr float kSkyDefaultTimeSpeed = 1.0F;
 
-// toward the sun (a unit vector in the panorama's space: +x east, +y up, -z north, where the cameras look by default),
-// at a latitude (degrees), a day of the year and a time of day (hours): the declination by the day (Cooper's), the hour
-// angle by the time (15 degrees an hour from noon; no equation of time)
-[[nodiscard]] glm::vec3 SunDirection(float latitudeDegrees, float dayOfYear, float timeOfDay);
+// the sun's and the moon's places, the sky's aerosols and the transmittance toward them: the world's (see world/sky.h)
+using world::sky::LocalSiderealTime;
+using world::sky::Moon;
+using world::sky::MoonAt;
+using world::sky::SkyAerosols;
+using world::sky::SunDirection;
+using world::sky::SunTransmittance;
 
 // how clear the sky's air is: how far one sees through it at the ground, its meteorological visibility in km (where a
 // dark object against the horizon keeps 2% of its contrast: Koschmieder's 3.912 over the extinction, at 550 nm, the
@@ -62,8 +66,7 @@ constexpr float kSkyHillaireVisibility =
 	static_cast<float>(3.912 / (SHADER_TYPES_ATMOSPHERE_RAYLEIGH_G + SHADER_TYPES_ATMOSPHERE_MIE_EXTINCTION));
 constexpr float kSkyDefaultVisibility = 40.0F;
 constexpr float kSkyClearestVisibility = static_cast<float>(3.912 / SHADER_TYPES_ATMOSPHERE_RAYLEIGH_G);
-// the aerosols for a visibility, times Hillaire's (EnvironmentData::skyAtmosphere's x)
-[[nodiscard]] float SkyAerosols(float visibility);
+// (the aerosols for a visibility, times Hillaire's, EnvironmentData::skyAtmosphere's x: SkyAerosols, world/sky.h)
 
 // the fog near the ground (see AerialPerspectiveData::fog), a layer of haze and droplets on top of the sky's air, densest
 // at the ground: a clear day's by default, 30 km of visibility at the ground (a clear day's is 20 to 40, the sky's own air
@@ -184,11 +187,6 @@ constexpr std::array<FogQuality, 3> kFogQualities{{
 // FogAround): three quarters at the default asymmetry, and by the phase's share there at others (0.28 at 0, 0.87 at 0.8)
 [[nodiscard]] float FogForwardShare(float anisotropy);
 
-// the atmosphere's transmittance toward a direction (a unit vector, +y up), from the eye's altitude
-// (SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE) to the top of the atmosphere, as the sky's transmittance table has it: 0 where the
-// planet is in the way (the sun below the horizon). aerosols: see SkyAerosols
-[[nodiscard]] glm::vec3 SunTransmittance(const glm::vec3& direction, float aerosols = 1.0F);
-
 // a panorama's dominant light: a strong compact light source (the sun, a lamp, a window), which lights the scene
 // as a directional light (with shadows) instead of as part of the environment. direction: towards it (in the
 // panorama's space), irradiance: what it gives a surface facing it, by color (radiance times solid angle, so in lux for
@@ -208,25 +206,6 @@ struct DominantLight
 // atmosphere (SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE) through it (SunTransmittance, with its aerosols), none below the
 // horizon
 [[nodiscard]] DominantLight SkySun(const glm::vec3& direction, float aerosols = 1.0F);
-
-// the moon where the time puts it: toward it (in SunDirection's frame), its illuminance at the top of the atmosphere at its
-// phase (full SHADER_TYPES_ATMOSPHERE_MOON_ILLUMINANCE, a quarter about a twelfth of it: Allen's magnitudes, 0.026 a
-// degree of phase angle and 4e-9 its fourth power), and its elongation from the sun (radians: pi at full)
-struct Moon
-{
-	glm::vec3 direction{0.0F, 1.0F, 0.0F};
-	float illuminance = 0.0F;
-	float elongation = 0.0F;
-};
-
-// the moon at a latitude on a day of a year at a time of day (as SunDirection): a low precision ephemeris (Schlyter's,
-// Meeus's leading terms, within a degree or two: the moon's mean longitude, anomaly and node, the sun's, the obliquity),
-// the hour angle by the local sidereal time, so that the moon is where it is relative to the sun
-[[nodiscard]] Moon MoonAt(float latitudeDegrees, float dayOfYear, float timeOfDay, int year);
-
-// the local sidereal time (radians) at a day of a year and a local solar time (the sun's hour angle plus its right
-// ascension): the stars' frame (see SkyStars)
-[[nodiscard]] float LocalSiderealTime(float dayOfYear, float timeOfDay, int year);
 
 // the moon as a directional light (as SkySun): its illuminance through the atmosphere, none below the horizon
 [[nodiscard]] DominantLight SkyMoon(const Moon& moon, float aerosols = 1.0F);
