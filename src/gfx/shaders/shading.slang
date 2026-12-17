@@ -39,10 +39,14 @@ struct Surface
 	float retroreflection;
 	// the geometry's normal, facing the viewer (for the shadows' normal offset)
 	float3 geometryNormal;
-	// the sea's: its water's share of the diffuse, lit through the mean surface (OceanWaterLight), the rest (its foam's) as
-	// any diffuse; 0 for none. and the mean surface's normal (the planet's, at the sea level)
+	// the sea's: its water's share of the diffuse, lit through the sea's surface whichever way its facet faces
+	// (OceanWaterLight), the rest (its foam's) as any diffuse; 0 for none. the mean surface's normal (the planet's, at the
+	// sea level), the point's place across the sea (m: its undisplaced one, as OceanPixelAt takes it) and how wide the
+	// pixel's footprint is there (m, OceanPixel::wide)
 	float sea;
 	float3 seaUp;
+	float2 seaPlace;
+	float seaWide;
 	// the sea's foam's: how much of the rest of its diffuse (its foam's) the lights light through the mean surface instead
 	// of its facet (OceanFoamLight, kOceanFoamLevel); 0 off the sea
 	float seaFoam;
@@ -91,18 +95,67 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 	return diffuse + specular * SpecularEnergyCompensation(surface.f0, EnvironmentBrdfTerms(surface.roughness, nDotV));
 }
 
-// the sea's water's light (Surface::sea's share of its diffuse) from a light along toLight, seen from view, per unit of the
-// light's irradiance across its way: the light let in through the mean surface, scattered back up and out through the
-// facet toward the eye (OceanWaterAngles). the water is lit as a whole, as Bruneton et al. 2010 light it, not through each
-// facet's plane: the waves' sides away from the light keep their color
-float3 OceanWaterLight(Surface surface, float3 view, float3 toLight)
+// the facet the eye sees into the sea's water through, on the mean: the pixel's normal leant toward the eye as the lobe's
+// facets it sees are (OceanSeenSlope, by the lobe's slopes along the eye's azimuth: Beckmann's alpha is the root of twice
+// their variance). from high up the normal itself; along the horizon the eye sees the waves' sides toward it, and through
+// them farther along under the surface than through a flat sea
+float3 OceanSeenNormal(Surface surface, float3 view)
 {
-	float upDotL = dot(surface.seaUp, toLight);
-	if (upDotL <= 0.0)
-		return 0.0;
+	float nDotV = dot(surface.normal, view);
+	float3 flat = view - nDotV * surface.normal;
+	float flatLength = length(flat);
+	if (flatLength < 1e-4)
+		return surface.normal;
+	float3 toward = flat / flatLength;
+	float alpha = max(surface.roughness * surface.roughness, 1e-3);
+	float alphaT = lerp(alpha, 1.0, surface.anisotropy * surface.anisotropy);
+	float cosine = dot(toward, surface.anisotropyT);
+	float sigma = sqrt(0.5 * lerp(alpha * alpha, alphaT * alphaT, cosine * cosine));
+	return normalize(surface.normal + OceanSeenSlope(sigma, max(nDotV, 0.0) / flatLength) * toward);
+}
+
+// the least width of the surface a light comes into the water through, as a share of the light's reach in it
+// (OceanData::water's a): the light the eye sees comes down to its way from the surface over it, as far along the two
+// ways as the reach takes them (twice the mean of that, which grows from none where the eye looks straight down at the
+// sun overhead), and under any of the surface the water spreads it about as far
+static const float kOceanWaterEntryWide = 0.5;
+
+// the sea's water's light (Surface::sea's share of its diffuse) from a light along toLight, seen from view, per unit of the
+// light's irradiance across its way: the light let in through the surface, scattered back up and out toward the eye
+// through the facets it sees (OceanSeenNormal, OceanWaterLit). the water is lit as a whole, as Bruneton et al. 2010 light
+// it, not through each facet's plane: the waves' sides away from the light keep their color. a light far away (distant:
+// the sun's, the moon's) comes in through the sea's surface where the light the eye sees came down, as wide as that
+// light is spread and no narrower than the pixel (OceanSmoothAt: its normal there, and the slopes it averages away the
+// lobe, by their deviation along the light's azimuth): a rough sea takes in more of a low sun's light than a flat one
+// and sends it on flatter, nearer the eye's way, and the water behind a crest that faces the sun glows. a light near
+// takes the mean surface, flat
+float3 OceanWaterLight(Surface surface, float3 view, float3 toLight, bool distant)
+{
+	float3 up = surface.seaUp;
+	float upDotL = dot(up, toLight);
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
-	return surface.sea * surface.diffuseColor / kPi *
-		   OceanWaterAngles(ocean.waterPure.rgb, ocean.waterMany.rgb, surface.normal, surface.seaUp, view, toLight) * upDotL;
+	float3 into = up;
+	float deviation = 0.0;
+	float3 seenNormal = OceanSeenNormal(surface, view);
+	if (distant && upDotL > 0.0)
+	{
+		// (where: from the eye's way under the facet at the mean of how far the light seen comes from along it, back
+		// along the light's way to the surface, both as a flat sea bends them)
+		const float eta = 1.0 / kOceanWaterIndex;
+		float seenUp;
+		float3 seen = OceanSeen(seenNormal, up, view, seenUp);
+		float underL = sqrt(1.0 - eta * eta * (1.0 - upDotL * upDotL));
+		float3 back = eta * toLight + (underL - eta * upDotL) * up;
+		float3 along = ocean.water.a / (underL + seenUp) * (seenUp * back - underL * seen);
+		along -= dot(along, up) * up;
+		float wide = max(max(2.0 * length(along), kOceanWaterEntryWide * ocean.water.a), surface.seaWide);
+		OceanSmooth entry = OceanSmoothAt(ocean, surface.seaPlace + along.xz, wide);
+		into = entry.normal;
+		float3 flat = toLight - dot(into, toLight) * into;
+		float2 azimuth = flat.xz / max(length(flat.xz), 1e-6);
+		deviation = sqrt(max(entry.covariance.x * azimuth.x * azimuth.x + entry.covariance.y * azimuth.y * azimuth.y + 2.0 * entry.covariance.z * azimuth.x * azimuth.y, 0.0));
+	}
+	return surface.sea * surface.diffuseColor / kPi * OceanWaterLit(ocean.waterPure.rgb, ocean.waterMany.rgb, seenNormal, into, view, toLight, deviation);
 }
 
 // the sea's foam's light from a light along toLight, n.l from its facet, per unit of the light's irradiance across its way:
@@ -420,12 +473,12 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR)
 		return surface.occlusion * environmentSpecular * environmentRadiance;
 	float3 diffuseEnvironment = surface.diffuseColor * (indirect.x >= 0.0 ? indirect : EnvironmentIrradiance(environment, normal));
-	// (the sea's water, its share of the diffuse: its light under the sky by the eye's angle in place of its color straight
-	// down, as the lights' by their angles, OceanWaterLight)
+	// (the sea's water, its share of the diffuse: its light under the sky by the eye's angle, through the facets it sees,
+	// in place of its color straight down, as the lights' by their angles, OceanWaterLight)
 	if (surface.sea > 0.0)
 	{
 		OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
-		diffuseEnvironment *= 1.0 - surface.sea + surface.sea * OceanWaterSky(ocean.waterPure.rgb, ocean.waterMany.rgb, surface.normal, surface.seaUp, view);
+		diffuseEnvironment *= 1.0 - surface.sea + surface.sea * OceanWaterSky(ocean.waterPure.rgb, ocean.waterMany.rgb, OceanSeenNormal(surface, view), surface.seaUp, view);
 	}
 	if (surface.diffuseTransmission > 0.0)
 	{
@@ -555,9 +608,9 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 										  VisibilitySheen(nDotL, nDotV, surface.sheenRoughness) * nDotL;
 			}
 		}
-		// the sea's water: lit through the mean surface, whichever way its facet faces
+		// the sea's water: lit through the sea's surface, whichever way its facet faces
 		if (surface.sea > 0.0)
-			lit += OceanWaterLight(surface, view, toLight);
+			lit += OceanWaterLight(surface, view, toLight, light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL);
 		// and its foam, mostly so too
 		if (surface.seaFoam > 0.0)
 			lit += OceanFoamLight(surface, toLight, nDotL);

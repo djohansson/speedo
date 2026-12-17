@@ -61,6 +61,19 @@ struct WaterRay
 	std::array<float, 3> toLight{};
 };
 [[nodiscard]] std::vector<std::array<float, 3>> WaterAngles(const OceanData& ocean, std::span<const WaterRay> rays);
+// the water's light through a sea's waves (OceanWaterLit): seen along a view through a facet of normal seen, from a light
+// along toLight that comes in through a surface of normal into whose shorter waves' slopes along the light's azimuth have
+// the given deviation (unit vectors; a flat sea's by default), per unit of the light's irradiance across its way, over the
+// water's light straight down with the light overhead, per channel
+struct WaterLitRay
+{
+	std::array<float, 3> view{};
+	std::array<float, 3> toLight{};
+	std::array<float, 3> seen{0.0F, 1.0F, 0.0F};
+	std::array<float, 3> into{0.0F, 1.0F, 0.0F};
+	float deviation = 0.0F;
+};
+[[nodiscard]] std::vector<std::array<float, 3>> WaterLit(const OceanData& ocean, std::span<const WaterLitRay> rays);
 // the water's light under a sky alike in every direction (OceanWaterSkyAt) at cosines of the eye's way under the surface from
 // the mean surface's normal, apart: a water's whose light straight down is all pure water's, one's whose is all the
 // particles', and what a unit of the light scattered many times (waterMany) adds

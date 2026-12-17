@@ -853,30 +853,38 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	}
 	data.sprayCell = std::max(data.finestSpacings[0], kLeastSprayCell);
 	std::ranges::copy(WaterColor(water), data.water);
-	data.water[3] = 0.0F;
 	std::ranges::copy(BubbleWaterColor(water), data.bubbleWater);
 	data.bubbleWater[3] = 0.0F;
 	std::array<double, 3> under{};
 	std::array<double, 3> pure{};
 	std::array<double, 3> many{};
+	// (the light's reach: the wavelengths' by their shares of the luminance of the light straight down)
+	constexpr std::array<double, 3> kLuminance{0.2126, 0.7152, 0.0722};
+	double reach = 0.0;
+	double reachWeight = 0.0;
 	static_assert(kWaterSampleCount == SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT);
 	for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
 	{
 		auto optics = WaterOpticsAt(water, sampleIt);
 		auto light = WaterLightOf(optics);
+		double luminance = 0.0;
 		for (size_t channelIt = 0; channelIt < 3; channelIt++)
 		{
 			under[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.under;
 			pure[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.pure;
 			many[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.many;
+			luminance += kLuminance[channelIt] * kSpectrumRgb[sampleIt][channelIt] * light.under;
 			data.waterRgb[sampleIt][channelIt] = static_cast<float>(kSpectrumRgb[sampleIt][channelIt]);
 		}
+		reach += std::max(luminance, 0.0) / (optics.absorption + optics.backscattering);
+		reachWeight += std::max(luminance, 0.0);
 		// (the wavelength's own, for the reference's paths: see OceanData::waterOptics)
 		double attenuation = optics.absorption + optics.scattering;
 		data.waterOptics[sampleIt][0] = static_cast<float>(attenuation);
 		data.waterOptics[sampleIt][1] = static_cast<float>(optics.scattering / attenuation);
 		data.waterOptics[sampleIt][2] = static_cast<float>(std::min(optics.pureScattering / optics.scattering, 1.0));
 	}
+	data.water[3] = reachWeight > 0.0 ? static_cast<float>(reach / reachWeight) : 0.0F;
 	// (none where the color has none: the bluest waters' red)
 	for (size_t channelIt = 0; channelIt < 3; channelIt++)
 	{

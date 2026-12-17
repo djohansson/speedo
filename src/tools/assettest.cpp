@@ -2279,6 +2279,117 @@ Report CheckOcean(core::TaskExecutor& executor)
 			if (worst > 0.005)
 				report.Fail("the shader's table of the water's light under a sky is {:.3f}% off the quadrature; its nodes by the quadrature: {}", 100.0 * worst, nodes);
 		}
+
+		// the water's light through a sea's waves as the shader has it (OceanWaterLit, on the cpu), in the default water's
+		// green under a sun 10 degrees up, seen 12 degrees down toward it, 40 degrees beside it, across its way and away
+		// from it. with no lobe over a flat sea it is OceanWaterAngles' times the light's cosine. and its five slopes along
+		// the light's azimuth against a sum over both slopes of the lobe's facets (Gaussian, of a deviation of 0.1 and of
+		// 0.2 each way: 161 each way out to five deviations), each facet taking the light by the area it shows it, letting
+		// it in by Fresnel's and bending it its own way: within 3%
+		{
+			constexpr double kEta = 1.0 / kIndex;
+			constexpr double kSunElevation = kPi / 18.0;
+			constexpr double kPitch = kPi / 15.0;
+			constexpr std::array<double, 4> kAzimuths{0.0, 2.0 * kPi / 9.0, 0.5 * kPi, kPi};
+			constexpr std::array<double, 3> kDeviations{0.0, 0.1, 0.2};
+			constexpr int kSlopeCount = 161;
+			auto optics = gfx::ocean::WaterOpticsAt(gfx::ocean::kDefaultWater, 6);
+			auto light = gfx::ocean::WaterLightOf(optics);
+			double pure = light.pure / light.under;
+			double many = light.many / light.under;
+			OceanData data{};
+			for (size_t channelIt = 0; channelIt < 3; channelIt++)
+			{
+				data.waterPure[channelIt] = static_cast<float>(pure);
+				data.waterMany[channelIt] = static_cast<float>(many);
+			}
+			// (the kernel's y up, the sun's light going along x: an azimuth of 0 looks toward the sun)
+			glm::dvec3 up(0.0, 1.0, 0.0);
+			glm::dvec3 toLight(-core::Cos(kSunElevation), core::Sin(kSunElevation), 0.0);
+			glm::dvec3 toward(-1.0, 0.0, 0.0);
+			glm::dvec3 across(0.0, 0.0, 1.0);
+			std::vector<oceankernels::bridge::WaterRay> flatRays;
+			std::vector<oceankernels::bridge::WaterLitRay> rays;
+			std::vector<glm::dvec3> views;
+			for (double azimuth : kAzimuths)
+			{
+				glm::dvec3 view(core::Cos(kPitch) * core::Cos(azimuth), core::Sin(kPitch), core::Cos(kPitch) * core::Sin(azimuth));
+				views.push_back(view);
+				auto viewArray = std::array{static_cast<float>(view.x), static_cast<float>(view.y), static_cast<float>(view.z)};
+				auto toLightArray = std::array{static_cast<float>(toLight.x), static_cast<float>(toLight.y), static_cast<float>(toLight.z)};
+				flatRays.push_back({.view = viewArray, .toLight = toLightArray});
+				for (double deviation : kDeviations)
+					rays.push_back({.view = viewArray, .toLight = toLightArray, .deviation = static_cast<float>(deviation)});
+			}
+			auto flat = oceankernels::bridge::WaterAngles(data, flatRays);
+			auto lit = oceankernels::bridge::WaterLit(data, rays);
+			double straightIn = 1.0 - fresnel(1.0, 1.0, kIndex);
+			double worstFlat = 0.0;
+			double worstLobe = 0.0;
+			std::string lobes;
+			for (size_t viewIt = 0; viewIt < views.size(); viewIt++)
+			{
+				const auto& view = views[viewIt];
+				double flatLit = static_cast<double>(flat[viewIt][1]) * toLight.y;
+				worstFlat = std::max(worstFlat, std::abs((static_cast<double>(lit[viewIt * kDeviations.size()][1]) / flatLit) - 1.0));
+				// (the eye's way under a flat surface, toward it)
+				glm::dvec3 seen = (kEta * view) + ((std::sqrt(1.0 - (kEta * kEta * (1.0 - (view.y * view.y)))) - (kEta * view.y)) * up);
+				for (size_t deviationIt = 1; deviationIt < kDeviations.size(); deviationIt++)
+				{
+					double deviation = kDeviations[deviationIt];
+					double sum = 0.0;
+					double shares = 0.0;
+					for (int alongIt = 0; alongIt < kSlopeCount; alongIt++)
+						for (int acrossIt = 0; acrossIt < kSlopeCount; acrossIt++)
+						{
+							double slopeAlong = (((alongIt + 0.5) / kSlopeCount) - 0.5) * 10.0 * deviation;
+							double slopeAcross = (((acrossIt + 0.5) / kSlopeCount) - 0.5) * 10.0 * deviation;
+							// (a facet whose surface rises toward the light leans away from it)
+							glm::dvec3 facet = glm::normalize(up - (slopeAlong * toward) - (slopeAcross * across));
+							double facetDotL = glm::dot(facet, toLight);
+							if (facetDotL <= 0.0)
+								continue;
+							double share = core::Exp(-0.5 * ((slopeAlong * slopeAlong) + (slopeAcross * slopeAcross)) / (deviation * deviation)) * facetDotL / facet.y;
+							shares += share;
+							double underL = std::sqrt(1.0 - (kEta * kEta * (1.0 - (facetDotL * facetDotL))));
+							glm::dvec3 back = (kEta * toLight) + ((underL - (kEta * facetDotL)) * facet);
+							if (back.y <= 0.0)
+								continue;
+							double cosine = -glm::dot(back, seen);
+							double angle = std::max(2.0 * core::Asin(std::min(0.5 * std::sqrt(std::max(2.0 * (1.0 - cosine), 0.0)), 1.0)), static_cast<double>(scatter.cone));
+							double particles = particleAt(angle) / particleAt(kPi);
+							sum += share * 2.0 * (particles + (pure * ((waterPhase(cosine) / waterPhase(-1.0)) - particles)) + (many * (1.0 - (cosine * cosine)))) / (back.y + seen.y) *
+								   (1.0 - fresnel(facetDotL, 1.0, kIndex));
+						}
+					double fine = sum / shares * toLight.y / straightIn;
+					double shader = lit[(viewIt * kDeviations.size()) + deviationIt][1];
+					worstLobe = std::max(worstLobe, std::abs((shader / fine) - 1.0));
+					lobes += std::format("{}{:.0f} degrees from the sun, deviation {}: {:.3f} times the flat sea's, {:.3f} of the sum's", lobes.empty() ? "" : "; ", kAzimuths[viewIt] * 180.0 / kPi, deviation, shader / flatLit, shader / fine);
+				}
+			}
+			report.Info("the water's light through a sea's waves, the sun 10 degrees up, seen 12 degrees down: with no lobe {:.1e} off the flat sea's; {}", worstFlat, lobes);
+			if (worstFlat > 1e-5)
+				report.Fail("the water's light through a flat sea with no lobe is {:.1e} off OceanWaterAngles' times the light's cosine", worstFlat);
+			if (worstLobe > 0.03)
+				report.Fail("the water's light through a lobe by five slopes is {:.1f}% off the sum over its facets ({})", 100.0 * worstLobe, lobes);
+			// how far the light reaches in the default water (OceanData::water's a: how wide a surface the light seen at
+			// a point came in through), a mean of its wavelengths' lengths: between the least and the greatest of them
+			OceanData reachData{};
+			(void)gfx::ocean::SetSurface(reachData, 0.0F, {}, gfx::ocean::kDefaultWater);
+			double reach = reachData.water[3];
+			double leastReach = 1e30;
+			double mostReach = 0.0;
+			for (size_t sampleIt = 0; sampleIt < gfx::ocean::kWaterSampleCount; sampleIt++)
+			{
+				auto sample = gfx::ocean::WaterOpticsAt(gfx::ocean::kDefaultWater, sampleIt);
+				double length = 1.0 / (sample.absorption + sample.backscattering);
+				leastReach = std::min(leastReach, length);
+				mostReach = std::max(mostReach, length);
+			}
+			report.Info("the light's reach in the default water: {:.1f} m (its wavelengths' {:.1f} to {:.1f} m)", reach, leastReach, mostReach);
+			if (!(reach > leastReach && reach < mostReach))
+				report.Fail("the light's reach in the default water, {:.2f} m, is outside its wavelengths' ({:.2f} to {:.2f} m)", reach, leastReach, mostReach);
+		}
 	}
 
 	// a cascade's tiles (OceanTilesAt): their weights none under 0 and their squares summing to 1, and each weight's gradient its

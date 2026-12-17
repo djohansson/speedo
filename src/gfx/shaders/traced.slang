@@ -463,6 +463,8 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 	surface.retroreflection = 0.0;
 	surface.sea = 0.0;
 	surface.seaUp = float3(0.0, 1.0, 0.0);
+	surface.seaPlace = 0.0;
+	surface.seaWide = 0.0;
 	surface.seaFoam = 0.0;
 	float4 specularColor = float4(material.specularColor.rgb, 1.0);
 	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
