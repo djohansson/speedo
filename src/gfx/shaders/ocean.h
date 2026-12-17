@@ -817,8 +817,9 @@ float OceanDrop(float distance, float radius)
 }
 
 // the shading's lobe for a slope covariance (x: the slope along the world's x squared, y: along z squared, z: their product;
-// each a mean): Beckmann's lobe of the same covariance, each principal direction's alpha the root of twice its variance,
-// taken as GGX's, held as KHR_materials_anisotropy holds a stretched lobe (see BaseLobe): x the roughness (alpha's root)
+// each a mean): Beckmann's lobe of the same covariance, each principal direction's alpha the root of twice its variance
+// (the lights' glitter is Beckmann's of them, BaseLobe; the environment's reflection takes them as GGX's, its filtered
+// mips' and its table's), held as KHR_materials_anisotropy holds a stretched lobe: x the roughness (alpha's root)
 // across, y the strength that stretches it toward 1 along, zw the direction along (the larger variance's: a unit vector
 // along x and z, x's where the lobe is round)
 float4 OceanLobe(float3 covariance)
@@ -844,6 +845,46 @@ float OceanSeenSlope(float sigma, float steepness)
 	float c = steepness / sigma;
 	float cdf = OceanNormalCdf(c);
 	return sigma * cdf / (c * cdf + OceanNormalPdf(c));
+}
+
+// Beckmann's distribution of a lobe's facets' normals (per steradian; in the lobe's frame, z along its normal, the alphas
+// along x and y): their slopes Gaussian, as the sea's are (Cox and Munk 1954) and as OceanLobe takes the alphas from
+// their covariance. GGX's of the same alphas has tails far longer: of a lobe of alpha 0.25 a fifth of its facets are
+// steeper than 0.5, under a fiftieth of Beckmann's, which is glitter wide of the sun's path that the sea doesn't send
+float OceanLobeDistribution(float2 alphas, float3 m)
+{
+	if (m.z <= 0.0)
+		return 0.0;
+	float z2 = m.z * m.z;
+	float slope2 = (m.x * m.x / (alphas.x * alphas.x) + m.y * m.y / (alphas.y * alphas.y)) / z2;
+	return exp(-slope2) / (kOceanPi * alphas.x * alphas.y * z2 * z2);
+}
+
+// Smith's share of a direction's facets of that lobe that the others don't hide (Walter et al. 2007's: 1 over 1 plus
+// lambda, which is (erf(a) - 1) / 2 + exp(-a^2) / (2 a root pi) at a, the direction's steepness over the alpha along
+// it), from either side of the lobe's surface
+float OceanLobeSeen(float2 alphas, float3 direction)
+{
+	float z = abs(direction.z);
+	if (z <= 0.0)
+		return 0.0;
+	float across = sqrt(alphas.x * alphas.x * direction.x * direction.x + alphas.y * alphas.y * direction.y * direction.y);
+	if (across <= 1e-9 * z)
+		return 1.0;
+	float a = z / across;
+	float lambda = OceanNormalCdf(a * sqrt(2.0)) - 1.0 + exp(-a * a) / (2.0 * a * sqrt(kOceanPi));
+	return 1.0 / (1.0 + max(lambda, 0.0));
+}
+
+// and of the facets two directions over the lobe's surface both see, the heights they are hidden at taken as one (Heitz
+// 2014's height correlated form), which is what a reflection off a height field keeps: a facet low in a trough is hidden
+// from both at once, and the two shares' product counts it twice, a tenth too few at grazing angles over a rough sea
+float OceanLobeSeenBoth(float2 alphas, float3 first, float3 second)
+{
+	float2 seen = float2(OceanLobeSeen(alphas, first), OceanLobeSeen(alphas, second));
+	if (seen.x <= 0.0 || seen.y <= 0.0)
+		return 0.0;
+	return 1.0 / (1.0 / seen.x + 1.0 / seen.y - 1.0);
 }
 
 // the surface's normal from the sum of the cascades' slopes (x: the height's along x, y: along z, z and w the horizontal

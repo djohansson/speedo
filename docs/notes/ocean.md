@@ -109,16 +109,21 @@ no model the passes that draw it bind the default buffers in the model's place.
   band, integrated on the cpu by the wind (`ocean::UnresolvedSlopeVariance`), along the wind and across it by their
   spreading function (`OceanData::surface`'s z the variance both ways, w how much more of it is along the wind). JONSWAP's
   tail, which the cascades end on, is too thin there to meet Cox and Munk's measured slopes, the more so the stronger the
-  wind; Elfouhaily's short waves were made to meet them, and a swell has none. Each principal direction's variance makes
-  Beckmann's alpha, taken as GGX's, held as KHR_materials_anisotropy holds a stretched lobe (`OceanLobe`: the roughness
-  across, the strength that stretches it along the larger variance), so the sun's glitter stretches along the wind as Cox
-  and Munk's did. The environment is reflected about the normal leaned as the facets the eye sees lean on the mean
-  (`ReflectionNormal`, `OceanSeenSlope`): by the slopes the stretch adds along it, each facet counted by the area it shows
-  the eye. The glTF anisotropy's bend goes by the strength alone, which is whole for a mirror stretched to a hair: it would
-  take a calm sea's reflection's normal a third of the way toward the eye for a lobe a hundredth wide, and turn with the
-  stretch's direction, which under next to no variance is any. Far off, a rough sea reflects less of the sky at grazing
-  angles than a mirror (the facets it shows face the eye, at steeper angles, and mask each other), as Bruneton's mean
-  Fresnel has it, so the far sea is darker than the sky over it; the sun's glitter widens toward the eye.
+  wind; Elfouhaily's short waves were made to meet them, and a swell has none. Each principal direction's variance
+  makes Beckmann's alpha, held as KHR_materials_anisotropy holds a stretched lobe (`OceanLobe`: the roughness across,
+  the strength that stretches it along the larger variance), so the sun's glitter stretches along the wind as Cox and
+  Munk's did. The lights' glitter is Beckmann's lobe of those alphas, kept by Smith's height correlated masking of it
+  (`BaseLobe`: `OceanLobeDistribution`, `OceanLobeSeenBoth`, the reference's own): the sea's slopes are Gaussian, and
+  GGX's of the same alphas has tails far longer (of a lobe of alpha 0.25 a fifth of its facets are steeper than 0.5,
+  under a fiftieth of Beckmann's), which is glitter wide of the sun's path and across from it that the sea doesn't
+  send. The environment's reflection takes the alphas as GGX's still (its filtered mips, and its reflectance's table).
+  It is reflected about the normal leaned as the facets the eye sees lean on the mean (`ReflectionNormal`,
+  `OceanSeenSlope`): by the slopes the stretch adds along it, each facet counted by the area it shows the eye. The glTF
+  anisotropy's bend goes by the strength alone, which is whole for a mirror stretched to a hair: it would take a calm
+  sea's reflection's normal a third of the way toward the eye for a lobe a hundredth wide, and turn with the stretch's
+  direction, which under next to no variance is any. Far off, a rough sea reflects less of the sky at grazing angles
+  than a mirror (the facets it shows face the eye, at steeper angles, and mask each other), as Bruneton's mean Fresnel
+  has it, so the far sea is darker than the sky over it; the sun's glitter widens toward the eye.
 - **Under the sky.** Below the horizon the sky's environment is the sea's (docs/notes/sky.md, "The sea under it"): the
   sky mirrored by the mean reflectance of a sea of the whole slope variance (`ocean::SlopeVariance`: the spectrum's,
   integrated on the cpu as the cascades hold it, and the shorter waves'), and the water's light. So what reflects or
@@ -294,10 +299,8 @@ no model the passes that draw it bind the default buffers in the model's place.
   shading's light until its first path.
   A path starts on the surface as the pixel resolves it, with the shading's own normal and its lobe's alphas, and at
   every surface takes a facet of the lobe and is reflected or refracted by Fresnel's of seawater's index, from either
-  side; a reflection is kept by Smith's height correlated masking of its two ways together, the form the shading's
-  has. The lobes are Beckmann's, their slopes Gaussian as the sea's are (Cox and Munk), where the shading's specular is
-  GGX's of the same alphas: GGX's tails have many times the steep facets, which is glitter wide of the sun's path and
-  water lit through them toward a low sun that the sea doesn't send (the facets are drawn by GGX's visible normals and
+  side; a reflection is kept by Smith's height correlated masking of its two ways together. The lobes are Beckmann's,
+  the shading's glitter's own functions (the facets are drawn by GGX's visible normals, whose tails are the longer, and
   counted by the two's ratio, `OceanReferenceFacetWeight`). The surfaces it meets after the first are found by stepping
   along its ray over the cascades' heights at the pixel's footprint (`OceanReferenceCross`: each step as long as the
   ray's clearance lets a sea of the steepest slope taken, several deviations of the mean sea's, then by false
@@ -394,6 +397,9 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the water's light under a sky alike in every direction: the shader's table (`OceanWaterSkyAt`) against the light by
   angle's mean over the sky by quadrature, at the table's cosines and halfway between, each part's error times the largest
   coefficient a water type gives it within 0.5% of the particles' part;
+- the sea's lobe (`OceanLobeDistribution`, `OceanLobeSeen`, the shader's own): its facets' areas along the surface
+  summing to 1, and those a direction sees showing it the surface's own area toward it (what Smith's share is made
+  for), for a round, a stretched and a narrow lobe seen 60 to 85 degrees from the normal, within 0.1%;
 - the water's light through a sea's waves (`OceanWaterLit`, the shader's own): with no lobe over a flat sea against
   the light by angle times the light's cosine; and its five slopes against a sum over both slopes of the lobe's facets,
   of lobes of a deviation of 0.1 and of 0.2, in the default water's green under a sun 10 degrees up, seen 12 degrees

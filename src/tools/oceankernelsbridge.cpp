@@ -14,6 +14,7 @@ void OceanClipmapCheck(ComputeVaryingInput* varyingInput, void* entryPointParams
 void OceanWaterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanSkyCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanWaterLitCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanLobeCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanTilesCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanScatterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 }
@@ -185,6 +186,37 @@ std::vector<std::array<float, 3>> WaterAngles(const OceanData& ocean, std::span<
 		lights[rayIt] = {light.x, light.y, light.z};
 	}
 	return lights;
+}
+
+std::vector<std::array<float, 2>> Lobes(std::span<const LobeCase> cases)
+{
+	using namespace detail;
+
+	auto count = static_cast<uint32_t>(cases.size());
+	UInt4 sizes{0, 0, 0, count};
+	OceanData ocean{};
+	auto globals = Make(ocean, sizes);
+	std::vector<Float4> water(3 * cases.size(), Float4{0.0F, 0.0F, 0.0F, 0.0F});
+	for (size_t caseIt = 0; caseIt < cases.size(); caseIt++)
+	{
+		const auto& lobe = cases[caseIt];
+		water[2 * caseIt] = Float4{lobe.facet[0], lobe.facet[1], lobe.facet[2], lobe.alphas[0]};
+		water[(2 * caseIt) + 1] = Float4{lobe.direction[0], lobe.direction[1], lobe.direction[2], lobe.alphas[1]};
+	}
+	globals.water.data = water.data();
+	globals.water.count = water.size();
+	ComputeVaryingInput input{};
+	input.startGroupID = {0, 0, 0};
+	input.endGroupID = {1, 1, 1};
+	OceanLobeCheck(&input, nullptr, &globals);
+
+	std::vector<std::array<float, 2>> lobes(cases.size());
+	for (size_t caseIt = 0; caseIt < cases.size(); caseIt++)
+	{
+		const auto& lobe = water[(2 * cases.size()) + caseIt];
+		lobes[caseIt] = {lobe.x, lobe.y};
+	}
+	return lobes;
 }
 
 std::vector<std::array<float, 3>> WaterLit(const OceanData& ocean, std::span<const WaterLitRay> rays)
