@@ -826,6 +826,9 @@ static const float kOceanSprayDropSoft = 0.12;
 // (droplets a pixel can't tell apart are drawn as flecks of them: cells twice as large each level, so that a cell is
 // kOceanSprayFleckPixels pixels at least, a level fading into the next)
 static const float kOceanSprayFleckPixels = 5.0;
+// (a clump has more droplets toward some of its corners than others: each corner's share of them 1 more or less by
+// hash, of this deviation, within none and all)
+static const float kOceanSprayLobes = 0.85;
 static const float kOceanSprayDrag = 1.2;
 static const float kOceanSprayShutter = 1.0 / 70.0;
 static const float kOceanSprayMistRadius = 0.1;
@@ -1224,7 +1227,9 @@ void ComputeOceanSprayCount(uint3 threadId: SV_GroupThreadID)
 // stands for those around it on the water, as flat as that looks from the eye, along the view's horizontal. to the
 // fragment: its corner, its hash (16 bits, a wisp's above them), how much longer than wide it is (texCoord01.w), how worn
 // a wisp is or a clump's droplets' share of its cells (tangent.x), a clump's cells a radius, and how much it has grown
-// (tangent.y, z), the depth it fades into what is behind it over (tangent.w), and how flat it is (normal.x)
+// (tangent.y, z), the depth it fades into what is behind it over (tangent.w), how flat it is (normal.x), how many more
+// of a clump's droplets are toward this corner (normal.y, see kOceanSprayLobes), and the offset of the view's depths
+// (modelScale, see FragmentSpray's fade)
 VertexOutput OceanSprayVertex(DrawRecord draw, uint drawRecord, uint vertexId, uint instance, uint viewId, uint frameIndex)
 {
 	uint sprite = instance * SHADER_TYPES_OCEAN_SPRAY_INSTANCE_SPRITES + vertexId / 4u;
@@ -1470,6 +1475,27 @@ VertexOutput OceanSprayVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 		coverage *= radius * radius / (wide * wide);
 		drops *= wide / (wide + reach);
 	}
+	// (none where what is drawn hides all of it: the main depth nearer than its middle there and at its quad's corners. its
+	// fragments show only in front of it, see FragmentSpray: a sprite behind a wave's crest is most of the draw's)
+	if (coverage > 0.0 && clip.w > 0.0)
+	{
+		bool hidden = true;
+		[unroll]
+		for (uint cornerIt = 0u; cornerIt < 5u; cornerIt++)
+		{
+			float2 at = cornerIt == 4u ? 0.0 : float2((cornerIt & 1u) != 0u ? 1.0 : -1.0, (cornerIt & 2u) != 0u ? 1.0 : -1.0);
+			float4 seen = mul(view.viewProjection, float4(center + side * (at.x * (wide + reach)) + across * (at.y * wide * flat), 1.0));
+			if (!(seen.w > 0.0))
+			{
+				hidden = false;
+				break;
+			}
+			float2 there = clamp(view.viewport.xy + (seen.xy / seen.w * 0.5 + 0.5) * view.viewport.zw, view.viewport.xy, view.viewport.xy + view.viewport.zw - 1.0);
+			hidden = hidden && gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(int2(there), 0)).r > clip.z / clip.w;
+		}
+		if (hidden)
+			coverage = 0.0;
+	}
 	if (!(coverage > 0.0) || time <= 0.0)
 	{
 		coverage = 0.0;
@@ -1483,7 +1509,11 @@ VertexOutput OceanSprayVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 
 	VertexOutput output = (VertexOutput)0;
 	output.vertex.position = center + side * (corner.x * (wide + reach)) + across * (corner.y * wide * flat);
-	output.vertex.normal = float3(flat, 0.0, 0.0);
+	// (a clump's droplets are more toward some of its corners than others: each corner's share of them by hash, three
+	// rolls' sum (of deviation 1) times kOceanSprayLobes)
+	uint3 lobes = OceanPcg3d(extra ^ uint3(vertexId & 3u, 0x51ed270bu, 0x2545f491u));
+	float lobe = (float(lobes.x >> 8u) + float(lobes.y >> 8u) + float(lobes.z >> 8u)) * unit * 2.0 - 3.0;
+	output.vertex.normal = float3(flat, kOceanSprayLobes * lobe, 0.0);
 	if (billow)
 	{
 		// (toward the sun in the sprite's frame: along its side, across it, toward the eye)
@@ -1504,7 +1534,9 @@ VertexOutput OceanSprayVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 	else if (!mist)
 		light = lerp(light * kOceanSprayClumpLight, burst.settled, lerp(kOceanSprayFoamLight, 1.0, 0.5 * fallen + 0.5 * saturate(splashed)));
 	output.vertex.color = float4(light, coverage);
-	output.modelScale = 1.0;
+	// (the view's depths: B / z - A of a distance z along its axis, whatever its projection's planes)
+	float4 ahead = mul(view.viewProjection, float4(normalize(middle.xyz / middle.w - view.eyePosition.xyz), 0.0));
+	output.modelScale = -ahead.z / ahead.w;
 	output.materialId = draw.materialId;
 	output.drawRecord = drawRecord;
 	output.previousPosition = output.vertex.position;
@@ -1532,16 +1564,16 @@ static const float kOceanSprayWispCells = 2.5;
 // is, by hash
 float OceanSprayDroplets(float2 local, float2 footprint, float longer, float flat, float cells, float grown, float share, uint code, out float bright)
 {
-	const float unit = 1.0 / 16777216.0;
 	const float2 radius = kOceanSprayDropRadius;
 	const float mean = kOceanPi * (radius.x * radius.x + 0.5 * radius.x * (radius.y - radius.x) + (radius.y - radius.x) * (radius.y - radius.x) / 7.0);
 	float drawn = 1.0 + longer * cells;
 	float2 at = float2(local.x / drawn, local.y * flat) * cells + 0.5;
 	float2 cell = floor(at);
 	uint3 hash = OceanPcg3d(uint3(uint(int(cell.x)), uint(int(cell.y)), code));
-	float3 rolls = float3(hash >> 8u) * unit;
-	uint3 hashMore = OceanPcg3d(hash ^ uint3(0x85ebca6bu, 0xc2b2ae35u, 0x27d4eb2fu));
-	float2 rollsMore = float2(hashMore.xy >> 8u) * unit;
+	// (its place in the cell 12 bits each way, its size 12, how long it is and its turn 10 each, whether it is there 16,
+	// how bright 8)
+	float3 rolls = float3(hash.x >> 20u, (hash.x >> 8u) & 0xfffu, hash.y >> 20u) / 4096.0;
+	float2 rollsMore = float2((hash.y >> 10u) & 0x3ffu, hash.y & 0x3ffu) / 1024.0;
 	float size = lerp(radius.x, radius.y, rolls.z * rolls.z * rolls.z) / grown;
 	float aspect = sqrt(1.0 + kOceanSprayDropLonger * rollsMore.x * rollsMore.x);
 	float turn = (rollsMore.y - 0.5) * 2.0 * kOceanSprayDropTurn;
@@ -1553,9 +1585,9 @@ float OceanSprayDroplets(float2 local, float2 footprint, float longer, float fla
 	float edge = length(float2(max(abs(place.x) - longer, 0.0), place.y));
 	float chance = share * saturate(1.6 * (1.0 - edge * edge));
 	size = min(size, (1.0 - edge) * cells);
-	float there = float(((hash.x & 0xffu) << 8u) | (hash.y & 0xffu)) / 65536.0 < chance ? 1.0 : 0.0;
+	float there = float(hash.z >> 16u) / 65536.0 < chance ? 1.0 : 0.0;
 	float pixel = max(length(float2(footprint.x / drawn, footprint.y)) * cells, 1e-5);
-	bright = 0.8 + 0.4 * float(hash.z & 0xffu) / 255.0;
+	bright = 0.8 + 0.4 * float(hash.x & 0xffu) / 255.0;
 	if (size <= 0.0)
 		return 0.0;
 	float2 from = at - cell - middle;
@@ -1574,9 +1606,21 @@ OceanSprayOutput FragmentSpray(VertexOutput input)
 	uint code = uint(round(input.vertex.texCoord01.z));
 	float longer = input.vertex.texCoord01.w;
 	float2 local = float2(corner.x * (1.0 + longer), corner.y);
+	// (a pixel's footprint in the sprite, across and down: taken here, before any of its fragments is left)
+	float4 pixel = float4(ddx(local), ddy(local));
 	float2 past = float2(max(abs(local.x) - longer, 0.0), local.y);
 	float r2 = dot(past, past);
 	if (r2 >= 1.0)
+		return output;
+	// (how far it is in front of what is drawn there, over the depth it fades into it across: behind it, nothing of it
+	// shows, and its shape isn't worked out. what is drawn is as much farther along the pixel's ray as its distance along
+	// the view's axis is larger, which is B / (d + A) of a depth d: A the view's, see OceanSprayVertex)
+	float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(int2(input.hPos.xy), 0)).r;
+	float away = distance(input.vertex.position, view.eyePosition.xyz);
+	float soft = 1.0;
+	if (depth > 0.0)
+		soft = saturate(away * (input.hPos.z - depth) / ((depth + input.modelScale) * input.vertex.tangent.w));
+	if (!(soft > 0.0))
 		return output;
 	float shape;
 	float bright = 1.0;
@@ -1591,11 +1635,16 @@ OceanSprayOutput FragmentSpray(VertexOutput input)
 		float2 seed = float2(code & 0xffu, (code >> 8u) & 0xffu);
 		float larger = max(length(input.vertex.normal), 1.0);
 		float3 sun = input.vertex.normal / larger;
-		float2 level = float2(local.x, local.y * max(input.vertex.tangent.z, 1e-3));
+		float squash = max(input.vertex.tangent.z, 1e-3);
+		float2 level = float2(local.x, local.y * squash);
 		float2 turn = float2(cos(input.vertex.tangent.y), sin(input.vertex.tangent.y));
 		float2 at = float2(turn.x * level.x + turn.y * level.y, turn.x * level.y - turn.y * level.x) * (kOceanSprayBillowCells * larger) + seed;
 		float2 atSun = at + float2(turn.x * sun.x + turn.y * sun.y, turn.x * sun.y - turn.y * sun.x) * kOceanSprayBillowBump.x;
-		float resolved = saturate(1.5 - length(fwidth(at)));
+		// (a pixel's footprint in its lumps' cells, the sprite's turned and squashed as the place is)
+		float4 levelPixel = float4(pixel.x, pixel.y * squash, pixel.z, pixel.w * squash);
+		float2 atPixel = abs(float2(turn.x * levelPixel.x + turn.y * levelPixel.y, turn.x * levelPixel.y - turn.y * levelPixel.x)) +
+						 abs(float2(turn.x * levelPixel.z + turn.y * levelPixel.w, turn.x * levelPixel.w - turn.y * levelPixel.z));
+		float resolved = saturate(1.5 - length(atPixel) * (kOceanSprayBillowCells * larger));
 		float2 folds = abs(float2(
 			OceanFoamNoise(at, 31u, kOceanSprayBillowSwirl, ocean.timeSteps, ocean.timeRest).x,
 			OceanFoamNoise(2.1 * at, 32u, kOceanSprayBillowSwirl, ocean.timeSteps, ocean.timeRest).x));
@@ -1616,14 +1665,13 @@ OceanSprayOutput FragmentSpray(VertexOutput input)
 	}
 	else if (code < 65536u)
 	{
-		// (a clump: its droplets (OceanSprayDroplets), more in the parts a noise of its own picks, so that no two have a
-		// shape; at the level of detail whose cells the pixel resolves, fading into the next)
+		// (a clump: its droplets (OceanSprayDroplets), more toward the corners its hash picks (see kOceanSprayLobes), so that
+		// no two have a shape; at the level of detail whose cells the pixel resolves, fading into the next)
 		float cells = input.vertex.tangent.y;
-		float noise = OceanFoamNoise(1.5 * local + float2(code & 0xffu, (code >> 8u) & 0xffu), 31u).x / kOceanNoiseSigma;
-		float share = input.vertex.tangent.x * saturate(1.0 + 0.6 * noise);
+		float share = input.vertex.tangent.x * saturate(1.0 + input.vertex.normal.y);
 		float flat = max(input.vertex.normal.x, 1e-3);
-		// (the place's footprint in the sprite, a pixel's: taken here, so that a level nothing of shows isn't drawn)
-		float2 footprint = fwidth(float2(local.x, local.y * flat));
+		// (the place's footprint in the sprite, a pixel's, as flat as the sprite is)
+		float2 footprint = float2(abs(pixel.x) + abs(pixel.z), (abs(pixel.y) + abs(pixel.w)) * flat);
 		float level = max(log2(max(length(footprint) * cells * kOceanSprayFleckPixels, 1e-6)), 0.0);
 		float coarse = min(floor(level), 16.0);
 		float coarser = level - coarse;
@@ -1639,24 +1687,17 @@ OceanSprayOutput FragmentSpray(VertexOutput input)
 	else
 	{
 		float2 at = float2(0.5 * local.x, local.y) * kOceanSprayWispCells + float2(code & 0xffu, (code >> 8u) & 0xffu);
-		float resolved = saturate(1.5 - length(fwidth(at)));
+		float resolved = saturate(1.5 - length(float2(0.5 * (abs(pixel.x) + abs(pixel.z)), abs(pixel.y) + abs(pixel.w))) * kOceanSprayWispCells);
 		float noise = (OceanFoamNoise(at, 31u).x + 0.5 * OceanFoamNoise(2.3 * at, 32u).x) / (1.118 * kOceanNoiseSigma);
 		float worn = input.vertex.tangent.x;
 		float dense = (1.0 - r2) * (1.0 - r2) * saturate(0.5 + 0.7 * noise * resolved);
 		shape = saturate(dense * (1.5 + worn) - 0.25 - 0.75 * worn);
 	}
-	uint2 pixel = uint2(input.hPos.xy);
-	float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r;
-	float soft = 1.0;
-	if (depth > 0.0)
-	{
-		float2 screen = (float2(pixel) + 0.5 - view.viewport.xy) / view.viewport.zw;
-		float4 behind = mul(view.inverseViewProjection, float4(screen * 2.0 - 1.0, depth, 1.0));
-		float gap = distance(behind.xyz / behind.w, view.eyePosition.xyz) - distance(input.vertex.position, view.eyePosition.xyz);
-		soft = saturate(gap / input.vertex.tangent.w);
-	}
+	// (nothing of it here: most of a clump's fragments are between its droplets)
+	if (!(input.vertex.color.a * shape > 0.0))
+		return output;
 	float coverage = saturate(input.vertex.color.a * shape * soft);
-	float nearer = kOceanSprayNearer.x / max(distance(input.vertex.position, view.eyePosition.xyz) * gPushConstants.metersPerUnit, 1e-3);
+	float nearer = kOceanSprayNearer.x / max(away * gPushConstants.metersPerUnit, 1e-3);
 	float weight = kOceanSprayNearer.z * clamp(nearer * nearer, kOceanSprayNearer.y, 1.0);
 	output.light = float4(input.vertex.color.rgb * tint * (bright * coverage * weight * kOceanSprayLightScale), coverage * weight);
 	output.through = coverage;

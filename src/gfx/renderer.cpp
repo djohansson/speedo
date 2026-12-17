@@ -3203,7 +3203,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			builder.ColorAttachment(myOceanSprayImages[0], LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
 			builder.ColorAttachment(myOceanSprayImages[1], LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {1.0F, 1.0F, 1.0F, 1.0F}});
-			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kFragmentShader));
+			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kVertexShader | PipelineStage::kFragmentShader));
 			builder.Use(myOceanSpray, ResourceUse::Storage(PipelineStage::kVertexShader, Access::kShaderRead));
 			builder.Use(myOceanSprayCounts, ResourceUse::Storage(PipelineStage::kVertexShader, Access::kShaderRead));
 			builder.Use(myOceanSprayDraw, ResourceUse::Indirect());
