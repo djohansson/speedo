@@ -1,5 +1,6 @@
 #pragma once
 
+#include <asset/physics.h>
 #include <asset/sceneanimation.h>
 #include <asset/scenecamera.h>
 #include <asset/scenelight.h>
@@ -220,6 +221,9 @@ struct Mesh
 	// gltf: the height of the sea's mean surface (world space, its units), where a model made for the sea has it: the
 	// loaded scene's extras' "waterLine"
 	std::optional<float> waterLine;
+	// gltf KHR_physics_rigid_bodies: what moves and collides (see asset/physics.h), its bodies on the loaded scene's nodes,
+	// at rest. a moving body's meshes follow its node as an animated node's do (see SceneAnimationData)
+	physics::Bodies physics;
 	// gltf KHR_materials_variants: the file's variants (their names), and which one was loaded (none: the default
 	// materials)
 	std::vector<std::string> variants;

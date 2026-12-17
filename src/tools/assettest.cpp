@@ -2931,6 +2931,108 @@ Report CheckPhysics(core::TaskExecutor& executor)
 	return report;
 }
 
+// the glTF importer's physics (KHR_physics_rigid_bodies with KHR_implicit_shapes), on a file made up for it: a moving body,
+// scaled 2, with a box on a child node and a mesh collider's convex hull; a sphere and a capsule standing still, the
+// capsule's node mirroring (its size the absolute of its scale) and joined (a joint, which isn't read: a warning); a
+// sphere scaled to nothing, turned off (no body); a material
+Report CheckPhysicsImport()
+{
+	Report report;
+	// a triangle's positions, (0 0 0), (1 0 0) and (0 0 1)
+	constexpr std::string_view kGltf = R"({"asset": {"version": "2.0"},
+"extensionsUsed": ["KHR_physics_rigid_bodies", "KHR_implicit_shapes"],
+"extensions": {
+	"KHR_implicit_shapes": {"shapes": [{"type": "box", "box": {"size": [1, 2, 3]}}, {"type": "sphere", "sphere": {"radius": 0.25}},
+		{"type": "capsule", "capsule": {"height": 1}}]},
+	"KHR_physics_rigid_bodies": {"physicsMaterials": [{"staticFriction": 0.9, "dynamicFriction": 0.8, "restitution": 0.5,
+		"frictionCombine": "minimum"}]}},
+"buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/"}],
+"bufferViews": [{"buffer": 0, "byteLength": 36}],
+"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 0, 1]}],
+"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+"scene": 0, "scenes": [{"nodes": [0, 3, 4, 5]}],
+"nodes": [
+	{"name": "body", "translation": [0, 2, 0], "scale": [2, 2, 2], "children": [1, 2],
+		"extensions": {"KHR_physics_rigid_bodies": {"motion": {"mass": 3, "linearVelocity": [1, 0, 0]}}}},
+	{"name": "box", "translation": [0, 0, 1],
+		"extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"shape": 0}, "physicsMaterial": 0}}}},
+	{"name": "hull", "mesh": 0,
+		"extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"node": 2, "convexHull": true}}}}},
+	{"name": "ball", "translation": [5, 0, 0], "extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"shape": 1}}}}},
+	{"name": "post", "scale": [1, -2, 3],
+		"extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"shape": 2}}, "joint": {"connectedNode": 3}}}},
+	{"name": "off", "scale": [0, 0, 0], "extensions": {"KHR_physics_rigid_bodies": {"collider": {"geometry": {"shape": 1}}}}}]})";
+	auto directory = std::filesystem::temp_directory_path() / "assettest";
+	std::error_code error;
+	std::filesystem::create_directories(directory, error);
+	auto path = directory / "physics.gltf";
+	if (auto written = core::file::Write(path, std::as_bytes(std::span(kGltf))); !written)
+	{
+		report.Fail("can't write {}: {}", path.string(), written.error().message());
+		return report;
+	}
+	auto mesh = asset::mesh::Import(path);
+	std::filesystem::remove(path, error);
+	if (!mesh)
+	{
+		report.Fail("{}", mesh.error());
+		return report;
+	}
+
+	auto near = [](const glm::vec3& value, const glm::vec3& expected)
+	{ return glm::all(glm::lessThan(glm::abs(value - expected), glm::vec3(1e-6F))); };
+	const auto& bodies = mesh->physics.bodies;
+	if (bodies.size() != 3)
+	{
+		report.Fail("{} bodies, not 3", bodies.size());
+		return report;
+	}
+	const auto& moving = bodies[0];
+	if (moving.node != 0 || !moving.motion || moving.motion->mass != 3.0F || !near(moving.motion->linearVelocity, {1, 0, 0}) ||
+		!near(moving.position, {0, 2, 0}) || moving.colliders.size() != 2)
+	{
+		report.Fail("the moving body isn't node 0's at (0 2 0) of 3 kg moving along x with two colliders");
+	}
+	else
+	{
+		const auto& box = moving.colliders[0];
+		const auto* boxShape = std::get_if<asset::physics::Box>(&box.shape);
+		if (boxShape == nullptr || !near(boxShape->size, {1, 2, 3}) || !near(box.position, {0, 0, 2}) || !near(box.scale, {2, 2, 2}) ||
+			box.material != 0)
+			report.Fail("its box isn't of size (1 2 3) at (0 0 2) in it, scaled 2, of material 0");
+		const auto* hull = std::get_if<asset::physics::Triangles>(&moving.colliders[1].shape);
+		if (hull == nullptr || !hull->convexHull || hull->positions.size() != 3 || hull->indices.size() != 3 ||
+			!near(hull->positions[1], {2, 0, 0}) || !near(hull->positions[2], {0, 0, 2}))
+			report.Fail("its hull isn't the convex hull of the triangle scaled 2");
+	}
+	const auto* sphere = bodies[1].colliders.empty() ? nullptr : std::get_if<asset::physics::Sphere>(&bodies[1].colliders[0].shape);
+	if (bodies[1].motion || sphere == nullptr || sphere->radius != 0.25F || !near(bodies[1].position, {5, 0, 0}))
+		report.Fail("the ball isn't a still sphere of radius 0.25 at (5 0 0)");
+	const auto* capsule = bodies[2].colliders.empty() ? nullptr : std::get_if<asset::physics::Capsule>(&bodies[2].colliders[0].shape);
+	if (bodies[2].motion || capsule == nullptr || capsule->height != 1.0F || capsule->radiusTop != 0.25F ||
+		!near(bodies[2].colliders[0].scale, {1, 2, 3}))
+		report.Fail("the post isn't a still capsule of height 1, radii 0.25, scaled (1 2 3)");
+	const auto& materials = mesh->physics.materials;
+	if (materials.size() != 1 || materials[0].staticFriction != 0.9F || materials[0].dynamicFriction != 0.8F ||
+		materials[0].restitution != 0.5F || materials[0].frictionCombine != asset::physics::Combine::kMinimum ||
+		materials[0].restitutionCombine)
+		report.Fail("the material isn't the file's");
+	// the moving body's mesh follows its node, as an animated node's does
+	if (mesh->animation.instanceLinks.size() != 1 || mesh->animation.instanceLinks[0].node != 2 || mesh->animation.nodes.size() != 6)
+		report.Fail("the moving body's mesh isn't linked to its node");
+	if (!std::ranges::any_of(mesh->stats.warnings, [](const std::string& warning) { return warning.contains("aren't read"); }))
+		report.Fail("no warning of the joint, which isn't read");
+	// the model cache's round trip: read back, they write the same bytes
+	std::vector<std::byte> bytes;
+	std::vector<std::byte> again;
+	asset::physics::Bodies read;
+	if (zpp::bits::failure(zpp::bits::out(bytes)(mesh->physics)) || zpp::bits::failure(zpp::bits::in(bytes)(read)) ||
+		zpp::bits::failure(zpp::bits::out(again)(read)) || bytes != again)
+		report.Fail("the bodies don't come back from the cache as they went in");
+	report.Info("3 bodies, 4 colliders, a material, the moving body's mesh on its node; {} bytes in the cache", bytes.size());
+	return report;
+}
+
 Report CheckSky(core::TaskExecutor& executor)
 {
 	using namespace gfx::environment;
@@ -3328,6 +3430,10 @@ int main(int argc, char* argv[])
 		auto physicsReport = CheckPhysics(executor);
 		Print("physics", physicsReport, std::chrono::steady_clock::now() - start);
 		Count(environmentResults, physicsReport.result)++;
+		start = std::chrono::steady_clock::now();
+		auto physicsImportReport = CheckPhysicsImport();
+		Print("physics import", physicsImportReport, std::chrono::steady_clock::now() - start);
+		Count(environmentResults, physicsImportReport.result)++;
 
 		std::ranges::sort(environmentFiles);
 		for (const auto& path : environmentFiles)

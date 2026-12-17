@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <mutex>
 #include <memory>
 #include <numeric>
@@ -138,7 +139,8 @@ void ReleaseMapped(const cgltf_memory_options* /*memoryOptions*/, const cgltf_fi
 	return name == "KHR_mesh_quantization" || name == "KHR_texture_transform" || name.starts_with("KHR_materials_") ||
 		   name == "KHR_lights_punctual" || name == "KHR_node_visibility" || name == "EXT_mesh_gpu_instancing" ||
 		   name == "KHR_texture_basisu" || name == "EXT_texture_webp" || name == "KHR_draco_mesh_compression" ||
-		   name == "EXT_meshopt_compression" || name == "KHR_meshopt_compression";
+		   name == "EXT_meshopt_compression" || name == "KHR_meshopt_compression" || name == "KHR_physics_rigid_bodies" ||
+		   name == "KHR_implicit_shapes";
 }
 
 // a number or string value of a flat json object (an extension cgltf leaves as json), without its quotes
@@ -709,6 +711,314 @@ private:
 		out[*element] = *value;
 	}
 	return true;
+}
+
+// a triangle primitive's elements (a list, a strip or a fan) as a triangle list, a strip's odd triangles turned to keep its
+// winding; none for lines and points
+[[nodiscard]] std::vector<std::array<uint32_t, 3>> TriangleList(cgltf_primitive_type type, std::span<const uint32_t> elements)
+{
+	std::vector<std::array<uint32_t, 3>> triangles;
+	switch (type)
+	{
+	case cgltf_primitive_type_triangles:
+		for (size_t i = 0; i + 2 < elements.size(); i += 3)
+			triangles.push_back({elements[i], elements[i + 1], elements[i + 2]});
+		break;
+	case cgltf_primitive_type_triangle_strip:
+		for (size_t i = 0; i + 2 < elements.size(); i++)
+			triangles.push_back(i % 2 == 0 ? std::array{elements[i], elements[i + 1], elements[i + 2]}
+										   : std::array{elements[i + 1], elements[i], elements[i + 2]});
+		break;
+	case cgltf_primitive_type_triangle_fan:
+		for (size_t i = 1; i + 1 < elements.size(); i++)
+			triangles.push_back({elements[0], elements[i], elements[i + 1]});
+		break;
+	default: break;
+	}
+	return triangles;
+}
+
+// a triangle primitive's positions and triangle list, read as the drawn ones are (draco decoded, sparse indices applied),
+// without its morph targets: a mesh collider's (KHR_physics_rigid_bodies' geometry.node)
+struct PrimitiveTriangles
+{
+	std::vector<glm::vec3> positions;
+	std::vector<std::array<uint32_t, 3>> triangles;
+};
+
+[[nodiscard]] std::expected<PrimitiveTriangles, std::string>
+TrianglesOf(const cgltf_primitive& primitive, const cgltf_data& data)
+{
+	if (primitive.type != cgltf_primitive_type_triangles && primitive.type != cgltf_primitive_type_triangle_strip &&
+		primitive.type != cgltf_primitive_type_triangle_fan)
+		return std::unexpected("not made of triangles");
+	const cgltf_accessor* positions = nullptr;
+	for (cgltf_size attributeIt = 0; attributeIt < primitive.attributes_count; attributeIt++)
+	{
+		const auto& attribute = primitive.attributes[attributeIt];
+		if (attribute.type == cgltf_attribute_type_position && attribute.index == 0)
+			positions = attribute.data;
+	}
+	if (positions == nullptr || positions->type != cgltf_type_vec3)
+		return std::unexpected("no positions");
+
+	std::vector<float> values;
+	std::vector<uint32_t> elements;
+	if (primitive.has_draco_mesh_compression != 0)
+	{
+		auto decoded = DecodeDraco(primitive, data);
+		if (!decoded)
+			return std::unexpected(decoded.error());
+		auto found = decoded->values.find(positions);
+		if (found == decoded->values.end() || found->second.size() != positions->count * 3)
+			return std::unexpected("its positions can't be decoded");
+		values = std::move(found->second);
+		elements = std::move(decoded->indices);
+	}
+	else
+	{
+		values.resize(positions->count * 3);
+		if (cgltf_accessor_unpack_floats(positions, values.data(), values.size()) != values.size())
+			return std::unexpected("its positions can't be read");
+		if (primitive.indices != nullptr)
+		{
+			elements.resize(primitive.indices->count);
+			if (!ReadIndices(*primitive.indices, elements))
+				return std::unexpected("its indices can't be read");
+		}
+		else
+		{
+			elements.resize(positions->count);
+			std::ranges::iota(elements, 0U);
+		}
+	}
+	if (std::ranges::any_of(elements, [count = positions->count](uint32_t element) { return element >= count; }))
+		return std::unexpected("an index is past its positions");
+
+	PrimitiveTriangles result;
+	result.positions.reserve(positions->count);
+	for (size_t vertexIt = 0; vertexIt < positions->count; vertexIt++)
+		result.positions.push_back(glm::make_vec3(&values[vertexIt * 3]));
+	result.triangles = TriangleList(primitive.type, elements);
+	return result;
+}
+
+// a node's transform taken apart: where it is, how it is turned, and its scale along its axes (negative along one where it
+// mirrors), assuming no shear
+struct Placement
+{
+	glm::vec3 position{0.0F};
+	glm::quat rotation = glm::identity<glm::quat>();
+	glm::vec3 scale{1.0F};
+};
+
+[[nodiscard]] Placement PlacementOf(const Matrix& matrix)
+{
+	Placement placement;
+	placement.position = glm::vec3(matrix[3]);
+	glm::mat3 axes(matrix);
+	for (glm::length_t axis = 0; axis < 3; axis++)
+	{
+		placement.scale[axis] = glm::length(axes[axis]);
+		if (placement.scale[axis] > 0.0F)
+			axes[axis] /= placement.scale[axis];
+	}
+	if (glm::determinant(axes) < 0.0F)
+	{
+		placement.scale.x = -placement.scale.x;
+		axes[0] = -axes[0];
+	}
+	placement.rotation = glm::normalize(glm::quat_cast(axes));
+	return placement;
+}
+
+// KHR_physics_rigid_bodies and KHR_implicit_shapes (cgltf leaves them as json): an extension's json, null if there is none
+[[nodiscard]] const char* ExtensionJson(const cgltf_extension* extensions, cgltf_size count, std::string_view name)
+{
+	for (cgltf_size extensionIt = 0; extensionIt < count; extensionIt++)
+		if (extensions[extensionIt].name != nullptr && extensions[extensionIt].name == name)
+			return extensions[extensionIt].data;
+	return nullptr;
+}
+
+[[nodiscard]] std::optional<float> FloatOf(const libraries::Json::Value& value)
+{
+	auto number = value.Number();
+	return number ? std::optional(static_cast<float>(*number)) : std::nullopt;
+}
+
+// an array of numbers as a vector of its length
+template <glm::length_t Length>
+[[nodiscard]] std::optional<glm::vec<Length, float>> VecOf(const libraries::Json::Value& value)
+{
+	auto elements = value.Elements();
+	if (elements.size() != Length)
+		return std::nullopt;
+	glm::vec<Length, float> vector(0.0F);
+	for (glm::length_t elementIt = 0; elementIt < Length; elementIt++)
+	{
+		auto number = FloatOf(elements[elementIt]);
+		if (!number)
+			return std::nullopt;
+		vector[elementIt] = *number;
+	}
+	return vector;
+}
+
+// a quaternion as gltf writes them: x, y, z, w
+[[nodiscard]] std::optional<glm::quat> QuatOf(const libraries::Json::Value& value)
+{
+	auto xyzw = VecOf<4>(value);
+	if (!xyzw)
+		return std::nullopt;
+	return glm::normalize(glm::quat(xyzw->w, xyzw->x, xyzw->y, xyzw->z));
+}
+
+// KHR_implicit_shapes' shapes, by index: none where a shape's type isn't one of the extension's or its values are degenerate
+[[nodiscard]] std::vector<std::optional<physics::Shape>> ImplicitShapes(const cgltf_data& data)
+{
+	std::vector<std::optional<physics::Shape>> shapes;
+	const char* text = ExtensionJson(data.data_extensions, data.data_extensions_count, "KHR_implicit_shapes");
+	if (text == nullptr)
+		return shapes;
+	libraries::Json json(text);
+	for (const auto& value : json.Root()["shapes"].Elements())
+	{
+		auto& shape = shapes.emplace_back();
+		auto type = value["type"].String().value_or("");
+		auto own = value[type];
+		auto number = [&own](std::string_view key, float fallback) { return FloatOf(own[key]).value_or(fallback); };
+		auto bothRadii = [&](auto rounded) -> std::optional<physics::Shape>
+		{
+			rounded.height = number("height", rounded.height);
+			rounded.radiusBottom = number("radiusBottom", rounded.radiusBottom);
+			rounded.radiusTop = number("radiusTop", rounded.radiusTop);
+			if (!(rounded.height > 0.0F) || !(rounded.radiusBottom >= 0.0F) || !(rounded.radiusTop >= 0.0F) ||
+				std::max(rounded.radiusBottom, rounded.radiusTop) <= 0.0F)
+				return std::nullopt;
+			return rounded;
+		};
+		if (type == "sphere")
+		{
+			physics::Sphere sphere{.radius = number("radius", physics::Sphere{}.radius)};
+			if (sphere.radius > 0.0F)
+				shape = sphere;
+		}
+		else if (type == "box")
+		{
+			physics::Box box{.size = VecOf<3>(own["size"]).value_or(physics::Box{}.size)};
+			if (glm::all(glm::greaterThan(box.size, glm::vec3(0.0F))))
+				shape = box;
+		}
+		else if (type == "capsule")
+		{
+			shape = bothRadii(physics::Capsule{});
+		}
+		else if (type == "cylinder")
+		{
+			shape = bothRadii(physics::Cylinder{});
+		}
+		else if (type == "plane")
+		{
+			physics::Plane plane{
+				.sizeX = FloatOf(own["sizeX"]),
+				.sizeZ = FloatOf(own["sizeZ"]),
+				.doubleSided = own["doubleSided"].Bool().value_or(false),
+			};
+			if (plane.sizeX.value_or(1.0F) > 0.0F && plane.sizeZ.value_or(1.0F) > 0.0F)
+				shape = plane;
+		}
+	}
+	return shapes;
+}
+
+[[nodiscard]] std::optional<physics::Combine> CombineOf(const libraries::Json::Value& value)
+{
+	auto text = value.String();
+	if (text == "average")
+		return physics::Combine::kAverage;
+	if (text == "minimum")
+		return physics::Combine::kMinimum;
+	if (text == "maximum")
+		return physics::Combine::kMaximum;
+	if (text == "multiply")
+		return physics::Combine::kMultiply;
+	return std::nullopt;
+}
+
+// KHR_physics_rigid_bodies' materials, by index
+[[nodiscard]] std::vector<physics::Material> PhysicsMaterials(const cgltf_data& data)
+{
+	std::vector<physics::Material> materials;
+	const char* text = ExtensionJson(data.data_extensions, data.data_extensions_count, "KHR_physics_rigid_bodies");
+	if (text == nullptr)
+		return materials;
+	libraries::Json json(text);
+	for (const auto& value : json.Root()["physicsMaterials"].Elements())
+	{
+		physics::Material material;
+		material.staticFriction = FloatOf(value["staticFriction"]).value_or(material.staticFriction);
+		material.dynamicFriction = FloatOf(value["dynamicFriction"]).value_or(material.dynamicFriction);
+		material.restitution = FloatOf(value["restitution"]).value_or(material.restitution);
+		material.frictionCombine = CombineOf(value["frictionCombine"]);
+		material.restitutionCombine = CombineOf(value["restitutionCombine"]);
+		materials.push_back(material);
+	}
+	return materials;
+}
+
+// a node's KHR_physics_rigid_bodies: its motion, and its collider's geometry (an implicit shape, or a node's meshes) and
+// material
+struct NodePhysics
+{
+	std::optional<physics::Motion> motion;
+	bool collider = false;
+	std::optional<uint32_t> shape;
+	std::optional<uint32_t> geometryNode;
+	bool convexHull = false;
+	std::optional<uint32_t> material;
+	bool unread = false; // a trigger, a joint or a collision filter, which aren't read yet
+};
+
+[[nodiscard]] NodePhysics NodePhysicsOf(const cgltf_node& node)
+{
+	NodePhysics result;
+	const char* text = ExtensionJson(node.extensions, node.extensions_count, "KHR_physics_rigid_bodies");
+	if (text == nullptr)
+		return result;
+	libraries::Json json(text);
+	auto root = json.Root();
+	auto index = [](const libraries::Json::Value& value) -> std::optional<uint32_t>
+	{
+		auto number = value.Number();
+		if (!number || *number < 0.0 || *number != std::floor(*number) || *number > std::numeric_limits<uint32_t>::max())
+			return std::nullopt;
+		return static_cast<uint32_t>(*number);
+	};
+	if (auto motion = root["motion"]; motion.IsObject())
+	{
+		auto& out = result.motion.emplace();
+		out.kinematic = motion["isKinematic"].Bool().value_or(false);
+		out.mass = FloatOf(motion["mass"]);
+		out.centerOfMass = VecOf<3>(motion["centerOfMass"]);
+		out.inertiaDiagonal = VecOf<3>(motion["inertiaDiagonal"]);
+		out.inertiaOrientation = QuatOf(motion["inertiaOrientation"]);
+		out.linearVelocity = VecOf<3>(motion["linearVelocity"]).value_or(out.linearVelocity);
+		out.angularVelocity = VecOf<3>(motion["angularVelocity"]).value_or(out.angularVelocity);
+		out.gravityFactor = FloatOf(motion["gravityFactor"]).value_or(out.gravityFactor);
+	}
+	if (auto collider = root["collider"]; collider.IsObject())
+	{
+		result.collider = true;
+		auto geometry = collider["geometry"];
+		result.shape = index(geometry["shape"]);
+		result.geometryNode = index(geometry["node"]);
+		result.convexHull = geometry["convexHull"].Bool().value_or(false);
+		result.material = index(collider["physicsMaterial"]);
+		result.unread |= static_cast<bool>(collider["collisionFilter"]);
+	}
+	result.unread |= static_cast<bool>(root["trigger"]) || static_cast<bool>(root["joint"]);
+	return result;
 }
 
 // a primitive's triangles, before they are put in the mesh's material order
@@ -1665,18 +1975,8 @@ std::expected<Mesh, std::string> Import(
 		switch (primitive.type)
 		{
 		case cgltf_primitive_type_triangles:
-			for (size_t i = 0; i + 2 < elements.size(); i += 3)
-				triangles.push_back({elements[i], elements[i + 1], elements[i + 2]});
-			break;
 		case cgltf_primitive_type_triangle_strip:
-			for (size_t i = 0; i + 2 < elements.size(); i++)
-				triangles.push_back(i % 2 == 0 ? std::array{elements[i], elements[i + 1], elements[i + 2]}
-											   : std::array{elements[i + 1], elements[i], elements[i + 2]});
-			break;
-		case cgltf_primitive_type_triangle_fan:
-			for (size_t i = 1; i + 1 < elements.size(); i++)
-				triangles.push_back({elements[0], elements[i], elements[i + 1]});
-			break;
+		case cgltf_primitive_type_triangle_fan: triangles = TriangleList(primitive.type, elements); break;
 		case cgltf_primitive_type_lines:
 			for (size_t i = 0; i + 1 < elements.size(); i += 2)
 				linesOrPoints.insert(linesOrPoints.end(), {elements[i], elements[i + 1]});
@@ -2022,6 +2322,15 @@ std::expected<Mesh, std::string> Import(
 			}
 		}
 	}
+	// KHR_physics_rigid_bodies: a node with a motion is a body the simulation moves, and its descendants with it: kept in
+	// its space as an animated node is
+	std::vector<NodePhysics> nodePhysics(data.nodes_count);
+	for (cgltf_size nodeIt = 0; nodeIt < data.nodes_count; nodeIt++)
+	{
+		nodePhysics[nodeIt] = NodePhysicsOf(data.nodes[nodeIt]);
+		if (nodePhysics[nodeIt].motion)
+			moves[nodeIt] = 1;
+	}
 	auto nodeMoves = [&data, &moves](const cgltf_node* node)
 	{
 		for (; node != nullptr; node = node->parent)
@@ -2177,8 +2486,139 @@ std::expected<Mesh, std::string> Import(
 
 	if (skippedPrimitives > 0)
 		warn("{} primitives skipped (unreadable data)", skippedPrimitives);
-	// what moves: all the nodes (by their gltf index), and the animations' translation, rotation and scale channels
-	if (!mesh.animation.Empty())
+	// the loaded scene's bodies (KHR_physics_rigid_bodies), parents before children: a moving one per node with a motion,
+	// and a still one per collider with no motion above it; a collider joins the nearest body above it, or its own node's
+	if (std::ranges::any_of(nodePhysics, [](const NodePhysics& node) { return node.motion || node.collider; }))
+	{
+		ZoneScopedN("gltf::Import::physics");
+
+		auto shapes = ImplicitShapes(data);
+		mesh.physics.materials = PhysicsMaterials(data);
+		auto worldOf = [](const cgltf_node& node)
+		{
+			Matrix world;
+			cgltf_node_transform_world(&node, glm::value_ptr(world));
+			return world;
+		};
+		std::vector<int32_t> bodyOf(data.nodes_count, -1); // a moving node's body
+		// a body at its node, its scale left to its colliders
+		auto bodyAt = [&](const cgltf_node& node, const std::optional<physics::Motion>& motion)
+		{
+			auto placement = PlacementOf(worldOf(node));
+			return physics::Body{
+				.node = static_cast<uint32_t>(&node - data.nodes),
+				.position = placement.position,
+				.rotation = placement.rotation,
+				.motion = motion,
+			};
+		};
+		size_t unread = 0;
+		size_t skippedColliders = 0;
+		std::vector<const cgltf_node*> stack(roots.rbegin(), roots.rend());
+		while (!stack.empty())
+		{
+			const auto* node = stack.back();
+			stack.pop_back();
+			for (auto childIt = node->children_count; childIt > 0; childIt--)
+				stack.push_back(node->children[childIt - 1]);
+
+			auto nodeIndex = static_cast<size_t>(node - data.nodes);
+			const auto& own = nodePhysics[nodeIndex];
+			unread += own.unread ? 1 : 0;
+			if (own.motion)
+			{
+				bodyOf[nodeIndex] = static_cast<int32_t>(mesh.physics.bodies.size());
+				mesh.physics.bodies.push_back(bodyAt(*node, own.motion));
+			}
+			if (!own.collider)
+				continue;
+
+			// the body it joins, or a still one of its own, added once the collider is made
+			int32_t body = -1;
+			for (const auto* above = node; above != nullptr && body < 0; above = above->parent)
+				body = bodyOf[above - data.nodes];
+			auto still = body < 0 ? std::optional(bodyAt(*node, std::nullopt)) : std::nullopt;
+			auto& owner = still ? *still : mesh.physics.bodies[static_cast<size_t>(body)];
+			// the collider's node in its body's space: the body's scale is its colliders'
+			Matrix local = glm::inverse(glm::translate(Matrix(1.0F), owner.position) * glm::mat4_cast(owner.rotation)) * worldOf(*node);
+
+			physics::Collider collider{.node = static_cast<uint32_t>(nodeIndex)};
+			if (own.material && *own.material < mesh.physics.materials.size())
+				collider.material = static_cast<int32_t>(*own.material);
+			else if (own.material)
+				warn("node {}: its physics material {} doesn't exist, it takes the default", nodeIndex, *own.material);
+			if (own.shape && *own.shape < shapes.size() && shapes[*own.shape])
+			{
+				auto placement = PlacementOf(local);
+				// a node scaled to nothing disables its shape (not a skipped one: the extension's way to turn it off)
+				if (placement.scale == glm::vec3(0.0F))
+					continue;
+				collider.shape = *shapes[*own.shape];
+				collider.position = placement.position;
+				collider.rotation = placement.rotation;
+				collider.scale = glm::abs(placement.scale);
+			}
+			else if (!own.shape && own.geometryNode && *own.geometryNode < data.nodes_count)
+			{
+				// the node's meshes and its descendants', at rest, in the collider's node's space, then its body's
+				physics::Triangles triangles{.convexHull = own.convexHull};
+				std::vector<std::pair<const cgltf_node*, Matrix>> meshNodes{{&data.nodes[*own.geometryNode], local}};
+				while (!meshNodes.empty())
+				{
+					auto [meshNode, transform] = meshNodes.back();
+					meshNodes.pop_back();
+					for (cgltf_size childIt = 0; childIt < meshNode->children_count; childIt++)
+					{
+						Matrix child;
+						cgltf_node_transform_local(meshNode->children[childIt], glm::value_ptr(child));
+						meshNodes.emplace_back(meshNode->children[childIt], transform * child);
+					}
+					if (meshNode->mesh == nullptr)
+						continue;
+					bool mirrored = Determinant(transform) < 0.0;
+					for (cgltf_size primitiveIt = 0; primitiveIt < meshNode->mesh->primitives_count; primitiveIt++)
+					{
+						auto read = TrianglesOf(meshNode->mesh->primitives[primitiveIt], data);
+						if (!read)
+						{
+							warn("node {}: a primitive of its collider's mesh is skipped: {}", nodeIndex, read.error());
+							continue;
+						}
+						auto base = static_cast<uint32_t>(triangles.positions.size());
+						for (const auto& position : read->positions)
+							triangles.positions.emplace_back(transform * glm::vec4(position, 1.0F));
+						for (const auto& [first, second, third] : read->triangles)
+							triangles.indices.insert(
+								triangles.indices.end(),
+								{base + first, base + (mirrored ? third : second), base + (mirrored ? second : third)});
+					}
+				}
+				if (triangles.indices.empty())
+				{
+					skippedColliders++;
+					continue;
+				}
+				collider.shape = std::move(triangles);
+			}
+			else
+			{
+				skippedColliders++;
+				continue;
+			}
+			owner.colliders.push_back(std::move(collider));
+			if (still)
+				mesh.physics.bodies.push_back(std::move(*still));
+		}
+		if (unread > 0)
+			warn("{} nodes' physics triggers, joints or collision filters (KHR_physics_rigid_bodies) aren't read", unread);
+		if (skippedColliders > 0)
+			warn("{} colliders skipped: their geometry names no shape or mesh that can be read", skippedColliders);
+	}
+
+	// what moves: all the nodes (by their gltf index), and the animations' translation, rotation and scale channels, and
+	// the physics' moving bodies'
+	auto bodyMoves = [](const physics::Body& body) { return body.motion.has_value(); };
+	if (!mesh.animation.Empty() || std::ranges::any_of(mesh.physics.bodies, bodyMoves))
 	{
 		for (cgltf_size nodeIt = 0; nodeIt < data.nodes_count; nodeIt++)
 		{
