@@ -151,6 +151,9 @@ extern "C"
 #define SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT 4u
 #define SHADER_TYPES_OCEAN_LIGHT_MARGIN 16u
 #define SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE (SHADER_TYPES_OCEAN_LIGHT_SIZE + 2u * SHADER_TYPES_OCEAN_LIGHT_MARGIN)
+// its image's size (texels: its slices' tiles side by side)
+#define SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH (SHADER_TYPES_OCEAN_LIGHT_SIZE * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT)
+#define SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT (SHADER_TYPES_OCEAN_LIGHT_SIZE * (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT))
 // the ocean's surface (docs/ocean-plan.md, step 2; see OceanPlaceVertex): a clipmap about each view's eye, levels of quads
 // SHADER_TYPES_OCEAN_GRID_SIZE each way, each level twice as coarse as the one inside it, whose middle it leaves out; its two
 // draws' vertex counts: the finest level whole, and each coarser level's ring (three quarters of its quads)
@@ -451,8 +454,9 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// the spray's layer (see FragmentSpray), at the frame's size: the sum of its drops' light (rgb, each by its coverage) and
 	// of their coverages (a), RGBA16F; and what they let through, the product of their coverages' complements, R16F
 	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_SPRAY_TEXTURE, 2u),
-	// the Ocean Light volume's slices side by side (see OceanData::light, FragmentOceanLight; R16F)
-	SHADER_TYPES_OCEAN_LIGHT_TEXTURE,
+	// the Ocean Light volume's slices side by side (see OceanData::light; R16F): blurred (see OceanData::lightBlurs), which
+	// LightWater reads, and as drawn (FragmentOceanLight), which the blur reads
+	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_LIGHT_TEXTURE, 2u),
 	// the slots before the models' textures (see the scene's kModelTextureFirstSlot)
 	SHADER_TYPES_FIXED_TEXTURE_COUNT
 };
@@ -1185,6 +1189,11 @@ struct OceanData
 	alignas(4) UINT1(padding0);
 	alignas(4) UINT1(padding1);
 	alignas(4) UINT1(padding2); // to the next 16 byte aligned field, explicit (see the top of the file)
+	// each slice's blur (see ComputeOceanLightBlurX, ocean::SetLight): the beam's two parts' Gaussians' standard deviations
+	// (texels; x the sharp part's, y the halo's), and the sharp part's share of the beam (z; w unused). the sharp part is
+	// the light no particle scattered, spread by the light's disk alone; the halo the light the particles sent on within
+	// their forward cone, which stays in the beam (OceanSeenOptics), spread by that too
+	alignas(16) FLOAT4_ARRAY(lightBlurs, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT);
 	// the water's optics at each of its type's wavelengths (see SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT, ocean::WaterOpticsAt),
 	// for the reference's paths through it: x its attenuation (1/m: its absorption and its scattering), y its albedo (the
 	// scattering's share of that), z pure water's share of the scattering (the rest the particles'), w unused; and the

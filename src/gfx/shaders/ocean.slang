@@ -1858,6 +1858,64 @@ float4 FragmentOceanLight(VertexOutput input) : SV_Target0
 	return float4(input.vertex.color.x * area / (texel * texel), 0.0, 0.0, 0.0);
 }
 
+// the volume's blur (see OceanData::lightBlurs), separable: along x, a thread a texel of the drawn slices (the image's
+// second slot), within its slice's tile (its edge texels repeated past it: the lookup fades there): both Gaussians' sums
+// (gOceanLightBlur), to three of their standard deviations
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeOceanLightBlurX(uint3 threadId: SV_DispatchThreadID)
+{
+	uint2 texel = threadId.xy;
+	if (texel.x >= SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH || texel.y >= SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT)
+		return;
+	uint2 tile = texel / SHADER_TYPES_OCEAN_LIGHT_SIZE;
+	float2 deviations = gOceanData[gPushConstants.frameIndex][0].lightBlurs[tile.y * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT + tile.x].xy;
+	float2 spreads = -0.5 / max(deviations * deviations, 1e-6);
+	int first = int(tile.x * SHADER_TYPES_OCEAN_LIGHT_SIZE);
+	int reach = int(ceil(3.0 * max(deviations.x, deviations.y)));
+	Texture2D drawn = gTextures[SHADER_TYPES_OCEAN_LIGHT_TEXTURE + 1u];
+	float2 sums = 0.0;
+	float2 weights = 0.0;
+	for (int it = -reach; it <= reach; it++)
+	{
+		int x = clamp(int(texel.x) + it, first, first + int(SHADER_TYPES_OCEAN_LIGHT_SIZE) - 1);
+		float2 weight = exp(spreads * float(it * it));
+		sums += weight * drawn.Load(int3(x, texel.y, 0)).x;
+		weights += weight;
+	}
+	float2 blurred = sums / weights;
+	gOceanLightBlur[texel.y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x] = f32tof16(blurred.x) | (f32tof16(blurred.y) << 16u);
+}
+
+// and along y, a thread two texels side by side (gOceanLightTexels' word): both Gaussians' sums, the beam the sharp part's
+// by its share and the halo's by the rest
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeOceanLightBlurY(uint3 threadId: SV_DispatchThreadID)
+{
+	uint2 texel = uint2(2u * threadId.x, threadId.y);
+	if (texel.x >= SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH || texel.y >= SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT)
+		return;
+	uint2 tile = texel / SHADER_TYPES_OCEAN_LIGHT_SIZE;
+	float4 blur = gOceanData[gPushConstants.frameIndex][0].lightBlurs[tile.y * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT + tile.x];
+	float2 spreads = -0.5 / max(blur.xy * blur.xy, 1e-6);
+	int first = int(tile.y * SHADER_TYPES_OCEAN_LIGHT_SIZE);
+	int reach = int(ceil(3.0 * max(blur.x, blur.y)));
+	float4 sums = 0.0; // the left texel's sharp and halo, the right's
+	float2 weights = 0.0;
+	for (int it = -reach; it <= reach; it++)
+	{
+		uint y = uint(clamp(int(texel.y) + it, first, first + int(SHADER_TYPES_OCEAN_LIGHT_SIZE) - 1));
+		float2 weight = exp(spreads * float(it * it));
+		uint2 pair = uint2(gOceanLightBlur[y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x], gOceanLightBlur[y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x + 1u]);
+		sums += weight.xyxy * f16tof32(uint4(pair.x, pair.x >> 16u, pair.y, pair.y >> 16u) & 0xffffu);
+		weights += weight;
+	}
+	float4 parts = sums / weights.xyxy;
+	float2 beams = lerp(parts.yw, parts.xz, blur.z);
+	gOceanLightTexels[(texel.y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x) / 2u] = f32tof16(beams.x) | (f32tof16(beams.y) << 16u);
+}
+
 // the volume's focusing at a point (place: m across the sea; depth: m under the mean level) of the light of the given
 // gLights index: 1 for another light, and past the volume (its outer texels fade to it); between the slices by their
 // depths, and between the mean level and the first slice from 1

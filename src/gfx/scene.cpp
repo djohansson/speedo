@@ -523,6 +523,8 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeOceanSprayCount", SLANG_STAGE_COMPUTE},
 			{"ComputeOceanReference", SLANG_STAGE_COMPUTE}, // see the Ocean Reference pass (the sea's path traced reference's view)
 			{"ComputeOceanLightGrid", SLANG_STAGE_COMPUTE}, // see the Ocean Light Grid pass
+			{"ComputeOceanLightBlurX", SLANG_STAGE_COMPUTE}, // see the Ocean Light Blur X and Blur Y passes
+			{"ComputeOceanLightBlurY", SLANG_STAGE_COMPUTE},
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,

@@ -253,8 +253,8 @@ constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // was 53, the lens's, once entry points were added before it, 79, the Glass History's, once that was, and 92 while the
 // GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92, 93 until the Cloud Volume's
 // took it, 94 until the ocean's took 94 to 96, 97 until its foam's took 97 and 98, 99 until its spray's took 99 and 100,
-// 101 until its reference's took it, and 102 until the Ocean Light volume's grid's took it)
-constexpr uint8_t kRayQueryReplayEntryPoint = 103;
+// 101 until its reference's took it, and 102 until the Ocean Light volume's took 102 to 104)
+constexpr uint8_t kRayQueryReplayEntryPoint = 105;
 // the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
 // view shows
 constexpr uint8_t kGiNearReferenceEntryPoint = 90;
@@ -280,6 +280,9 @@ constexpr uint8_t kOceanSprayCountEntryPoint = 100;
 constexpr uint8_t kOceanReferenceEntryPoint = 101;
 // the Ocean Light volume's grid (see ComputeOceanLightGrid)
 constexpr uint8_t kOceanLightGridEntryPoint = 102;
+// and its blur (see ComputeOceanLightBlurX, ComputeOceanLightBlurY)
+constexpr uint8_t kOceanLightBlurXEntryPoint = 103;
+constexpr uint8_t kOceanLightBlurYEntryPoint = 104;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -711,18 +714,20 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			myOceanSprayIndices.Flush(0, sizeof(indices));
 			myOceanSprayIndices.Unmap();
 		}
-		// (its Ocean Light volume's: its grid, two float4 a point, its slices' image, and its grid's cells' indices: two
-		// triangles a cell)
+		// (its Ocean Light volume's: its grid, two float4 a point, its slices' images, blurred and as drawn, its blur's
+		// buffers, a word a texel along x and a word two texels along y, and its grid's cells' indices: two triangles a cell)
 		{
 			constexpr uint32_t kGridSize = SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
+			constexpr uint64_t kTexelCount = uint64_t{SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH} * SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT;
 			static_assert(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT == 0);
 			myOceanLightGrid = myGraph.CreateBuffer({.name = "Ocean Light Grid", .size = uint64_t{kGridSize} * kGridSize * 2 * 4 * sizeof(float)});
-			myOceanLightImage = myGraph.CreateImage(
-				{.name = "Ocean Light",
-				 .format = Format::kR16Sfloat,
-				 .extent = {
-					 .width = SHADER_TYPES_OCEAN_LIGHT_SIZE * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT,
-					 .height = SHADER_TYPES_OCEAN_LIGHT_SIZE * (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT)}});
+			for (auto [image, name] : {std::pair{&myOceanLightImage, "Ocean Light"}, std::pair{&myOceanLightDrawn, "Ocean Light Drawn"}})
+				*image = myGraph.CreateImage(
+					{.name = name,
+					 .format = Format::kR16Sfloat,
+					 .extent = {.width = SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, .height = SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT}});
+			myOceanLightBlur = myGraph.CreateBuffer({.name = "Ocean Light Blur", .size = kTexelCount * sizeof(uint32_t)});
+			myOceanLightTexels = myGraph.CreateBuffer({.name = "Ocean Light Texels", .size = kTexelCount * sizeof(uint16_t)});
 			constexpr std::array<uint32_t, 6> kCorners{0, 1, kGridSize, kGridSize, 1, kGridSize + 1};
 			std::vector<uint32_t> indices(kCorners.size() * (kGridSize - 1) * (kGridSize - 1));
 			for (uint32_t indexIt = 0; indexIt < indices.size(); indexIt++)
@@ -1275,10 +1280,54 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Ocean Light Draw",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.ColorAttachment(myOceanLightImage, LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
+			builder.ColorAttachment(myOceanLightDrawn, LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
 			builder.Use(myOceanLightGrid, ResourceUse::Storage(PipelineStage::kVertexShader, Access::kShaderRead));
 		},
 		[this](FrameGraph::PassContext& context) { InternalDrawOceanLight(context); });
+	// (and blurred, along x and then y, by each slice's light's disk and what the water spreads, see OceanData::lightBlurs;
+	// into a buffer, copied into the image the lighting reads)
+	myOceanLightBlurXPass = myGraph.AddPass(
+		"Ocean Light Blur X",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myOceanLightDrawn, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myOceanLightBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[kernel](FrameGraph::PassContext& context)
+		{
+			kernel(
+				context, ComputePipelineVariant{.entryPoint = kOceanLightBlurXEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT);
+		});
+	myOceanLightBlurYPass = myGraph.AddPass(
+		"Ocean Light Blur Y",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myOceanLightBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightTexels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[kernel](FrameGraph::PassContext& context)
+		{
+			// (a thread two texels side by side)
+			kernel(
+				context,
+				ComputePipelineVariant{.entryPoint = kOceanLightBlurYEntryPoint},
+				SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH / 2,
+				SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT);
+		});
+	myOceanLightImagesPass = myGraph.AddPass(
+		"Ocean Light Images",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myOceanLightTexels, ResourceUse::TransferSource());
+			builder.Use(myOceanLightImage, ResourceUse::TransferDestination());
+		},
+		[this](FrameGraph::PassContext& context)
+		{
+			CommandEncoder(context.cmd).CopyBufferToImage(
+				context.graph.GetBuffer(myOceanLightTexels),
+				context.graph.GetImage(myOceanLightImage),
+				Rect{.width = SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, .height = SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT});
+		});
 	// its foam (see ComputeOceanFoamColumns): on the frames that take steps of it (see Record), each step's fields
 	// transformed along the rows, then along the columns, each texel keeping its last whitecap (gOceanBreaks); and on every
 	// frame its time moved, the columns' texels' cover at that time, copied into the images with their mips: of the cascades
@@ -4610,16 +4659,19 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myOceanSprayImages[imageIt]), .layout = ImageLayout::kShaderReadOnly},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_OCEAN_SPRAY_TEXTURE + imageIt);
-	// (its Ocean Light volume's grid and slices, after the spray's)
+	// (its Ocean Light volume's grid, blur and slices, blurred and as drawn, after the spray's)
 	static_assert(SHADER_TYPES_OCEAN_LIGHT_TEXTURE == SHADER_TYPES_OCEAN_SPRAY_TEXTURE + 2);
-	pipeline.SetDescriptorData(
-		mainLayout, "gOceanLightGrid", BufferBinding{.buffer = myGraph.GetBuffer(myOceanLightGrid), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
-	pipeline.SetDescriptorData(
-		mainLayout,
-		"gTextures",
-		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myOceanLightImage), .layout = ImageLayout::kShaderReadOnly},
-		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
-		SHADER_TYPES_OCEAN_LIGHT_TEXTURE);
+	for (auto [name, buffer] : std::to_array<std::pair<std::string_view, FrameGraph::BufferId>>(
+			 {{"gOceanLightGrid", myOceanLightGrid}, {"gOceanLightBlur", myOceanLightBlur}, {"gOceanLightTexels", myOceanLightTexels}}))
+		pipeline.SetDescriptorData(
+			mainLayout, name, BufferBinding{.buffer = myGraph.GetBuffer(buffer), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+	for (auto [image, slot] : {std::pair{myOceanLightImage, 0U}, std::pair{myOceanLightDrawn, 1U}})
+		pipeline.SetDescriptorData(
+			mainLayout,
+			"gTextures",
+			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(image), .layout = ImageLayout::kShaderReadOnly},
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_OCEAN_LIGHT_TEXTURE + slot);
 	// (the pairs' type named: a slot is an enum's constant, or a range's later one a uint32_t)
 	for (auto [image, slot] : std::to_array<std::pair<FrameGraph::ImageId, uint32_t>>({
 			 std::pair{myScatter, SHADER_TYPES_SCATTER_TEXTURE},
@@ -6009,16 +6061,16 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 					glm::vec3 eye(glm::inverse(frame.cameras[0].view)[3]);
 					ocean::SetLight(
 						data,
-						*frame.airLightIndex,
-						{toLight.x, toLight.y, toLight.z},
+						{.index = *frame.airLightIndex, .toLight = {toLight.x, toLight.y, toLight.z}, .radius = light.size},
 						{eye.x * metersPerUnit, eye.z * metersPerUnit},
 						(seaLevel - eye.y) * metersPerUnit,
-						frame.oceanSeaLevel);
+						frame.oceanSeaLevel,
+						frame.oceanWater);
 				}
 			}
 		}
 		myOceanLightOn = data.light != SHADER_TYPES_NO_SHADOW;
-		for (auto pass : {myOceanLightGridPass, myOceanLightDrawPass})
+		for (auto pass : {myOceanLightGridPass, myOceanLightDrawPass, myOceanLightBlurXPass, myOceanLightBlurYPass, myOceanLightImagesPass})
 			myGraph.SetEnabled(pass, myOceanLightOn);
 		std::array<float, 28> spectrum{};
 		static_assert(offsetof(OceanData, cascadeSizes) == 0 && offsetof(OceanData, swellShape) + sizeof(data.swellShape) == sizeof(spectrum));

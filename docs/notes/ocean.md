@@ -388,6 +388,15 @@ Made each frame from the sea's state alone, without history, as the sea is:
   they fold over each other they add: the bright lines. Where a slice is above the surface (a trough's air, which the
   lookup takes for water, as it does all under the mean level) the beam is the mean. The fragments keep to their slice's
   tile; drawn over the whole image in one draw, without layered targets or storage images.
+- **Ocean Light Blur X, Blur Y and Images** (`ComputeOceanLightBlurX`, `ComputeOceanLightBlurY`): each slice blurred
+  within its tile, along x then y through buffers, and copied into the image `LightWater` reads. Two Gaussians a slice
+  (`OceanData::lightBlurs`, from `ocean::SetLight`): the sharp part's by the light's disk at the slice's way down, its
+  angles narrowed by the water's index (a disk's variance across: its radius squared over 4), and the halo's adding what
+  the particles scatter within their forward cone (Fermi and Eyges: the cone's scattering by the angles' variance across,
+  half their mean square, by the way cubed over 3, over the share it scattered). The sharp part keeps the light the cone
+  left unscattered, the halo the rest, each by the wavelengths' luminance as far down. The cone's share and its angles'
+  mean square are the particles' phase function's (`ocean::kParticleConeShare`, `kParticleConeAngleSquare`, held to its
+  table by assettest); its light stays in the beam, so the blur moves the beam's light and keeps its mean.
 
 `LightWater` reads it at a point's sheared place, between the two slices about its depth, from 1 at the mean level to the
 first; past the last slice and outside, 1, the outer texels fading to it.
