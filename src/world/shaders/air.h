@@ -2,8 +2,10 @@
 
 //NOLINTBEGIN(readability-magic-numbers)
 
+#include "../../asset/shaders/shared.h"
+
 // the air (docs/ocean-plan.md, step 10, 3c): what it holds at a point, the same to the gpu and the cpu, C and slang alike
-// (gfx's capi.h includes it); its functions, slang alone, are atmosphere.h's
+// (gfx's capi.h includes it); its functions, slang alone, are atmosphere.h's and fog.h's
 
 // the sky's atmosphere, Earth's (Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique",
 // after Bruneton's: see atmosphere.h): in kilometres. the ground and the top of the atmosphere, from the planet's center,
@@ -40,5 +42,29 @@
 // ten (59 degrees up, see gfx::environment::kSkyReferenceTimeOfDay) is the 2.2 the directional light of the sky before it
 // gave (the real sun's is about 120000: the renderer's light is scaled down, the exposure with it)
 #define SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE 2.6
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+// the fog near the ground (see fog.h), a layer of the air denser near the planet's surface (droplets and haze) on top of
+// the atmosphere's, whose density falls exponentially with the height: fog's x its extinction at the surface (per km:
+// 3.912 over its visibility, Koschmieder's), 0 for none; y its scale height (km); z and w its banks' mean as a second such
+// layer (fogBanks' extinction times their coverage, and their scale height; 0 and 1 for none). its banks
+// (docs/volumetrics-plan.md, step 6), low and dense, in banks and wisps: fogBanks' x their extinction within a bank at the
+// ground (per km; 0 for none), y their scale height (km), z the share of the ground they cover, w their size across (m);
+// and where they are: fogBankPlace's xyz where the wind has taken them (meters, the world's), w the altitude (km) of the
+// floor they lie on (their scale height is above it). gfx's AerialPerspectiveData has the same fields
+struct FogMedium
+{
+	alignas(16) FLOAT4(fog);
+	alignas(16) FLOAT4(fogBanks);
+	alignas(16) FLOAT4(fogBankPlace);
+};
+
+#ifdef __cplusplus
+}
+#endif
 
 //NOLINTEND(readability-magic-numbers)

@@ -869,12 +869,10 @@ struct AerialPerspectiveData
 	// per view: as far along it as the scene goes (as the shadows' cascades reach, see shadows::Plan), past which neither
 	// the light shafts' shadow views nor the indirect lighting's probes hold anything
 	alignas(16) FLOAT4(sceneDepths);
-	// the fog near the ground, a layer of the air denser near the planet's surface (droplets and haze: it scatters what it
-	// takes by its colour, by a phase of its own: fogScattering) on top of the sky's, whose density falls exponentially with the height: x
-	// its extinction at the surface (per km: 3.912 over its visibility, Koschmieder's), 0 for none; y its scale height (km);
-	// z and w its banks' mean as a second such layer (fogBanks' extinction times their coverage, and their scale height; 0
-	// and 1 for none). the air's light and the lights' (LightFog) go through both; the sky's tables don't (they are far
-	// thinner than their rows)
+	// the fog near the ground, as world's FogMedium (world/shaders/air.h) has it, which FogMediumOf makes of this one's fog,
+	// fogBanks and fogBankPlace. it scatters what it takes by its colour, by a phase of its own (fogScattering). the air's
+	// light and the lights' (LightFog) go through both its layers; the sky's tables don't (they are far thinner than their
+	// rows)
 	alignas(16) FLOAT4(fog);
 	// and what it scatters (xyz: of what it takes, per channel, its colour; w: its phase's asymmetry, Cornette-Shanks' g),
 	// apart from fog, which the indirect lighting compares to know when to light its voxels again: neither changes what the
@@ -919,11 +917,8 @@ struct AerialPerspectiveData
 	// and its size (xyz: its cells across a view and its slices, the quality's, gfx::environment::FogQuality: the first of
 	// the images' SHADER_TYPES_FOG_VOLUME_WIDTH by _HEIGHT by _SLICE_COUNT each way)
 	alignas(16) UINT4(fogVolumeSize);
-	// the fog's banks (docs/volumetrics-plan.md, step 6), a second layer, low and dense, in banks and wisps: x its extinction
-	// within a bank at the ground (per km; 0 for none), y its scale height (km), z the share of the ground they cover, w
-	// their size across (m); the near volume takes them by a noise (FogBankExtinction), everything else at their mean (fog's
-	// z and w); and where they are: xyz where the wind has taken them (meters, the world's), w the altitude (km) of the floor
-	// they lie on (the scene's, ModelDesc::floor: their scale height is above it)
+	// the fog's banks and where they are (FogMedium's; their floor the scene's, ModelDesc::floor): the near volume takes them
+	// by a noise (FogBankExtinction), everything else at their mean (fog's z and w)
 	alignas(16) FLOAT4(fogBanks);
 	alignas(16) FLOAT4(fogBankPlace);
 	// the clouds (docs/volumetrics-plan.md, step 7; see clouds.slang): x how much of the sky they cover (0 for none), y the

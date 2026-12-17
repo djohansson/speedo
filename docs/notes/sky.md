@@ -52,6 +52,8 @@ A directional light (`environment::SkySun`) of `SHADER_TYPES_ATMOSPHERE_SUN_ILLU
 
 ## Fog near the ground
 
+Its medium (the layers' extinction and optical depths, the banks' noise, where they are and their extinction) is world's, the cpu's as well as the gpu's (`world/shaders/fog.h`, over `FogMedium` in `world/shaders/air.h`, which `FogMediumOf` makes of `AerialPerspectiveData`'s fields); the volumes that march and light it are gfx's.
+
 Fog (on by default; `SPEEDO_FOG=0`, `SPEEDO_FOG_VISIBILITY=<km>`, `SPEEDO_FOG_HEIGHT=<m>`; `AerialPerspectiveData::fog`, `environment::kFogDefault*`) is a layer of haze and droplets above the sky's air, densest at the ground and falling off exponentially with height, defined by its ground visibility (Koschmieder's) and scale height. Its colour (`SPEEDO_FOG_COLOR`) is its albedo, what it scatters of the light it takes per channel, and its anisotropy (`SPEEDO_FOG_ANISOTROPY`) its phase's asymmetry (`AerialPerspectiveData::fogScattering`). Neither changes its extinction, so the lights' light through it and the voxels' kept light don't change with them.
 
 Its banks (`SPEEDO_FOG_BANKS=1` and `SPEEDO_FOG_BANK_*`; Fog > Fog Banks; `AerialPerspectiveData::fogBanks`, `fogBankPlace`, `environment::kFogBankDefault*`), on by default, are a second layer, low and dense, lying in banks and wisps rather than evenly, drifting with the wind (in the scene's time, below): their visibility within a bank, scale height, the share of the ground they cover and their size; the wind is the Wind section's.
