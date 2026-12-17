@@ -525,8 +525,11 @@ if ($Client)
 				foreach ($name in $apiValidation[$Run.Api].Keys) { $variables[$name] = $apiValidation[$Run.Api][$name] }
 			}
 		}
+		# (each as it was before, kept to be set back: a run's own may be one the captures pin, SPEEDO_OCEAN)
+		$before = @{}
 		foreach ($name in $variables.Keys)
 		{
+			$before[$name] = [Environment]::GetEnvironmentVariable($name)
 			[Environment]::SetEnvironmentVariable($name, $variables[$name])
 		}
 		# -Validate: the layer's messages, appended to the log once the client is done (see Complete-ClientRun)
@@ -545,12 +548,11 @@ if ($Client)
 		finally
 		{
 			Remove-Item Env:SPEEDO_AUTOLOAD_MODEL, Env:SPEEDO_AUTOLOAD_IMAGE, Env:SPEEDO_AUTOLOAD_ENVIRONMENT, Env:SPEEDO_PRESENTATION_TEST, Env:VK_KHRONOS_VALIDATION_LOG_FILENAME -ErrorAction SilentlyContinue
-			# (the variable an api run set back as it was: SPEEDO_GRAPHICS_API's own, where it was set)
+			# (the run's own variables set back as they were: a pinned one for the next run, SPEEDO_GRAPHICS_API to its own)
 			foreach ($name in $variables.Keys)
 			{
-				[Environment]::SetEnvironmentVariable($name, $null)
+				[Environment]::SetEnvironmentVariable($name, $before[$name])
 			}
-			if ($variables.ContainsKey('SPEEDO_GRAPHICS_API') -and $script:graphicsApiVariable) { $env:SPEEDO_GRAPHICS_API = $script:graphicsApiVariable }
 			$env:SPEEDO_BACKGROUND = $background
 		}
 		$null = $Run.Process.Handle # keeps the exit code available after the process exits (windows)
@@ -916,7 +918,6 @@ if ($Client)
 
 	# each run once per graphics api (see -GraphicsApi): Vulkan's labels as they were (the durations kept by label), the
 	# others' suffixed by their api
-	$script:graphicsApiVariable = $env:SPEEDO_GRAPHICS_API
 	$baseRuns = @($script:runs)
 	$script:runs.Clear()
 	foreach ($api in $GraphicsApi)
