@@ -218,6 +218,8 @@ struct FrameInputs
 	double oceanTime = 0.0;
 	float oceanTimeStep = 0.0F;
 	uint8_t oceanWater = ocean::kDefaultWater;
+	// and its level over sceneFloor (m, see ocean::kDefaultSeaLevel)
+	float oceanSeaLevel = ocean::kDefaultSeaLevel;
 	// each view's camera, as the frame draws it: what the shadows are fitted to (see shadows::Plan), and the indirect
 	// lighting's clips follow (the first view's)
 	std::vector<shadows::ShadowCamera> cameras;

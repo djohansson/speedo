@@ -771,6 +771,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	// wind's sea's short waves' energy, a multiple of JONSWAP's)
 	apply(settings.oceanFetch, kDefaults.oceanFetch, "SPEEDO_OCEAN_FETCH", number(kMinOceanFetch, kMaxOceanFetch));
 	apply(settings.oceanDepth, kDefaults.oceanDepth, "SPEEDO_OCEAN_DEPTH", number(0.0F, kMaxOceanDepth));
+	apply(settings.oceanSeaLevel, kDefaults.oceanSeaLevel, "SPEEDO_OCEAN_SEA_LEVEL", number(-kMaxOceanDepth, kMaxOceanDepth));
 	apply(settings.oceanSwellHeight, kDefaults.oceanSwellHeight, "SPEEDO_OCEAN_SWELL", number(0.0F, kMaxOceanSwellHeight));
 	apply(settings.oceanSwellPeriod, kDefaults.oceanSwellPeriod, "SPEEDO_OCEAN_SWELL_PERIOD", number(kMinOceanSwellPeriod, kMaxOceanSwellPeriod));
 	apply(settings.oceanSwellDirection, kDefaults.oceanSwellDirection, "SPEEDO_OCEAN_SWELL_DIRECTION", number(-360.0F, 360.0F));
@@ -1610,6 +1611,7 @@ void WindowedApplication::InternalCopyScene()
 
 		append("SPEEDO_OCEAN_FETCH", settings.oceanFetch.load(std::memory_order_relaxed), gfx::ocean::kDefaultFetch);
 		append("SPEEDO_OCEAN_DEPTH", settings.oceanDepth.load(std::memory_order_relaxed), gfx::ocean::kDefaultDepth);
+		append("SPEEDO_OCEAN_SEA_LEVEL", settings.oceanSeaLevel.load(std::memory_order_relaxed), gfx::ocean::kDefaultSeaLevel);
 		append("SPEEDO_OCEAN_SWELL", settings.oceanSwellHeight.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellHeight);
 		append("SPEEDO_OCEAN_SWELL_PERIOD", settings.oceanSwellPeriod.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellPeriod);
 		append("SPEEDO_OCEAN_SWELL_DIRECTION", settings.oceanSwellDirection.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellDirection);
@@ -3399,6 +3401,16 @@ void WindowedApplication::PrepareDraw()
 					settings.oceanDepth.load(std::memory_order_relaxed) > 0.0F ? "%.3g m" : "Deep",
 					ImGuiSliderFlags_Logarithmic,
 					"How deep the water is: a shallow sea's waves are slower, shorter and lower. 0 deep. Drag, or double-click to type.");
+				dragBank(
+					"Sea Level",
+					settings.oceanSeaLevel,
+					0.05F,
+					-ui::kMaxOceanDepth,
+					ui::kMaxOceanDepth,
+					"%.3g m",
+					ImGuiSliderFlags_None,
+					"How high the sea stands over the model's floor, where the ground plane would be: what the model holds under it is "
+					"under the water. Drag, or double-click to type.");
 				dragBank(
 					"Swell",
 					settings.oceanSwellHeight,

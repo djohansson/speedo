@@ -49,6 +49,42 @@ float LightFog(LightData light, float3 position, float3 toLight)
 	return exp(-FogDepthAlong(data, altitude, AerialPerspectiveAltitude(data, light.positionRange.y), km));
 }
 
+// how much of a light's intensity the sea lets through to position under its level (where the scene stands on it,
+// OceanData::present), and the way it comes from there (toLight, bent where the light came in through the surface): a
+// directional light's (the sky's) in through the mean surface, Fresnel's share of it, bent by Snell's law and narrowed
+// as much (so that a level surface under the water takes what went in, the cosine's of the bent way), and what the water
+// leaves of it over the way down to position (OceanWaterLeft); a point or spot light's what the water leaves of it over
+// the part of its straight way under the level, Fresnel's share where that crosses it. after the shadows, which go by
+// the light's way in the air. the waves' focusing and the surface's own shadow are the Ocean Light volume's, which this
+// is the mean of (docs/ocean-plan.md, step 4)
+float3 LightWater(LightData light, float3 position, inout float3 toLight)
+{
+	if (Skipped(SHADER_TYPES_LAYERS_OCEAN))
+		return 1.0;
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	if (ocean.present == 0u)
+		return 1.0;
+	float metersPerUnit = gPushConstants.metersPerUnit;
+	float depth = (ocean.surface.x - position.y) * metersPerUnit;
+	if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL)
+	{
+		if (!(depth > 0.0))
+			return 1.0;
+		float cosine = saturate(toLight.y);
+		float2 across = toLight.xz / kOceanWaterIndex;
+		float bent = sqrt(max(1.0 - dot(across, across), 1e-6));
+		toLight = float3(across.x, bent, across.y);
+		return (1.0 - OceanFresnelIn(cosine)) * cosine / bent * OceanWaterLeft(ocean, depth / bent);
+	}
+	float lightDepth = (ocean.surface.x - light.positionRange.y) * metersPerUnit;
+	if (!(depth > 0.0) && !(lightDepth > 0.0))
+		return 1.0;
+	float meters = distance(light.positionRange.xyz, position) * metersPerUnit;
+	float under = depth > 0.0 && lightDepth > 0.0 ? 1.0 : max(depth, lightDepth) / max(abs(depth - lightDepth), 1e-6);
+	float3 left = OceanWaterLeft(ocean, meters * under);
+	return depth > 0.0 && lightDepth > 0.0 ? left : (1.0 - OceanFresnelIn(abs(toLight.y))) * left;
+}
+
 // how much of a light's intensity the clouds let through to position, toward it (toLight): the air's light's (the sky's
 // sun's or moon's: a directional light from where AerialPerspectiveData::sun is), by the clouds' shadow's map
 // (CloudShadowAt); the other lights' all of it (they are under the clouds, or not the sky's)

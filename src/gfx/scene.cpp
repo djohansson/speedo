@@ -4715,6 +4715,7 @@ struct Scene::Impl
 				.oceanTime = myOceanTime,
 				.oceanTimeStep = static_cast<float>(myOceanTimeStep),
 				.oceanWater = OceanWater(),
+				.oceanSeaLevel = mySettings.oceanSeaLevel.load(std::memory_order_relaxed),
 				.cameras = std::move(shadowCameras),
 				.sceneBounds = myModel ? myModel->GetDesc().bounds : Bounds3f{},
 				.sceneFloor = myModel ? myModel->GetDesc().floor : 0.0F,

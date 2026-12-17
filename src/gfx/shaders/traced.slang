@@ -529,6 +529,11 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 		ShadowMapPlace place;
 		if (transmittance && PlaceInShadowMap(lightIndex, light, position, hit.normal, toLight, place) == kShadowMapPlaced)
 			through = ShadowTransmittance(place, true);
+		// (under the sea: what it lets through, the light bent, see LightWater)
+		through *= LightWater(light, position, toLight);
+		nDotL = dot(normal, toLight);
+		if (nDotL <= 0.0)
+			continue;
 		radiance += BaseLobe(surface, view, toLight, nDotL) * nDotL * light.intensity.rgb * falloff * through;
 	}
 	// the emissive surfaces' light. the diffuse: where the hit is on the screen, what the main pass gathered at its pixel
@@ -1147,7 +1152,9 @@ float3 TracedLobeLights(TracedLobe at)
 		float reach = light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL ? kTracedFar : distance(light.positionRange.xyz, at.position) - at.push;
 		if (ShadowOccluder(at.position + at.geometryNormal * at.push, toLight, reach, true) >= 0.0)
 			continue;
-		total += gives;
+		// (under the sea: what it lets through, the light bent, see LightWater)
+		float3 water = LightWater(light, at.position, toLight);
+		total += any(water != 1.0) ? at.through * TracedGlossyDensity(at.normal, at.view, at.alpha, toLight) * light.intensity.rgb * falloff * water : gives;
 	}
 	return total;
 }

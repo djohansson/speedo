@@ -389,6 +389,7 @@ public:
 		// the ocean (SceneState::ground: SPEEDO_OCEAN), under the wind (windSpeed)
 		std::atomic<float> oceanFetch = ocean::kDefaultFetch;
 		std::atomic<float> oceanDepth = ocean::kDefaultDepth;
+		std::atomic<float> oceanSeaLevel = ocean::kDefaultSeaLevel;
 		std::atomic<float> oceanSwellHeight = ocean::kDefaultSwellHeight;
 		std::atomic<float> oceanSwellPeriod = ocean::kDefaultSwellPeriod;
 		std::atomic<float> oceanSwellDirection = ocean::kDefaultSwellDirection;

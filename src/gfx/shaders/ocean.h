@@ -1076,6 +1076,20 @@ float3 OceanSeenOptics(float3 optics)
 	return float3(optics.x - cone, (scattering - cone) / (optics.x - cone), scattering * optics.z / max(scattering - cone, 1e-12));
 }
 
+// what is left of white light (a unit of red, green and blue) after a length (m) of the water along a beam: each of its
+// type's wavelengths by its attenuation as a path sees it (OceanSeenOptics: what the particles send on within their
+// forward cone stays in the beam), summed as the water's color weighs them (OceanData::waterRgb). water absorbs too
+// unevenly within a channel for a coefficient a channel (pure water three times as much at 700 nm as at 600): red
+// dimmed by one would go too fast. none under zero (the bluest waters' red far down, past sRGB's gamut)
+float3 OceanWaterLeft(OceanData ocean, float length)
+{
+	float3 left = 0.0;
+	[unroll]
+	for (uint it = 0u; it < SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT; it++)
+		left += ocean.waterRgb[it].rgb * exp(-OceanSeenOptics(ocean.waterOptics[it].xyz).x * length);
+	return max(left, 0.0);
+}
+
 // the particles' phase function's cumulative over the angle from the way the light goes, at the angles pi (i / 64)^3 (dense
 // toward 0, where half of it lies within 4 degrees): by the trapezoids of 2 pi p sin over 8192 steps (128 a node), as
 // assettest tabulates it, which holds these to its own

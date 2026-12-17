@@ -5904,6 +5904,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myOceanLevelCount = 0;
 		myOceanFoamCascadeCount = 0;
 		myOceanWhitecapCut = SHADER_TYPES_OCEAN_CASCADE_COUNT;
+		data.present = simulated ? 1U : 0U;
 		if (simulated)
 		{
 			ocean::SetWaves(data, frame.oceanWaves);
@@ -5919,11 +5920,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			data.shorterDivergence = frame.oceanShorterDivergence;
 			data.slopeVariance = frame.oceanSlopeVariance;
 			float metersPerUnit = frame.metersPerUnit > 0.0F ? frame.metersPerUnit : 1.0F;
+			float seaLevel = frame.sceneFloor + (frame.oceanSeaLevel / metersPerUnit);
 			std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> heights{};
 			size_t viewCount = std::min(frame.cameras.size(), heights.size());
 			for (size_t viewIt = 0; viewIt < viewCount; viewIt++)
-				heights[viewIt] = (glm::inverse(frame.cameras[viewIt].view)[3].y - frame.sceneFloor) * metersPerUnit;
-			myOceanLevelCount = ocean::SetSurface(data, frame.sceneFloor, std::span(heights).first(viewCount), frame.oceanWater);
+				heights[viewIt] = (glm::inverse(frame.cameras[viewIt].view)[3].y - seaLevel) * metersPerUnit;
+			myOceanLevelCount = ocean::SetSurface(data, seaLevel, std::span(heights).first(viewCount), frame.oceanWater);
 			myOceanMaterialSlot = frame.oceanMaterialSlot;
 		}
 		std::array<float, 28> spectrum{};
