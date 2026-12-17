@@ -110,8 +110,8 @@ float SkyAerosols(float visibility)
 
 glm::vec3 SunTransmittance(const glm::vec3& direction, float aerosols)
 {
-	// in doubles, km from the planet's center (as sky.h's SkyMediumAt and EnvironmentSkyTransmittance, which integrate
-	// the same optical depth in floats)
+	// in doubles, km from the planet's center (as world's atmosphere.h's SkyMediumAt and EnvironmentSkyTransmittance,
+	// which integrate the same optical depth in floats)
 	constexpr double kBottom = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
 	constexpr double kTop = SHADER_TYPES_ATMOSPHERE_TOP_RADIUS;
 	glm::dvec3 origin(0.0, kBottom + SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE, 0.0);

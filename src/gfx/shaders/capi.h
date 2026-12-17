@@ -3,6 +3,7 @@
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
 #include "../../asset/shaders/vertex.h"
+#include "../../world/shaders/air.h"
 #include "../../world/shaders/sea.h"
 
 #ifdef __cplusplus
@@ -508,43 +509,9 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 // the specular's environment table's texels each way (see SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE)
 #define SHADER_TYPES_ENVIRONMENT_BRDF_SIZE 32u
 
-// the sky's atmosphere, Earth's (Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique",
-// after Bruneton's: see atmosphere.h): in kilometres. the ground and the top of the atmosphere, from the planet's center,
-// and the eye's height over the ground
-#define SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS 6360.0
-#define SHADER_TYPES_ATMOSPHERE_TOP_RADIUS 6460.0
-#define SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE 0.0005
-// air (Rayleigh): scattering per km at the ground, rgb, falling off by exp(-altitude / its scale height)
-#define SHADER_TYPES_ATMOSPHERE_RAYLEIGH_R 5.802e-3
-#define SHADER_TYPES_ATMOSPHERE_RAYLEIGH_G 13.558e-3
-#define SHADER_TYPES_ATMOSPHERE_RAYLEIGH_B 33.1e-3
-#define SHADER_TYPES_ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT 8.0
-// aerosols (Mie): scattering and extinction per km at the ground, grey, their scale height, and the phase's asymmetry
-#define SHADER_TYPES_ATMOSPHERE_MIE_SCATTERING 3.996e-3
-#define SHADER_TYPES_ATMOSPHERE_MIE_EXTINCTION 4.440e-3
-#define SHADER_TYPES_ATMOSPHERE_MIE_SCALE_HEIGHT 1.2
-#define SHADER_TYPES_ATMOSPHERE_MIE_G 0.8
-// a real lux in the renderer's units: the sun's 128000 at the top of the atmosphere is SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE
-#define SHADER_TYPES_ATMOSPHERE_LUX (SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE / 128000.0)
-// the moon: its illuminance at the top of the atmosphere when full (0.26 lux), falling with its phase (see
-// environment::MoonAt), its disk the sun's size within a hundredth of a degree; and the night sky's radiance besides it,
-// airglow and starlight, uniform (a dark rural sky's, a quarter of a millicandela a square metre)
-#define SHADER_TYPES_ATMOSPHERE_MOON_ILLUMINANCE (0.26 * SHADER_TYPES_ATMOSPHERE_LUX)
-#define SHADER_TYPES_ATMOSPHERE_NIGHT_RADIANCE (2.5e-4 * SHADER_TYPES_ATMOSPHERE_LUX)
+// (the atmosphere's constants, SHADER_TYPES_ATMOSPHERE_*, are world's: world/shaders/air.h)
 // the stars: the celestial sphere's octahedral grid of cells, a side, each with a star or none (see SkyStars)
 #define SHADER_TYPES_SKY_STAR_CELL_COUNT 1024u
-// ozone: absorption per km at its densest, rgb, in a layer 30 km thick around 25 km up, densest in its middle
-#define SHADER_TYPES_ATMOSPHERE_OZONE_R 0.650e-3
-#define SHADER_TYPES_ATMOSPHERE_OZONE_G 1.881e-3
-#define SHADER_TYPES_ATMOSPHERE_OZONE_B 0.085e-3
-#define SHADER_TYPES_ATMOSPHERE_OZONE_CENTER 25.0
-#define SHADER_TYPES_ATMOSPHERE_OZONE_HALF_WIDTH 15.0
-// the ground's albedo (the planet's, below the horizon: what the scene's own ground doesn't cover)
-#define SHADER_TYPES_ATMOSPHERE_GROUND_ALBEDO 0.3
-// the sun's illuminance at the top of the atmosphere, white, in the renderer's lux: its light at the ground at half past
-// ten (59 degrees up, see gfx::environment::kSkyReferenceTimeOfDay) is the 2.2 the directional light of the sky before it
-// gave (the real sun's is about 120000: the renderer's light is scaled down, the exposure with it)
-#define SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE 2.6
 // the sky's tables: the transmittance to the top of the atmosphere (by altitude and angle), the light scattered more than
 // once (by altitude and the sun's angle), and the sky's view of itself (SHADER_TYPES_SKY_VIEW_TEXTURE)
 #define SHADER_TYPES_SKY_TRANSMITTANCE_WIDTH 256u
