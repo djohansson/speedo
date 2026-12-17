@@ -17,7 +17,7 @@
 #include <gfx/lens.h>
 #include <gfx/gpu.h>
 #include <gfx/graphicsqueue.h>
-#include <gfx/meshimport.h>
+#include <gfx/asset.h>
 #include <gfx/model.h>
 #include <gfx/rayquerywatch.h>
 #include <gfx/renderer.h>
@@ -2207,7 +2207,7 @@ struct Scene::Impl
 			std::vector<SamplerDesc> samplerDescs;
 			auto samplerSlotOf = [&samplerDescs](const SamplerDesc& desc) -> uint32_t
 			{
-				static const SamplerDesc kDefault = TextureRef{}.sampler;
+				static const SamplerDesc kDefault = ToRhi(TextureRef{}.sampler);
 				if (desc == kDefault)
 					return kDefaultSamplerId;
 				auto samplerDescIt = std::ranges::find(samplerDescs, desc);
@@ -2232,7 +2232,7 @@ struct Scene::Impl
 				if (!textureSlot)
 					return std::nullopt;
 
-				auto samplerSlot = samplerSlotOf(ref.sampler);
+				auto samplerSlot = samplerSlotOf(ToRhi(ref.sampler));
 				auto [viewIdIt, inserted] = viewIds.try_emplace(
 					TextureViewKey{
 						.textureSlot = *textureSlot,
@@ -3307,7 +3307,7 @@ struct Scene::Impl
 			myDefaultSkinVertices = skinVertices;
 			timelineCallbacks.emplace_back(skinTransfersDone.handle);
 
-			std::array<glm::mat4, 1> defaultJoints{gfx::mesh::kIdentityTransform};
+			std::array<glm::mat4, 1> defaultJoints{mesh::kIdentityTransform};
 			core::TaskCreateInfo<void> jointTransfersDone;
 			auto joints = std::make_shared<Buffer>(
 				BufferCreateDesc{
@@ -3682,14 +3682,17 @@ struct Scene::Impl
 		(void)core::file::Write(myGraphicsPipelinesPath, std::as_bytes(std::span(text)));
 	}
 
-	// the shaders' sources' fingerprint: each file of the shader directory and of world's shared one beside it in a checkout
-	// (src/world/shaders, which they include by its path from theirs), its path, time and size hashed (an install's
-	// precompiled sets there are files too, which never change; it has no world folder)
+	// the shaders' sources' fingerprint: each file of the shader directory and of world's and asset's shared ones beside it
+	// in a checkout (src/world/shaders and src/asset/shaders, which they include by their paths from theirs), its path,
+	// time and size hashed (an install's precompiled sets there are files too, which never change; it has neither folder)
 	[[nodiscard]] uint64_t ShaderFingerprint() const
 	{
 		uint64_t fingerprint = 0;
 		std::error_code error;
-		for (const auto& directory : {myShaderCompiles->includePath, myShaderCompiles->includePath / "../../world/shaders"})
+		for (const auto& directory :
+			 {myShaderCompiles->includePath,
+			  myShaderCompiles->includePath / "../../world/shaders",
+			  myShaderCompiles->includePath / "../../asset/shaders"})
 			for (const auto& entry : std::filesystem::directory_iterator(directory, error))
 			{
 				if (!entry.is_regular_file(error))

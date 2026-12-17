@@ -1,15 +1,11 @@
 #pragma once
 
 #include <gfx/accelerationstructures.h>
-#include <gfx/bounds.h>
+#include <gfx/asset.h>
 #include <gfx/gpu.h>
-#include <gfx/meshimport.h>
-#include <gfx/scenecamera.h>
-#include <gfx/scenelight.h>
-#include <gfx/sceneanimation.h>
-#include <gfx/textureref.h>
 #include <gfx/upload.h>
 
+#include <core/bounds.h>
 #include <core/cancelled.h>
 
 #include <array>
@@ -352,9 +348,6 @@ public:
 	// patch and rings (see ModelGround::kPlane) about the origin, under a room of kGroundAloneRoom units a side over it,
 	// which is what the views frame (GetFramedBounds). null if it doesn't fit the device
 	[[nodiscard]] static std::shared_ptr<Model> LoadGroundPlane(ModelBvh bvh = ModelBvh::kBuild);
-	// what a model file is imported with (its importer's version and its decoders'): part of its cache key, and of
-	// anything derived from how it looks (e.g. its thumbnail)
-	[[nodiscard]] static std::string ImportVersion(std::string_view filePath);
 
 	// loads several model files (each through its own cache entry) as one, arranged (see ModelArrangement): side by side
 	// for sets of variants, such as an archive's models, or the encodings of a gltf model. files the importers don't

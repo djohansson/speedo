@@ -4,7 +4,7 @@
 //
 // usage: filebench [--iterations <n>] [--work <dir>] [--sizes <MiB>,...] [--import | --zip] [files...]
 //
-// with --import, it times the gfx importers on the files given instead (models, panoramas, images; warm; an image's
+// with --import, it times the importers on the files given instead (models, panoramas, images; warm; an image's
 // import, decoded, mipmapped and compressed, on one thread and with a task executor compressing). with --zip,
 // it times core::zip on the zip archives given: inflating their deflated entries (libdeflate), their crc-32s, and
 // extracting them whole into --work, on one thread and on a task executor's.
@@ -20,9 +20,9 @@
 #include <core/mio_extra.h>
 #include <core/taskexecutor.h>
 #include <core/zip.h>
+#include <asset/meshimport.h>
 #include <gfx/environment.h>
 #include <gfx/imageimport.h>
-#include <gfx/meshimport.h>
 
 #include <xxhash.h>
 
@@ -267,8 +267,8 @@ struct Result
 		auto extension = file.extension().string();
 		std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 		std::vector<std::pair<std::string, core::std_extra::move_only_function<std::optional<std::string>() const>>> imports;
-		if (gfx::mesh::IsModelFile(file))
-			imports.emplace_back("import", [&file] { auto mesh = gfx::mesh::Import(file); return mesh ? std::nullopt : std::optional(mesh.error()); });
+		if (asset::mesh::IsModelFile(file))
+			imports.emplace_back("import", [&file] { auto mesh = asset::mesh::Import(file); return mesh ? std::nullopt : std::optional(mesh.error()); });
 		else if (extension == ".hdr")
 			imports.emplace_back("import", [&file] { auto panorama = gfx::environment::Import(file); return panorama ? std::nullopt : std::optional(panorama.error()); });
 		else

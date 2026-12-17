@@ -1,0 +1,13 @@
+#pragma once
+
+// the installed versions of the model import libraries (vcpkg port versions, see CMakeLists.txt), for the asset cache
+// keys of what they import (mesh::ImportVersion). generated from importversions.h.in.
+namespace asset
+{
+
+inline constexpr const char* kTinyObjLoaderVersion = "@SPEEDO_TINYOBJLOADER_VERSION@";
+inline constexpr const char* kCgltfVersion = "@SPEEDO_CGLTF_VERSION@";
+inline constexpr const char* kDracoVersion = "@SPEEDO_DRACO_VERSION@";
+inline constexpr const char* kMeshoptimizerVersion = "@SPEEDO_MESHOPTIMIZER_VERSION@";
+
+} // namespace asset

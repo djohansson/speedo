@@ -1,5 +1,4 @@
 #include "objimport.h"
-#include "imageimport.h"
 #include "tangents.h"
 
 #include <core/file.h>
@@ -10,6 +9,8 @@
 #include <bit>
 #include <cctype>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 #include <format>
 #include <istream>
 #include <map>
@@ -27,7 +28,7 @@
 
 #include <xxhash.h>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::obj
+namespace asset::obj
 {
 
 using mesh::Mesh;
@@ -256,12 +257,44 @@ void ForEachTextureName(const std::filesystem::path& path, Fn&& fn)
 	}
 }
 
-// whether a texture (a file found) may hold transparent pixels, by its header (image::Opaque): one that can't be read,
-// as one that may
+// whether an image file's header says none of its pixels can be transparent: a PNG of gray, rgb or a palette without a
+// tRNS chunk (its transparent color or palette entries), or a JPEG. false where they may be (an alpha channel, a tRNS
+// chunk, a header cut short, any other format), which only decoding tells (gfx's image::Pixels::alpha)
+[[nodiscard]] bool Opaque(std::span<const std::byte> data) noexcept
+{
+	auto byte = [data](size_t at) { return std::to_integer<uint8_t>(data[at]); };
+	auto bytesAre = [data](size_t at, std::string_view text)
+	{ return at + text.size() <= data.size() && std::memcmp(data.data() + at, text.data(), text.size()) == 0; };
+	if (bytesAre(0, "\xFF\xD8\xFF"))
+		return true;
+	if (!bytesAre(0, "\x89PNG\r\n\x1A\n"))
+		return false;
+	// the chunks from the signature on, each its length (big endian), type, data and crc: IHDR first, its color type at
+	// its data's 9th byte; tRNS, where there is one, before the first IDAT
+	constexpr size_t kChunkOverhead = 12; // length, type, crc
+	constexpr size_t kColorTypeAt = 8 + 8 + 9;
+	if (!bytesAre(12, "IHDR") || kColorTypeAt >= data.size())
+		return false;
+	if (auto colorType = byte(kColorTypeAt); colorType != 0 && colorType != 2 && colorType != 3)
+		return false;
+	for (size_t at = 8; at + 8 <= data.size();)
+	{
+		size_t length = (size_t{byte(at)} << 24) | (size_t{byte(at + 1)} << 16) | (size_t{byte(at + 2)} << 8) | byte(at + 3);
+		if (bytesAre(at + 4, "tRNS"))
+			return false;
+		if (bytesAre(at + 4, "IDAT"))
+			return true;
+		at += kChunkOverhead + length;
+	}
+	return false;
+}
+
+// whether a texture (a file found) may hold transparent pixels, by its header (Opaque): one that can't be read, as one
+// that may
 [[nodiscard]] bool MayBeTransparent(const std::string& path)
 {
 	auto file = core::file::Map(path);
-	return !file || !image::Opaque(std::span<const std::byte>(file->data(), file->size()));
+	return !file || !Opaque(std::span<const std::byte>(file->data(), file->size()));
 }
 
 } // namespace detail
@@ -341,7 +374,7 @@ std::expected<Mesh, std::string> Import(const std::filesystem::path& path, core:
 		material.diffuseTexture.path = resolveTexture(objMaterial.diffuse_texname, objMaterial.name).string();
 		material.alphaTexture.path = resolveTexture(objMaterial.alpha_texname, objMaterial.name).string();
 		// alpha tested where a texture it names may hold transparent pixels: a map_d, or a map_Kd whose header says it may
-		// (an alpha channel or a transparent color, see image::Opaque); else opaque. an obj material says nothing of it,
+		// (an alpha channel or a transparent color, see detail::Opaque); else opaque. an obj material says nothing of it,
 		// and every masked one's triangles are candidates that a ray query's traversal hands back to the shader to read the
 		// texture at, which Bistro's diffuse textures without alpha (93 of its 114) always passed
 		material.alphaCutoff = !material.alphaTexture.path.empty() ||
@@ -831,4 +864,4 @@ std::vector<std::filesystem::path> DiffuseTextureFiles(const std::filesystem::pa
 	return files;
 }
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::obj
+} // namespace asset::obj

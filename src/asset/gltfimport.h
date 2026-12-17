@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gfx/meshimport.h>
+#include <asset/meshimport.h>
 
 #include <core/cancelled.h>
 
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::gltf
+namespace asset::gltf
 {
 
 // imports a glTF 2.0 file (.gltf with external or embedded buffers, or .glb) and its materials, with cgltf (see
@@ -46,4 +46,4 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::gltf
 // the image files a gltf file names (not the ones embedded in its buffers or data uris), sorted
 [[nodiscard]] std::vector<std::filesystem::path> ImageFiles(const std::filesystem::path& path);
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::gltf
+} // namespace asset::gltf

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gfx/bounds.h>
+#include <core/bounds.h>
 #include <gfx/shaders/capi.h>
 
 #include <cstdint>

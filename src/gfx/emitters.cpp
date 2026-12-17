@@ -1,7 +1,7 @@
 #include "emitters.h"
 
 #include <gfx/model.h>
-#include <gfx/sceneanimation.h>
+#include <gfx/asset.h>
 
 #include <core/assert.h>
 #include <core/glm_extra.h>

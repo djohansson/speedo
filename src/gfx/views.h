@@ -1,9 +1,9 @@
 #pragma once
 
-#include <gfx/bounds.h>
+#include <core/bounds.h>
+#include <gfx/asset.h>
 #include <gfx/camera.h>
 #include <gfx/gpu.h>
-#include <gfx/scenecamera.h>
 #include <gfx/shaders/capi.h>
 
 #include <core/concurrentaccess.h>

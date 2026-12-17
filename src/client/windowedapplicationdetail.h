@@ -9,7 +9,7 @@
 #include <gfx/gpu.h>
 #include <gfx/graphicsqueue.h>
 #include <gfx/imguirenderer.h>
-#include <gfx/meshimport.h>
+#include <gfx/asset.h>
 #include <gfx/model.h>
 #include <gfx/renderer.h>
 #include <gfx/scene.h>
@@ -245,7 +245,7 @@ inline constexpr const char* kImageExtensions = "jpg,jpeg,png,bmp,tga,gif,psd,pi
 // user's call, 2026-11-22, docs/research-scenes-plan.md, A1), as the SPEEDO_* variables a pose names them by
 // (SPEEDO_AUTOLOAD_ENVIRONMENT a panorama's absolute path, or gfx::environment::UniformName's, none at 0); and the pinhole
 // lens, at the reference's field of view. else, a model file that brings its own camera: the pinhole lens alone
-// (gfx::mesh::HasCameras), at the camera's field of view
+// (asset::mesh::HasCameras), at the camera's field of view
 struct ModelConditions
 {
 	std::vector<std::pair<std::string, std::string>> variables;

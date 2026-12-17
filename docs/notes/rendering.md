@@ -63,7 +63,7 @@ A view of a model on the ground plane or the ocean has no far plane (`Views::Set
 
 ## Culling: chunks, and frustums per view
 
-An importer's submesh per material can span a whole scene, so its bounds cull nothing. `mesh::Chunk` (`gfx/meshimport.h`, run by `Model`'s load and `assettest`) cuts each static triangle submesh into chunks of at most `kChunkTriangles` (16384) along a space filling curve of the triangles' centroids (`meshopt_spatialSortRemap`), each chunk a submesh with world space bounds. What moves (`Submesh::moves`) stays whole and is culled by the reach of its animations (`AnimatedBounds` in `model.cpp`). The chunk size is in the model cache key.
+An importer's submesh per material can span a whole scene, so its bounds cull nothing. `mesh::Chunk` (`asset/meshimport.h`, run by `Model`'s load and `assettest`) cuts each static triangle submesh into chunks of at most `kChunkTriangles` (16384) along a space filling curve of the triangles' centroids (`meshopt_spatialSortRemap`), each chunk a submesh with world space bounds. What moves (`Submesh::moves`) stays whole and is culled by the reach of its animations (`AnimatedBounds` in `model.cpp`). The chunk size is in the model cache key.
 
 `RecordDrawList` takes the view's `gfx::Frustum` (`gfx/frustum.h`, Gribb and Hartmann) and skips draws outside a plane; the main pass culls by `FrameInputs::viewProjections` (what `Views::Upload` wrote), the shadow pass by each shadow view's. Draws cost about a microsecond of gpu time each, so chunks are big. View > Rendering Features > Culling (`SPEEDO_CULLING=0`). `SPEEDO_CAMERA=x,y,z,pitch,yaw` or `frame` places the views after the autoloads; `SPEEDO_LAYOUT=1x1|1x2|2x1|2x2` sets the view grid.
 

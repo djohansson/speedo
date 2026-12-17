@@ -351,35 +351,6 @@ void DecodeColors(std::span<const std::byte, 4> endpoints, bool fourColors, std:
 	return std::move(*file);
 }
 
-bool Opaque(std::span<const std::byte> data) noexcept
-{
-	auto byte = [data](size_t at) { return std::to_integer<uint8_t>(data[at]); };
-	auto bytesAre = [data](size_t at, std::string_view text)
-	{ return at + text.size() <= data.size() && std::memcmp(data.data() + at, text.data(), text.size()) == 0; };
-	if (bytesAre(0, "\xFF\xD8\xFF"))
-		return true;
-	if (!bytesAre(0, "\x89PNG\r\n\x1A\n"))
-		return false;
-	// the chunks from the signature on, each its length (big endian), type, data and crc: IHDR first, its color type at
-	// its data's 9th byte; tRNS, where there is one, before the first IDAT
-	constexpr size_t kChunkOverhead = 12; // length, type, crc
-	constexpr size_t kColorTypeAt = 8 + 8 + 9;
-	if (!bytesAre(12, "IHDR") || kColorTypeAt >= data.size())
-		return false;
-	if (auto colorType = byte(kColorTypeAt); colorType != 0 && colorType != 2 && colorType != 3)
-		return false;
-	for (size_t at = 8; at + 8 <= data.size();)
-	{
-		size_t length = (size_t{byte(at)} << 24) | (size_t{byte(at + 1)} << 16) | (size_t{byte(at + 2)} << 8) | byte(at + 3);
-		if (bytesAre(at + 4, "tRNS"))
-			return false;
-		if (bytesAre(at + 4, "IDAT"))
-			return true;
-		at += kChunkOverhead + length;
-	}
-	return false;
-}
-
 std::expected<Pixels, std::string> Decode(const std::filesystem::path& path, const Options& options)
 {
 	auto bytes = ReadFile(path);

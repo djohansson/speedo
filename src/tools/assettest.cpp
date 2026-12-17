@@ -1,4 +1,4 @@
-// imports models and images the way the client does (gfx::mesh::Import, gfx::image::Import) and checks the results.
+// imports models and images the way the client does (asset::mesh::Import, gfx::image::Import) and checks the results.
 // usage: assettest [--models-only | --images-only] <file, directory or zip archive>...; assettest --ocean-dump <file>
 // directories (and zip archives, extracted to a temporary directory) are searched recursively for models (.obj, .gltf, .glb) and images. the textures that models' materials name are
 // checked too. prints one line per asset (PASS, WARN or FAIL, with details) and a summary, and exits with 1 if any
@@ -14,8 +14,9 @@
 #include <gfx/ocean.h>
 #include <gfx/bvh.h>
 #include <gfx/imageimport.h>
-#include <gfx/gltfimport.h>
-#include <gfx/meshimport.h>
+#include <asset/gltfimport.h>
+#include <asset/meshimport.h>
+#include <asset/sceneanimation.h>
 #include <world/physics.h>
 #include <world/sea.h>
 #include <core/taskexecutor.h>
@@ -106,13 +107,13 @@ constexpr std::string_view ToString(Result result)
 	return "?";
 }
 
-uint32_t IndicesPerPrimitive(rhi::PrimitiveTopology topology)
+uint32_t IndicesPerPrimitive(asset::PrimitiveTopology topology)
 {
 	switch (topology)
 	{
-	case rhi::PrimitiveTopology::kTriangleList: return 3;
-	case rhi::PrimitiveTopology::kLineList: return 2;
-	case rhi::PrimitiveTopology::kPointList: return 1;
+	case asset::PrimitiveTopology::kTriangleList: return 3;
+	case asset::PrimitiveTopology::kLineList: return 2;
+	case asset::PrimitiveTopology::kPointList: return 1;
 	}
 	return 3;
 }
@@ -123,7 +124,7 @@ std::string Lower(std::string str)
 	return str;
 }
 
-bool IsModel(const std::filesystem::path& path) { return gfx::mesh::IsModelFile(path); }
+bool IsModel(const std::filesystem::path& path) { return asset::mesh::IsModelFile(path); }
 
 bool IsImage(const std::filesystem::path& path)
 {
@@ -151,7 +152,7 @@ void Add(ImageChecks& checks, std::filesystem::path path, std::optional<uint32_t
 	checks.try_emplace(std::move(key), std::move(path), embeddedImage, usage, bumpScale);
 }
 
-void Add(ImageChecks& checks, const gfx::TextureRef& texture, gfx::image::Usage usage, float bumpScale)
+void Add(ImageChecks& checks, const asset::TextureRef& texture, gfx::image::Usage usage, float bumpScale)
 {
 	Add(checks, std::filesystem::weakly_canonical(texture.path), texture.embeddedImage, usage, bumpScale);
 }
@@ -183,12 +184,12 @@ struct ModelSummary
 // of corners) has a tree deeper than the traversal's stack holds, and a ray drops what doesn't fit (one in 40 with the
 // stack of 24, none with 512); with BVH_STACK_SIZE 48 most of its rays reach the step cap instead, which only warns: a
 // capped ray is the traversal's bound on such meshes (see BVH_MAX_STEP_COUNT), not compared
-void CheckBvh(const gfx::mesh::Mesh& mesh, core::TaskExecutor& executor, Report& report)
+void CheckBvh(const asset::mesh::Mesh& mesh, core::TaskExecutor& executor, Report& report)
 {
 	std::vector<gfx::bvh::Triangle> triangles;
 	for (const auto& submesh : mesh.submeshes)
 	{
-		if (submesh.topology != rhi::PrimitiveTopology::kTriangleList || submesh.firstIndex + submesh.indexCount > mesh.indices.size() ||
+		if (submesh.topology != asset::PrimitiveTopology::kTriangleList || submesh.firstIndex + submesh.indexCount > mesh.indices.size() ||
 			submesh.firstInstance + submesh.instanceCount > mesh.instances.size())
 			continue;
 		for (uint32_t instanceIt = submesh.firstInstance; instanceIt < submesh.firstInstance + submesh.instanceCount; instanceIt++)
@@ -384,7 +385,7 @@ Report CheckModel(
 	Report report;
 
 	// embedded gltf images are checked like the others, read from the file (see TextureRef::embeddedImage)
-	auto mesh = gfx::mesh::Import(
+	auto mesh = asset::mesh::Import(
 		path, {});
 	if (!mesh)
 	{
@@ -402,7 +403,7 @@ Report CheckModel(
 		{
 			if (sceneIt == mesh->scene)
 				continue;
-			auto other = gfx::mesh::Import(
+			auto other = asset::mesh::Import(
 				path,
 				{.scene = sceneIt});
 			if (!other)
@@ -442,8 +443,8 @@ Report CheckModel(
 	// must lie within its bounds at each of its instances, or a view could cull it while it is in sight
 	{
 		auto submeshCount = mesh->submeshes.size();
-		gfx::mesh::Chunk(*mesh);
-		auto moving = std::ranges::count_if(mesh->submeshes, [](const gfx::mesh::Submesh& submesh) { return submesh.moves; });
+		asset::mesh::Chunk(*mesh);
+		auto moving = std::ranges::count_if(mesh->submeshes, [](const asset::mesh::Submesh& submesh) { return submesh.moves; });
 		report.Info("{} chunks of {} submeshes ({} move: not culled)", mesh->submeshes.size(), submeshCount, moving);
 
 		size_t outside = 0;
@@ -486,7 +487,7 @@ Report CheckModel(
 	// animation's own pose
 	if (const auto& animation = mesh->animation; !animation.Empty())
 	{
-		auto maxDifference = [](const std::vector<gfx::SceneMatrix>& a, const std::vector<gfx::SceneMatrix>& b)
+		auto maxDifference = [](const std::vector<asset::SceneMatrix>& a, const std::vector<asset::SceneMatrix>& b)
 		{
 			double difference = 0.0;
 			for (size_t nodeIt = 0; nodeIt < std::min(a.size(), b.size()); nodeIt++)
@@ -497,15 +498,15 @@ Report CheckModel(
 				}
 			return difference;
 		};
-		auto rest = gfx::EvaluateNodes(animation, animation.animations.size(), 0.0F);
+		auto rest = asset::EvaluateNodes(animation, animation.animations.size(), 0.0F);
 		for (size_t animationIt = 0; animationIt < animation.animations.size(); animationIt++)
 		{
 			const auto& clip = animation.animations[animationIt];
 			for (auto fraction : {0.0F, 0.37F, 0.81F})
 			{
 				auto time = fraction * clip.duration;
-				auto worlds = gfx::EvaluateNodes(animation, animationIt, time);
-				auto finite = [](const gfx::SceneMatrix& m)
+				auto worlds = asset::EvaluateNodes(animation, animationIt, time);
+				auto finite = [](const asset::SceneMatrix& m)
 				{
 					return std::ranges::all_of(std::span(glm::value_ptr(m), 16), [](float v) { return std::isfinite(v); });
 				};
@@ -514,28 +515,28 @@ Report CheckModel(
 					report.Fail("animation {} ({}) has non-finite transforms at {:.2f}s", animationIt, clip.name, time);
 					break;
 				}
-				gfx::ScenePose pose{.animation = animationIt, .time = time};
-				if (auto d = maxDifference(gfx::EvaluateNodes(animation, pose, {}, 1.0F), worlds); d > 1e-4)
+				asset::ScenePose pose{.animation = animationIt, .time = time};
+				if (auto d = maxDifference(asset::EvaluateNodes(animation, pose, {}, 1.0F), worlds); d > 1e-4)
 					report.Fail("animation {} ({}): a finished crossfade differs from it by {:.3g}", animationIt, clip.name, d);
-				if (auto d = maxDifference(gfx::EvaluateNodes(animation, pose, {}, 0.0F), rest); d > 1e-4)
+				if (auto d = maxDifference(asset::EvaluateNodes(animation, pose, {}, 0.0F), rest); d > 1e-4)
 					report.Fail("animation {} ({}): a crossfade's start differs from the rest pose by {:.3g}", animationIt, clip.name, d);
 
 				if (!animation.pointerTargets.empty())
 				{
-					auto values = gfx::EvaluatePointers(animation, pose, {}, 1.0F);
+					auto values = asset::EvaluatePointers(animation, pose, {}, 1.0F);
 					if (values.size() != animation.pointerDefaults.size() || std::ranges::any_of(values, [](float v) { return !std::isfinite(v); }))
 						report.Fail("animation {} ({}) has non-finite or missing pointer values at {:.2f}s", animationIt, clip.name, time);
-					auto start = gfx::EvaluatePointers(animation, pose, {}, 0.0F);
+					auto start = asset::EvaluatePointers(animation, pose, {}, 0.0F);
 					if (!std::ranges::equal(start, animation.pointerDefaults, [](float a, float b) { return std::abs(a - b) <= 1e-5F; }))
 						report.Fail("animation {} ({}): a crossfade's start differs from the pointer values at rest", animationIt, clip.name);
 				}
 
 				if (animation.morphs.empty())
 					continue;
-				auto weights = gfx::EvaluateWeights(animation, mesh->morphWeights, pose, {}, 1.0F);
+				auto weights = asset::EvaluateWeights(animation, mesh->morphWeights, pose, {}, 1.0F);
 				if (weights.size() != mesh->morphWeights.size() || std::ranges::any_of(weights, [](float w) { return !std::isfinite(w); }))
 					report.Fail("animation {} ({}) has {} non-finite or missing morph weights at {:.2f}s", animationIt, clip.name, weights.size(), time);
-				auto start = gfx::EvaluateWeights(animation, mesh->morphWeights, pose, {}, 0.0F);
+				auto start = asset::EvaluateWeights(animation, mesh->morphWeights, pose, {}, 0.0F);
 				if (!std::ranges::equal(start, mesh->morphWeights, [](float a, float b) { return std::abs(a - b) <= 1e-5F; }))
 					report.Fail("animation {} ({}): a crossfade's start differs from the default morph weights", animationIt, clip.name);
 			}
@@ -587,7 +588,7 @@ Report CheckModel(
 	// lines and points may have zero normals (none in the file: drawn unlit), those of triangles may not
 	std::vector<uint32_t> triangleIndices;
 	for (const auto& submesh : mesh->submeshes)
-		if (submesh.topology == rhi::PrimitiveTopology::kTriangleList && submesh.firstIndex + submesh.indexCount <= mesh->indices.size())
+		if (submesh.topology == asset::PrimitiveTopology::kTriangleList && submesh.firstIndex + submesh.indexCount <= mesh->indices.size())
 			triangleIndices.insert(
 				triangleIndices.end(), mesh->indices.begin() + submesh.firstIndex,
 				mesh->indices.begin() + submesh.firstIndex + submesh.indexCount);
@@ -682,7 +683,7 @@ Report CheckModel(
 		std::vector<glm::dvec3> positions(mesh->vertices.size());
 		for (size_t vertexIt = 0; vertexIt < mesh->vertices.size(); vertexIt++)
 			positions[vertexIt] = ToDvec3(mesh->vertices[vertexIt].position);
-		auto restJoints = mesh->skinVertices.empty() ? std::vector<gfx::SceneMatrix>{} : gfx::RestJoints(mesh->animation);
+		auto restJoints = mesh->skinVertices.empty() ? std::vector<asset::SceneMatrix>{} : asset::RestJoints(mesh->animation);
 		for (const auto& submesh : mesh->submeshes)
 		{
 			if (submesh.firstIndex + submesh.indexCount > mesh->indices.size())
@@ -694,7 +695,7 @@ Report CheckModel(
 					continue;
 				auto position = glm::make_vec3(mesh->vertices[index].position);
 				if (submesh.skin >= 0 && !mesh->skinVertices.empty())
-					position = gfx::SkinPosition(restJoints, mesh->animation.skins[submesh.skin].jointBase, mesh->skinVertices[index], position);
+					position = asset::SkinPosition(restJoints, mesh->animation.skins[submesh.skin].jointBase, mesh->skinVertices[index], position);
 				positions[index] = glm::dvec3(transform * glm::vec4(position, 1.0F));
 			}
 		}
@@ -928,7 +929,7 @@ Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> emb
 	std::vector<std::byte> bytes;
 	if (embeddedImage)
 	{
-		auto embedded = gfx::gltf::EmbeddedImage(path, *embeddedImage);
+		auto embedded = asset::gltf::EmbeddedImage(path, *embeddedImage);
 		if (!embedded)
 		{
 			report.Fail("{}", embedded.error());

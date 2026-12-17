@@ -2,7 +2,7 @@
 
 #include <core/math.h>
 
-#include <rhi/vocabulary.h>
+#include <asset/vocabulary.h>
 
 #include <glm/vec2.hpp>
 
@@ -11,7 +11,7 @@
 #include <optional>
 #include <string>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
+namespace asset
 {
 
 // a texture as a material samples it: its file, which texcoord set (0 or 1) it reads, how that is transformed, and the
@@ -28,7 +28,7 @@ struct TextureRef
 	uint32_t texCoord = 0;
 	// (u', v') = (transform[0] * u + transform[1] * v + transform[2], transform[3] * u + transform[4] * v + transform[5])
 	std::array<float, 6> transform{1.0F, 0.0F, 0.0F, 0.0F, 1.0F, 0.0F};
-	rhi::SamplerDesc sampler{.maxAnisotropy = kDefaultMaxAnisotropy};
+	SamplerDesc sampler{.maxAnisotropy = kDefaultMaxAnisotropy};
 	// if an animation moves the transform (KHR_animation_pointer): the index of its offset's ScenePointerTarget, which
 	// its rotation's and scale's follow (see TextureTransform). -1 if none does.
 	int32_t animatedTransform = -1;
@@ -46,4 +46,4 @@ struct TextureRef
 	return {c * scale.x, s * scale.y, offset.x, -s * scale.x, c * scale.y, offset.y};
 }
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
+} // namespace asset

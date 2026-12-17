@@ -11,7 +11,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <mikktspace.h>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::mesh
+namespace asset::mesh
 {
 
 namespace detail
@@ -38,7 +38,7 @@ std::vector<uint32_t> GenerateTangents(std::vector<VertexP3fN3fTa4fT014fC4f>& ve
 {
 	using namespace detail;
 
-	ZoneScopedN("gfx::mesh::GenerateTangents");
+	ZoneScopedN("asset::mesh::GenerateTangents");
 
 	MikkContext context{
 		.vertices = &vertices,
@@ -111,4 +111,4 @@ std::vector<uint32_t> GenerateTangents(std::vector<VertexP3fN3fTa4fT014fC4f>& ve
 	return sources;
 }
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::mesh
+} // namespace asset::mesh

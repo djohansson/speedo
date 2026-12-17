@@ -242,9 +242,31 @@ target_include_directories(
 
 ###############################################################################
 
+# the assets (docs/ocean-plan.md, step 10): the model importers (glTF and OBJ) and what they make, meshes, materials,
+# nodes, animations, lights and cameras, which the server reads as the client does. on core alone, compiled once (no
+# graphics api); world builds on it, and gfx draws what it imports and decodes the images its materials name. its slang
+# (src/asset/shaders: the macros its vertices and world's structs are declared with) is the gpu's too, which world's and
+# gfx's shaders include
+set(ASSET_SOURCE_FILES
+	${SPEEDO_SOURCE_DIR}/asset/gltfimport.cpp
+	${SPEEDO_SOURCE_DIR}/asset/libraries.cpp
+	${SPEEDO_SOURCE_DIR}/asset/meshimport.cpp
+	${SPEEDO_SOURCE_DIR}/asset/objimport.cpp
+	${SPEEDO_SOURCE_DIR}/asset/sceneanimation.cpp
+	${SPEEDO_SOURCE_DIR}/asset/tangents.cpp)
+add_library(asset STATIC ${ASSET_SOURCE_FILES})
+target_compile_features(asset PUBLIC cxx_std_26)
+target_include_directories(asset PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+# the header only libraries' (cgltf, tinyobjloader) as system headers (their warnings aren't ours; implemented in
+# asset/libraries.cpp)
+target_include_directories(asset SYSTEM PRIVATE ${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include)
+target_link_libraries(asset PUBLIC core glm::glm PRIVATE xxHash::xxhash draco::draco meshoptimizer::meshoptimizer mikktspace::mikktspace)
+
+###############################################################################
+
 # the world (docs/ocean-plan.md, step 10): what the server and the client simulate alike, on the cpu, the same to the bit on
-# every platform: the weather, the sea's waves. on core alone, compiled once (no graphics api); gfx draws it. its shared
-# slang (src/world/shaders) is the gpu's too, which gfx's shaders include
+# every platform: the weather, the sea's waves, rigid bodies. on core and asset, compiled once (no graphics api); gfx draws
+# it. its shared slang (src/world/shaders) is the gpu's too, which gfx's shaders include
 # the cpu's sea (world/sea.h): its kernels (world/sea.slang, the waves' functions the gpu runs) compiled to c++ by slang's
 # c++ target, then built with SLANG_LLVM, under which slang's prelude declares its math (F32_sin and the rest) rather than
 # calling the platform's libm, and world defines it with core's (world/slangmath.cpp), so that it is the same to the bit on
@@ -265,7 +287,7 @@ add_custom_command(
 	DEPENDS
 		${SPEEDO_SOURCE_DIR}/world/sea.slang
 		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/shared.h
+		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/waves.h
 	COMMENT "Compiling the sea's kernels to c++"
 	VERBATIM
@@ -280,7 +302,7 @@ set(WORLD_SOURCE_FILES
 	${SEA_KERNELS_CPP})
 add_library(world STATIC ${WORLD_SOURCE_FILES})
 target_compile_features(world PUBLIC cxx_std_26)
-target_link_libraries(world PUBLIC core glm::glm)
+target_link_libraries(world PUBLIC core asset glm::glm)
 # rigid bodies (world/physics.cpp, which alone includes it): private, its headers nowhere else. its file without rtti, as
 # Jolt is built (its CPP_RTTI_ENABLED, off by default): the job system there derives from its JobSystemWithBarrier, whose
 # type info the library has none of
@@ -342,25 +364,20 @@ set(GFX_SOURCE_FILES
 	${SPEEDO_SOURCE_DIR}/gfx/environmentfilter.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/framegraph.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/framequeues.cpp
-	${SPEEDO_SOURCE_DIR}/gfx/gltfimport.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/graphicsqueue.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/imageimport.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/imguirenderer.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/indirectlight.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/lens.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/lightgizmos.cpp
-	${SPEEDO_SOURCE_DIR}/gfx/meshimport.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/model.cpp
-	${SPEEDO_SOURCE_DIR}/gfx/objimport.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/ocean.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/rayquerywatch.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/renderer.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/renderoutput.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/scene.cpp
-	${SPEEDO_SOURCE_DIR}/gfx/sceneanimation.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/shaderloader.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/shadows.cpp
-	${SPEEDO_SOURCE_DIR}/gfx/tangents.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/texture.cpp
 	${SPEEDO_SOURCE_DIR}/gfx/views.cpp)
 
@@ -373,7 +390,8 @@ target_include_directories(gfxlibraries PRIVATE ${SPEEDO_SOURCE_DIR})
 target_include_directories(gfxlibraries SYSTEM PRIVATE ${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/include)
 
 # the installed versions of the import libraries, which the asset caches of their output depend on (see
-# gfx/importversions.h.in). read from vcpkg's package metadata, since the libraries don't define their versions.
+# asset/importversions.h.in and gfx/importversions.h.in). read from vcpkg's package metadata, since the libraries don't
+# define their versions.
 function(speedo_port_version port outVar)
 	set(spdxFile "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/${port}/vcpkg.spdx.json")
 	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${spdxFile}")
@@ -398,6 +416,7 @@ speedo_port_version(libwebp SPEEDO_LIBWEBP_VERSION)
 speedo_port_version(ktx SPEEDO_KTX_VERSION)
 speedo_port_version(draco SPEEDO_DRACO_VERSION)
 speedo_port_version(meshoptimizer SPEEDO_MESHOPTIMIZER_VERSION)
+configure_file(${SPEEDO_SOURCE_DIR}/asset/importversions.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/asset/importversions.h @ONLY)
 configure_file(${SPEEDO_SOURCE_DIR}/gfx/importversions.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/gfx/importversions.h @ONLY)
 # slang's headers alone (a shader's configuration names its enums, see gfx/shaderloader.h): the compiling is the shader
 # compiler library's (shadercompiler, below), which the client loads only when it must compile, so it links no slang and
@@ -436,6 +455,7 @@ function(speedo_gfx_library target apiNamespace)
 		PUBLIC
 			core
 			world
+			asset
 			platform
 			rhi
 			xxHash::xxhash
@@ -446,9 +466,6 @@ function(speedo_gfx_library target apiNamespace)
 			WebP::webpdecoder
 			WebP::webpdemux
 			KTX::ktx
-			draco::draco
-			meshoptimizer::meshoptimizer
-			mikktspace::mikktspace
 	)
 endfunction()
 
@@ -814,9 +831,10 @@ add_custom_command(
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 	DEPENDS
 		${ENVIRONMENT_KERNELS_SOURCE}
+		${SPEEDO_SOURCE_DIR}/asset/shaders/vertex.h
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/capi.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/shared.h
+		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/sky.h
 	COMMENT "Compiling the environment kernels to c++"
 	VERBATIM
@@ -836,9 +854,10 @@ add_custom_command(
 	DEPENDS
 		${BVH_KERNELS_SOURCE}
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/bvh.slang
+		${SPEEDO_SOURCE_DIR}/asset/shaders/vertex.h
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/capi.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/shared.h
+		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 	COMMENT "Compiling the BVH traversal to c++"
 	VERBATIM
 )
@@ -861,9 +880,10 @@ add_custom_command(
 		${OCEAN_KERNELS_SOURCE}
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/ocean.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/waves.h
+		${SPEEDO_SOURCE_DIR}/asset/shaders/vertex.h
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/capi.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/shared.h
+		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 	COMMENT "Compiling the ocean's simulation to c++"
 	VERBATIM
 )

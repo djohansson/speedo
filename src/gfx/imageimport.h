@@ -107,11 +107,6 @@ struct Pixels
 	return format == Format::kBC1 || format == Format::kBC4 ? 8 : 16; //NOLINT(readability-magic-numbers)
 }
 
-// whether an image file's header says none of its pixels can be transparent: a PNG of gray, rgb or a palette without a
-// tRNS chunk (its transparent color or palette entries), or a JPEG. false where they may be (an alpha channel, a tRNS
-// chunk, a header cut short, any other format), which only decoding tells (Pixels::alpha)
-[[nodiscard]] bool Opaque(std::span<const std::byte> data) noexcept;
-
 // decodes an image (a file, or its bytes with a name for messages: WebP, KTX2 or anything stb_image reads, told apart by
 // their signature) and prepares it for a usage, as Import does first. for testing.
 [[nodiscard]] std::expected<Pixels, std::string> Decode(const std::filesystem::path& path, const Options& options);

@@ -5,7 +5,7 @@
 #include <gfx/gpu.h>
 #include <gfx/indirectlight.h>
 #include <gfx/lens.h>
-#include <gfx/meshimport.h>
+#include <gfx/asset.h>
 #include <gfx/model.h>
 #include <gfx/ocean.h>
 #include <gfx/physicalcamera.h>

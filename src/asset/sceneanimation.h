@@ -1,8 +1,8 @@
 #pragma once
 
-#include <gfx/scenecamera.h>
-#include <gfx/scenelight.h>
-#include <gfx/shaders/capi.h>
+#include <asset/scenecamera.h>
+#include <asset/scenelight.h>
+#include <asset/shaders/vertex.h>
 
 #include <core/glm_extra.h>
 
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
+namespace asset
 {
 
 // what a model file animates (gltf nodes, skins and animations), kept for drawing it moving: the node hierarchy at
@@ -40,7 +40,7 @@ struct SceneNode
 };
 
 // the joints a skinned mesh's vertices are weighted to: joint matrix j = world(joints[j]) * inverseBindMatrices[j],
-// at jointBase + j in the joint matrix buffer (see SkinVertex in gfx/shaders/capi.h)
+// at jointBase + j in the joint matrix buffer (see vertex.h's SkinVertex)
 struct SceneSkin
 {
 	std::vector<uint32_t> joints; // node indices
@@ -92,7 +92,7 @@ struct SceneInstanceLink
 };
 
 // a node whose mesh's morph targets an animation moves (by its weights): its weights are weightCount floats from
-// weightBase in the morph weight buffer (gMorphWeights, see MorphDelta in gfx/shaders/capi.h), which its submeshes read
+// weightBase in the morph weight buffer (gMorphWeights, see vertex.h's MorphDelta), which its submeshes read
 struct SceneMorph
 {
 	uint32_t node = 0;
@@ -300,11 +300,6 @@ struct ScenePose
 // none
 [[nodiscard]] std::vector<uint8_t> NodeVisibility(const SceneAnimationData& data, std::span<const float> pointerValues);
 
-// what moves, from the nodes' world transforms: the linked instances' transforms (written at their instance index,
-// with their inverse transposes, as ModelInstance in gfx/shaders/capi.h; collapsed to a point where their node isn't
-// visible, if visible isn't empty) and the joint matrices (jointCount of them)
-void WriteInstances(
-	const SceneAnimationData& data, std::span<const SceneMatrix> worlds, std::span<const uint8_t> visible, std::span<std::byte> modelInstances);
 // the lights' and cameras' values the pointer values set (see ScenePointerTarget::Kind::kLight and kCamera), over what
 // they hold
 void ApplyLightPointers(const SceneAnimationData& data, std::span<const float> pointerValues, std::span<SceneLight> lights);
@@ -316,6 +311,7 @@ void WriteCameras(std::span<const SceneMatrix> worlds, std::span<SceneCamera> ca
 void WriteLights(
 	const SceneAnimationData& data, std::span<const SceneMatrix> worlds, std::span<const uint8_t> visible,
 	std::span<const SceneLight> restLights, std::span<SceneLight> lights);
+// the joint matrices (jointCount of them), from the nodes' world transforms
 void WriteJoints(const SceneAnimationData& data, std::span<const SceneMatrix> worlds, std::span<SceneMatrix> joints);
 
 // the joint matrices at rest (jointCount of them), e.g. for the bounds of skinned vertices
@@ -326,4 +322,4 @@ void WriteJoints(const SceneAnimationData& data, std::span<const SceneMatrix> wo
 [[nodiscard]] glm::vec3 SkinPosition(
 	std::span<const SceneMatrix> joints, uint32_t jointBase, const SkinVertex& skin, const glm::vec3& position);
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
+} // namespace asset
