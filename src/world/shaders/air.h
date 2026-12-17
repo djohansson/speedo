@@ -5,7 +5,7 @@
 #include "../../asset/shaders/shared.h"
 
 // the air (docs/ocean-plan.md, step 10, 3c): what it holds at a point, the same to the gpu and the cpu, C and slang alike
-// (gfx's capi.h includes it); its functions, slang alone, are atmosphere.h's and fog.h's
+// (gfx's capi.h includes it); its functions, slang alone, are atmosphere.h's, fog.h's and clouds.h's
 
 // the sky's atmosphere, Earth's (Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique",
 // after Bruneton's: see atmosphere.h): in kilometres. the ground and the top of the atmosphere, from the planet's center,
@@ -43,6 +43,16 @@
 // gave (the real sun's is about 120000: the renderer's light is scaled down, the exposure with it)
 #define SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE 2.6
 
+// the clouds' images (see clouds.h): their shape's noise, a tile of _SHAPE_SIZE texels each way (3d: simplex-Worley and
+// Worley at three frequencies), their detail's (_DETAIL_SIZE, Worley at three frequencies), and their weather over the
+// ground (_WEATHER_SIZE, 2d); and the tiles' sizes (km): the detail's, the weather's (the shape's is a setting:
+// CloudMedium::cloudDetail's y)
+#define SHADER_TYPES_CLOUD_SHAPE_SIZE 128u
+#define SHADER_TYPES_CLOUD_DETAIL_SIZE 64u
+#define SHADER_TYPES_CLOUD_WEATHER_SIZE 1024u
+#define SHADER_TYPES_CLOUD_DETAIL_TILE 0.8
+#define SHADER_TYPES_CLOUD_WEATHER_TILE 60.0
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -61,6 +71,24 @@ struct FogMedium
 	alignas(16) FLOAT4(fog);
 	alignas(16) FLOAT4(fogBanks);
 	alignas(16) FLOAT4(fogBankPlace);
+};
+
+// the clouds (see clouds.h; docs/volumetrics-plan.md, step 7): x how much of the sky they cover (0 for none), y the
+// altitude of their base (km over the planet's surface), z their layer's thickness (km), w their extinction within a
+// cloud (per km); cloudPlace: xz where the wind has taken them (km, the world's), y how far their billows have risen
+// through them (km, see environment::kCloudRise: the noises' lookups take it with the drift, the weather's are by xz
+// alone), w whether the last frame's image is valid (1; it has the clouds' history: gfx's alone); and their shape (see
+// clouds.h's CloudShape): cloudShape x how far their formations are separate heaps rather than masses (0 to 1), y the
+// heaps' size (km between them), z their height (km), w their outlines' irregularity (0 to 1); cloudDetail x how deep the
+// billows cut a heap (the share of its height), y the billows' size (km: the shape's tile), z how much the finer noise
+// erodes their edges (0 to 1), w their edges' softness (the density under which they fade). gfx's AerialPerspectiveData
+// has the same fields
+struct CloudMedium
+{
+	alignas(16) FLOAT4(clouds);
+	alignas(16) FLOAT4(cloudPlace);
+	alignas(16) FLOAT4(cloudShape);
+	alignas(16) FLOAT4(cloudDetail);
 };
 
 #ifdef __cplusplus

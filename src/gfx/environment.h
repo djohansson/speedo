@@ -113,7 +113,7 @@ constexpr float kCloudDefaultCoverage = 0.26F;
 constexpr float kCloudDefaultBase = 1.5F;
 constexpr float kCloudDefaultThickness = 1.5F;
 constexpr float kCloudDefaultVisibility = 30.0F;
-// and their shape (see clouds.slang's CloudShape): how far their formations are separate heaps rather than masses
+// and their shape (see world/shaders/clouds.h's CloudShape): how far their formations are separate heaps rather than masses
 // kilometers across (0 to 1), the heaps' size (km between them) and height (km), their outlines' irregularity (0 to 1),
 // how deep the billows cut a heap (the share of its height), the billows' size (km), how much the finer noise erodes
 // their edges (0 to 1), and their edges' softness (the density under which they fade)

@@ -1,5 +1,7 @@
+#pragma once
+
 // procedural noises that tile, in cells (a point in cells and the period, in cells, it tiles at), and the fractal sums of
-// them: the clouds' (clouds.slang). a part of shaders.slang, which includes it before clouds.slang
+// them: the clouds' (clouds.h). slang alone, the gpu's and the cpu's
 
 // a lattice point's three hashes, 0 to 1 (pcg3d)
 float3 NoiseHash(int3 p)

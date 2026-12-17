@@ -28,7 +28,7 @@ __include types;
 #include "composite.slang"
 #include "aerialperspective.slang"
 #include "fogvolume.slang"
-#include "noise.slang"
+#include "../../world/shaders/noise.h"
 #include "clouds.slang"
 #include "ocean.h"
 #include "ocean.slang"
