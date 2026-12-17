@@ -208,7 +208,7 @@ std::vector<std::array<float, 3>> WaterSkies(std::span<const float> seenUps)
 	for (size_t seenIt = 0; seenIt < seenUps.size(); seenIt++)
 	{
 		const auto& part = water[seenUps.size() + seenIt];
-		parts[seenIt] = {part.x, part.y, part.w};
+		parts[seenIt] = {part.x, part.y, part.z};
 	}
 	return parts;
 }

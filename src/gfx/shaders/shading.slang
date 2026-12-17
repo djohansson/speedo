@@ -102,7 +102,7 @@ float3 OceanWaterLight(Surface surface, float3 view, float3 toLight)
 		return 0.0;
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
 	return surface.sea * surface.diffuseColor / kPi *
-		   OceanWaterAngles(ocean.waterPure.rgb, ocean.waterParticles.rgb, surface.normal, surface.seaUp, view, toLight) * upDotL;
+		   OceanWaterAngles(ocean.waterPure.rgb, ocean.waterMany.rgb, surface.normal, surface.seaUp, view, toLight) * upDotL;
 }
 
 // the sea's foam's light from a light along toLight, n.l from its facet, per unit of the light's irradiance across its way:
@@ -425,7 +425,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	if (surface.sea > 0.0)
 	{
 		OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
-		diffuseEnvironment *= 1.0 - surface.sea + surface.sea * OceanWaterSky(ocean.waterPure.rgb, ocean.waterParticles.rgb, surface.normal, surface.seaUp, view);
+		diffuseEnvironment *= 1.0 - surface.sea + surface.sea * OceanWaterSky(ocean.waterPure.rgb, ocean.waterMany.rgb, surface.normal, surface.seaUp, view);
 	}
 	if (surface.diffuseTransmission > 0.0)
 	{

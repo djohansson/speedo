@@ -1096,14 +1096,17 @@ float3 OceanSeen(float3 normal, float3 up, float3 view, out float seenUp)
 }
 
 // the water's light lit along toLight through a mean surface (of normal up) and seen along view through a facet of it (of
-// normal), over its light straight down with the sun overhead, per channel (pure and particles: OceanData's waterPure and
-// waterParticles; unit vectors, the light above the mean surface and the eye above the facet): the single scattering of pure
-// water and of the particles plus the rest, which takes the light straight down's remainder, both slanted as single
-// scattering is (over the sum of the cosines of the light's and the eye's ways under the surface from the mean surface's
-// normal, the eye's not below it), and the light let in by Fresnel's. a deep sea under a flat surface: assettest's Monte
-// Carlo of it holds the clear waters to a few percent, and in turbid ones, where the light scattered many times leans toward
-// the sun, falls short looking toward it
-float3 OceanWaterAngles(float3 pure, float3 particles, float3 normal, float3 up, float3 view, float3 toLight)
+// normal), over its light straight down with the sun overhead, per channel (unit vectors, the light above the mean surface
+// and the eye above the facet). that light's two parts, pure water's (pure: its share of it, OceanData's waterPure) and
+// the particles' (the rest), each go by their own phase function at the angle between the light's and the eye's ways under
+// the surface, over its value straight back: single scattering in which the light the particles send on forward counts
+// as not scattered (Gordon 1973's quasi single scattering, which the light straight down's fit is too). the light
+// scattered many times is spread wider than the phase functions, and a view across the light's way sees more of it: many
+// (waterMany) times the sine squared of that angle. all of it is slanted as single scattering is (over the sum of the
+// cosines of the light's and the eye's ways under the surface from the mean surface's normal, the eye's not below it), and
+// let in by Fresnel's. a deep sea under a flat surface: assettest's Monte Carlo of it holds the clearest water and the
+// default type's, the sun 60 degrees from overhead, within 7%
+float3 OceanWaterAngles(float3 pure, float3 many, float3 normal, float3 up, float3 view, float3 toLight)
 {
 	const float eta = 1.0 / kOceanWaterIndex;
 	float upDotL = saturate(dot(up, toLight));
@@ -1114,70 +1117,71 @@ float3 OceanWaterAngles(float3 pure, float3 particles, float3 normal, float3 up,
 	float underL = sqrt(1.0 - eta * eta * (1.0 - upDotL * upDotL));
 	float3 back = eta * toLight + (underL - eta * upDotL) * up;
 	float cosine = -dot(back, seen);
-	float3 light = pure * (OceanPurePhase(cosine) - OceanPurePhase(-1.0)) + particles * (OceanParticlePhase(cosine) - OceanParticlePhase(-1.0)) + 2.0;
+	float particles = OceanParticlePhase(cosine) / OceanParticlePhase(-1.0);
+	float3 light = 2.0 * (particles + pure * (OceanPurePhase(cosine) / OceanPurePhase(-1.0) - particles) + many * (1.0 - cosine * cosine));
 	float straight = (kOceanWaterIndex - 1.0) / (kOceanWaterIndex + 1.0);
 	return light / (underL + seenUp) * (1.0 - OceanFresnelIn(upDotL)) / (1.0 - straight * straight);
 }
 
 // the water's light under a sky alike in every direction, over its light straight down with the sun overhead, per unit of
-// the sky's irradiance: OceanWaterAngles' mean over the sky's directions weighted by their cosines. it is pure water's
-// coefficient (OceanData::waterPure) times the first of these, the particles' (waterParticles) times the second, plus the
-// third, at the cosines of the eye's way under the surface from the mean surface's normal 0, 1/32, ..., 1 (by quadrature;
-// assettest checks them against its own): the light let in from every direction, seen the more the more slanted the eye's
-// way (the rest's 2.27 seen along the surface, 1.03 straight down); pure water's and the particles' parts, their phase
-// functions' differences from straight back, near 0 looking straight down, where the sky's light comes nearly straight back
+// the sky's irradiance: OceanWaterAngles' mean over the sky's directions weighted by their cosines. it is these three
+// mixed, at the cosines of the eye's way under the surface from the mean surface's normal 0, 1/32, ..., 1 (by quadrature;
+// assettest checks them against its own): the light of a water whose light straight down is all pure water's, that of
+// one whose is all the particles' (mixed by pure water's share, OceanData::waterPure), and what a unit of the light
+// scattered many times adds (waterMany). the light is let in from every direction and seen the more the more slanted the
+// eye's way
 static const uint kOceanWaterSkyCount = 33u;
 static const float3 kOceanWaterSky[kOceanWaterSkyCount] = {
-	float3(-0.05468314, 0.003666217, 2.267163),
-	float3(-0.0526846, 0.003160297, 2.184917),
-	float3(-0.05075956, 0.002725123, 2.108492),
-	float3(-0.04890011, 0.002349335, 2.037288),
-	float3(-0.04709946, 0.002023717, 1.97078),
-	float3(-0.04535171, 0.001740734, 1.908516),
-	float3(-0.04365174, 0.001494178, 1.850097),
-	float3(-0.04199509, 0.001278903, 1.795177),
-	float3(-0.0403778, 0.001090617, 1.743447),
-	float3(-0.03879642, 0.000925719, 1.694636),
-	float3(-0.03724787, 0.0007811719, 1.648501),
-	float3(-0.03572942, 0.0006544011, 1.604827),
-	float3(-0.03423865, 0.0005432139, 1.563421),
-	float3(-0.03277338, 0.0004457347, 1.52411),
-	float3(-0.03133164, 0.0003603521, 1.486738),
-	float3(-0.0299117, 0.0002856765, 1.451164),
-	float3(-0.02851194, 0.000220505, 1.41726),
-	float3(-0.02713096, 0.0001637926, 1.384912),
-	float3(-0.02576743, 0.0001146286, 1.354015),
-	float3(-0.02442017, 7.221662e-05, 1.324471),
-	float3(-0.02308811, 3.585825e-05, 1.296195),
-	float3(-0.02177027, 4.939205e-06, 1.269105),
-	float3(-0.02046573, -2.108226e-05, 1.243129),
-	float3(-0.01917367, -4.268519e-05, 1.218198),
-	float3(-0.01789333, -6.029423e-05, 1.194251),
-	float3(-0.01662402, -7.428671e-05, 1.171231),
-	float3(-0.01536509, -8.499866e-05, 1.149084),
-	float3(-0.01411594, -9.273e-05, 1.127761),
-	float3(-0.01287602, -9.7749e-05, 1.107218),
-	float3(-0.01164483, -0.000100296, 1.087412),
-	float3(-0.01042189, -0.000100587, 1.068304),
-	float3(-0.009206755, -9.881608e-05, 1.049858),
-	float3(-0.007999027, -9.515825e-05, 1.03204)
+	float3(1.333072, 4.832955, 1.943996),
+	float3(1.284964, 4.396642, 1.872948),
+	float3(1.241424, 4.015662, 1.804512),
+	float3(1.201981, 3.681463, 1.738408),
+	float3(1.166232, 3.387073, 1.674395),
+	float3(1.133823, 3.126764, 1.612262),
+	float3(1.104443, 2.895794, 1.551828),
+	float3(1.077822, 2.690214, 1.492933),
+	float3(1.053718, 2.506713, 1.435439),
+	float3(1.03192, 2.342498, 1.37922),
+	float3(1.012237, 2.195202, 1.324169),
+	float3(0.9945008, 2.062808, 1.270188),
+	float3(0.97856, 1.943588, 1.217191),
+	float3(0.9642785, 1.836056, 1.1651),
+	float3(0.9515337, 1.738929, 1.113846),
+	float3(0.940215, 1.651093, 1.063367),
+	float3(0.9302222, 1.57158, 1.013605),
+	float3(0.9214641, 1.499542, 0.9645111),
+	float3(0.9138579, 1.434237, 0.9160374),
+	float3(0.9073281, 1.375012, 0.8681423),
+	float3(0.9018056, 1.32129, 0.8207874),
+	float3(0.8972272, 1.272561, 0.7739377),
+	float3(0.8935347, 1.228374, 0.7275612),
+	float3(0.8906749, 1.188325, 0.6816284),
+	float3(0.8885985, 1.152054, 0.6361123),
+	float3(0.8872603, 1.119241, 0.5909881),
+	float3(0.8866182, 1.089597, 0.5462328),
+	float3(0.8866336, 1.062864, 0.5018253),
+	float3(0.8872705, 1.038808, 0.4577461),
+	float3(0.8884956, 1.01722, 0.4139771),
+	float3(0.8902778, 0.997908, 0.3705013),
+	float3(0.8925882, 0.980701, 0.3273032),
+	float3(0.8954, 0.9654425, 0.2843683)
 };
 
 // the water's light under a sky alike in every direction at the cosine of the eye's way under the surface from the mean
 // surface's normal (OceanSeen), per channel
-float3 OceanWaterSkyAt(float3 pure, float3 particles, float seenUp)
+float3 OceanWaterSkyAt(float3 pure, float3 many, float seenUp)
 {
 	float at = saturate(seenUp) * float(kOceanWaterSkyCount - 1u);
 	uint index = min(uint(at), kOceanWaterSkyCount - 2u);
 	float3 parts = lerp(kOceanWaterSky[index], kOceanWaterSky[index + 1u], at - float(index));
-	return pure * parts.x + particles * parts.y + parts.z;
+	return parts.y + pure * (parts.x - parts.y) + many * parts.z;
 }
 
 // the water's light under a sky alike in every direction, seen along view through a facet (of normal) of a mean surface (of
 // normal up), per channel: what the sky's irradiance takes for the sea's water in place of its color straight down
-float3 OceanWaterSky(float3 pure, float3 particles, float3 normal, float3 up, float3 view)
+float3 OceanWaterSky(float3 pure, float3 many, float3 normal, float3 up, float3 view)
 {
 	float seenUp;
 	OceanSeen(normal, up, view, seenUp);
-	return OceanWaterSkyAt(pure, particles, seenUp);
+	return OceanWaterSkyAt(pure, many, seenUp);
 }

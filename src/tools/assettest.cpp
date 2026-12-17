@@ -2122,13 +2122,19 @@ Report CheckOcean(core::TaskExecutor& executor)
 					without / under);
 		}
 
-		// the water's light by angle (the shader's OceanWaterAngles, on the cpu) against it where its model holds best, the
-		// clearest water's blue (I at 450 nm; turbid waters' light leans toward the sun, which it leaves out), the sun 60 degrees
-		// from overhead, seen straight down, 40 degrees from it toward the sun and away from it and 60 degrees across: within 4%
+		// the water's light by angle (the shader's OceanWaterAngles, on the cpu) against it, the sun 60 degrees from overhead,
+		// seen straight down, 40 degrees from it toward the sun and away from it, 60 degrees across and 70 toward the sun: in
+		// the clearest water's blue (I at 450 nm), where pure water's single scattering is most of it, and in the default
+		// type's green (1C at 550 nm), where the particles' scattering leads and the light scattered many times with it, which
+		// a view toward a low sun sees most of (the Monte Carlo's own error there under 2%): within 7%
 		{
-			constexpr size_t kWater = 0;
-			constexpr size_t kSample = 2;
 			constexpr double kSunZenith = kPi / 3.0;
+			struct Water
+			{
+				size_t water;
+				size_t sample;
+			};
+			constexpr std::array kWaters{Water{0, 2}, Water{gfx::ocean::kDefaultWater, 6}};
 			struct View
 			{
 				// (the eye's way from straight up, in the air, and its azimuth: 0 looking toward the sun (rad))
@@ -2140,15 +2146,8 @@ Report CheckOcean(core::TaskExecutor& executor)
 				View{0.0, 0.0, "straight down"},
 				View{2.0 * kPi / 9.0, 0.0, "40 degrees from it toward the sun"},
 				View{2.0 * kPi / 9.0, kPi, "40 degrees from it away from the sun"},
-				View{kPi / 3.0, 0.5 * kPi, "60 degrees from it across"}};
-			auto optics = gfx::ocean::WaterOpticsAt(kWater, kSample);
-			auto light = gfx::ocean::WaterLightOf(optics);
-			OceanData data{};
-			for (size_t channelIt = 0; channelIt < 3; channelIt++)
-			{
-				data.waterPure[channelIt] = static_cast<float>(light.pure / light.under);
-				data.waterParticles[channelIt] = static_cast<float>(light.particles / light.under);
-			}
+				View{kPi / 3.0, 0.5 * kPi, "60 degrees from it across"},
+				View{7.0 * kPi / 18.0, 0.0, "70 degrees from it toward the sun"}};
 			// (the kernel's y up, the sun's light going along x; the Monte Carlo's z down)
 			std::vector<oceankernels::bridge::WaterRay> rays;
 			std::vector<glm::dvec3> viewsUnder;
@@ -2160,39 +2159,51 @@ Report CheckOcean(core::TaskExecutor& executor)
 				double sineUnder = sine / kIndex;
 				viewsUnder.emplace_back(sineUnder * core::Cos(view.azimuth), sineUnder * core::Sin(view.azimuth), -std::sqrt(1.0 - (sineUnder * sineUnder)));
 			}
-			auto angles = oceankernels::bridge::WaterAngles(data, rays);
-			auto carlos = carlo(optics, kSunZenith, viewsUnder);
-			for (size_t viewIt = 0; viewIt < kViews.size(); viewIt++)
+			for (const auto& water : kWaters)
 			{
-				auto [under, error] = carlos[viewIt];
-				// (both under the surface over the irradiance above it: OceanWaterAngles' is over the light with the sun overhead,
-				// which let in all but Fresnel's straight down, and one color for every angle is that light at any sun)
-				double straightIn = light.under * (1.0 - fresnel(1.0, 1.0, kIndex));
-				double model = straightIn * angles[viewIt][0];
-				report.Info(
-					"the water's light ({} at {} nm), the sun {:.0f} degrees from overhead, seen {}: {:.6f} by the Monte Carlo (+- {:.1f}%), {:.3f} times that by its angles, {:.3f} by one color for every angle",
-					gfx::ocean::kWaterTypes[kWater].name,
-					400.0 + (25.0 * static_cast<double>(kSample)),
-					kSunZenith * 180.0 / kPi,
-					kViews[viewIt].name,
-					under,
-					100.0 * error / under,
-					model / under,
-					straightIn / under);
-				if (std::abs((model / under) - 1.0) > 0.04)
-					report.Fail(
-						"the water's light by angle ({} at {} nm, seen {}) is {:.3f} times the Monte Carlo's",
-						gfx::ocean::kWaterTypes[kWater].name,
-						400.0 + (25.0 * static_cast<double>(kSample)),
+				auto optics = gfx::ocean::WaterOpticsAt(water.water, water.sample);
+				auto light = gfx::ocean::WaterLightOf(optics);
+				OceanData data{};
+				for (size_t channelIt = 0; channelIt < 3; channelIt++)
+				{
+					data.waterPure[channelIt] = static_cast<float>(light.pure / light.under);
+					data.waterMany[channelIt] = static_cast<float>(light.many / light.under);
+				}
+				auto angles = oceankernels::bridge::WaterAngles(data, rays);
+				auto carlos = carlo(optics, kSunZenith, viewsUnder);
+				for (size_t viewIt = 0; viewIt < kViews.size(); viewIt++)
+				{
+					auto [under, error] = carlos[viewIt];
+					// (both under the surface over the irradiance above it: OceanWaterAngles' is over the light with the sun
+					// overhead, which let in all but Fresnel's straight down, and one color for every angle is that light at any sun)
+					double straightIn = light.under * (1.0 - fresnel(1.0, 1.0, kIndex));
+					double model = straightIn * angles[viewIt][0];
+					report.Info(
+						"the water's light ({} at {} nm), the sun {:.0f} degrees from overhead, seen {}: {:.6f} by the Monte Carlo (+- {:.1f}%), {:.3f} times that by its angles, {:.3f} by one color for every angle",
+						gfx::ocean::kWaterTypes[water.water].name,
+						400.0 + (25.0 * static_cast<double>(water.sample)),
+						kSunZenith * 180.0 / kPi,
 						kViews[viewIt].name,
-						model / under);
+						under,
+						100.0 * error / under,
+						model / under,
+						straightIn / under);
+					if (std::abs((model / under) - 1.0) > 0.07)
+						report.Fail(
+							"the water's light by angle ({} at {} nm, seen {}) is {:.3f} times the Monte Carlo's",
+							gfx::ocean::kWaterTypes[water.water].name,
+							400.0 + (25.0 * static_cast<double>(water.sample)),
+							kViews[viewIt].name,
+							model / under);
+				}
 			}
 		}
 
 		// the water's light under a sky alike in every direction as the shader has it (OceanWaterSkyAt's table, on the cpu)
 		// against OceanWaterAngles' mean over the sky by quadrature (256 cosines of the light by 128 directions about the eye's
 		// way, either side alike), at the table's cosines of the eye's way under the surface and halfway between them: each
-		// part's error times the largest coefficient it takes among the water types (the rest's once) within 0.5% of the rest
+		// part's error times the largest coefficient it takes among the water types within 0.5% of the particles' part (a
+		// water's light whose light straight down is all theirs)
 		{
 			constexpr int kSeenCount = 65;
 			constexpr int kZenithCount = 256;
@@ -2203,21 +2214,24 @@ Report CheckOcean(core::TaskExecutor& executor)
 			for (int seenIt = 0; seenIt < kSeenCount; seenIt++)
 				seenUps.push_back(static_cast<float>(seenIt) / static_cast<float>(kSeenCount - 1));
 			auto shader = oceankernels::bridge::WaterSkies(seenUps);
+			// (the coefficients: pure water's share, the particles' the rest of 1, and the light scattered many times)
 			double mostPure = 0.0;
 			double mostParticles = 0.0;
+			double mostMany = 0.0;
 			for (size_t typeIt = 0; typeIt < gfx::ocean::kWaterTypes.size(); typeIt++)
 			{
 				OceanData typeData{};
 				(void)gfx::ocean::SetSurface(typeData, 0.0F, {}, typeIt);
 				for (size_t channelIt = 0; channelIt < 3; channelIt++)
 				{
-					mostPure = std::max(mostPure, static_cast<double>(typeData.waterPure[channelIt]));
-					mostParticles = std::max(mostParticles, static_cast<double>(typeData.waterParticles[channelIt]));
+					mostPure = std::max(mostPure, std::abs(static_cast<double>(typeData.waterPure[channelIt])));
+					mostParticles = std::max(mostParticles, std::abs(1.0 - static_cast<double>(typeData.waterPure[channelIt])));
+					mostMany = std::max(mostMany, std::abs(static_cast<double>(typeData.waterMany[channelIt])));
 				}
 			}
 			double worst = 0.0;
 			double worstSeen = 0.0;
-			std::array<double, 2> rests{};
+			std::array<double, 2> ends{};
 			std::string nodes;
 			for (int seenIt = 0; seenIt < kSeenCount; seenIt++)
 			{
@@ -2237,12 +2251,12 @@ Report CheckOcean(core::TaskExecutor& executor)
 						glm::dvec3 back = (kEta * toLight) + ((underL - (kEta * upDotL)) * glm::dvec3(0.0, 1.0, 0.0));
 						double cosine = -glm::dot(back, seen);
 						double angle = 2.0 * core::Asin(std::min(0.5 * std::sqrt(std::max(2.0 * (1.0 - cosine), 0.0)), 1.0));
-						parts[0] += weight * (waterPhase(cosine) - waterPhase(-1.0));
-						parts[1] += weight * (particleAt(angle) - particleAt(kPi));
-						parts[2] += weight * 2.0;
+						parts[0] += weight * 2.0 * waterPhase(cosine) / waterPhase(-1.0);
+						parts[1] += weight * 2.0 * particleAt(angle) / particleAt(kPi);
+						parts[2] += weight * 2.0 * (1.0 - (cosine * cosine));
 					}
 				}
-				double error = ((std::abs(shader[seenIt][0] - parts[0]) * mostPure) + (std::abs(shader[seenIt][1] - parts[1]) * mostParticles) + std::abs(shader[seenIt][2] - parts[2])) / parts[2];
+				double error = ((std::abs(shader[seenIt][0] - parts[0]) * mostPure) + (std::abs(shader[seenIt][1] - parts[1]) * mostParticles) + (std::abs(shader[seenIt][2] - parts[2]) * mostMany)) / parts[1];
 				if (error > worst)
 				{
 					worst = error;
@@ -2251,16 +2265,17 @@ Report CheckOcean(core::TaskExecutor& executor)
 				if (seenIt % 2 == 0)
 					nodes += std::format("float3({:.7g}, {:.7g}, {:.7g}), ", parts[0], parts[1], parts[2]);
 				if (seenIt == 0 || seenIt == kSeenCount - 1)
-					rests[seenIt == 0 ? 0 : 1] = parts[2];
+					ends[seenIt == 0 ? 0 : 1] = parts[1];
 			}
 			report.Info(
-				"the water's light under a sky alike in every direction, the shader's table against the quadrature: at most {:.3f}% off (seen at {:.4f}; the largest coefficients pure {:.2f}, particles {:.1f}), the rest {:.3f} seen along the surface, {:.3f} straight down",
+				"the water's light under a sky alike in every direction, the shader's table against the quadrature: at most {:.3f}% off (seen at {:.4f}; the largest coefficients pure {:.2f}, particles {:.2f}, scattered many times {:.2f}), the particles' part {:.3f} seen along the surface, {:.3f} straight down",
 				100.0 * worst,
 				worstSeen,
 				mostPure,
 				mostParticles,
-				rests[0],
-				rests[1]);
+				mostMany,
+				ends[0],
+				ends[1]);
 			if (worst > 0.005)
 				report.Fail("the shader's table of the water's light under a sky is {:.3f}% off the quadrature; its nodes by the quadrature: {}", 100.0 * worst, nodes);
 		}

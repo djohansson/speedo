@@ -185,14 +185,15 @@ void OceanWaterCheck(uint3 dispatchId: SV_DispatchThreadID)
 	OceanData ocean = gOcean[0];
 	for (uint i = 0u; i < count; i++)
 	{
-		float3 light = OceanWaterAngles(ocean.waterPure.rgb, ocean.waterParticles.rgb, float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0), gWater[2u * i].xyz, gWater[2u * i + 1u].xyz);
+		float3 light = OceanWaterAngles(ocean.waterPure.rgb, ocean.waterMany.rgb, float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0), gWater[2u * i].xyz, gWater[2u * i + 1u].xyz);
 		gWater[2u * count + i] = float4(light, 0.0);
 	}
 }
 
 // the water's light under a sky alike in every direction (OceanWaterSkyAt) apart: per case (gSizes.w of them, in gWater) the
-// cosine of the eye's way under the surface from the mean surface's normal (x), then (written, after the cases) pure water's
-// part, the particles' and the rest (xyz). one thread
+// cosine of the eye's way under the surface from the mean surface's normal (x), then (written, after the cases) the light
+// of a water whose light straight down is all pure water's, of one whose is all the particles', and what a unit of the
+// light scattered many times adds (xyz). one thread
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void OceanSkyCheck(uint3 dispatchId: SV_DispatchThreadID)
@@ -200,8 +201,8 @@ void OceanSkyCheck(uint3 dispatchId: SV_DispatchThreadID)
 	uint count = gSizes[0].w;
 	for (uint i = 0u; i < count; i++)
 	{
-		float rest = OceanWaterSkyAt(0.0, 0.0, gWater[i].x).x;
-		gWater[count + i] = float4(OceanWaterSkyAt(float3(1.0, 0.0, 0.0), float3(0.0, 1.0, 0.0), gWater[i].x) - rest, rest);
+		float particles = OceanWaterSkyAt(0.0, 0.0, gWater[i].x).x;
+		gWater[count + i] = float4(OceanWaterSkyAt(1.0, 0.0, gWater[i].x).x, particles, OceanWaterSkyAt(0.0, 1.0, gWater[i].x).x - particles, 0.0);
 	}
 }
 
