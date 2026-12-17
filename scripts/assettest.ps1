@@ -55,7 +55,8 @@ The client runs scripts/test-assets/splitscreen.txt names (by label: client-<lab
 grid of views turned apart about the model (SPEEDO_LAYOUT=2x2 SPEEDO_CAMERA_VIEWS=around, as <label>-splitscreen): each
 view has its own exposure, shadow cascades and indirect lighting clips. Those scripts/test-assets/norayqueries.txt names
 go again without ray queries (SPEEDO_RAY_QUERY=0, as <label>-norayqueries: the shaders' BVHs tracing the rays), so that
-the shaders' variant without them compiles and draws too.
+the shaders' variant without them compiles and draws too. Those scripts/test-assets/ocean.txt names go again on the
+ocean (SPEEDO_OCEAN=1, as <label>-ocean), the sea in the ground plane's place.
 
 -Headless runs the clients without a display (SPEEDO_HEADLESS=1: glfw's null platform, no surface or swapchain, the
 frames drawn into an image): with a locked screen, or on a runner without one (a cpu driver such as lavapipe). The display
@@ -870,6 +871,15 @@ if ($Client)
 	foreach ($run in @($script:runs | Where-Object { $splitScreen -contains $_.Label }))
 	{
 		Add-ClientRun $run.Model $run.Image "$($run.Label)-splitscreen" $run.Environment '' @{ SPEEDO_LAYOUT = '2x2'; SPEEDO_CAMERA_VIEWS = 'around' }
+	}
+
+	# on the ocean: the runs scripts/test-assets/ocean.txt names (by label) again with the sea in the ground plane's place
+	# (the captures pin SPEEDO_OCEAN=0: the sets' references are of the models on the plane)
+	$oceanList = Join-Path $root 'scripts/test-assets/ocean.txt'
+	$ocean = if (Test-Path -LiteralPath $oceanList) { @(Get-Content -LiteralPath $oceanList | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') }) } else { @() }
+	foreach ($run in @($script:runs | Where-Object { $ocean -contains $_.Label }))
+	{
+		Add-ClientRun $run.Model $run.Image "$($run.Label)-ocean" $run.Environment '' @{ SPEEDO_OCEAN = '1' }
 	}
 
 	# without ray queries: the runs scripts/test-assets/norayqueries.txt names (by label) again with SPEEDO_RAY_QUERY=0, the

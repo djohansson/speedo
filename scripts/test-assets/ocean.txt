@@ -1,0 +1,6 @@
+# on the ocean: each client run labelled here (as its log is named, client-<label>.log) also runs with the sea in the
+# ground plane's place (SPEEDO_OCEAN=1, as <label>-ocean), among whatever scripts/assettest.ps1 -Client is given: the
+# quick tier's that are here, the full sets' all of them. the sea stands still at its starting time, as the scene's time
+# does in the captures (SPEEDO_TIME_SPEED=0), so a capture is of one moment of it (see docs/ocean-plan.md, "A test scene")
+# a pier's posts standing in the sea, a hull and a buoy on it
+gltf-OceanPier.gltf
