@@ -849,6 +849,7 @@ add_custom_command(
 		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/sky.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/atmosphere.h
+		${SPEEDO_SOURCE_DIR}/world/shaders/fog.h
 	COMMENT "Compiling the environment kernels to c++"
 	VERBATIM
 )
