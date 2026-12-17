@@ -269,7 +269,8 @@ no model the passes that draw it bind the default buffers in the model's place.
   shading's light until its first path.
   A path starts on the surface as the pixel resolves it, with the shading's own normal and lobe, and at every surface
   takes a facet of the lobe (GGX's, by its visible normals) and is reflected or refracted by Fresnel's of seawater's
-  index, from either side. The surfaces it meets after the first are found by stepping along its ray over the cascades'
+  index, from either side; a reflection is kept by Smith's height correlated masking of its two ways together, as the
+  shading's is. The surfaces it meets after the first are found by stepping along its ray over the cascades'
   heights at the pixel's footprint (`OceanReferenceCross`: each step as long as the ray's clearance lets a sea of the
   steepest slope taken, several deviations of the mean sea's, then by false position), with a lobe there too of what
   the footprint averages away.

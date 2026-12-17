@@ -10,7 +10,7 @@
 // surface it meets after), and through the water under them:
 // - at a surface the path takes a facet of the lobe (GGX's, by its visible normals, Heitz 2018) and is reflected or
 //   refracted by Fresnel's of seawater's index, either way from either side (all of it reflected past the critical angle
-//   from under);
+//   from under), a reflection kept by Smith's height correlated masking, as the shading's is (OceanReferenceSeenBoth);
 // - in the water it flies on by its type's attenuation at one wavelength (OceanData::waterOptics: a path takes one of the
 //   type's 13 as it first enters the water, and its light the wavelength's share of red, green and blue, so the water's
 //   colors come of its spectra, not of a coefficient a channel), is scattered by pure water's phase function or the
@@ -292,6 +292,18 @@ float OceanReferenceSeen(float2 alphas, float3 direction)
 	return 2.0 / (1.0 + sqrt(1.0 + (alphas.x * alphas.x * direction.x * direction.x + alphas.y * alphas.y * direction.y * direction.y) / z2));
 }
 
+// Smith's share of the facets two directions over the lobe's surface both see, the heights they are hidden at taken as
+// one (Heitz 2014's height correlated form, the shading's own: VisibilityGgxAnisotropic, VisibilitySmithGgxCorrelated),
+// which is what a reflection off a height field keeps: a facet low in a trough is hidden from both at once, and the two
+// shares' product counts it twice, a tenth too few at grazing angles over a rough sea
+float OceanReferenceSeenBoth(float2 alphas, float3 first, float3 second)
+{
+	float2 seen = float2(OceanReferenceSeen(alphas, first), OceanReferenceSeen(alphas, second));
+	if (seen.x <= 0.0 || seen.y <= 0.0)
+		return 0.0;
+	return 1.0 / (1.0 / seen.x + 1.0 / seen.y - 1.0);
+}
+
 // a facet's normal of those a direction (in the lobe's frame, over it) sees, by two numbers (0 to 1) drawn evenly (Heitz,
 // "Sampling the GGX Distribution of Visible Normals", 2018)
 float3 OceanReferenceFacet(float2 alphas, float3 direction, float2 numbers)
@@ -571,7 +583,7 @@ float3 OceanReferencePath(
 					{
 						float3 halfway = normalize(v + sunLocal);
 						sunLight = throughput * (OceanReferenceFresnel(dot(v, halfway), 1.0, kOceanWaterIndex) * OceanReferenceDistribution(surface.alphas, halfway) *
-												 OceanReferenceSeen(surface.alphas, v) * OceanReferenceSeen(surface.alphas, sunLocal) / (4.0 * v.z));
+												 OceanReferenceSeenBoth(surface.alphas, v, sunLocal) / (4.0 * v.z));
 					}
 				}
 				float3 facet = OceanReferenceFacet(surface.alphas, v, float2(CloudRandom(state), CloudRandom(state)));
@@ -584,7 +596,8 @@ float3 OceanReferencePath(
 				// by Fresnel's alone, and has none of the water's noise)
 				float share = vertex == 0u ? max(reflected, 0.5) : reflected;
 				float3 onward;
-				if ((vertex == 0u ? choice : CloudRandom(state)) < share)
+				bool off = (vertex == 0u ? choice : CloudRandom(state)) < share;
+				if (off)
 				{
 					// (off it; under the lobe's own surface: a second facet's, left out)
 					onward = 2.0 * cosine * facet - v;
@@ -612,7 +625,9 @@ float3 OceanReferencePath(
 						}
 					}
 				}
-				float seen = OceanReferenceSeen(surface.alphas, onward);
+				// (what the lobe's other facets leave of it: off it by the heights the eye's way and the way on are both seen at,
+				// the eye's own share in the facet drawn; through it, the two on either side of it, by the way on's alone)
+				float seen = off ? OceanReferenceSeenBoth(surface.alphas, v, onward) / OceanReferenceSeen(surface.alphas, v) : OceanReferenceSeen(surface.alphas, onward);
 				throughput *= seen;
 				left *= seen;
 				d = OceanReferenceWorld(surface, onward, side);
