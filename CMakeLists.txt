@@ -242,6 +242,17 @@ target_include_directories(
 
 ###############################################################################
 
+# the world (docs/ocean-plan.md, step 10): what the server and the client simulate alike, on the cpu, the same to the bit on
+# every platform: the weather, the sea's waves. on core alone, compiled once (no graphics api); gfx draws it. its shared
+# slang (src/world/shaders) is the gpu's too, which gfx's shaders include
+set(WORLD_SOURCE_FILES
+	${SPEEDO_SOURCE_DIR}/world/ocean.cpp)
+add_library(world STATIC ${WORLD_SOURCE_FILES})
+target_compile_features(world PUBLIC cxx_std_26)
+target_link_libraries(world PUBLIC core)
+
+###############################################################################
+
 # windows and the window system: the windowed application base (its window, main thread work, exit wake-ups), the file
 # dialogs and imgui, all but its drawing (its context, fonts and style, its frames, and its binding to the window), between
 # core and rhi (whose surfaces are made for the platform's windows)
@@ -384,6 +395,7 @@ function(speedo_gfx_library target apiNamespace)
 		${target}
 		PUBLIC
 			core
+			world
 			platform
 			rhi
 			xxHash::xxhash

@@ -11,20 +11,26 @@
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean
 {
 
+// the sea's physical model (world/ocean.h)
+using world::ocean::Chop;
+using world::ocean::Dispersion;
+using world::ocean::Jonswap;
+using world::ocean::JonswapVariance;
+using world::ocean::kCascadeSizes;
+using world::ocean::kGamma;
+using world::ocean::kGravity;
+using world::ocean::Tma;
+using world::ocean::WindJonswap;
+
 namespace
 {
 
-constexpr double kGravity = 9.81;
 // Elfouhaily et al. 1997's short waves (see UnresolvedSlopeVariance): the gravity-capillary peak's wave number (rad/m) and
 // phase speed (m/s), and the drag coefficient that makes the wind's friction velocity, sqrt(Cd) U10 (from their Fig. 11, as
 // Mobley's Ocean Optics Web Book reads it)
 constexpr double kCapillaryWaveNumber = 370.0;
 constexpr double kCapillarySpeed = 0.23;
 constexpr double kDragCoefficient = 1.44e-3;
-// the dimensionless fetch (g F / U^2) of a fully developed sea: where the fetch law's peak, 22 (g^2 / (U F))^(1/3), is
-// Pierson and Moskowitz's, 0.855 g / U
-constexpr double kFullyDevelopedFetch = (22.0 / 0.855) * (22.0 / 0.855) * (22.0 / 0.855);
-
 // the water types' (kWaterTypes') absorption and scattering (1/m, water's own included) every 25 nm from 400 to 700 nm:
 // Solonenko and Mobley, "Inherent optical properties of Jerlov water types", Applied Optics 54, 5392-5401 (2015), their
 // tables 4 to 8 as printed (I's and IA's scattering is their own Eq. 8's with other parameters than their Table 3 gives them)
@@ -300,142 +306,7 @@ JacobianTail JacobianTailOf(const Derivatives& values, const Derivatives& rates,
 }
 
 
-// a coarser cascade's texels reach past the band it holds (its Nyquist frequency above the next's start)
-constexpr bool BandsFit()
-{
-	for (size_t cascadeIt = 0; cascadeIt + 1 < kCascadeSizes.size(); cascadeIt++)
-		if (std::numbers::pi * SHADER_TYPES_OCEAN_SIZE / kCascadeSizes[cascadeIt] <= kBandStepCount * 2.0 * std::numbers::pi / kCascadeSizes[cascadeIt + 1])
-			return false;
-	return true;
-}
-static_assert(BandsFit());
-
-double Jonswap(double omega, double alpha, double peak, double gamma)
-{
-	double p = peak / omega;
-	double p4 = p * p * p * p;
-	double sigma = omega <= peak ? 0.07 : 0.09;
-	double d = (omega - peak) / (sigma * peak);
-	return alpha * kGravity * kGravity / core::Pow(omega, 5.0) * core::Exp(-1.25 * p4) * core::Pow(gamma, core::Exp(-0.5 * d * d));
-}
-
-// the wind's sea's short waves' energy over JONSWAP's at so many peak frequencies, as world/shaders/waves.h's OceanChop
-double Chop(double peaks, double chop)
-{
-	constexpr std::array<double, 2> kChopPeaks{2.0, 4.0};
-	double t = std::clamp((peaks - kChopPeaks[0]) / (kChopPeaks[1] - kChopPeaks[0]), 0.0, 1.0);
-	return 1.0 + ((chop - 1.0) * t * t * (3.0 - (2.0 * t)));
-}
-
-// the surface tension over the water's density (m^3/s^2), as world/shaders/waves.h's kOceanSurfaceTension
-constexpr double kSurfaceTension = 7.2e-5;
-
-// the angular frequency of a wave of wave number k over a depth (m; 0: deep) and its derivative along k, as
-// world/shaders/waves.h's OceanDispersion
-std::array<double, 2> Dispersion(double k, double depth)
-{
-	double tension = kSurfaceTension * k * k;
-	double bottom = 1.0;
-	double bottomSlope = 0.0;
-	if (depth > 0.0)
-	{
-		double kh = std::min(k * depth, 10.0);
-		// (tanh and cosh by core::Exp, which every platform computes alike)
-		double grow = core::Exp(kh);
-		double shrink = 1.0 / grow;
-		bottom = (grow - shrink) / (grow + shrink);
-		double c = 0.5 * (grow + shrink);
-		bottomSlope = depth / (c * c);
-	}
-	double omega = std::sqrt(k * (kGravity + tension) * bottom);
-	return {omega, (((kGravity + (3.0 * tension)) * bottom) + (k * (kGravity + tension) * bottomSlope)) / (2.0 * omega)};
-}
-
-// what a depth (m; 0: deep) leaves of a deep sea's spectrum at an angular frequency, as world/shaders/waves.h's OceanTma
-double Tma(double omega, double depth)
-{
-	if (depth <= 0.0)
-		return 1.0;
-	double wh = omega * std::sqrt(depth / kGravity);
-	if (wh <= 1.0)
-		return 0.5 * wh * wh;
-	return wh < 2.0 ? 1.0 - (0.5 * (2.0 - wh) * (2.0 - wh)) : 1.0;
-}
-
 } // namespace
-
-double JonswapVariance(double alpha, double peak, double gamma, double chop)
-{
-	// Simpson's rule over the log of the frequency, from a tenth of the peak's (nothing below: e^(-12500)) to 100 times it (the
-	// tail past it under a millionth of the whole)
-	constexpr int kStepCount = 4000;
-	double low = core::Log2(0.1) * std::numbers::ln2;
-	double high = core::Log2(100.0) * std::numbers::ln2;
-	double step = (high - low) / kStepCount;
-	double sum = 0.0;
-	for (int stepIt = 0; stepIt <= kStepCount; stepIt++)
-	{
-		double omega = peak * core::Exp(low + step * stepIt);
-		double weight = stepIt == 0 || stepIt == kStepCount ? 1.0 : (stepIt % 2 == 1 ? 4.0 : 2.0);
-		// (d omega = omega d log omega)
-		sum += weight * Jonswap(omega, alpha, peak, gamma) * Chop(omega / peak, chop) * omega;
-	}
-	return sum * step / 3.0;
-}
-
-std::array<double, 2> WindJonswap(double windSpeed, double fetch)
-{
-	if (windSpeed < 0.1 || fetch <= 0.0)
-		return {0.0, 0.0};
-	// the dimensionless fetch, at most a fully developed sea's
-	double dimensionless = std::min(kGravity * fetch / (windSpeed * windSpeed), kFullyDevelopedFetch);
-	double alpha = 0.076 * core::Pow(dimensionless, -0.22);
-	double peak = 22.0 * kGravity / windSpeed * core::Cbrt(1.0 / dimensionless);
-	return {alpha, peak};
-}
-
-double FullyDevelopedFetch(double windSpeed)
-{
-	return kFullyDevelopedFetch * windSpeed * windSpeed / kGravity;
-}
-
-size_t BeaufortOf(float windSpeed)
-{
-	size_t force = 0;
-	while (force + 1 < kBeaufort.size() && windSpeed >= kBeaufort[force + 1].leastWind)
-		force++;
-	return force;
-}
-
-float BeaufortFetch(size_t force)
-{
-	if (force == 0 || force >= kBeaufort.size())
-		return kDefaultFetch;
-	double wind = kBeaufort[force].wind;
-	auto height = [wind](double fetch)
-	{
-		auto [alpha, peak] = WindJonswap(wind, fetch);
-		return 4.0 * std::sqrt(JonswapVariance(alpha, peak, kGamma));
-	};
-	// the significant height grows with the fetch up to the fully developed sea's: halved over the fetch's log to a
-	// thousandth of a percent
-	double target = kBeaufort[force].height;
-	double low = kLeastFetch * 1e3;
-	double high = FullyDevelopedFetch(wind);
-	if (height(high) <= target)
-		return static_cast<float>(high * 1e-3);
-	if (height(low) >= target)
-		return kLeastFetch;
-	while (high > low * (1.0 + 1e-5))
-	{
-		double middle = std::sqrt(low * high);
-		if (height(middle) < target)
-			low = middle;
-		else
-			high = middle;
-	}
-	return static_cast<float>(std::sqrt(low * high) * 1e-3);
-}
 
 WindSlopes UnresolvedSlopeVariance(double windSpeed, double peakSpeed, double finestWaveNumber)
 {
@@ -557,50 +428,17 @@ double ShorterDivergence(const OceanData& data)
 
 void SetWaves(OceanData& data, const Waves& waves)
 {
-	for (size_t cascadeIt = 0; cascadeIt < kCascadeSizes.size(); cascadeIt++)
-	{
-		data.waves.cascadeSizes[cascadeIt] = kCascadeSizes[cascadeIt];
-		data.waves.bandLow[cascadeIt] = cascadeIt == 0 ? 0.0F : kBandStepCount * 2.0F * std::numbers::pi_v<float> / kCascadeSizes[cascadeIt];
-		data.waves.bandHigh[cascadeIt] = cascadeIt + 1 < kCascadeSizes.size()
-									   ? kBandStepCount * 2.0F * std::numbers::pi_v<float> / kCascadeSizes[cascadeIt + 1]
-									   : std::numbers::pi_v<float> * SHADER_TYPES_OCEAN_SIZE / kCascadeSizes[cascadeIt];
-	}
-	auto direction = [](float degrees)
-	{
-		float radians = degrees * std::numbers::pi_v<float> / 180.0F;
-		return std::array{core::Cos(radians), core::Sin(radians)};
-	};
-	auto windDirection = direction(waves.windDirection);
-	auto windSpectrum = WindJonswap(waves.windSpeed, waves.fetch * 1e3);
-	data.waves.wind[0] = windDirection[0];
-	data.waves.wind[1] = windDirection[1];
-	data.waves.wind[2] = waves.windSpeed;
-	data.waves.wind[3] = waves.fetch * 1e3F;
-	data.waves.windSpectrum[0] = static_cast<float>(windSpectrum[0]);
-	data.waves.windSpectrum[1] = static_cast<float>(windSpectrum[1]);
-	data.waves.windSpectrum[2] = kGamma;
-	data.waves.windSpectrum[3] = std::max(waves.depth, 0.0F);
-	// the swell's alpha, by its height (4 times the root of its variance) over its JONSWAP's of alpha 1
-	auto swellDirection = direction(waves.swellDirection);
-	double swellPeak = waves.swellPeriod > 0.0F ? 2.0 * std::numbers::pi / waves.swellPeriod : 0.0;
-	double swellAlpha =
-		waves.swellHeight > 0.0F && swellPeak > 0.0 ? (waves.swellHeight / 4.0) * (waves.swellHeight / 4.0) / JonswapVariance(1.0, swellPeak, kGamma) : 0.0;
-	data.waves.swell[0] = swellDirection[0];
-	data.waves.swell[1] = swellDirection[1];
-	data.waves.swell[2] = static_cast<float>(swellAlpha);
-	data.waves.swell[3] = static_cast<float>(swellPeak);
-	float spread = std::clamp(waves.swellSpread, 0.0F, 1.0F);
-	data.waves.swellShape[0] = kGamma;
-	data.waves.swellShape[1] = kSwellNarrowS * core::Pow(kSwellBroadS / kSwellNarrowS, spread);
-	data.waves.swellShape[2] = std::clamp(waves.chop, 0.0F, kMostChop);
-	data.waves.swellShape[3] = 0.0F;
+	// (the time is SetTime's)
+	auto [timeSteps, timeRest] = std::pair{data.waves.timeSteps, data.waves.timeRest};
+	data.waves = world::ocean::WavesOf(waves.sea);
+	data.waves.timeSteps = timeSteps;
+	data.waves.timeRest = timeRest;
 	// (the shorter waves' slopes: their variance both ways together, and how much more of it is along the wind than across it,
 	// over the whole; spread about the wind sea's peak's phase speed in deep water)
-	auto shortSlopes = UnresolvedSlopeVariance(waves.windSpeed, data.waves.windSpectrum[1] > 0.0F ? kGravity / data.waves.windSpectrum[1] : 0.0, data.waves.bandHigh[kCascadeSizes.size() - 1]);
+	auto shortSlopes = UnresolvedSlopeVariance(waves.sea.windSpeed, data.waves.windSpectrum[1] > 0.0F ? kGravity / data.waves.windSpectrum[1] : 0.0, data.waves.bandHigh[kCascadeSizes.size() - 1]);
 	double shortVariance = shortSlopes.upwind + shortSlopes.crosswind;
 	data.surface[2] = static_cast<float>(shortVariance);
 	data.surface[3] = shortVariance > 0.0 ? static_cast<float>((shortSlopes.upwind - shortSlopes.crosswind) / shortVariance) : 0.0F;
-	data.waves.choppiness = std::max(waves.choppiness, 0.0F);
 	data.whitecapThreshold = kNoWhitecaps;
 	float peakLength = data.waves.windSpectrum[1] > 0.0F ? 2.0F * std::numbers::pi_v<float> * static_cast<float>(kGravity) / (data.waves.windSpectrum[1] * data.waves.windSpectrum[1]) : 0.0F;
 	data.whitecapWaveNumber =
@@ -618,9 +456,11 @@ void SetWaves(OceanData& data, const Waves& waves)
 	data.foamTrailCurl = std::clamp(waves.foamTrailCurl, 0.0F, kMostFoamTrailCurl);
 	data.foamTrailStreaks = std::clamp(waves.foamTrailStreaks, 0.0F, 1.0F);
 	data.breakLead = std::clamp(waves.breakLead, kLeastBreakLead, kMostBreakLead);
+	// (the wind sea's JONSWAP in double, as WavesOf has it before it rounds it)
+	auto windSpectrum = WindJonswap(waves.sea.windSpeed, waves.sea.fetch * 1e3);
 	double heightVariance = windSpectrum[0] > 0.0 && windSpectrum[1] > 0.0 ? JonswapVariance(windSpectrum[0], windSpectrum[1], kGamma, data.waves.swellShape[2]) : 0.0;
-	if (swellAlpha > 0.0)
-		heightVariance += (waves.swellHeight / 4.0) * (waves.swellHeight / 4.0);
+	if (data.waves.swell[2] > 0.0F)
+		heightVariance += (waves.sea.swellHeight / 4.0) * (waves.sea.swellHeight / 4.0);
 	data.seaHeight = static_cast<float>(kSeaHeightDeviations * std::sqrt(heightVariance));
 }
 
@@ -657,8 +497,8 @@ double FoamCoverage(const std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE
 
 float WhitecapThreshold(const Waves& waves, const OceanData& data)
 {
-	double coverage = std::min(std::max(static_cast<double>(waves.foam), 0.0) * kWhitecapCoefficient * core::Pow(std::max(static_cast<double>(waves.windSpeed), 0.0), kWhitecapPower), kWhitecapMost);
-	double choppiness = std::max(static_cast<double>(waves.choppiness), 0.0);
+	double coverage = std::min(std::max(static_cast<double>(waves.foam), 0.0) * kWhitecapCoefficient * core::Pow(std::max(static_cast<double>(waves.sea.windSpeed), 0.0), kWhitecapPower), kWhitecapMost);
+	double choppiness = std::max(static_cast<double>(waves.sea.choppiness), 0.0);
 	auto bands = FoamBands(data);
 	if (coverage <= 0.0 || choppiness <= 0.0 || std::ranges::all_of(bands, [](const BandSlopes& band) { return band.variance <= 0.0; }))
 		return kNoWhitecaps;
@@ -745,12 +585,7 @@ double BreakingSpeed(const BandSlopes& band)
 
 void SetTime(OceanData& data, double time, float step)
 {
-	// whole steps of the period, and what is left of one as a share of the period
-	constexpr double kStepsPerSecond = SHADER_TYPES_OCEAN_TIME_STEPS / SHADER_TYPES_OCEAN_PERIOD;
-	double steps = std::floor(time * kStepsPerSecond);
-	double wrapped = std::fmod(steps, static_cast<double>(SHADER_TYPES_OCEAN_TIME_STEPS));
-	data.waves.timeSteps = static_cast<uint32_t>(wrapped < 0.0 ? wrapped + SHADER_TYPES_OCEAN_TIME_STEPS : wrapped);
-	data.waves.timeRest = static_cast<float>((time * kStepsPerSecond - steps) / SHADER_TYPES_OCEAN_TIME_STEPS);
+	world::ocean::SetTime(data.waves, time);
 	data.timeStep = step;
 }
 

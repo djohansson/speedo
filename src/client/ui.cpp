@@ -244,7 +244,7 @@ constexpr float kMaxCloudHeapHeight = 10.0F;
 constexpr float kMinCloudBillowSize = 0.3F;
 constexpr float kMaxCloudBillowSize = 6.0F;
 // the ocean's waves' (see gfx::ocean::Waves): the fetch (km: the widest oceans'), the depth (m), the swell's height (m) and
-// period (s), and the choppiness (the chop's range is ocean::kMostChop's)
+// period (s), and the choppiness (the chop's range is world::ocean::kMostChop's)
 constexpr float kMinOceanFetch = 1.0F;
 constexpr float kMaxOceanFetch = 3000.0F;
 constexpr float kMaxOceanDepth = 1000.0F;
@@ -777,7 +777,7 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 	apply(settings.oceanSwellDirection, kDefaults.oceanSwellDirection, "SPEEDO_OCEAN_SWELL_DIRECTION", number(-360.0F, 360.0F));
 	apply(settings.oceanSwellSpread, kDefaults.oceanSwellSpread, "SPEEDO_OCEAN_SWELL_SPREAD", number(0.0F, 1.0F));
 	apply(settings.oceanChoppiness, kDefaults.oceanChoppiness, "SPEEDO_OCEAN_CHOPPINESS", number(0.0F, kMaxOceanChoppiness));
-	apply(settings.oceanChop, kDefaults.oceanChop, "SPEEDO_OCEAN_CHOP", number(0.0F, gfx::ocean::kMostChop));
+	apply(settings.oceanChop, kDefaults.oceanChop, "SPEEDO_OCEAN_CHOP", number(0.0F, world::ocean::kMostChop));
 	// the whitecaps' share against Monahan's (SPEEDO_OCEAN_FOAM: 0 none, 1 theirs)
 	apply(settings.oceanFoam, kDefaults.oceanFoam, "SPEEDO_OCEAN_FOAM", number(0.0F, kMaxOceanFoam));
 	// and the shortest waves that break into them (SPEEDO_OCEAN_WHITECAP_SCALE, m)
@@ -1609,15 +1609,15 @@ void WindowedApplication::InternalCopyScene()
 				text += std::format(" {}={:.4g}", name, static_cast<double>(value));
 		};
 
-		append("SPEEDO_OCEAN_FETCH", settings.oceanFetch.load(std::memory_order_relaxed), gfx::ocean::kDefaultFetch);
-		append("SPEEDO_OCEAN_DEPTH", settings.oceanDepth.load(std::memory_order_relaxed), gfx::ocean::kDefaultDepth);
+		append("SPEEDO_OCEAN_FETCH", settings.oceanFetch.load(std::memory_order_relaxed), world::ocean::kDefaultFetch);
+		append("SPEEDO_OCEAN_DEPTH", settings.oceanDepth.load(std::memory_order_relaxed), world::ocean::kDefaultDepth);
 		append("SPEEDO_OCEAN_SEA_LEVEL", settings.oceanSeaLevel.load(std::memory_order_relaxed), gfx::ocean::kDefaultSeaLevel);
-		append("SPEEDO_OCEAN_SWELL", settings.oceanSwellHeight.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellHeight);
-		append("SPEEDO_OCEAN_SWELL_PERIOD", settings.oceanSwellPeriod.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellPeriod);
-		append("SPEEDO_OCEAN_SWELL_DIRECTION", settings.oceanSwellDirection.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellDirection);
-		append("SPEEDO_OCEAN_SWELL_SPREAD", settings.oceanSwellSpread.load(std::memory_order_relaxed), gfx::ocean::kDefaultSwellSpread);
-		append("SPEEDO_OCEAN_CHOPPINESS", settings.oceanChoppiness.load(std::memory_order_relaxed), gfx::ocean::kDefaultChoppiness);
-		append("SPEEDO_OCEAN_CHOP", settings.oceanChop.load(std::memory_order_relaxed), gfx::ocean::kDefaultChop);
+		append("SPEEDO_OCEAN_SWELL", settings.oceanSwellHeight.load(std::memory_order_relaxed), world::ocean::kDefaultSwellHeight);
+		append("SPEEDO_OCEAN_SWELL_PERIOD", settings.oceanSwellPeriod.load(std::memory_order_relaxed), world::ocean::kDefaultSwellPeriod);
+		append("SPEEDO_OCEAN_SWELL_DIRECTION", settings.oceanSwellDirection.load(std::memory_order_relaxed), world::ocean::kDefaultSwellDirection);
+		append("SPEEDO_OCEAN_SWELL_SPREAD", settings.oceanSwellSpread.load(std::memory_order_relaxed), world::ocean::kDefaultSwellSpread);
+		append("SPEEDO_OCEAN_CHOPPINESS", settings.oceanChoppiness.load(std::memory_order_relaxed), world::ocean::kDefaultChoppiness);
+		append("SPEEDO_OCEAN_CHOP", settings.oceanChop.load(std::memory_order_relaxed), world::ocean::kDefaultChop);
 		append("SPEEDO_OCEAN_FOAM", settings.oceanFoam.load(std::memory_order_relaxed), gfx::ocean::kDefaultFoam);
 		append("SPEEDO_OCEAN_WHITECAP_SCALE", settings.oceanWhitecapScale.load(std::memory_order_relaxed), gfx::ocean::kDefaultWhitecapScale);
 		append("SPEEDO_OCEAN_BREAK_LEAD", settings.oceanBreakLead.load(std::memory_order_relaxed), gfx::ocean::kDefaultBreakLead);
@@ -2990,18 +2990,18 @@ void WindowedApplication::PrepareDraw()
 			if (CollapsingHeader("Wind##Section"))
 			{
 				PushID("Wind");
-				auto force = gfx::ocean::BeaufortOf(settings.windSpeed.load(std::memory_order_relaxed));
-				auto preview = std::format("{}: {}", force, gfx::ocean::kBeaufort[force].name);
+				auto force = world::ocean::BeaufortOf(settings.windSpeed.load(std::memory_order_relaxed));
+				auto preview = std::format("{}: {}", force, world::ocean::kBeaufort[force].name);
 				if (BeginCombo("Beaufort", preview.c_str()))
 				{
-					for (size_t forceIt = 0; forceIt < gfx::ocean::kBeaufort.size(); forceIt++)
+					for (size_t forceIt = 0; forceIt < world::ocean::kBeaufort.size(); forceIt++)
 					{
-						const auto& beaufort = gfx::ocean::kBeaufort[forceIt];
+						const auto& beaufort = world::ocean::kBeaufort[forceIt];
 						auto label = std::format("{}: {}", forceIt, beaufort.name);
 						if (Selectable(label.c_str(), forceIt == force))
 						{
 							settings.windSpeed.store(beaufort.wind, std::memory_order_relaxed);
-							settings.oceanFetch.store(gfx::ocean::BeaufortFetch(forceIt), std::memory_order_relaxed);
+							settings.oceanFetch.store(world::ocean::BeaufortFetch(forceIt), std::memory_order_relaxed);
 						}
 						if (forceIt > 0)
 							SetItemTooltip("A wind of %.0f m/s, its probable waves %.1f m high.", static_cast<double>(beaufort.wind), static_cast<double>(beaufort.height));
@@ -3465,7 +3465,7 @@ void WindowedApplication::PrepareDraw()
 					settings.oceanChop,
 					0.02F,
 					0.0F,
-					gfx::ocean::kMostChop,
+					world::ocean::kMostChop,
 					"%.2f",
 					ImGuiSliderFlags_None,
 					"How steep the short waves riding the wind's sea are: their energy as a multiple of what its spectrum gives them. 1 is the "

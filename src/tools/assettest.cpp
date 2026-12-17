@@ -1482,49 +1482,49 @@ Report CheckOcean(core::TaskExecutor& executor)
 		return 4.0 * std::sqrt(variance);
 	};
 	{
-		gfx::ocean::Waves waves{.swellHeight = 0.0F};
-		auto [alpha, peak] = gfx::ocean::WindJonswap(waves.windSpeed, waves.fetch * 1e3);
-		double expected = 4.0 * std::sqrt(gfx::ocean::JonswapVariance(alpha, peak, gfx::ocean::kGamma, waves.chop));
+		gfx::ocean::Waves waves{.sea = {.swellHeight = 0.0F}};
+		auto [alpha, peak] = world::ocean::WindJonswap(waves.sea.windSpeed, waves.sea.fetch * 1e3);
+		double expected = 4.0 * std::sqrt(world::ocean::JonswapVariance(alpha, peak, world::ocean::kGamma, waves.sea.chop));
 		double made = height(waves);
-		report.Info("the wind's sea at {} m/s over {} km: significant height {:.3f} m, its spectrum's {:.3f}", waves.windSpeed, waves.fetch, made, expected);
+		report.Info("the wind's sea at {} m/s over {} km: significant height {:.3f} m, its spectrum's {:.3f}", waves.sea.windSpeed, waves.sea.fetch, made, expected);
 		if (std::abs(made / expected - 1.0) > 0.02)
 			report.Fail("the wind's sea's significant height is {:.3f} m, its spectrum's {:.3f}", made, expected);
 		auto turned = waves;
-		turned.windDirection += 45.0F;
+		turned.sea.windDirection += 45.0F;
 		double madeTurned = height(turned);
-		report.Info("from {} degrees: significant height {:.3f} m", turned.windDirection, madeTurned);
+		report.Info("from {} degrees: significant height {:.3f} m", turned.sea.windDirection, madeTurned);
 		if (std::abs(madeTurned / made - 1.0) > 0.005)
-			report.Fail("the wind's sea's significant height from {} degrees is {:.3f} m, from {} degrees {:.3f}", turned.windDirection, madeTurned, waves.windDirection, made);
+			report.Fail("the wind's sea's significant height from {} degrees is {:.3f} m, from {} degrees {:.3f}", turned.sea.windDirection, madeTurned, waves.sea.windDirection, made);
 	}
 	{
-		gfx::ocean::Waves waves{.windSpeed = 0.0F, .swellHeight = 2.0F, .swellPeriod = 12.0F};
+		gfx::ocean::Waves waves{.sea = {.windSpeed = 0.0F, .swellHeight = 2.0F, .swellPeriod = 12.0F}};
 		double made = height(waves);
-		report.Info("a swell of {} m and {} s: significant height {:.3f} m", waves.swellHeight, waves.swellPeriod, made);
-		if (std::abs(made / waves.swellHeight - 1.0) > 0.02)
-			report.Fail("a swell of {} m has a significant height of {:.3f} m", waves.swellHeight, made);
+		report.Info("a swell of {} m and {} s: significant height {:.3f} m", waves.sea.swellHeight, waves.sea.swellPeriod, made);
+		if (std::abs(made / waves.sea.swellHeight - 1.0) > 0.02)
+			report.Fail("a swell of {} m has a significant height of {:.3f} m", waves.sea.swellHeight, made);
 	}
 	// the Beaufort presets: each force's mean wind over its fetch raises its probable wave height (the cascades' sea, deep,
 	// without swell, its short waves JONSWAP's own, which the fetches are fitted to), or a fully developed sea under it; and
 	// each wind is the force of the band it is in
-	for (size_t force = 1; force < gfx::ocean::kBeaufort.size(); force++)
+	for (size_t force = 1; force < world::ocean::kBeaufort.size(); force++)
 	{
-		const auto& beaufort = gfx::ocean::kBeaufort[force];
-		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .swellHeight = 0.0F, .chop = 1.0F};
-		bool developed = waves.fetch * 1e3 >= gfx::ocean::FullyDevelopedFetch(beaufort.wind) * (1.0 - 1e-4);
+		const auto& beaufort = world::ocean::kBeaufort[force];
+		gfx::ocean::Waves waves{.sea = {.windSpeed = beaufort.wind, .fetch = world::ocean::BeaufortFetch(force), .swellHeight = 0.0F, .chop = 1.0F}};
+		bool developed = waves.sea.fetch * 1e3 >= world::ocean::FullyDevelopedFetch(beaufort.wind) * (1.0 - 1e-4);
 		double made = height(waves);
 		report.Info(
 			"Beaufort {} ({}): {} m/s over {:.4g} km{}, significant height {:.3f} m, the table's {}",
 			force,
 			beaufort.name,
 			beaufort.wind,
-			waves.fetch,
+			waves.sea.fetch,
 			developed ? " (fully developed)" : "",
 			made,
 			beaufort.height);
 		if (developed ? made > beaufort.height * 1.03 : std::abs(made / beaufort.height - 1.0) > 0.03)
 			report.Fail("Beaufort {}'s preset raises a significant height of {:.3f} m, the table's {}", force, made, beaufort.height);
-		if (gfx::ocean::BeaufortOf(beaufort.wind) != force || gfx::ocean::BeaufortOf(beaufort.leastWind) != force ||
-			gfx::ocean::BeaufortOf(beaufort.leastWind - 0.05F) != force - 1)
+		if (world::ocean::BeaufortOf(beaufort.wind) != force || world::ocean::BeaufortOf(beaufort.leastWind) != force ||
+			world::ocean::BeaufortOf(beaufort.leastWind - 0.05F) != force - 1)
 			report.Fail("the wind of Beaufort {} ({} to its mean {} m/s) isn't its force", force, beaufort.leastWind, beaufort.wind);
 	}
 	// the slopes' variance the shading's lobe stands for (see OceanPixelAt): the cascades' (twice their texels' mean square
@@ -1537,8 +1537,8 @@ Report CheckOcean(core::TaskExecutor& executor)
 	// own (a chop of 1), which the measurements are met at: steeper ones are a look
 	for (size_t force : {3U, 5U, 7U})
 	{
-		const auto& beaufort = gfx::ocean::kBeaufort[force];
-		gfx::ocean::Waves waves{.windSpeed = beaufort.wind, .fetch = gfx::ocean::BeaufortFetch(force), .swellHeight = 0.0F, .chop = 1.0F};
+		const auto& beaufort = world::ocean::kBeaufort[force];
+		gfx::ocean::Waves waves{.sea = {.windSpeed = beaufort.wind, .fetch = world::ocean::BeaufortFetch(force), .swellHeight = 0.0F, .chop = 1.0F}};
 		OceanData data{};
 		gfx::ocean::SetWaves(data, waves);
 		// (and its surface after, as the renderer fills it, which leaves the shorter waves' slopes as they are)
@@ -1594,7 +1594,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 	}
 	// and the cpu's integral of the spectrum's slopes (what the sky's sea goes by, see ocean::SlopeVariance) against the
 	// cascades', within 3%: the default sea, and a swell over water 20 m deep (TMA's factor, the swell's spectrum)
-	for (const auto& waves : {gfx::ocean::Waves{}, gfx::ocean::Waves{.depth = 20.0F, .swellHeight = 2.0F, .swellPeriod = 12.0F}})
+	for (const auto& waves : {gfx::ocean::Waves{}, gfx::ocean::Waves{.sea = {.depth = 20.0F, .swellHeight = 2.0F, .swellPeriod = 12.0F}}})
 	{
 		OceanData data{};
 		gfx::ocean::SetWaves(data, waves);
@@ -1611,9 +1611,9 @@ Report CheckOcean(core::TaskExecutor& executor)
 		double integrated = gfx::ocean::SlopeVariance(data) - data.surface[2];
 		report.Info(
 			"the spectrum's slopes' variance ({} m/s, swell {} m, depth {} m): integrated {:.4f}, the cascades' {:.4f}",
-			waves.windSpeed,
-			waves.swellHeight,
-			waves.depth,
+			waves.sea.windSpeed,
+			waves.sea.swellHeight,
+			waves.sea.depth,
 			integrated,
 			resolved);
 		if (std::abs(integrated / resolved - 1.0) > 0.03)
@@ -1631,17 +1631,13 @@ Report CheckOcean(core::TaskExecutor& executor)
 	// the tail; and at force 3 the whitecaps that end are rare, a tenth's noise in their count). the presets' whitecaps from
 	// where the third cascade's band begins (the first two breaking whole), a Foam of 1 (Monahan's own), over a swell of 1 m
 	// of spread 0.5 and a chop of 4: not the settings' defaults, which are a look's
-	constexpr float kWholeBands = gfx::ocean::kCascadeSizes[2] / gfx::ocean::kBandStepCount;
+	constexpr float kWholeBands = world::ocean::kCascadeSizes[2] / world::ocean::kBandStepCount;
 	for (auto [force, whitecapScale] : std::to_array<std::pair<size_t, float>>(
 			 {{3, kWholeBands}, {5, kWholeBands}, {7, kWholeBands}, {5, 3.0F}}))
 	{
-		const auto& beaufort = gfx::ocean::kBeaufort[force];
+		const auto& beaufort = world::ocean::kBeaufort[force];
 		gfx::ocean::Waves waves{
-			.windSpeed = beaufort.wind,
-			.fetch = gfx::ocean::BeaufortFetch(force),
-			.swellHeight = 1.0F,
-			.swellSpread = 0.5F,
-			.chop = 4.0F,
+			.sea = {.windSpeed = beaufort.wind, .fetch = world::ocean::BeaufortFetch(force), .swellHeight = 1.0F, .swellSpread = 0.5F, .chop = 4.0F},
 			.foam = 1.0F,
 			.whitecapScale = whitecapScale};
 		OceanData data{};
@@ -2478,9 +2474,9 @@ Report CheckOcean(core::TaskExecutor& executor)
 		constexpr std::array<std::array<double, 2>, 6> kPlaces{{{0.37, -1.29}, {-15.13, 4.72}, {61.25, -98.01}, {-2.34, 37.77}, {3.3, 3.3}, {0.004, -0.003}}};
 		constexpr double kStep = 0.005;
 		std::vector<oceankernels::bridge::TilesCase> cases;
-		for (size_t cascadeIt = 0; cascadeIt < gfx::ocean::kCascadeSizes.size(); cascadeIt++)
+		for (size_t cascadeIt = 0; cascadeIt < world::ocean::kCascadeSizes.size(); cascadeIt++)
 		{
-			double size = gfx::ocean::kCascadeSizes[cascadeIt];
+			double size = world::ocean::kCascadeSizes[cascadeIt];
 			for (const auto& place : kPlaces)
 				for (const auto& offset : std::array<std::array<double, 2>, 5>{{{0.0, 0.0}, {kStep, 0.0}, {-kStep, 0.0}, {0.0, kStep}, {0.0, -kStep}}})
 					cases.push_back({{static_cast<float>((place[0] + offset[0]) * size), static_cast<float>((place[1] + offset[1]) * size)}, static_cast<uint32_t>(cascadeIt), static_cast<float>(size)});
@@ -2584,7 +2580,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 	// hole's edge, whose own grid points stay: the levels meet at the same points, without cracks
 	{
 		constexpr int32_t kSize = SHADER_TYPES_OCEAN_GRID_SIZE;
-		constexpr float kFinest = 2.0F * gfx::ocean::kCascadeSizes.back() / SHADER_TYPES_OCEAN_SIZE;
+		constexpr float kFinest = 2.0F * world::ocean::kCascadeSizes.back() / SHADER_TYPES_OCEAN_SIZE;
 		constexpr std::array<std::array<float, 2>, 6> kEyes{
 			{{0.0F, 0.0F}, {0.5F * kFinest, 0.25F * kFinest}, {3.999F * kFinest, 7.999F * kFinest}, {-0.001F * kFinest, -4.001F * kFinest}, {12345.67F, -6789.01F}, {-15.999F * kFinest, 31.999F * kFinest}}};
 		constexpr uint32_t kLevelCount = 4;
