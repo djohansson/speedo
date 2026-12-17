@@ -27,12 +27,14 @@ class TaskExecutor;
 namespace world
 {
 
-// the model's frame: its units in meters, and its sea's level (its units). the simulation runs in meters, the sea's level
-// at 0; the snapshots are in the model's units
+// the model's frame: its units in meters, its sea's level and its floor (its units). the simulation runs in meters, the
+// sea's level at 0; the snapshots are in the model's units
 struct BodiesFrame
 {
 	float metersPerUnit = 1.0F;
 	float seaLevel = 0.0F;
+	std::optional<float> floor; // a still plane the bodies stand on (the ground under the model); none: nothing under them
+	bool operator==(const BodiesFrame&) const = default;
 };
 
 // where the bodies are after a step: each body's place, turn and velocities (the model's units), by Bodies::GetNodes' order

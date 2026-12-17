@@ -86,8 +86,19 @@ Bodies::~Bodies() = default;
 void Bodies::InternalReset(uint64_t step)
 {
 	auto& impl = *myImpl;
-	impl.simulation = std::make_unique<physics::Simulation>(static_cast<uint32_t>(impl.bodies.size()), impl.executor);
+	impl.simulation = std::make_unique<physics::Simulation>(static_cast<uint32_t>(impl.bodies.size() + 1), impl.executor);
 	impl.ids.clear();
+	// the floor, a body of no node's (in no snapshot)
+	if (impl.frame.floor)
+	{
+		asset::physics::Body floor{
+			.position = glm::vec3(0.0F, *impl.frame.floor, 0.0F),
+			.colliders = {asset::physics::Collider{.shape = asset::physics::Plane{}},
+			},
+		};
+		auto added = impl.simulation->Add(InMeters(std::move(floor), impl.frame));
+		ENSUREF(added.has_value(), "the bodies' floor isn't added: {}", added.error());
+	}
 	for (const auto& body : impl.bodies)
 	{
 		bool dynamic = body.motion && !body.motion->kinematic;
