@@ -352,9 +352,10 @@ struct WaterLight
 // wavelength's own optics and weights (waterOptics, waterRgb: what the reference's paths go by); the shorter waves' slopes,
 // its z and w, are SetWaves' and stay as they are. returns how many levels the views need (the most any of them does)
 [[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights, size_t water);
-// the Ocean Light volume (OceanData::light): how wide its slices are (m: its texels' spacing this over
-// SHADER_TYPES_OCEAN_LIGHT_SIZE), how deep its last slice is at most (m, where the model's floor isn't higher), and the
-// least height of a light over the horizon (the sine) it is made for
+// the Ocean Light volume (OceanData::light): how wide its outermost level's slices are (m: its texels' spacing this over
+// SHADER_TYPES_OCEAN_LIGHT_SIZE; each level inside it a quarter as wide), how deep its last slice is at most (m, where the
+// model's floor isn't higher; a level inside as much less as it is narrower), and the least height of a light over the
+// horizon (the sine) it is made for
 constexpr float kLightWidth = 32.0F;
 constexpr float kLightDepth = 40.0F;
 constexpr float kLightLeastHeight = 0.02F;
@@ -371,12 +372,13 @@ struct VolumeLight
 	std::array<float, 3> toLight{};
 	float radius = 0.0F;
 };
-// OceanData's Ocean Light volume for that light: its slices from a texel under the sea level down to the model's floor
-// (floorDepth, m under the sea level) or kLightDepth, about the point under the first view's eye (m across the sea) at its
-// depth (m under the sea level) within them, its corner on its texels (the grid's points stay where they are on the sea as
-// the eye moves); and each slice's blur (OceanData::lightBlurs) in the water of the given type: the light's disk, and
-// what the particles send on within their forward cone, as many small angles' scattering spreads it (its variance across
-// the light, Fermi and Eyges': the cone's scattering times half its angles' mean square times the length cubed over 3,
-// of which the light no particle scattered has none), each wavelength's by its share of the beam's luminance there
+// OceanData's Ocean Light volume for that light: each level's slices from a texel under the sea level down to the model's
+// floor (floorDepth, m under the sea level) or kLightDepth (less for the narrower levels), about the point under the
+// first view's eye (m across the sea) at its depth (m under the sea level) within them, its corner on its texels (the
+// grid's points stay where they are on the sea as the eye moves); and each slice's blur (OceanData::lightBlurs) in the
+// water of the given type: the light's disk, and what the particles send on within their forward cone, as many small
+// angles' scattering spreads it (its variance across the light, Fermi and Eyges': the cone's scattering times half its
+// angles' mean square times the length cubed over 3, of which the light no particle scattered has none), each
+// wavelength's by its share of the beam's luminance there
 void SetLight(OceanData& data, const VolumeLight& light, const std::array<float, 2>& eye, float eyeDepth, float floorDepth, size_t water);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

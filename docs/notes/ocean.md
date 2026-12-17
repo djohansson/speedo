@@ -366,35 +366,39 @@ which see the air's environment under the water until step 5.
 
 ### The Ocean Light volume
 
-The direct beam under the surface as a share of its mean: horizontal slices about the first view's eye
-(`ocean::SetLight`), from a texel under the sea level down to the model's floor (or `ocean::kLightDepth`), closer together
-near the surface (by the square of their index), side by side in one image. A slice's texels are sheared along the light
-refracted at the mean surface: a point's place is where that light down to it left the mean level, so a flat sea's beams
-stay in their column and the slices between are blended along them. Its corner is on its texels: the grid's points stay
-where they are on the sea as the eye moves, and the pattern doesn't swim.
+The direct beam under the surface as a share of its mean: levels about the first view's eye (`ocean::SetLight`,
+`SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT`), each a quarter as wide as the one around it (the outermost `ocean::kLightWidth`),
+its texels as much finer, of horizontal slices from a texel under the sea level down to its bottom, closer together near
+the surface (by the square of their index); every level's slices side by side in one image, a level's rows under the
+one's inside it. The outermost goes down to the model's floor (or `ocean::kLightDepth`); one inside as deep as its width's
+share of that, and no deeper than the one around it: a beam wanders across as far as it goes down, and its grid's margin
+is a level's texels. A slice's texels are sheared along the light refracted at the mean surface: a point's place is where
+that light down to it left the mean level, so a flat sea's beams stay in their column and the slices between are blended
+along them. A level's corner is on its texels: the grid's points stay where they are on the sea as the eye moves, and the
+pattern doesn't swim.
 
 Made each frame from the sea's state alone, without history, as the sea is:
 
-- **Ocean Light Grid** (`ComputeOceanLightGrid`): a grid of the surface's points at the texels' spacing, a margin past the
-  slices for the beams that land inside from outside, each displaced by the cascades at the mips whose texels are that
-  spacing (the waves the grid can't hold averaged out, as the surface's levels do). At each, the light refracted by its
-  normal, and its share: what goes in through the surface there (the cosine to the light past Fresnel's share) over the
-  level area its part of the surface covers (the normal's height), over the mean's. Over the sea that is the mean: the
-  slopes' mean is none. And what the scene lets through of the beam: over the water, the light's shadow views at the
-  point (the cascades, so the pass runs after the atlas is drawn); in it, how far down its refracted way it goes before
-  it meets the model, a ray through the scene's structures (`BvhTraceScene`, either path) where that way passes the
-  model's bounds (`OceanData::lightCasterMin`, `lightCasterMax`). The clouds' shadow is the lit point's own
+- **Ocean Light Grid** (`ComputeOceanLightGrid`): a grid a level of the surface's points at its texels' spacing, a margin
+  past the slices for the beams that land inside from outside, each displaced by the cascades at the mips whose texels
+  are that spacing (the waves the grid can't hold averaged out, as the surface's levels do). At each, the light refracted
+  by its normal, and its share: what goes in through the surface there (the cosine to the light past Fresnel's share)
+  over the level area its part of the surface covers (the normal's height), over the mean's. Over the sea that is the
+  mean: the slopes' mean is none. And what the scene lets through of the beam: over the water, the light's shadow views
+  at the point (the cascades, so the pass runs after the atlas is drawn); in it, how far down its refracted way it goes
+  before it meets the model, a ray through the scene's structures (`BvhTraceScene`, either path) where that way passes
+  the model's bounds (`OceanData::lightCasterMin`, `lightCasterMax`). The clouds' shadow is the lit point's own
   (`LightFalloff`): kilometres across, it hardly moves over the few metres a beam goes aside.
-- **Ocean Light Draw** (`OceanLightVertex`, `FragmentOceanLight`): each grid cell's two triangles drawn into every slice,
-  an instance a slice, where their beams land, added. A fragment's light is the share times the level area of the surface
-  it came from over the area it covers there, the texel's: the place's derivatives across the texel are the triangle's,
-  its places and where they land both linear in it (Wallace's caustics). Where the beams converge they brighten, where
-  they fold over each other they add: the bright lines. Where a slice is above the surface (a trough's air, which the
-  lookup takes for water, as it does all under the mean level) the beam is the mean. Each vertex's light is dimmed by the
-  shadow over the water and ends at the first slice past where its way met the scene: the lookup blends the two slices
-  about a point, so a surface the beams meet, lit at its depth, takes the slice past it lit too (else the floor shadows
-  itself). The fragments keep to their slice's tile; drawn over the whole image in one draw, without layered targets or
-  storage images.
+- **Ocean Light Draw** (`OceanLightVertex`, `FragmentOceanLight`): each grid cell's two triangles drawn into every slice
+  of its level, an instance a level's slice, where their beams land, added. A fragment's light is the share times the
+  level area of the surface it came from over the area it covers there, the texel's: the place's derivatives across the
+  texel are the triangle's, its places and where they land both linear in it (Wallace's caustics). Where the beams
+  converge they brighten, where they fold over each other they add: the bright lines. Where a slice is above the surface
+  (a trough's air, which the lookup takes for water, as it does all under the mean level) the beam is the mean. Each
+  vertex's light is dimmed by the shadow over the water and ends at the first slice past where its way met the scene:
+  the lookup blends the two slices about a point, so a surface the beams meet, lit at its depth, takes the slice past it
+  lit too (else the floor shadows itself). The fragments keep to their slice's tile; drawn over the whole image in one
+  draw, without layered targets or storage images.
 - **Ocean Light Blur X, Blur Y and Images** (`ComputeOceanLightBlurX`, `ComputeOceanLightBlurY`): each slice blurred
   within its tile, along x then y through buffers, and copied into the image `LightWater` reads. Two Gaussians a slice
   (`OceanData::lightBlurs`, from `ocean::SetLight`): the sharp part's by the light's disk at the slice's way down, its
@@ -405,12 +409,14 @@ Made each frame from the sea's state alone, without history, as the sea is:
   mean square are the particles' phase function's (`ocean::kParticleConeShare`, `kParticleConeAngleSquare`, held to its
   table by assettest); its light stays in the beam, so the blur moves the beam's light and keeps its mean.
 
-`LightWater` reads it at a point's sheared place, between the two slices about its depth, from 1 at the mean level to the
-first. Where it holds the point (`OceanLightHeld`) its light takes the place of the point's own shadow, which goes by the
-light's way in the air, unbent: the shadows under the water are the beams', bent at the surface and blurred as the
-caustics are, as the water's forward scattering blurs them. Past the last slice and outside, the point's own shadow,
-the outer texels fading to it; the callers don't make theirs where the volume holds the point wholly (`LightWaterHeld`,
-`LightAttenuationWater`).
+`LightWater` reads each level that holds the point (`OceanLightAt`) at its sheared place, between the two slices about
+its depth, from 1 at the mean level to the first, a level over the one around it: a level fades over its outer texels
+and, but for the outermost, over its last slices' span, into the one around it, whose reading is skipped where the one
+inside holds the point wholly. Where the volume holds the point its light takes the place of the point's own shadow,
+which goes by the light's way in the air, unbent: the shadows under the water are the beams', bent at the surface and
+blurred as the caustics are, as the water's forward scattering blurs them. Past the outermost's last slice and outside
+it, the point's own shadow; the callers don't make theirs where a level holds the point wholly (`LightWaterHeld`,
+`OceanLightHeld`, `LightAttenuationWater`).
 
 ## Settings
 

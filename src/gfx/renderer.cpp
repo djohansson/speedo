@@ -714,13 +714,13 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			myOceanSprayIndices.Flush(0, sizeof(indices));
 			myOceanSprayIndices.Unmap();
 		}
-		// (its Ocean Light volume's: its grid, two float4 a point, its slices' images, blurred and as drawn, its blur's
-		// buffers, a word a texel along x and a word two texels along y, and its grid's cells' indices: two triangles a cell)
+		// (its Ocean Light volume's: its levels' grids, two float4 a point, its slices' images, blurred and as drawn, its blur's
+		// buffers, a word a texel along x and a word two texels along y, and a grid's cells' indices: two triangles a cell)
 		{
 			constexpr uint32_t kGridSize = SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
 			constexpr uint64_t kTexelCount = uint64_t{SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH} * SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT;
 			static_assert(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT == 0);
-			myOceanLightGrid = myGraph.CreateBuffer({.name = "Ocean Light Grid", .size = uint64_t{kGridSize} * kGridSize * 2 * 4 * sizeof(float)});
+			myOceanLightGrid = myGraph.CreateBuffer({.name = "Ocean Light Grid", .size = uint64_t{kGridSize} * kGridSize * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * 2 * 4 * sizeof(float)});
 			for (auto [image, name] : {std::pair{&myOceanLightImage, "Ocean Light"}, std::pair{&myOceanLightDrawn, "Ocean Light Drawn"}})
 				*image = myGraph.CreateImage(
 					{.name = name,
@@ -1614,7 +1614,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[kernel](FrameGraph::PassContext& context)
 		{
-			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightGridEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE);
+			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightGridEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT);
 		});
 	myOceanLightDrawPass = myGraph.AddPass(
 		"Ocean Light Draw",
@@ -8511,7 +8511,7 @@ void Renderer::InternalDrawOceanLight(FrameGraph::PassContext& context)
 {
 	ZoneScopedN("Renderer::InternalDrawOceanLight");
 
-	// the Main layout's, through its record (see OceanLightVertex): its grid's cells, an instance a slice, over the whole
+	// the Main layout's, through its record (see OceanLightVertex): its levels' grids' cells, an instance a slice, over the whole
 	// image (each fragment keeps to its slice's tile). drawn once its pipeline exists (see InternalDrawViews), its image left
 	// cleared meanwhile, as the mean
 	const auto& inputs = *myFrame.inputs;
@@ -8542,7 +8542,7 @@ void Renderer::InternalDrawOceanLight(FrameGraph::PassContext& context)
 	encoder.SetScissor(Rect{.width = extent.width, .height = extent.height});
 	binding.PushConstants(cmd, std::as_bytes(std::span(&inputs.pushConstants, 1)));
 	constexpr uint32_t kIndexCount = 6 * (SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE - 1) * (SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE - 1);
-	encoder.DrawIndexed(kIndexCount, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT, 0, 0, myOceanLightRecord);
+	encoder.DrawIndexed(kIndexCount, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT, 0, 0, myOceanLightRecord);
 }
 
 void Renderer::InternalDrawFlares(FrameGraph::PassContext& context)

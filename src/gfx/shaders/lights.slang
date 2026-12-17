@@ -76,9 +76,7 @@ float3 LightWater(uint lightIndex, LightData light, float3 position, inout float
 		float2 across = toLight.xz / kOceanWaterIndex;
 		float bent = sqrt(max(1.0 - dot(across, across), 1e-6));
 		toLight = float3(across.x, bent, across.y);
-		float held;
-		float beam = OceanLightAt(ocean, lightIndex, position.xz * metersPerUnit, depth, held);
-		return (OceanLightMean(cosine) / bent) * OceanWaterLeft(ocean, depth / bent) * lerp(shadow, float3(beam), held);
+		return (OceanLightMean(cosine) / bent) * OceanWaterLeft(ocean, depth / bent) * OceanLightAt(ocean, lightIndex, position.xz * metersPerUnit, depth, shadow);
 	}
 	float lightDepth = (ocean.surface.x - light.positionRange.y) * metersPerUnit;
 	if (!(depth > 0.0) && !(lightDepth > 0.0))
@@ -100,8 +98,7 @@ float LightWaterHeld(uint lightIndex, LightData light, float3 position)
 		return 0.0;
 	float metersPerUnit = gPushConstants.metersPerUnit;
 	float depth = (ocean.surface.x - position.y) * metersPerUnit;
-	float2 at;
-	return depth > 0.0 ? OceanLightHeld(ocean, lightIndex, position.xz * metersPerUnit, depth, at) : 0.0;
+	return depth > 0.0 ? OceanLightHeld(ocean, lightIndex, position.xz * metersPerUnit, depth) : 0.0;
 }
 
 // LightAttenuation's under the sea (LightWater's), the light's way bent there (toLight), its own shadow made only where

@@ -142,19 +142,22 @@ extern "C"
 #define SHADER_TYPES_OCEAN_SPRAY_COUNT_SIZE (2u * SHADER_TYPES_OCEAN_SPRAY_GROUP_COUNT)
 #define SHADER_TYPES_OCEAN_SPRAY_DRAW_SIZE 5u
 // the Ocean Light volume (see OceanData::light, docs/notes/ocean.md): the direct beam under the surface as a share of its
-// mean: the waves' focusing, and what the scene lets through. SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT horizontal slices of
-// SHADER_TYPES_OCEAN_LIGHT_SIZE texels each way, side by side in its image, SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT a row; drawn
-// from a grid of the surface's points at its texels' spacing (see ComputeOceanLightGrid, OceanLightVertex),
-// SHADER_TYPES_OCEAN_LIGHT_MARGIN of them past a slice's edges on each side (for the beams that land inside it from
-// outside)
+// mean: the waves' focusing, and what the scene lets through. SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT levels about the eye,
+// each four times as far across as the one inside it (see ocean::kLightWidth), each of SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT
+// horizontal slices of SHADER_TYPES_OCEAN_LIGHT_SIZE texels each way, side by side in its image,
+// SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT a row, a level's rows under the finer one's; drawn from a grid of the surface's points
+// a level at its texels' spacing (see ComputeOceanLightGrid, OceanLightVertex), SHADER_TYPES_OCEAN_LIGHT_MARGIN of them past
+// a slice's edges on each side (for the beams that land inside it from outside)
+#define SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT 2u
 #define SHADER_TYPES_OCEAN_LIGHT_SIZE 256u
 #define SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT 16u
 #define SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT 4u
 #define SHADER_TYPES_OCEAN_LIGHT_MARGIN 16u
 #define SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE (SHADER_TYPES_OCEAN_LIGHT_SIZE + 2u * SHADER_TYPES_OCEAN_LIGHT_MARGIN)
-// its image's size (texels: its slices' tiles side by side)
+// its image's size (texels: its slices' tiles side by side, its levels' under each other)
 #define SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH (SHADER_TYPES_OCEAN_LIGHT_SIZE * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT)
-#define SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT (SHADER_TYPES_OCEAN_LIGHT_SIZE * (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT))
+#define SHADER_TYPES_OCEAN_LIGHT_LEVEL_HEIGHT (SHADER_TYPES_OCEAN_LIGHT_SIZE * (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT))
+#define SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT (SHADER_TYPES_OCEAN_LIGHT_LEVEL_HEIGHT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT)
 // the ocean's surface (docs/ocean-plan.md, step 2; see OceanPlaceVertex): a clipmap about each view's eye, levels of quads
 // SHADER_TYPES_OCEAN_GRID_SIZE each way, each level twice as coarse as the one inside it, whose middle it leaves out; its two
 // draws' vertex counts: the finest level whole, and each coarser level's ring (three quarters of its quads)
@@ -1177,24 +1180,26 @@ struct OceanData
 	// surface (LightWater)
 	alignas(4) UINT1(present);
 	// the Ocean Light volume (see SHADER_TYPES_OCEAN_LIGHT_SIZE, LightWater): the gLights index of the directional light it
-	// holds the beam of (SHADER_TYPES_NO_SHADOW: none made, the mean everywhere), and the depths of its first and last
-	// slices (m under the mean level; the first a texel under it, the slices between them closer together near the
-	// surface, by the square of their index). a texel's place is sheared along the light refracted at the mean surface: a
-	// point's is where that light down to it left the mean level (lightPlace's xy the slices' corner, m across the sea; zw
-	// how far across that light goes for a meter down); and its texels' spacing (m)
+	// holds the beam of (SHADER_TYPES_NO_SHADOW: none made, the mean everywhere)
 	alignas(4) UINT1(light);
-	alignas(4) FLOAT1(lightTop);
-	alignas(4) FLOAT1(lightBottom);
-	alignas(16) FLOAT4(lightPlace);
-	alignas(4) FLOAT1(lightTexel);
 	alignas(4) UINT1(padding0);
 	alignas(4) UINT1(padding1);
-	alignas(4) UINT1(padding2); // to the next 16 byte aligned field, explicit (see the top of the file)
-	// each slice's blur (see ComputeOceanLightBlurX, ocean::SetLight): the beam's two parts' Gaussians' standard deviations
-	// (texels; x the sharp part's, y the halo's), and the sharp part's share of the beam (z; w unused). the sharp part is
-	// the light no particle scattered, spread by the light's disk alone; the halo the light the particles sent on within
-	// their forward cone, which stays in the beam (OceanSeenOptics), spread by that too
-	alignas(16) FLOAT4_ARRAY(lightBlurs, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT);
+	alignas(4) UINT1(padding2);
+	alignas(4) UINT1(padding3);
+	alignas(4) UINT1(padding4);
+	alignas(4) UINT1(padding5); // to the next 16 byte aligned field, explicit (see the top of the file)
+	// a texel's place is sheared along the light refracted at the mean surface: a point's is where that light down to it
+	// left the mean level (lightShear's xy how far across that light goes for a meter down; zw unused)
+	alignas(16) FLOAT4(lightShear);
+	// each level, the finest first (see SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT): its slices' corner (xy, m across the sea),
+	// its texels' spacing (z, m) and its last slice's depth (w, m under the mean level); its first slice a texel under the
+	// mean level, the slices between closer together near the surface, by the square of their index
+	alignas(16) FLOAT4_ARRAY(lightLevels, SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT);
+	// each slice's blur, by level (see ComputeOceanLightBlurX, ocean::SetLight): the beam's two parts' Gaussians' standard
+	// deviations (texels; x the sharp part's, y the halo's), and the sharp part's share of the beam (z; w unused). the sharp
+	// part is the light no particle scattered, spread by the light's disk alone; the halo the light the particles sent on
+	// within their forward cone, which stays in the beam (OceanSeenOptics), spread by that too
+	alignas(16) FLOAT4_ARRAY(lightBlurs, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT);
 	// where its beams' ways are traced through the scene's structures (see ComputeOceanLightGrid): the model's bounds
 	// (xyz, world units), the rays traced at all (casterMin's w: 1, where the model has them; 0 none) and through what
 	// moves too (casterMax's w: 1)
