@@ -2876,8 +2876,8 @@ Report CheckPhysics(core::TaskExecutor& executor)
 	constexpr float kStillSpeed = 0.01F; // m/s
 	auto calm = [](std::span<const glm::vec2> /*points*/, std::span<float> heights) { std::ranges::fill(heights, 0.0F); };
 	{
-		// (Jolt's drag is quadratic in the speed, so its bobbing dies away slowly: where it floats is the middle of its
-		// last swings, the last 5 s of 10, about three of them)
+		// (where it floats is the middle of its last swings, over the last 5 s of 10; by then its heave's damping has all but
+		// stopped them, within a centimeter)
 		Simulation simulation(1, executor);
 		BodyId box = simulation.Add({.shape = Box{}, .position = glm::vec3(0.0F, 0.3F, 0.0F), .density = 0.5F * kWaterDensity, .floats = true});
 		constexpr uint32_t kStepCount = 600;
@@ -2899,6 +2899,8 @@ Report CheckPhysics(core::TaskExecutor& executor)
 			middle, 0.5F * (highest - lowest));
 		if (std::abs(middle) > 0.005F)
 			report.Fail("a box of half the water's density doesn't float half under: its middle {:.4f} m from the water's level", middle);
+		if (0.5F * (highest - lowest) > 0.01F)
+			report.Fail("a box of half the water's density is still bobbing {:.4f} m either way after 5 s", 0.5F * (highest - lowest));
 	}
 	auto drop = [&executor, &calm](std::array<BodyState, 2>& states)
 	{

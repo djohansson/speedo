@@ -13,6 +13,7 @@
 #include <Jolt/Core/JobSystemWithBarrier.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
@@ -22,6 +23,7 @@
 #include <Jolt/RegisterTypes.h>
 
 #include <array>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
@@ -49,6 +51,11 @@ constexpr size_t kStepByteCount = size_t{4} << 20;
 // how much the water slows what moves through it, along and about its axes (Jolt's suggestions)
 constexpr float kLinearDrag = 0.5F;
 constexpr float kAngularDrag = 0.01F;
+// and how much it damps a floating body's heave, a share of the critical damping: Jolt's drag is quadratic in the speed and
+// leaves a body bobbing for half a minute, where a body heaving sends out waves, which damp it linearly (of the order of a
+// tenth to a third of the critical damping for a box, the more the wider it is against its draft; seakeeping texts, e.g.
+// Faltinsen, "Sea Loads on Ships and Offshore Structures", 1990): a fifth, between, settles it within a few swings
+constexpr float kHeaveDampingRatio = 0.2F;
 
 // a footprint's corners and middle, where the water's plane under a floating body is found
 constexpr size_t kFootprintPointCount = 5;
@@ -259,6 +266,8 @@ BodyId Simulation::Add(const BodyDesc& desc)
 	}
 	JPH::BodyCreationSettings settings(
 		shape.Get(), ToJolt(desc.position), ToJolt(desc.rotation), motion, desc.motion == Motion::kStatic ? kStillLayer : kMovingLayer);
+	// (what floats never sleeps: the water moves it, by impulses that don't wake it, see Step)
+	settings.mAllowSleeping = !desc.floats;
 	auto& bodyInterface = myImpl->system.GetBodyInterface();
 	JPH::BodyID body = bodyInterface.CreateAndAddBody(
 		settings, desc.motion == Motion::kStatic ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
@@ -303,16 +312,25 @@ void Simulation::Step(float seconds, WaterHeights water)
 			float level = (around[0] + around[1] + around[2] + around[3] + around[4]) / static_cast<float>(kFootprintPointCount);
 			float slopeX = footprint.z > 0.0F ? 0.5F * ((around[1] - around[0]) + (around[3] - around[2])) / (2.0F * footprint.z) : 0.0F;
 			float slopeZ = footprint.w > 0.0F ? 0.5F * ((around[2] - around[0]) + (around[3] - around[1])) / (2.0F * footprint.w) : 0.0F;
-			(void)bodyInterface.ApplyBuoyancyImpulse(
-				floating[floatingIt].body,
-				JPH::RVec3(footprint.x, level, footprint.y),
-				JPH::Vec3(-slopeX, 1.0F, -slopeZ).Normalized(),
-				floating[floatingIt].buoyancy,
-				kLinearDrag,
-				kAngularDrag,
-				JPH::Vec3::sZero(),
-				gravity,
-				seconds);
+			JPH::Vec3 normal = JPH::Vec3(-slopeX, 1.0F, -slopeZ).Normalized();
+			JPH::BodyLockWrite lock(myImpl->system.GetBodyLockInterface(), floating[floatingIt].body);
+			if (!lock.Succeeded())
+				continue;
+			JPH::Body& body = lock.GetBody();
+			// (its speed before the buoyancy, whose impulse holds the step's lift against its gravity, to come in the step)
+			float speed = body.GetLinearVelocity().Dot(normal);
+			if (!body.ApplyBuoyancyImpulse(
+					JPH::RVec3(footprint.x, level, footprint.y), normal, floating[floatingIt].buoyancy, kLinearDrag, kAngularDrag, JPH::Vec3::sZero(), gravity, seconds))
+				continue;
+			// its heave damped (see kHeaveDampingRatio): the water's spring under it, rho g A by its footprint's area, and its
+			// mass make the critical damping, 2 sqrt(k m), of which it takes the ratio, against its speed along the normal
+			// (the still water's none); implicit in the step, so that it never more than stops it
+			float mass = 1.0F / body.GetMotionProperties()->GetInverseMass();
+			float area = 4.0F * footprint.z * footprint.w;
+			float stiffness = kWaterDensity * static_cast<float>(ocean::kGravity) * area;
+			float damping = 2.0F * kHeaveDampingRatio * std::sqrt(stiffness * mass);
+			float share = damping * seconds / mass;
+			body.AddImpulse(-normal * (speed * mass * share / (1.0F + share)));
 		}
 	}
 	JPH::EPhysicsUpdateError error = myImpl->system.Update(seconds, 1, &myImpl->temporaries, &myImpl->jobs);
