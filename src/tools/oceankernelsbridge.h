@@ -54,7 +54,7 @@ struct ClipmapLevel
 
 // the water's light by angle over a flat surface (its normal up, y), seen along a view from a light along toLight (unit vectors
 // above it), over its light straight down with the light overhead, per channel (OceanWaterAngles, by the ocean's waterPure
-// and waterParticles)
+// and waterMany)
 struct WaterRay
 {
 	std::array<float, 3> view{};
@@ -62,7 +62,8 @@ struct WaterRay
 };
 [[nodiscard]] std::vector<std::array<float, 3>> WaterAngles(const OceanData& ocean, std::span<const WaterRay> rays);
 // the water's light under a sky alike in every direction (OceanWaterSkyAt) at cosines of the eye's way under the surface from
-// the mean surface's normal, apart: pure water's part, the particles' and the rest
+// the mean surface's normal, apart: a water's whose light straight down is all pure water's, one's whose is all the
+// particles', and what a unit of the light scattered many times (waterMany) adds
 [[nodiscard]] std::vector<std::array<float, 3>> WaterSkies(std::span<const float> seenUps);
 // a cascade's tiles (OceanTilesAt) at places across the sea (m, the place's x and z) for cascades of the given index and size
 // (m): the triangle's corners (in the lattice's skewed coordinates), their copies' weights and the weights' gradients (a m,

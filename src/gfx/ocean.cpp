@@ -98,10 +98,15 @@ constexpr std::array<double, 2> kPureWaterReflectance{0.1176, 0.0062};
 constexpr std::array<double, 2> kParticleReflectance{0.0753, 0.1982};
 // seawater's reflectance straight down (its f0), which the specular's share takes off the base color under it
 constexpr double kWaterF0 = (kSeaWaterIndex - 1.0) * (kSeaWaterIndex - 1.0) / ((kSeaWaterIndex + 1.0) * (kSeaWaterIndex + 1.0));
-// the light scattered once and seen at an angle goes by the absorption, the backscattering and this share of the rest of the
-// scattering (forward, most of it nearly along the light's way, as if not scattered): a + bb + 0.3 (b - bb). assettest's
-// Monte Carlo at the sun 30 and 60 degrees from overhead holds IB best by 0.2 and I, III and 9C by more
-constexpr double kForwardScatteringSeen = 0.3;
+// the light scattered many times is spread wider than the phase functions it was scattered by: a view across the light's
+// way under the surface sees this much more than the light straight back's own share there, per unit of the water's
+// single scattering albedo (b / (a + b)), and less the nearer straight back, as the sine squared of the angle between the
+// two (WaterLight::many, the shader's OceanWaterAngles). fitted to assettest's check's Monte Carlo, run for twelve waters
+// (I at 450 and 550 nm, IA and IB at 475, IB at 550, II at 500, III at 550, 1C at 450, 500 and 550, 7C at 550, 9C at 575)
+// under a sky alike in every direction and the sun 0, 30, 60 and 75 degrees from overhead, seen 0 to 85 degrees from
+// straight down toward the sun, across and away: 2 to 3% off (rms; the Monte Carlo with the particles' forward cone taken as
+// unscattered and with all of the phase function), 9% without it
+constexpr double kScatteredManyTimes = 0.22;
 
 // the mean cosines of twice and four times the angle from the wind of the wind's sea's spread at an angular frequency, its
 // peak's peak: OceanWindSpread's sech^2's over all angles, x / sinh x at x = n pi / (2 beta) (by its exponential, which
@@ -785,11 +790,12 @@ WaterLight WaterLightOf(const WaterOptics& optics)
 	double pureBackscattering = 0.5 * optics.pureScattering;
 	double pure = pureBackscattering / (optics.absorption + optics.backscattering);
 	double particles = (optics.backscattering - pureBackscattering) / (optics.absorption + optics.backscattering);
-	double seen = optics.absorption + optics.backscattering + (kForwardScatteringSeen * (optics.scattering - optics.backscattering));
+	double underPure = (kPureWaterReflectance[0] + (kPureWaterReflectance[1] * pure)) * pure;
+	double under = underPure + ((kParticleReflectance[0] + (kParticleReflectance[1] * particles)) * particles);
 	return {
-		.under = ((kPureWaterReflectance[0] + (kPureWaterReflectance[1] * pure)) * pure) + ((kParticleReflectance[0] + (kParticleReflectance[1] * particles)) * particles),
-		.pure = optics.pureScattering / seen,
-		.particles = std::max(optics.scattering - optics.pureScattering, 0.0) / seen};
+		.under = under,
+		.pure = underPure,
+		.many = kScatteredManyTimes * optics.scattering / (optics.absorption + optics.scattering) * under};
 }
 
 double WaterReflectance(const WaterOptics& optics)
@@ -852,7 +858,7 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	data.bubbleWater[3] = 0.0F;
 	std::array<double, 3> under{};
 	std::array<double, 3> pure{};
-	std::array<double, 3> particles{};
+	std::array<double, 3> many{};
 	static_assert(kWaterSampleCount == SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT);
 	for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
 	{
@@ -862,7 +868,7 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 		{
 			under[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.under;
 			pure[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.pure;
-			particles[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.particles;
+			many[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.many;
 			data.waterRgb[sampleIt][channelIt] = static_cast<float>(kSpectrumRgb[sampleIt][channelIt]);
 		}
 		// (the wavelength's own, for the reference's paths: see OceanData::waterOptics)
@@ -875,10 +881,10 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	for (size_t channelIt = 0; channelIt < 3; channelIt++)
 	{
 		data.waterPure[channelIt] = under[channelIt] > 0.0 ? static_cast<float>(pure[channelIt] / under[channelIt]) : 0.0F;
-		data.waterParticles[channelIt] = under[channelIt] > 0.0 ? static_cast<float>(particles[channelIt] / under[channelIt]) : 0.0F;
+		data.waterMany[channelIt] = under[channelIt] > 0.0 ? static_cast<float>(many[channelIt] / under[channelIt]) : 0.0F;
 	}
 	data.waterPure[3] = 0.0F;
-	data.waterParticles[3] = 0.0F;
+	data.waterMany[3] = 0.0F;
 	return levelCount;
 }
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

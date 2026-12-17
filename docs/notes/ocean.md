@@ -133,21 +133,24 @@ no model the passes that draw it bind the default buffers in the model's place.
   particles'; the reflectance is made linear sRGB under D65 by the CIE 1931 observer, folded into a weight a wavelength. A
   type fixes the absorption and scattering but not the backscattering, which depends on the particles' phase function;
   Petzold's is the forward phase the plan's single scattering takes. That is the light of a deep sea seen straight down
-  with the sun overhead. At other angles, under each punctual light (`OceanWaterAngles`), pure water's and the
-  particles' single scattering (their phase functions at the angle between the light's and the eye's ways under the
-  surface, over the attenuation the light seen at an angle goes by, a + bb + 0.3 (b - bb): `ocean::WaterLightOf`) and the
-  rest of the light, which takes what the fit leaves at the sun overhead, are both slanted as single scattering is (over
-  the sum of those ways' cosines), times what Fresnel's lets in at the light's angle; per color, as the color weighs the
-  wavelengths (`OceanData::waterPure`, `waterParticles`). The light goes in through the mean surface (the planet's normal
-  at the sea level) and out through the facet toward the eye (`OceanWaterLight`): the water is lit as a whole, as
-  Bruneton et al. 2010 light it, not through each facet's plane, so the waves' sides away from the light keep their color
-  (the traced shadows take the sea as lit from behind, as they do diffuse transmission, and trace those sides).
-  It holds the clear waters to the checks' Monte Carlo; in turbid ones the light scattered many times leans toward the
-  sun, which it leaves out, so it falls short looking toward a low sun. It applies to the water's share of the diffuse
-  (`Surface::sea`, the foam's apart). The sky's light takes its mean over a sky alike in every direction, weighted by the
-  directions' cosines (`OceanWaterSky`): linear in the two coefficients, it is three functions of the eye's way's cosine
-  under the surface alone, tabulated by quadrature (`kOceanWaterSky`), which the sky's irradiance takes for the water in
-  place of its color straight down. The sea rays see still take its light straight down.
+  with the sun overhead. At other angles, under each punctual light (`OceanWaterAngles`), its two parts, pure water's
+  and the particles' (`ocean::WaterLightOf`), each go by their own phase function at the angle between the light's and
+  the eye's ways under the surface, over its value straight back: single scattering in which the light the particles
+  send on forward counts as not scattered (Gordon's quasi single scattering, which the fit straight down is too). The
+  light scattered many times is spread wider than the phase functions, so a view across the light's way sees more of it:
+  a share of the light straight back that grows with the water's single scattering albedo, by the sine squared of that
+  angle (`ocean::kScatteredManyTimes`, fitted to the checks' Monte Carlo run for the types' waters). All of it is slanted
+  as single scattering is (over the sum of those ways' cosines), times what Fresnel's lets in at the light's angle; per
+  color, as the color weighs the wavelengths (`OceanData::waterPure`, `waterMany`). Toward a low sun the default water
+  gives about twice the light that one color for every angle would show. The light goes in through the mean surface
+  (the planet's normal at the sea level) and out through the facet toward the eye (`OceanWaterLight`): the water is lit
+  as a whole, as Bruneton et al. 2010 light it, not through each facet's plane, so the waves' sides away from the light
+  keep their color (the traced shadows take the sea as lit from behind, as they do diffuse transmission, and trace those
+  sides). It applies to the water's share of the diffuse (`Surface::sea`, the foam's apart). The sky's light takes its
+  mean over a sky alike in every direction, weighted by the directions' cosines (`OceanWaterSky`): linear in the two
+  coefficients, it is three functions of the eye's way's cosine under the surface alone, tabulated by quadrature
+  (`kOceanWaterSky`), which the sky's irradiance takes for the water in place of its color straight down. The sea rays
+  see still take its light straight down.
 - **Whitecaps and foam** (Dupuy and Bruneton 2012, the foam kept as the water carries it). The waves longer than the
   whitecap scale (`OceanData::whitecapWaveNumber`, by default a little over 8.8 m, where the third cascade's band begins; no shorter than
   a seventh of the wind sea's peak wavelength, `ocean::kPeakLengthsPerWhitecapScale`, since the waves that break are the
@@ -354,8 +357,10 @@ assettest's `ocean` check runs the kernels on the cpu:
   Fresnel's surface both ways; local estimates toward each view, within 5 degrees of the particles' forward peak its mean
   over that cone, which keeps the estimate's variance finite), against the fitted reflectance where pure water's
   backscattering leads, where the particles' does and in the open ocean's (IB's) blue, within 4%; and, the sun 60 degrees from
-  overhead, against the light by angle (`OceanWaterAngles`, the shader's own) in the clearest water's blue, seen straight
-  down, toward the sun, away from it and across, within 4%;
+  overhead, against the light by angle (`OceanWaterAngles`, the shader's own) in the clearest water's blue and in the
+  default type's green, where the particles' scattering leads and the light scattered many times with it, seen straight
+  down, toward the sun (also low over the water, where one color for every angle is half of it), away from it and
+  across, within 7%;
 - what the reference's paths scatter by: the shader's table of the particles' cumulative and its cone against the Monte
   Carlo's own table; the particles' phase function as a scattering sees it, how densely their angles are drawn and the
   angles drawn (`OceanParticlePhaseSeen`, `OceanParticleDrawn`, `OceanParticleCosine`) against that table past the cone,
@@ -365,7 +370,7 @@ assettest's `ocean` check runs the kernels on the cpu:
   with all of the phase function, where the particles' scattering leads (III at 550 nm), within 5%;
 - the water's light under a sky alike in every direction: the shader's table (`OceanWaterSkyAt`) against the light by
   angle's mean over the sky by quadrature, at the table's cosines and halfway between, each part's error times the largest
-  coefficient a water type gives it within 0.5% of the rest;
+  coefficient a water type gives it within 0.5% of the particles' part;
 - the cascades' tiles: their weights none under 0 and their squares summing to 1, and each weight's gradient against
   central differences, at places up to a hundred sizes out, on a triangle's edge and by a lattice point, for each cascade,
   within 0.5% of one over the size;
