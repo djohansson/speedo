@@ -41,8 +41,7 @@ float3 ScatterLight(Surface surface, float3 view, float3 position, float3 albedo
 		uint lightIt = clustered ? gClusterLights[gPushConstants.frameIndex][clusterFirst + clusterIt] : clusterIt;
 		LightData light = gLights[lightIt];
 		float3 toLight;
-		float3 attenuation = LightAttenuation(lightIt, light, position, surface.geometryNormal, toLight);
-		attenuation *= LightWater(lightIt, light, position, toLight);
+		float3 attenuation = LightAttenuationWater(lightIt, light, position, surface.geometryNormal, toLight);
 		if (all(attenuation <= 0.0))
 			continue;
 

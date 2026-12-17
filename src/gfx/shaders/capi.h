@@ -142,10 +142,11 @@ extern "C"
 #define SHADER_TYPES_OCEAN_SPRAY_COUNT_SIZE (2u * SHADER_TYPES_OCEAN_SPRAY_GROUP_COUNT)
 #define SHADER_TYPES_OCEAN_SPRAY_DRAW_SIZE 5u
 // the Ocean Light volume (see OceanData::light, docs/notes/ocean.md): the direct beam under the surface as a share of its
-// mean, the waves' focusing. SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT horizontal slices of SHADER_TYPES_OCEAN_LIGHT_SIZE texels
-// each way, side by side in its image, SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT a row; drawn from a grid of the surface's points
-// at its texels' spacing (see ComputeOceanLightGrid, OceanLightVertex), SHADER_TYPES_OCEAN_LIGHT_MARGIN of them past a
-// slice's edges on each side (for the beams that land inside it from outside)
+// mean: the waves' focusing, and what the scene lets through. SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT horizontal slices of
+// SHADER_TYPES_OCEAN_LIGHT_SIZE texels each way, side by side in its image, SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT a row; drawn
+// from a grid of the surface's points at its texels' spacing (see ComputeOceanLightGrid, OceanLightVertex),
+// SHADER_TYPES_OCEAN_LIGHT_MARGIN of them past a slice's edges on each side (for the beams that land inside it from
+// outside)
 #define SHADER_TYPES_OCEAN_LIGHT_SIZE 256u
 #define SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT 16u
 #define SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT 4u
@@ -1194,6 +1195,11 @@ struct OceanData
 	// the light no particle scattered, spread by the light's disk alone; the halo the light the particles sent on within
 	// their forward cone, which stays in the beam (OceanSeenOptics), spread by that too
 	alignas(16) FLOAT4_ARRAY(lightBlurs, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT);
+	// where its beams' ways are traced through the scene's structures (see ComputeOceanLightGrid): the model's bounds
+	// (xyz, world units), the rays traced at all (casterMin's w: 1, where the model has them; 0 none) and through what
+	// moves too (casterMax's w: 1)
+	alignas(16) FLOAT4(lightCasterMin);
+	alignas(16) FLOAT4(lightCasterMax);
 	// the water's optics at each of its type's wavelengths (see SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT, ocean::WaterOpticsAt),
 	// for the reference's paths through it: x its attenuation (1/m: its absorption and its scattering), y its albedo (the
 	// scattering's share of that), z pure water's share of the scattering (the rest the particles'), w unused; and the

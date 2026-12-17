@@ -609,11 +609,10 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		uint lightIt = clustered ? gClusterLights[gPushConstants.frameIndex][clusterFirst + clusterIt] : clusterIt;
 		LightData light = gLights[lightIt];
 		float3 toLight;
-		float3 attenuation = LightAttenuation(lightIt, light, position, surface.geometryNormal, toLight);
 		// (under the sea: what it lets through, the light bent; the sea's own surface, its foam too, is lit as it is above
 		// it: its troughs are under its mean level)
-		if (!(surface.sea > 0.0) && !(surface.seaFoam > 0.0))
-			attenuation *= LightWater(lightIt, light, position, toLight);
+		float3 attenuation = surface.sea > 0.0 || surface.seaFoam > 0.0 ? LightAttenuation(lightIt, light, position, surface.geometryNormal, toLight)
+																		  : LightAttenuationWater(lightIt, light, position, surface.geometryNormal, toLight);
 		if (all(attenuation <= 0.0))
 			continue;
 
