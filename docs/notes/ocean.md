@@ -275,13 +275,16 @@ no model the passes that draw it bind the default buffers in the model's place.
   in turn (Bayer's order; a tile is a thread group of the kernel, which so either traces or doesn't), so that a frame's
   time doesn't grow with its size: all of a large frame's paths would be seconds in one dispatch. A pixel shows the
   shading's light until its first path.
-  A path starts on the surface as the pixel resolves it, with the shading's own normal and lobe, and at every surface
-  takes a facet of the lobe (GGX's, by its visible normals) and is reflected or refracted by Fresnel's of seawater's
-  index, from either side; a reflection is kept by Smith's height correlated masking of its two ways together, as the
-  shading's is. The surfaces it meets after the first are found by stepping along its ray over the cascades'
-  heights at the pixel's footprint (`OceanReferenceCross`: each step as long as the ray's clearance lets a sea of the
-  steepest slope taken, several deviations of the mean sea's, then by false position), with a lobe there too of what
-  the footprint averages away.
+  A path starts on the surface as the pixel resolves it, with the shading's own normal and its lobe's alphas, and at
+  every surface takes a facet of the lobe and is reflected or refracted by Fresnel's of seawater's index, from either
+  side; a reflection is kept by Smith's height correlated masking of its two ways together, the form the shading's
+  has. The lobes are Beckmann's, their slopes Gaussian as the sea's are (Cox and Munk), where the shading's specular is
+  GGX's of the same alphas: GGX's tails have many times the steep facets, which is glitter wide of the sun's path and
+  water lit through them toward a low sun that the sea doesn't send (the facets are drawn by GGX's visible normals and
+  counted by the two's ratio, `OceanReferenceFacetWeight`). The surfaces it meets after the first are found by stepping
+  along its ray over the cascades' heights at the pixel's footprint (`OceanReferenceCross`: each step as long as the
+  ray's clearance lets a sea of the steepest slope taken, several deviations of the mean sea's, then by false
+  position), with a lobe there too of what the footprint averages away.
   In the water a path carries one wavelength of the type's thirteen (`OceanData::waterOptics`, the frames taking them
   in turn) and its light that wavelength's share of red, green and blue (`waterRgb`), so the water's colors come of its
   spectra, not of a coefficient a channel. It flies on by the attenuation and is scattered by pure water's phase
@@ -302,7 +305,10 @@ no model the passes that draw it bind the default buffers in the model's place.
   It leaves out the model, the bubbles under the foam, the spray, polarization, and a facet's light scattered again by
   the lobe it is of; a ray that runs out of steps shows magenta. Its pictures are measured with the upscaler and the
   glare off (`SPEEDO_UPSCALING=off`, `SPEEDO_LENS_GLARE=0`): the temporal upscaler holds a noisy pixel to its
-  neighbors' range, which darkens the mean, and the bloom veils the sun's glitter over the rest of the sea.
+  neighbors' range, which darkens the mean, and the bloom veils the sun's glitter over the rest of the sea. A
+  wavelength's share of a color is under zero where the color is past sRGB's gamut, and so is the red of the bluer
+  waters' light: a pixel shows none of a channel whose paths' mean is under zero, so while its paths are few the red of
+  the water's light reads over its mean (measure the water's light in green).
 
 ## Settings
 
