@@ -1,12 +1,12 @@
 #pragma once
 
-#include <gfx/bounds.h>
-#include <gfx/scenecamera.h>
-#include <gfx/scenelight.h>
-#include <gfx/sceneanimation.h>
-#include <gfx/textureref.h>
-#include <gfx/shaders/capi.h>
+#include <asset/sceneanimation.h>
+#include <asset/scenecamera.h>
+#include <asset/scenelight.h>
+#include <asset/shaders/vertex.h>
+#include <asset/textureref.h>
 
+#include <core/bounds.h>
 #include <core/cancelled.h>
 #include <core/glm_extra.h>
 
@@ -23,7 +23,7 @@
 
 // what the model importers (obj::Import, gltf::Import) produce: a triangle mesh in the renderer's conventions
 // (counter-clockwise front faces, y up, v = 0 at the top of the image), with its materials baked into the vertex colors
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::mesh
+namespace asset::mesh
 {
 
 struct Material
@@ -144,7 +144,7 @@ struct Submesh
 	int32_t material = -1; // index into Mesh::materials, or -1 for none
 	// triangles, lines (pairs of indices) or points. lines and points without normals in the file keep zero normals,
 	// which the shader draws unlit (gltf: base color plus emissive)
-	rhi::PrimitiveTopology topology = rhi::PrimitiveTopology::kTriangleList;
+	PrimitiveTopology topology = PrimitiveTopology::kTriangleList;
 	// the instances it is drawn with (see Mesh::instances): one draw of instanceCount instances. the last
 	// mirroredInstanceCount of them mirror (a negative determinant), which reverses the winding, so they are drawn
 	// separately, with clockwise front faces
@@ -154,7 +154,7 @@ struct Submesh
 	// its skin (an index into SceneAnimationData::skins), whose joints move its vertices (kept in the mesh's space,
 	// with Mesh::skinVertices), or -1
 	int32_t skin = -1;
-	// its animated morph targets (see MorphDelta in gfx/shaders/capi.h, and SceneMorph), none if morphTargetCount is 0:
+	// its animated morph targets (see vertex.h's MorphDelta, and SceneMorph), none if morphTargetCount is 0:
 	// a row of morphTargetCount deltas per vertex in Mesh::morphDeltas from morphDeltaBase, for its vertices from
 	// morphFirstVertex, weighted by the weights from morphWeightBase. the vertices are then unmorphed
 	uint32_t morphTargetCount = 0;
@@ -291,4 +291,8 @@ void Chunk(Mesh& mesh, uint32_t maxTriangles = kChunkTriangles);
 // file a model's render depends on (e.g. for keying a thumbnail of it)
 [[nodiscard]] std::vector<std::filesystem::path> ImageFiles(const std::filesystem::path& path);
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::mesh
+// what a model file is imported with (its importer's version and its decoders'): part of its cache key, and of anything
+// derived from how it looks (e.g. its thumbnail)
+[[nodiscard]] std::string ImportVersion(const std::filesystem::path& path);
+
+} // namespace asset::mesh

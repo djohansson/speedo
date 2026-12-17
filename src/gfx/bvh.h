@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gfx/sceneanimation.h>
+#include <gfx/asset.h>
 #include <gfx/shaders/capi.h>
 
 #include <glm/glm.hpp>

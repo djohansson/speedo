@@ -1,6 +1,7 @@
-#include <gfx/gltfimport.h>
-#include <gfx/meshimport.h>
-#include <gfx/objimport.h>
+#include <asset/gltfimport.h>
+#include <asset/importversions.h>
+#include <asset/meshimport.h>
+#include <asset/objimport.h>
 
 #include <core/profiling.h>
 
@@ -17,7 +18,7 @@
 
 #include <meshoptimizer.h>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::mesh
+namespace asset::mesh
 {
 
 namespace detail
@@ -128,7 +129,7 @@ std::vector<std::filesystem::path> Dependencies(const std::filesystem::path& pat
 
 void Chunk(Mesh& mesh, uint32_t maxTriangles)
 {
-	ZoneScopedN("gfx::mesh::Chunk");
+	ZoneScopedN("asset::mesh::Chunk");
 
 	maxTriangles = std::max(maxTriangles, 1U);
 
@@ -152,7 +153,7 @@ void Chunk(Mesh& mesh, uint32_t maxTriangles)
 							[](bool link) { return link; });
 
 		auto triangleCount = submesh.indexCount / 3;
-		if (submesh.moves || submesh.topology != rhi::PrimitiveTopology::kTriangleList || triangleCount <= maxTriangles)
+		if (submesh.moves || submesh.topology != PrimitiveTopology::kTriangleList || triangleCount <= maxTriangles)
 		{
 			submesh.bounds = detail::InstanceBounds(mesh, submesh);
 			chunks.push_back(submesh);
@@ -209,4 +210,12 @@ std::vector<std::filesystem::path> ImageFiles(const std::filesystem::path& path)
 	}
 }
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::mesh
+std::string ImportVersion(const std::filesystem::path& path)
+{
+	// bump an importer's tag when it changes what it produces
+	if (detail::FormatOf(path) == detail::Format::kObj)
+		return std::format("tinyobjloader-{}|objimport-v11", kTinyObjLoaderVersion);
+	return std::format("cgltf-{}|draco-{}|meshoptimizer-{}|gltfimport-v34", kCgltfVersion, kDracoVersion, kMeshoptimizerVersion);
+}
+
+} // namespace asset::mesh

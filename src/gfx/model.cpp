@@ -2,8 +2,7 @@
 #include <gfx/accelerationstructures.h>
 #include <gfx/bvh.h>
 #include <gfx/emitters.h>
-#include <gfx/importversions.h>
-#include <gfx/meshimport.h>
+#include <gfx/asset.h>
 
 #include <gfx/shaders/capi.h>
 
@@ -34,6 +33,30 @@
 
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
+
+// what moves, from the nodes' world transforms: the linked instances' transforms, written at their instance index with
+// their inverse transposes, as ModelInstance in gfx/shaders/capi.h; collapsed to a point where their node isn't visible,
+// if visible isn't empty
+static void WriteInstances(
+	const SceneAnimationData& data, std::span<const SceneMatrix> worlds, std::span<const uint8_t> visible, std::span<std::byte> modelInstances)
+{
+	ZoneScopedN("gfx::WriteInstances");
+
+	for (const auto& link : data.instanceLinks)
+	{
+		if (link.node >= worlds.size() || (link.instance + 1) * sizeof(ModelInstance) > modelInstances.size())
+			continue;
+		// hidden: collapsed to a point, which draws nothing
+		auto transform = !visible.empty() && link.node < visible.size() && visible[link.node] == 0
+							 ? glm::mat4(0.0F)
+							 : worlds[link.node] * link.local;
+		auto inverseTranspose = transform == glm::mat4(0.0F) ? transform : glm::transpose(glm::inverse(transform));
+		ModelInstance instance;
+		std::memcpy(&instance.modelTransform[0][0], glm::value_ptr(transform), sizeof(SceneMatrix));
+		std::memcpy(&instance.inverseTransposeModelTransform[0][0], glm::value_ptr(inverseTranspose), sizeof(SceneMatrix));
+		std::memcpy(modelInstances.data() + (link.instance * sizeof(ModelInstance)), &instance, sizeof(ModelInstance));
+	}
+}
 
 Model::Model(
 	ModelDesc&& desc,
@@ -226,7 +249,7 @@ static float FloorHeight(const mesh::Mesh& mesh)
 	double total = 0.0;
 	for (const auto& submesh : mesh.submeshes)
 	{
-		if (submesh.topology != rhi::PrimitiveTopology::kTriangleList || submesh.moves)
+		if (submesh.topology != asset::PrimitiveTopology::kTriangleList || submesh.moves)
 			continue;
 		for (uint32_t instanceIt = 0; instanceIt < submesh.instanceCount; instanceIt++)
 		{
@@ -686,7 +709,7 @@ struct BvhCacheHeader
 				.firstIndex = submesh.firstIndex,
 				.indexCount = submesh.indexCount,
 				.material = submesh.material,
-				.topology = submesh.topology,
+				.topology = ToRhi(submesh.topology),
 				.firstInstance = submesh.firstInstance,
 				.instanceCount = submesh.instanceCount,
 				.mirroredInstanceCount = submesh.mirroredInstanceCount,
@@ -798,7 +821,7 @@ struct BvhCacheHeader
 		return {};
 	};
 
-	std::string params = Model::ImportVersion(filePath);
+	std::string params = mesh::ImportVersion(filePath);
 	std::string paramsHash;
 	// a scene or variant asked for is a cache entry of its own, the default ones' is the one without
 	if (importOptions.scene)
@@ -1398,7 +1421,7 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 	{
 		auto worlds = EvaluateNodes(desc.animation, desc.animation.animations.size(), 0.0F);
 		auto visible = NodeVisibility(desc.animation, desc.animation.pointerDefaults);
-		std::vector<SceneMatrix> joints(std::max<size_t>(desc.animation.jointCount, 1), gfx::mesh::kIdentityTransform);
+		std::vector<SceneMatrix> joints(std::max<size_t>(desc.animation.jointCount, 1), mesh::kIdentityTransform);
 		WriteJoints(desc.animation, worlds, joints);
 		for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 		{
@@ -1815,16 +1838,6 @@ std::shared_ptr<Model> Model::LoadGroundPlane(ModelBvh bvh)
 		model->myFramedBounds = framed;
 	}
 	return model;
-}
-
-std::string Model::ImportVersion(std::string_view filePath)
-{
-	// bump an importer's tag when it changes what it produces
-	auto extension = std::filesystem::path(filePath).extension().string();
-	std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-	if (extension == ".obj")
-		return std::format("tinyobjloader-{}|objimport-v11", kTinyObjLoaderVersion);
-	return std::format("cgltf-{}|draco-{}|meshoptimizer-{}|gltfimport-v34", kCgltfVersion, kDracoVersion, kMeshoptimizerVersion);
 }
 
 std::shared_ptr<Model> Model::Load(

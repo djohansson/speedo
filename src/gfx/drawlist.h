@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gfx/bounds.h>
+#include <core/bounds.h>
 #include <gfx/frustum.h>
 #include <gfx/gpu.h>
 #include <gfx/shaders/capi.h>

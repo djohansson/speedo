@@ -23,7 +23,7 @@
 #include <system_error>
 #include <tuple>
 
-#include <gfx/libraries.h> // cgltf's declarations, and its implementation's jsmn (gfx/libraries.cpp)
+#include <asset/libraries.h> // cgltf's declarations, and its implementation's jsmn (asset/libraries.cpp)
 #include <draco/compression/decode.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -33,18 +33,11 @@
 
 #include <xxhash.h>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::gltf
+namespace asset::gltf
 {
 
 using mesh::Mesh;
 using mesh::Submesh;
-using gfx::SceneCamera;
-using gfx::SceneLight;
-using gfx::SceneMatrix;
-using gfx::SceneMorph;
-using gfx::MaterialProperty;
-using gfx::MaterialTexture;
-using gfx::ScenePointerTarget;
 
 namespace detail
 {
@@ -476,10 +469,10 @@ using Matrix = glm::mat4;
 	return TextureTransform(glm::make_vec2(t.offset), t.rotation, glm::make_vec2(t.scale));
 }
 
-// a gltf sampler as rhi's (default: repeat, linear with mipmaps, anisotropic, as the spec suggests for no sampler)
-[[nodiscard]] rhi::SamplerDesc SamplerOf(const cgltf_sampler* sampler)
+// a gltf sampler as asset's (default: repeat, linear with mipmaps, anisotropic, as the spec suggests for no sampler)
+[[nodiscard]] SamplerDesc SamplerOf(const cgltf_sampler* sampler)
 {
-	rhi::SamplerDesc desc{.maxAnisotropy = TextureRef::kDefaultMaxAnisotropy};
+	SamplerDesc desc{.maxAnisotropy = TextureRef::kDefaultMaxAnisotropy};
 	if (sampler == nullptr)
 		return desc;
 
@@ -487,9 +480,9 @@ using Matrix = glm::mat4;
 	{
 		switch (mode)
 		{
-		case 33071: return rhi::AddressMode::kClampToEdge; // CLAMP_TO_EDGE
-		case 33648: return rhi::AddressMode::kMirroredRepeat; // MIRRORED_REPEAT
-		default: return rhi::AddressMode::kRepeat; // REPEAT
+		case 33071: return AddressMode::kClampToEdge; // CLAMP_TO_EDGE
+		case 33648: return AddressMode::kMirroredRepeat; // MIRRORED_REPEAT
+		default: return AddressMode::kRepeat; // REPEAT
 		}
 	};
 	desc.addressModeU = wrap(sampler->wrap_s);
@@ -498,18 +491,18 @@ using Matrix = glm::mat4;
 	// filters: 9728 NEAREST, 9729 LINEAR, and for min also 9984 NEAREST_MIPMAP_NEAREST, 9985 LINEAR_MIPMAP_NEAREST,
 	// 9986 NEAREST_MIPMAP_LINEAR, 9987 LINEAR_MIPMAP_LINEAR. 0 is undefined: linear (with linear mipmaps)
 	if (sampler->mag_filter == 9728)
-		desc.magFilter = rhi::Filter::kNearest;
+		desc.magFilter = Filter::kNearest;
 	switch (sampler->min_filter)
 	{
-	case 9728: desc.minFilter = rhi::Filter::kNearest; desc.maxLod = 0.0F; break; // no mipmaps
+	case 9728: desc.minFilter = Filter::kNearest; desc.maxLod = 0.0F; break; // no mipmaps
 	case 9729: desc.maxLod = 0.0F; break;
-	case 9984: desc.minFilter = rhi::Filter::kNearest; desc.mipmapFilter = rhi::Filter::kNearest; break;
-	case 9985: desc.mipmapFilter = rhi::Filter::kNearest; break;
-	case 9986: desc.minFilter = rhi::Filter::kNearest; break;
+	case 9984: desc.minFilter = Filter::kNearest; desc.mipmapFilter = Filter::kNearest; break;
+	case 9985: desc.mipmapFilter = Filter::kNearest; break;
+	case 9986: desc.minFilter = Filter::kNearest; break;
 	default: break;
 	}
 	// anisotropic filtering only where it filters linearly
-	if (desc.magFilter != rhi::Filter::kLinear || desc.minFilter != rhi::Filter::kLinear)
+	if (desc.magFilter != Filter::kLinear || desc.minFilter != Filter::kLinear)
 		desc.maxAnisotropy = 1.0F;
 	return desc;
 }
@@ -722,7 +715,7 @@ private:
 struct Part
 {
 	int32_t material = -1;
-	rhi::PrimitiveTopology topology = rhi::PrimitiveTopology::kTriangleList;
+	PrimitiveTopology topology = PrimitiveTopology::kTriangleList;
 	// its instances (see mesh::Submesh::firstInstance): 0, the identity, for parts whose vertices are in world space
 	uint32_t firstInstance = 0;
 	uint32_t instanceCount = 1;
@@ -1481,16 +1474,16 @@ std::expected<Mesh, std::string> Import(
 							std::string_view meshName,
 							const Part& instances) -> void
 	{
-		rhi::PrimitiveTopology topology{};
+		PrimitiveTopology topology{};
 		switch (primitive.type)
 		{
 		case cgltf_primitive_type_triangles:
 		case cgltf_primitive_type_triangle_strip:
-		case cgltf_primitive_type_triangle_fan: topology = rhi::PrimitiveTopology::kTriangleList; break;
+		case cgltf_primitive_type_triangle_fan: topology = PrimitiveTopology::kTriangleList; break;
 		case cgltf_primitive_type_lines:
 		case cgltf_primitive_type_line_strip:
-		case cgltf_primitive_type_line_loop: topology = rhi::PrimitiveTopology::kLineList; break;
-		case cgltf_primitive_type_points: topology = rhi::PrimitiveTopology::kPointList; break;
+		case cgltf_primitive_type_line_loop: topology = PrimitiveTopology::kLineList; break;
+		case cgltf_primitive_type_points: topology = PrimitiveTopology::kPointList; break;
 		default:
 			skippedPrimitives++;
 			return;
@@ -1859,9 +1852,9 @@ std::expected<Mesh, std::string> Import(
 		{ return std::span(morphDeltas).subspan(vertexIt * targets, targets); };
 
 		// lines and points: as they are. without normals in the file they keep zero normals, and are drawn unlit
-		if (topology != rhi::PrimitiveTopology::kTriangleList)
+		if (topology != PrimitiveTopology::kTriangleList)
 		{
-			size_t size = topology == rhi::PrimitiveTopology::kLineList ? 2 : 1;
+			size_t size = topology == PrimitiveTopology::kLineList ? 2 : 1;
 			for (size_t i = 0; i + size <= linesOrPoints.size(); i += size)
 			{
 				auto element = std::span(linesOrPoints).subspan(i, size);
@@ -2050,7 +2043,7 @@ std::expected<Mesh, std::string> Import(
 		skin.jointBase = mesh.animation.jointCount;
 		for (cgltf_size jointIt = 0; jointIt < gltfSkin.joints_count; jointIt++)
 			skin.joints.push_back(static_cast<uint32_t>(gltfSkin.joints[jointIt] - data.nodes));
-		skin.inverseBindMatrices.assign(skin.joints.size(), gfx::mesh::kIdentityTransform);
+		skin.inverseBindMatrices.assign(skin.joints.size(), mesh::kIdentityTransform);
 		if (const auto* accessor = gltfSkin.inverse_bind_matrices; accessor != nullptr && accessor->type == cgltf_type_mat4)
 		{
 			std::vector<float> values(accessor->count * 16);
@@ -2102,7 +2095,7 @@ std::expected<Mesh, std::string> Import(
 			auto nodeIndex = static_cast<uint32_t>(node - data.nodes);
 
 			// a skinned mesh is placed by its joints, not its node: its vertices stay in the mesh's space
-			Matrix world = gfx::mesh::kIdentityTransform;
+			Matrix world = mesh::kIdentityTransform;
 			Part instances{};
 			if (node->skin != nullptr)
 				instances.skin = skinOf(*node->skin);
@@ -2156,7 +2149,7 @@ std::expected<Mesh, std::string> Import(
 			if (moving || scaledVolume || (transforms && !transforms->empty()))
 			{
 				// each instance's transform within the node, and at rest in world space
-				auto locals = transforms && !transforms->empty() ? std::move(*transforms) : std::vector<Matrix>{gfx::mesh::kIdentityTransform};
+				auto locals = transforms && !transforms->empty() ? std::move(*transforms) : std::vector<Matrix>{mesh::kIdentityTransform};
 				std::vector<size_t> order(locals.size());
 				std::iota(order.begin(), order.end(), 0);
 				auto mirrored = std::ranges::stable_partition(
@@ -2171,7 +2164,7 @@ std::expected<Mesh, std::string> Import(
 							.instance = static_cast<uint32_t>(mesh.instances.size()), .node = nodeIndex, .local = locals[i]});
 					mesh.instances.push_back(world * locals[i]);
 				}
-				world = gfx::mesh::kIdentityTransform;
+				world = mesh::kIdentityTransform;
 			}
 
 			for (cgltf_size primitiveIt = 0; primitiveIt < node->mesh->primitives_count; primitiveIt++)
@@ -2524,4 +2517,4 @@ std::vector<std::filesystem::path> ImageFiles(const std::filesystem::path& path)
 	return files;
 }
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::gltf
+} // namespace asset::gltf

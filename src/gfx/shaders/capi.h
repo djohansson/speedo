@@ -2,6 +2,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
+#include "../../asset/shaders/vertex.h"
 #include "../../world/shaders/sea.h"
 
 #ifdef __cplusplus
@@ -1100,7 +1101,7 @@ struct OceanData
 	// the frames the sea's path traced reference has accumulated in its image (SHADER_TYPES_DEBUG_VIEW_OCEAN_REFERENCE, see
 	// ComputeOceanReference): those it has shown in a row with the sea as it is (its settings and its time), 0 the first
 	alignas(4) UINT1(referenceFrameCount);
-	alignas(4) UINT1(padding0); // to the next 16 byte aligned field, explicit (see world/shaders/shared.h)
+	alignas(4) UINT1(padding0); // to the next 16 byte aligned field, explicit (see asset/shaders/shared.h)
 	// a texel's place is sheared along the light refracted at the mean surface: a point's is where that light down to it
 	// left the mean level (lightShear's xy how far across that light goes for a meter down; zw unused)
 	alignas(16) FLOAT4(lightShear);
@@ -1640,7 +1641,7 @@ struct MaterialData
 	alignas(16) FLOAT4(color);
 	// rgb: linear light added after lighting (may be above 1), times the emissive texture. a: the occlusion strength
 	alignas(16) FLOAT4(emissive);
-	// rgb: the dielectric specular color (see gfx::mesh::Material::specularColor), or with
+	// rgb: the dielectric specular color (see asset::mesh::Material::specularColor), or with
 	// SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS the color at normal incidence itself. a: the index of refraction
 	alignas(16) FLOAT4(specularColor);
 	// KHR_materials_clearcoat: x the strength, y the roughness, z the normal map's scale
@@ -1708,37 +1709,7 @@ struct ModelInstance
 	alignas(16) FLOAT4X4(inverseTransposeModelTransform);
 };
 
-struct VertexP3fN3fTa4fT014fC4f
-{
-	alignas(16) FLOAT3(position);
-	alignas(4) FLOAT1(padding0); // std430's after a FLOAT3, explicit (see the top of the file)
-	alignas(16) FLOAT3(normal);
-	alignas(4) FLOAT1(padding1);
-	// xyz: along +u of the normal map's texcoords (before its transform). w: the handedness of the frame (gltf's), whose
-	// bitangent cross(normal, tangent.xyz) * w points up the image, i.e. along -v. w = 0: no tangent, the fragment shader
-	// derives the frame from screen space derivatives
-	alignas(16) FLOAT4(tangent);
-	alignas(16) FLOAT4(texCoord01);
-	alignas(16) FLOAT4(color);
-};
-
-// a skinned vertex's joints and weights (gltf JOINTS_0 and WEIGHTS_0), by vertex index (gSkinVertices, parallel to
-// gVertexBuffer): position = sum of weight i * gJointMatrices[frame][DrawRecord::jointBase + joint i] * position
-struct SkinVertex
-{
-	alignas(8) UINT2(joints); // 4 x 16 bit joint indices into its skin, low half first
-	alignas(8) UINT2(weights); // 4 x 16 bit unorm weights, summing to 1
-};
-
-// a vertex's deltas for one morph target, transformed like the vertex: gMorphDeltas holds a row of
-// DrawRecord::morphTargetCount of them per vertex of an animated morph submesh, from morphDeltaBase for its vertices
-// from morphFirstVertex, added to the vertex by the target's weight (gMorphWeights[frame][morphWeightBase + target])
-struct MorphDelta
-{
-	alignas(16) FLOAT4(position);
-	alignas(16) FLOAT4(normal);
-	alignas(16) FLOAT4(tangent);
-};
+// (the vertices, VertexP3fN3fTa4fT014fC4f, SkinVertex and MorphDelta, are asset's: asset/shaders/vertex.h)
 
 // how many draws a frame's gDrawRecords holds to begin with (the draw lists' items, see DrawList): it grows to hold them
 #define SHADER_TYPES_DRAW_RECORD_COUNT (1u << 15)

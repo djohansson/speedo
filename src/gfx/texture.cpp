@@ -1,7 +1,7 @@
 #include <gfx/texture.h>
 #include <gfx/environment.h>
 #include <gfx/importversions.h>
-#include <gfx/gltfimport.h>
+#include <gfx/asset.h>
 
 #include <core/application.h>
 #include <core/file.h>

@@ -8,7 +8,7 @@
 
 #include <gfx/environment.h>
 #include <gfx/imageimport.h>
-#include <gfx/meshimport.h>
+#include <gfx/asset.h>
 #include <gfx/model.h>
 #include <gfx/texture.h>
 
@@ -75,7 +75,7 @@ static_assert(std::has_unique_object_representations_v<Header>);
 }
 
 // what a model's preview capture shows depends on: the model file, every file its render reads (its buffers and
-// material files, Dependencies, and its images, ImageFiles), what imports them (Model::ImportVersion, and the textures'
+// material files, Dependencies, and its images, ImageFiles), what imports them (mesh::ImportVersion, and the textures'
 // in renderVersion), and what draws them (the shaders, in renderVersion). the files are its key: a change to them is
 // another model. the rest is its version, kept in the cache file: a capture of another version is shown until the
 // preview captures it again (as the key, the client's every shader change, pulled or edited, lost every capture, and an
@@ -96,15 +96,15 @@ struct CaptureId
 	{
 		key = std::format("capture|{}", Stamp(path));
 		version = std::format(
-			"{}|{}|{}", gfx::Model::ImportVersion("model.obj"), gfx::Model::ImportVersion("model.gltf"), renderVersion);
+			"{}|{}|{}", asset::mesh::ImportVersion("model.obj"), asset::mesh::ImportVersion("model.gltf"), renderVersion);
 	}
 	else
 	{
 		key = std::format("capture|{}", Stamp(path));
-		for (const auto& files : {gfx::mesh::Dependencies(path), gfx::mesh::ImageFiles(path)})
+		for (const auto& files : {asset::mesh::Dependencies(path), asset::mesh::ImageFiles(path)})
 			for (const auto& file : files)
 				key.append(std::format("|{}", Stamp(file)));
-		version = std::format("{}|{}", gfx::Model::ImportVersion(path.string()), renderVersion);
+		version = std::format("{}|{}", asset::mesh::ImportVersion(path.string()), renderVersion);
 	}
 	// never 0, which other thumbnails have
 	return {.key = std::move(key), .version = XXH3_64bits(version.data(), version.size()) | 1U};

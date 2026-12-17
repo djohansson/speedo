@@ -1,6 +1,6 @@
-#include <gfx/sceneanimation.h>
+#include <asset/sceneanimation.h>
 
-#include <gfx/shaders/capi.h>
+#include <asset/shaders/vertex.h>
 
 #include <core/glm_extra.h>
 #include <core/profiling.h>
@@ -12,10 +12,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <utility>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
+namespace asset
 {
 
 namespace sceneanimation
@@ -184,14 +183,14 @@ static void Sample(const SceneAnimationChannel& channel, float time, size_t comp
 
 std::vector<SceneMatrix> EvaluateNodes(const SceneAnimationData& data, size_t animation, float time)
 {
-	ZoneScopedN("gfx::EvaluateNodes");
+	ZoneScopedN("asset::EvaluateNodes");
 
 	return ComposeWorlds(data, EvaluateLocals(data, animation, time));
 }
 
 std::vector<SceneMatrix> EvaluateNodes(const SceneAnimationData& data, const ScenePose& pose, const ScenePose& from, float weight)
 {
-	ZoneScopedN("gfx::EvaluateNodes");
+	ZoneScopedN("asset::EvaluateNodes");
 
 	auto rest = data.animations.size();
 	auto locals = EvaluateLocals(data, pose.animation.value_or(rest), pose.time);
@@ -239,7 +238,7 @@ std::vector<SceneMatrix> EvaluateNodes(const SceneAnimationData& data, const Sce
 std::vector<float> EvaluateWeights(
 	const SceneAnimationData& data, std::span<const float> defaults, const ScenePose& pose, const ScenePose& from, float weight)
 {
-	ZoneScopedN("gfx::EvaluateWeights");
+	ZoneScopedN("asset::EvaluateWeights");
 
 	auto rest = data.animations.size();
 	auto weights = EvaluateWeights(data, defaults, pose.animation.value_or(rest), pose.time);
@@ -277,7 +276,7 @@ std::vector<float> EvaluateWeights(
 
 std::vector<float> EvaluatePointers(const SceneAnimationData& data, const ScenePose& pose, const ScenePose& from, float weight)
 {
-	ZoneScopedN("gfx::EvaluatePointers");
+	ZoneScopedN("asset::EvaluatePointers");
 
 	auto rest = data.animations.size();
 	auto values = EvaluatePointers(data, pose.animation.value_or(rest), pose.time);
@@ -399,27 +398,6 @@ void WriteLights(
 	}
 }
 
-void WriteInstances(
-	const SceneAnimationData& data, std::span<const SceneMatrix> worlds, std::span<const uint8_t> visible, std::span<std::byte> modelInstances)
-{
-	ZoneScopedN("gfx::WriteInstances");
-
-	for (const auto& link : data.instanceLinks)
-	{
-		if (link.node >= worlds.size() || (link.instance + 1) * sizeof(ModelInstance) > modelInstances.size())
-			continue;
-		// hidden: collapsed to a point, which draws nothing
-		auto transform = !visible.empty() && link.node < visible.size() && visible[link.node] == 0
-							 ? glm::mat4(0.0F)
-							 : worlds[link.node] * link.local;
-		auto inverseTranspose = transform == glm::mat4(0.0F) ? transform : glm::transpose(glm::inverse(transform));
-		ModelInstance instance;
-		std::memcpy(&instance.modelTransform[0][0], glm::value_ptr(transform), sizeof(SceneMatrix));
-		std::memcpy(&instance.inverseTransposeModelTransform[0][0], glm::value_ptr(inverseTranspose), sizeof(SceneMatrix));
-		std::memcpy(modelInstances.data() + (link.instance * sizeof(ModelInstance)), &instance, sizeof(ModelInstance));
-	}
-}
-
 std::vector<SceneMatrix> RestJoints(const SceneAnimationData& data)
 {
 	std::vector<SceneMatrix> joints(data.jointCount, SceneMatrix(1.0F));
@@ -444,7 +422,7 @@ glm::vec3 SkinPosition(std::span<const SceneMatrix> joints, uint32_t jointBase, 
 
 void WriteJoints(const SceneAnimationData& data, std::span<const SceneMatrix> worlds, std::span<SceneMatrix> joints)
 {
-	ZoneScopedN("gfx::WriteJoints");
+	ZoneScopedN("asset::WriteJoints");
 
 	for (const auto& skin : data.skins)
 	{
@@ -459,4 +437,4 @@ void WriteJoints(const SceneAnimationData& data, std::span<const SceneMatrix> wo
 	}
 }
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
+} // namespace asset

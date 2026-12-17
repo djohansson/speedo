@@ -2,7 +2,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "shared.h"
+#include "../../asset/shaders/shared.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -49,7 +49,7 @@ struct OceanWaves
 	alignas(4) FLOAT1(timeRest);
 	// how far the horizontal displacement goes (Tessendorf's lambda: the crests sharpen, the troughs widen)
 	alignas(4) FLOAT1(choppiness);
-	alignas(4) UINT1(padding0); // to the struct's alignment, explicit (see shared.h)
+	alignas(4) UINT1(padding0); // to the struct's alignment, explicit (see asset/shaders/shared.h)
 };
 
 #ifdef __cplusplus

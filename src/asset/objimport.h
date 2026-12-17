@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gfx/meshimport.h>
+#include <asset/meshimport.h>
 
 #include <core/cancelled.h>
 
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::obj
+namespace asset::obj
 {
 
 // imports a Wavefront OBJ file and its materials. polygons are triangulated, vertices are welded where they share all
@@ -29,4 +29,4 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::obj
 // may hold transparent pixels decides its materials' alpha test (see Import)
 [[nodiscard]] std::vector<std::filesystem::path> DiffuseTextureFiles(const std::filesystem::path& path);
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::obj
+} // namespace asset::obj

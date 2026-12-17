@@ -5,6 +5,8 @@ This note describes how the layers (core, platform, rhi, gfx, client) divide the
 ## Contents
 
 - [Layering: core ← platform ← rhi ← gfx ← client](#layering-core--platform--rhi--gfx--client)
+  - [world](#world)
+  - [asset](#asset)
   - [The platform](#the-platform)
   - [rhi](#rhi)
   - [gfx](#gfx)
@@ -27,9 +29,13 @@ This note describes how the layers (core, platform, rhi, gfx, client) divide the
 
 ### world
 
-`world` is what the server and the client simulate alike (docs/ocean-plan.md, step 10): the weather (`world/weather.h`) and the sea's waves (`world/ocean.h`: the sea state, its spectrum's parameters and statistics). It sits on core alone, compiled once (no graphics api), and is the same to the bit on every platform (core's math). gfx links it and draws it; the server is to link it without gfx. Its shared slang (`src/world/shaders`: `shared.h`'s field macros, `sea.h`'s `OceanWaves`, `waves.h`'s pure functions) is the gpu's too: gfx's shaders include it by its path from theirs (docs/notes/ocean.md).
+`world` is what the server and the client simulate alike (docs/ocean-plan.md, step 10): the weather (`world/weather.h`) and the sea's waves (`world/ocean.h`: the sea state, its spectrum's parameters and statistics). It sits on core and asset, compiled once (no graphics api), and is the same to the bit on every platform (core's math). gfx links it and draws it; the server is to link it without gfx. Its shared slang (`src/world/shaders`: `sea.h`'s `OceanWaves`, `waves.h`'s pure functions, declared with asset's `shared.h`) is the gpu's too: gfx's shaders include it by its path from theirs (docs/notes/ocean.md).
 
 Its rigid bodies (`world/physics.h`: `world::physics::Simulation`, boxes and spheres, static, kinematic or dynamic, floating or not) are Jolt Physics behind one file (`world/physics.cpp`, linked privately, glm at its boundary), built with its cross-platform determinism by the triplets: the same steps give the same bodies to the bit on every platform and whatever the thread count. Its process-wide state (malloc as its allocator, which is mimalloc, its factory and types, its trace printed) is registered by the first simulation, before anything of Jolt's is allocated. Its jobs are tasks on the executor (`ExecutorJobSystem`): its barriers' waiting thread runs every job of the barrier that can run, and waits only while the rest run elsewhere, never for a job no thread has taken; a job it ran itself leaves its task queued, so each step joins its tasks before it returns (the jobs' list goes with the simulation). Jolt is built without rtti, so `physics.cpp` is too (it derives from Jolt's `JobSystemWithBarrier`). Its capacities fail hard: the bodies it was made for, and a step's body pairs and contacts (8 a body each). A floating body takes the water's heights at its footprint's corners and middle, through the caller's `WaterHeights` (world's sea, or still water), and Jolt's buoyancy and drag on the plane through them. Jolt's drag is quadratic in the speed and left a floating body bobbing for half a minute, where a heaving body sends out waves that damp it linearly: its heave takes a fifth of the critical damping (`kHeaveDampingRatio`, within the tenth to a third a heaving box radiates), 2 sqrt(k m) with the water's spring rho g A by its footprint's area, against its speed along the water's normal from before the step's buoyancy (whose impulse holds the lift to come against gravity, which damping it would take away: the body would float low), implicit in the step. What floats never sleeps, since the water moves it. assettest's `physics` check runs it alone: a box of half the water's density floating half under still water (the middle of its last swings) and still within a centimeter after 5 s, a ball dropped onto a box on a floor resting on it, the same to the bit twice, and the drop's fingerprint for comparing platforms.
+
+### asset
+
+`asset` is the model importers and what they make (docs/ocean-plan.md, step 10): `mesh::Import` dispatches on the extension to glTF (`gltf::Import`, cgltf) and OBJ (`obj::Import`, tinyobjloader), which make one `mesh::Mesh` with its materials (their textures as `TextureRef`s, files the images are decoded from), nodes and animations (`SceneAnimationData`, evaluated by `asset/sceneanimation.h`), lights and cameras; `mesh::Chunk` cuts it for culling and `mesh::ImportVersion` names the importers' versions for the caches. It sits on core alone, compiled once (no graphics api), so that the server reads a model as the client does; world builds on it. It says how geometry is drawn and textures sampled in its own vocabulary (`asset/vocabulary.h`), whose values are rhi's; its slang (`src/asset/shaders`: `shared.h`'s field macros, which world's and gfx's structs are declared with too, and `vertex.h`'s vertices) is the gpu's too, which world's and gfx's shaders include by its path from theirs. gfx names asset's types as its own and converts its vocabulary to rhi's in `gfx/asset.h`; the images stay gfx's (`image::Import`), and so does writing the instances' transforms for the gpu (`ModelInstance`). The header only libraries' implementations are compiled in `asset/libraries.cpp`.
 
 ### The platform
 
@@ -49,7 +55,7 @@ Its rigid bodies (`world/physics.h`: `world::physics::Simulation`, boxes and sph
 
 ### gfx
 
-`gfx` is everything above rhi: importers, `Model`, cameras and `Views`, the renderer and frame graph, `gfx::Scene` and `gfx::ImGuiRenderer`. It names rhi types through the aliases in `gfx/gpu.h` and has no Vulkan calls, enums or types.
+`gfx` is everything above rhi: the image importers, `Model`, cameras and `Views`, the renderer and frame graph, `gfx::Scene` and `gfx::ImGuiRenderer`. It names rhi types through the aliases in `gfx/gpu.h` and has no Vulkan calls, enums or types.
 
 gfx and the client are compiled once per graphics api the platform has (Vulkan everywhere, Metal on macOS, D3D12 on Windows), each copy in an inline namespace of its own (`gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE`), and linked into one client. `SPEEDO_GRAPHICS_API` picks the api at run time; the default is Vulkan on Windows and Linux and Metal on macOS. docs/notes/build.md describes the build side.
 

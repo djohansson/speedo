@@ -1,12 +1,12 @@
 #pragma once
 
-#include <gfx/shaders/capi.h>
+#include <asset/shaders/vertex.h>
 
 #include <cstdint>
 #include <span>
 #include <vector>
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::mesh
+namespace asset::mesh
 {
 
 // MikkTSpace tangents for triangles (indices into vertices, 3 per triangle), from a texcoord set (0 or 1, with v down the
@@ -18,4 +18,4 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::mesh
 [[nodiscard]] std::vector<uint32_t> GenerateTangents(
 	std::vector<VertexP3fN3fTa4fT014fC4f>& vertices, std::span<uint32_t> indices, uint32_t texCoordSet);
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::mesh
+} // namespace asset::mesh
