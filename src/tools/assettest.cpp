@@ -2390,6 +2390,65 @@ Report CheckOcean(core::TaskExecutor& executor)
 			if (!(reach > leastReach && reach < mostReach))
 				report.Fail("the light's reach in the default water, {:.2f} m, is outside its wavelengths' ({:.2f} to {:.2f} m)", reach, leastReach, mostReach);
 		}
+
+		// the sea's lobe as the shader has it (OceanLobeDistribution, OceanLobeSeen, on the cpu: the lights' glitter's and
+		// the reference's), Beckmann's: its facets' areas along the surface sum to 1, and those a direction sees, by the
+		// areas they show it, to the surface's own toward it (Smith's share of them seen made for that), over the facets'
+		// slopes to six deviations (201 each way): a round lobe seen 80 degrees from its normal, a stretched one seen 85
+		// degrees from it at 30 degrees from its stretch, and a narrow one seen 60 degrees from it across the stretch
+		{
+			struct Lobe
+			{
+				std::array<float, 2> alphas{};
+				double fromNormal = 0.0;
+				double azimuth = 0.0;
+			};
+			constexpr std::array<Lobe, 3> kLobes{{{{0.25F, 0.25F}, 80.0, 0.0}, {{0.4F, 0.1F}, 85.0, 30.0}, {{0.05F, 0.02F}, 60.0, 90.0}}};
+			constexpr int kSlopeCount = 201;
+			double worstArea = 0.0;
+			double worstSeen = 0.0;
+			std::string seens;
+			for (const auto& lobe : kLobes)
+			{
+				double fromNormal = lobe.fromNormal * kPi / 180.0;
+				double azimuth = lobe.azimuth * kPi / 180.0;
+				glm::dvec3 direction(core::Sin(fromNormal) * core::Cos(azimuth), core::Sin(fromNormal) * core::Sin(azimuth), core::Cos(fromNormal));
+				std::vector<oceankernels::bridge::LobeCase> cases;
+				std::vector<double> areas;
+				std::vector<double> shown;
+				// (a facet of slopes x and y: its normal (-x, -y, 1) over its length, its area along the surface the
+				// slopes' cell times the density times the normal's z to the fourth)
+				glm::dvec2 cell(12.0 * lobe.alphas[0] / std::sqrt(2.0) / kSlopeCount, 12.0 * lobe.alphas[1] / std::sqrt(2.0) / kSlopeCount);
+				for (int xIt = 0; xIt < kSlopeCount; xIt++)
+					for (int yIt = 0; yIt < kSlopeCount; yIt++)
+					{
+						glm::dvec3 facet = glm::normalize(glm::dvec3(-(xIt + 0.5 - (0.5 * kSlopeCount)) * cell.x, -(yIt + 0.5 - (0.5 * kSlopeCount)) * cell.y, 1.0));
+						cases.push_back({.facet = {static_cast<float>(facet.x), static_cast<float>(facet.y), static_cast<float>(facet.z)},
+										 .direction = {static_cast<float>(direction.x), static_cast<float>(direction.y), static_cast<float>(direction.z)},
+										 .alphas = lobe.alphas});
+						areas.push_back(cell.x * cell.y * facet.z * facet.z * facet.z * facet.z);
+						shown.push_back(std::max(glm::dot(facet, direction), 0.0) / facet.z);
+					}
+				auto lobes = oceankernels::bridge::Lobes(cases);
+				double area = 0.0;
+				double seen = 0.0;
+				for (size_t caseIt = 0; caseIt < cases.size(); caseIt++)
+				{
+					area += static_cast<double>(lobes[caseIt][0]) * areas[caseIt];
+					seen += static_cast<double>(lobes[caseIt][0]) * areas[caseIt] * shown[caseIt];
+				}
+				seen *= static_cast<double>(lobes[0][1]) / direction.z;
+				worstArea = std::max(worstArea, std::abs(area - 1.0));
+				worstSeen = std::max(worstSeen, std::abs(seen - 1.0));
+				seens += std::format("{}alphas {} and {} seen {:.0f} degrees from the normal: areas {:.4f}, seen {:.4f} of the surface's (Smith's share {:.4f})", seens.empty() ? "" : "; ",
+									 lobe.alphas[0], lobe.alphas[1], lobe.fromNormal, area, seen, lobes[0][1]);
+			}
+			report.Info("the sea's lobe: {}", seens);
+			if (worstArea > 0.001)
+				report.Fail("the sea's lobe's facets' areas along the surface sum {:.2f}% off 1 ({})", 100.0 * worstArea, seens);
+			if (worstSeen > 0.001)
+				report.Fail("the sea's lobe's facets a direction sees show it {:.2f}% off the surface's own area toward it ({})", 100.0 * worstSeen, seens);
+		}
 	}
 
 	// a cascade's tiles (OceanTilesAt): their weights none under 0 and their squares summing to 1, and each weight's gradient its

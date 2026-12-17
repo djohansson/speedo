@@ -190,6 +190,21 @@ void OceanWaterCheck(uint3 dispatchId: SV_DispatchThreadID)
 	}
 }
 
+// the sea's lobe (OceanLobeDistribution, OceanLobeSeen): per case (gSizes.w of them, two each, in gWater) a facet's
+// normal (xyz, in the lobe's frame; w the alpha along x) and a direction (xyz; w the alpha along y), then (written,
+// after the cases) the lobe's density of the facet (x) and the share of the direction's facets seen (y). one thread
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void OceanLobeCheck(uint3 dispatchId: SV_DispatchThreadID)
+{
+	uint count = gSizes[0].w;
+	for (uint i = 0u; i < count; i++)
+	{
+		float2 alphas = float2(gWater[2u * i].w, gWater[2u * i + 1u].w);
+		gWater[2u * count + i] = float4(OceanLobeDistribution(alphas, gWater[2u * i].xyz), OceanLobeSeen(alphas, gWater[2u * i + 1u].xyz), 0.0, 0.0);
+	}
+}
+
 // the water's light through a sea's waves (OceanWaterLit): per case (gSizes.w of them, four each) a view, a light's way
 // (unit vectors, xyz; the light's w the deviation of the shorter waves' slopes along its azimuth), the facet the eye
 // sees through and the surface the light comes in through (their normals), then (written, after the cases) each case's

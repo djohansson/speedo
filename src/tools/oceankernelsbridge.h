@@ -61,6 +61,15 @@ struct WaterRay
 	std::array<float, 3> toLight{};
 };
 [[nodiscard]] std::vector<std::array<float, 3>> WaterAngles(const OceanData& ocean, std::span<const WaterRay> rays);
+// the sea's lobe (OceanLobeDistribution, OceanLobeSeen; Beckmann's of the alphas along its frame's x and y): its density
+// of a facet's normal (per steradian) and Smith's share of a direction's facets that the others don't hide, a pair each
+struct LobeCase
+{
+	std::array<float, 3> facet{0.0F, 0.0F, 1.0F};
+	std::array<float, 3> direction{0.0F, 0.0F, 1.0F};
+	std::array<float, 2> alphas{};
+};
+[[nodiscard]] std::vector<std::array<float, 2>> Lobes(std::span<const LobeCase> cases);
 // the water's light through a sea's waves (OceanWaterLit): seen along a view through a facet of normal seen, from a light
 // along toLight that comes in through a surface of normal into whose shorter waves' slopes along the light's azimuth have
 // the given deviation (unit vectors; a flat sea's by default), per unit of the light's irradiance across its way, over the

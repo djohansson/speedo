@@ -64,9 +64,9 @@ float3 SpecularFresnel(Surface surface, float cosine)
 }
 
 // the base layers' light (the diffuse, and the specular: GGX, height correlated Smith, Schlick; anisotropic if the surface
-// is; its multiple scattering given back, SpecularEnergyCompensation) from a light along toLight, seen from view, per
-// unit of irradiance (times n.l). without sheen, clearcoat or transmission. the diffuse color is what the specular above
-// it leaves already (SurfaceUnderSpecular)
+// is; its multiple scattering given back, SpecularEnergyCompensation; the sea's Beckmann's, by Fresnel's own) from a
+// light along toLight, seen from view, per unit of irradiance (times n.l). without sheen, clearcoat or transmission. the
+// diffuse color is what the specular above it leaves already (SurfaceUnderSpecular)
 float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 {
 	float3 normal = surface.normal;
@@ -79,7 +79,26 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 	// (the sea's water's share lit apart, OceanWaterLight)
 	float3 diffuse = (1.0 - surface.diffuseTransmission) * (1.0 - surface.sea) * surface.diffuseColor / kPi;
 	float3 specular;
-	if (surface.anisotropy > 0.0)
+	if (surface.seaFoam > 0.0)
+	{
+		// the sea's: Beckmann's lobe, its slopes Gaussian as the sea's are, and Smith's height correlated masking of
+		// it (OceanLobeDistribution, OceanLobeSeenBoth), in the lobe's frame (stretched along t; any, where it is round)
+		float2 alphas = alpha;
+		float3 h = float3(sqrt(max(1.0 - nDotH * nDotH, 0.0)), 0.0, nDotH);
+		float3 v = float3(sqrt(max(1.0 - nDotV * nDotV, 0.0)), 0.0, nDotV);
+		float3 l = float3(sqrt(max(1.0 - nDotL * nDotL, 0.0)), 0.0, nDotL);
+		if (surface.anisotropy > 0.0)
+		{
+			float3 t = surface.anisotropyT;
+			float3 b = surface.anisotropyB;
+			alphas.x = lerp(alpha, 1.0, surface.anisotropy * surface.anisotropy);
+			h = float3(dot(t, halfway), dot(b, halfway), nDotH);
+			v = float3(dot(t, view), dot(b, view), nDotV);
+			l = float3(dot(t, toLight), dot(b, toLight), nDotL);
+		}
+		specular = fresnel * OceanLobeDistribution(alphas, h) * OceanLobeSeenBoth(alphas, v, l) / (4.0 * max(nDotL, 1e-4) * nDotV);
+	}
+	else if (surface.anisotropy > 0.0)
 	{
 		// stretched along t: its roughness there goes from the surface's toward 1 by the strength squared
 		float alphaT = lerp(alpha, 1.0, surface.anisotropy * surface.anisotropy);
