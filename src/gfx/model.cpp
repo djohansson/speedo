@@ -703,6 +703,7 @@ struct BvhCacheHeader
 		desc.variant = mesh->variant;
 		desc.cameras = mesh->cameras;
 		desc.lights = mesh->lights;
+		desc.physics = mesh->physics;
 		for (const auto& submesh : mesh->submeshes)
 		{
 			desc.submeshes.push_back(ModelSubmesh{
@@ -830,7 +831,7 @@ struct BvhCacheHeader
 		params.append(std::format("|variant-{}", *importOptions.variant));
 	params.append(std::format("|chunks-{}", mesh::kChunkTriangles));
 	params.append(std::format("|{}", bvh::Version()));
-	params.append("|cache-v41"); // bump when the serialized layout (ModelDesc) changes, to invalidate stale caches
+	params.append("|cache-v42"); // bump when the serialized layout (ModelDesc) changes, to invalidate stale caches
 	static constexpr size_t kSha2Size = 32;
 	std::array<uint8_t, kSha2Size> sha2;
 	picosha2::hash256(params.cbegin(), params.cend(), sha2.begin(), sha2.end());

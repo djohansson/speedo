@@ -11,12 +11,116 @@
 #include <cgltf.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <string_view>
 #include <utility>
 
 namespace asset::libraries
 {
+
+Json::Json(std::string_view text)
+	: myText(text)
+{
+	jsmn_parser parser;
+	jsmn_init(&parser);
+	auto count = jsmn_parse(&parser, text.data(), text.size(), nullptr, 0);
+	if (count <= 0)
+		return;
+	std::vector<jsmntok_t> tokens(static_cast<size_t>(count));
+	jsmn_init(&parser);
+	if (jsmn_parse(&parser, text.data(), text.size(), tokens.data(), tokens.size()) < 0)
+		return;
+
+	myTokens.reserve(tokens.size());
+	for (const auto& token : tokens)
+	{
+		Type type = Type::kUndefined;
+		switch (token.type)
+		{
+		case JSMN_OBJECT: type = Type::kObject; break;
+		case JSMN_ARRAY: type = Type::kArray; break;
+		case JSMN_STRING: type = Type::kString; break;
+		case JSMN_PRIMITIVE: type = Type::kPrimitive; break;
+		default: break;
+		}
+		myTokens.push_back({.type = type, .start = token.start, .end = token.end, .size = token.size});
+	}
+}
+
+int Json::InternalSkip(int token) const noexcept
+{
+	for (int pending = 1; pending > 0 && std::cmp_less(token, myTokens.size()); token++)
+		pending += myTokens[token].size - 1;
+	return token;
+}
+
+std::string_view Json::InternalText(int token) const noexcept
+{
+	const auto& value = myTokens[token];
+	return {myText.begin() + value.start, myText.begin() + value.end};
+}
+
+Json::Value Json::Value::operator[](std::string_view key) const
+{
+	if (!IsObject())
+		return {};
+	const auto& tokens = myJson->myTokens;
+	auto token = myToken + 1;
+	for (int memberIt = 0; memberIt < tokens[myToken].size && std::cmp_less(token + 1, tokens.size()); memberIt++)
+	{
+		if (tokens[token].type == Type::kString && myJson->InternalText(token) == key)
+			return {*myJson, token + 1};
+		token = myJson->InternalSkip(token);
+	}
+	return {};
+}
+
+std::vector<Json::Value> Json::Value::Elements() const
+{
+	std::vector<Value> result;
+	if (myJson == nullptr || myJson->myTokens[myToken].type != Type::kArray)
+		return result;
+	for (int elementIt = 0, token = myToken + 1; elementIt < myJson->myTokens[myToken].size; elementIt++, token = myJson->InternalSkip(token))
+		result.emplace_back(*myJson, token);
+	return result;
+}
+
+bool Json::Value::IsObject() const noexcept
+{
+	return myJson != nullptr && myJson->myTokens[myToken].type == Type::kObject;
+}
+
+std::optional<double> Json::Value::Number() const
+{
+	if (myJson == nullptr || myJson->myTokens[myToken].type != Type::kPrimitive)
+		return std::nullopt;
+	auto text = myJson->InternalText(myToken);
+	double value = 0.0;
+	if (auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+		error != std::errc{} || end != text.data() + text.size())
+		return std::nullopt;
+	return value;
+}
+
+std::optional<bool> Json::Value::Bool() const
+{
+	if (myJson == nullptr || myJson->myTokens[myToken].type != Type::kPrimitive)
+		return std::nullopt;
+	auto text = myJson->InternalText(myToken);
+	if (text == "true")
+		return true;
+	if (text == "false")
+		return false;
+	return std::nullopt;
+}
+
+std::optional<std::string_view> Json::Value::String() const
+{
+	if (myJson == nullptr || myJson->myTokens[myToken].type != Type::kString)
+		return std::nullopt;
+	return myJson->InternalText(myToken);
+}
 
 std::vector<std::vector<std::string>> AnimationPointers(const cgltf_data& data)
 {
