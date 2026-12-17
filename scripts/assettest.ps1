@@ -874,12 +874,28 @@ if ($Client)
 	}
 
 	# on the ocean: the runs scripts/test-assets/ocean.txt names (by label) again with the sea in the ground plane's place
-	# (the captures pin SPEEDO_OCEAN=0: the sets' references are of the models on the plane)
+	# (the captures pin SPEEDO_OCEAN=0: the sets' references are of the models on the plane), each with the variables its
+	# line gives after the label (NAME=value, apart by spaces)
 	$oceanList = Join-Path $root 'scripts/test-assets/ocean.txt'
-	$ocean = if (Test-Path -LiteralPath $oceanList) { @(Get-Content -LiteralPath $oceanList | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') }) } else { @() }
-	foreach ($run in @($script:runs | Where-Object { $ocean -contains $_.Label }))
+	$ocean = @{}
+	if (Test-Path -LiteralPath $oceanList)
 	{
-		Add-ClientRun $run.Model $run.Image "$($run.Label)-ocean" $run.Environment '' @{ SPEEDO_OCEAN = '1' }
+		foreach ($line in @(Get-Content -LiteralPath $oceanList | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') }))
+		{
+			$words = @($line -split '\s+')
+			$variables = @{ SPEEDO_OCEAN = '1' }
+			foreach ($word in @($words | Select-Object -Skip 1))
+			{
+				$name, $value = $word -split '=', 2
+				if (!$name -or $null -eq $value) { throw "${oceanList}: '$word' is not NAME=value" }
+				$variables[$name] = $value
+			}
+			$ocean[$words[0]] = $variables
+		}
+	}
+	foreach ($run in @($script:runs | Where-Object { $ocean.ContainsKey($_.Label) }))
+	{
+		Add-ClientRun $run.Model $run.Image "$($run.Label)-ocean" $run.Environment '' $ocean[$run.Label]
 	}
 
 	# without ray queries: the runs scripts/test-assets/norayqueries.txt names (by label) again with SPEEDO_RAY_QUERY=0, the

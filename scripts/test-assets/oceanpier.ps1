@@ -1,9 +1,9 @@
 # writes OceanPier.gltf: a pier's head in open water, a hull moored beside it and a buoy off it, for the ocean's pictures
-# (docs/ocean-plan.md, "A test scene"): the sea against things of known size, standing in it and floating on it. the sea
-# takes the model's floor as its level (the Environment window's Ocean, SPEEDO_OCEAN=1), so everything here stands on
-# y 0, the mean sea's level:
-# - the pier, along x from -16 to 2 and 3 m wide, its deck 3 m over the water on six pairs of round posts 3 m apart, a
-#   beam under the deck at each pair, two mooring posts at its head, and a rail along its -z side;
+# (docs/ocean-plan.md, "A test scene"): the sea against things of known size, standing in it and floating on it. y 0 is
+# the mean sea's level, 6 m over the model's floor, where the pier's posts stand (its run on the ocean, SPEEDO_OCEAN=1,
+# takes SPEEDO_OCEAN_SEA_LEVEL=6: scripts/test-assets/ocean.txt):
+# - the pier, along x from -16 to 2 and 3 m wide, its deck 3 m over the water on six pairs of round posts 3 m apart from
+#   the floor up, a beam under the deck at each pair, two mooring posts at its head, and a rail along its -z side;
 # - a hull 9 m long by the pier's +z side, its bottom at the water's level (it doesn't float with the waves: they wash
 #   along its sides), with a cabin;
 # - a buoy 10 m off the pier's +z side, a red sphere 1.4 m across with a pole and a lamp on it (an emissive sphere: a
@@ -150,15 +150,16 @@ function CheckWinding($mesh, [string] $name)
 	}
 }
 
-# the pier: its deck's top 3.2 m over the water, the posts' pairs at z -1.2 and 1.2 every 3 m from x -15 to 0, a beam
-# under the deck at each pair (the boxes meet at their faces, none inside another), the mooring posts at its head
-# standing a meter over the deck, and the rail's posts and bar along its -z side
+# the pier: its deck's top 3.2 m over the water, the posts' pairs at z -1.2 and 1.2 every 3 m from x -15 to 0 standing
+# on the floor, a beam under the deck at each pair (the boxes meet at their faces, none inside another), the mooring
+# posts at its head standing a meter over the deck, and the rail's posts and bar along its -z side
+$floor = -6.0
 $deckLow = 3.0; $deckTop = 3.2
 $wood = NewMesh
 AddBox $wood @(-16, $deckLow, -1.5) @(2, $deckTop, 1.5)
 foreach ($x in -15, -12, -9, -6, -3, 0)
 {
-	foreach ($z in -1.2, 1.2) { AddPost $wood $x $z 0.0 2.7 0.18 12 }
+	foreach ($z in -1.2, 1.2) { AddPost $wood $x $z $floor 2.7 0.18 12 }
 	AddBox $wood @(($x - 0.15), 2.7, -1.5) @(($x + 0.15), $deckLow, 1.5)
 }
 foreach ($z in -1.2, 1.2) { AddPost $wood 1.7 $z $deckTop 4.2 0.16 12 }
