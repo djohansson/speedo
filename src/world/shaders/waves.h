@@ -329,3 +329,113 @@ float OceanJacobian(float3 derivatives)
 {
 	return (1.0 + derivatives.x) * (1.0 + derivatives.y) - derivatives.z * derivatives.z;
 }
+
+// a cascade's patch repeats every size, and seen along an axis its repeats line up: the eye follows a line of them toward the
+// horizon, which averages the sea along it into a profile across that repeats as the patch does, and so would any blend of a
+// fixed few copies of it. so each cascade's patch is tiled stochastically (Heitz and Neyret 2018, Mikkelsen 2022's hex
+// tiling): a lattice of triangles whose edges are the size, each of its points an offset into the patch of its own (by
+// hash and cascade), and each place the blend of its triangle's three corners' copies (OceanTilesAt). a corner's weight
+// falls off with its distance, smoothly to nothing short of the triangle's opposite edge, so the weights are smooth (to
+// their second derivatives) across the edges, and they are divided by their squares' sum's root: the blend of independent
+// seas of one spectrum, so the waves' heights, slopes and whitecaps keep their statistics (the linear waves are Gaussian),
+// and the variances (the slopes' and the divergence's the footprint averages away) blend by the weights squared. a line's
+// repeats are then copies at unrelated offsets, which its average flattens. the blend's derivatives take the weights'
+// gradients (OceanTileSlopes)
+struct OceanTiles
+{
+	int2 corners[3]; // the triangle's lattice points (in the lattice's skewed coordinates)
+	float2 offsets[3]; // each corner's copy's offset into the patch (its texture coordinates)
+	float3 weights; // each copy's weight: their squares sum to 1
+	float3 gradientsX; // each weight's derivative along the place's x (a m)
+	float3 gradientsZ; // and along z
+};
+
+// the lattice: Perlin's simplex skew, its triangles equilateral, their edges the root of 2/3 in its units; a corner's weight
+// (1 - (d / reach)^2)^3 at a distance d under its reach, a share of an edge: over the farthest a place is from its nearest
+// corner (the root of a third), under the nearest a corner is to its triangle's opposite edge (the root of 3/4)
+static const float kOceanTileSkew = 0.36602540378; // (the root of 3 less 1) over 2
+static const float kOceanTileUnskew = 0.21132486540; // (3 less the root of 3) over 6
+static const float kOceanTileEdge = 0.81649658093;
+static const float kOceanTileReach = 0.8;
+
+// the tiles at a place (m across the sea) of the cascade of the given size (m)
+OceanTiles OceanTilesAt(float2 place, uint cascade, float size)
+{
+	float unit = size / kOceanTileEdge;
+	float2 at = place / unit;
+	float2 skewed = at + (at.x + at.y) * kOceanTileSkew;
+	float2 cell = floor(skewed);
+	float2 f = skewed - cell;
+	OceanTiles tiles;
+	tiles.corners[0] = int2(cell);
+	tiles.corners[1] = int2(cell) + (f.x >= f.y ? int2(1, 0) : int2(0, 1));
+	tiles.corners[2] = int2(cell) + int2(1, 1);
+	float reach2 = kOceanTileReach * kOceanTileReach * kOceanTileEdge * kOceanTileEdge;
+	float3 weights;
+	float3 gradientsX;
+	float3 gradientsZ;
+	[unroll]
+	for (uint corner = 0u; corner < 3u; corner++)
+	{
+		float2 lattice = float2(tiles.corners[corner]);
+		float2 d = at - (lattice - (lattice.x + lattice.y) * kOceanTileUnskew);
+		float t = max(1.0 - dot(d, d) / reach2, 0.0);
+		weights[corner] = t * t * t;
+		float2 gradient = (-6.0 * t * t / (reach2 * unit)) * d;
+		gradientsX[corner] = gradient.x;
+		gradientsZ[corner] = gradient.y;
+		uint2 hash = OceanPcg3d(uint3(asuint(tiles.corners[corner]), cascade + 0x9e3779b9u)).xy;
+		tiles.offsets[corner] = float2(hash >> 8u) * (1.0 / 16777216.0);
+	}
+	// (each weight over the root n of the squares' sum: its gradient is the weight's over n less the normalized weight times
+	// n's gradient, the weights' and their gradients' products' sum over n, over n)
+	float n = sqrt(dot(weights, weights));
+	tiles.weights = weights / n;
+	tiles.gradientsX = (gradientsX - tiles.weights * (dot(weights, gradientsX) / n)) / n;
+	tiles.gradientsZ = (gradientsZ - tiles.weights * (dot(weights, gradientsZ) / n)) / n;
+	return tiles;
+}
+
+// a sea's cascades' displacements, as a side reads them (the cpu's from its buffers, see world/sea.slang)
+interface IOceanCascades
+{
+	// a cascade's displacement (along x, up, along z: m) at a point of its patch (its texture coordinates, repeating)
+	float3 Displacement(uint cascade, float2 uv);
+};
+
+// the sea's displacement (m) at a place (m across the sea): each cascade's tiles' copies blended (OceanTilesAt), as the gpu's
+// surface places its vertices (OceanPlaceVertex)
+float3 OceanDisplacementAt<T : IOceanCascades>(T cascades, OceanWaves waves, float2 place)
+{
+	float3 displacement = 0.0;
+	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
+	{
+		float size = waves.cascadeSizes[cascade];
+		OceanTiles tiles = OceanTilesAt(place, cascade, size);
+		for (uint corner = 0u; corner < 3u; corner++)
+			if (tiles.weights[corner] > 0.0)
+				displacement += tiles.weights[corner] * cascades.Displacement(cascade, place / size + tiles.offsets[corner]);
+	}
+	return displacement;
+}
+
+// an inverse FFT of a line of size (a power of 2, at most SHADER_TYPES_OCEAN_SIZE) on one thread, as the gpu's stages run it
+// (OceanButterfly): the cpu's
+void OceanTransformLine(inout float2 data[SHADER_TYPES_OCEAN_SIZE], uint size)
+{
+	for (uint span = 1u; span < size; span <<= 1u)
+	{
+		float2 next[SHADER_TYPES_OCEAN_SIZE];
+		for (uint j = 0u; j < size / 2u; j++)
+		{
+			float2 first;
+			float2 second;
+			OceanButterfly(j, span, data[j], data[j + size / 2u], first, second);
+			uint destination = OceanButterflyDestination(j, span);
+			next[destination] = first;
+			next[destination + span] = second;
+		}
+		for (uint i = 0u; i < size; i++)
+			data[i] = next[i];
+	}
+}

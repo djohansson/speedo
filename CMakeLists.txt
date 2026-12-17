@@ -245,11 +245,45 @@ target_include_directories(
 # the world (docs/ocean-plan.md, step 10): what the server and the client simulate alike, on the cpu, the same to the bit on
 # every platform: the weather, the sea's waves. on core alone, compiled once (no graphics api); gfx draws it. its shared
 # slang (src/world/shaders) is the gpu's too, which gfx's shaders include
+# the cpu's sea (world/sea.h): its kernels (world/sea.slang, the waves' functions the gpu runs) compiled to c++ by slang's
+# c++ target, then built with SLANG_LLVM, under which slang's prelude declares its math (F32_sin and the rest) rather than
+# calling the platform's libm, and world defines it with core's (world/slangmath.cpp), so that it is the same to the bit on
+# every platform. the kernels' sources by their paths from the build directory, where slangc runs and the compiler after
+# it, so that the generated sources' #line directives hold no absolute path (nor their prelude's include, see
+# scripts/cmake/slangcpp.cmake): FASTBuild's cache keys are then the same wherever the checkout is, and a debugger still
+# finds the slang sources (assettest's kernels too)
+file(RELATIVE_PATH SPEEDO_SOURCE_DIR_RELATIVE "${CMAKE_CURRENT_BINARY_DIR}" "${SPEEDO_SOURCE_DIR}")
+set(SEA_KERNELS_CPP ${CMAKE_CURRENT_BINARY_DIR}/sea.generated.cpp)
+add_custom_command(
+	OUTPUT ${SEA_KERNELS_CPP}
+	COMMAND
+		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/world/sea.slang -DSHADERTYPES_H_GPU_TARGET=true -target cpp
+		-entry SeaSpectrum -stage compute -entry SeaRows -stage compute -entry SeaColumns -stage compute
+		-entry SeaDisplacements -stage compute -entry SeaHeights -stage compute -o ${SEA_KERNELS_CPP}
+	COMMAND ${CMAKE_COMMAND} -DFILE=${SEA_KERNELS_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/slangcpp.cmake
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+	DEPENDS
+		${SPEEDO_SOURCE_DIR}/world/sea.slang
+		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
+		${SPEEDO_SOURCE_DIR}/world/shaders/shared.h
+		${SPEEDO_SOURCE_DIR}/world/shaders/waves.h
+	COMMENT "Compiling the sea's kernels to c++"
+	VERBATIM
+)
+# generated: its warnings aren't ours
+set_source_files_properties(${SEA_KERNELS_CPP} PROPERTIES COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS SLANG_LLVM)
 set(WORLD_SOURCE_FILES
-	${SPEEDO_SOURCE_DIR}/world/ocean.cpp)
+	${SPEEDO_SOURCE_DIR}/world/ocean.cpp
+	${SPEEDO_SOURCE_DIR}/world/sea.cpp
+	${SPEEDO_SOURCE_DIR}/world/slangmath.cpp
+	${SEA_KERNELS_CPP})
 add_library(world STATIC ${WORLD_SOURCE_FILES})
 target_compile_features(world PUBLIC cxx_std_26)
-target_link_libraries(world PUBLIC core)
+target_link_libraries(world PUBLIC core glm::glm)
+# slang's c++ prelude (its headers alone), and a <stdfloat> for it, which it includes from c++23 on, though libc++ has none
+# (see the header)
+get_target_property(SPEEDO_SLANG_INCLUDE_DIRS slang::slang INTERFACE_INCLUDE_DIRECTORIES)
+target_include_directories(world SYSTEM PRIVATE ${SPEEDO_SLANG_INCLUDE_DIRS} ${SPEEDO_SOURCE_DIR}/tools/compat)
 
 ###############################################################################
 
@@ -362,7 +396,7 @@ configure_file(${SPEEDO_SOURCE_DIR}/gfx/importversions.h.in ${CMAKE_CURRENT_BINA
 # slang's headers alone (a shader's configuration names its enums, see gfx/shaderloader.h): the compiling is the shader
 # compiler library's (shadercompiler, below), which the client loads only when it must compile, so it links no slang and
 # a package ships none. its version names a compile in the shaders' cache, and the library is found by its file's name
-get_target_property(SPEEDO_SLANG_INCLUDE_DIRS slang::slang INTERFACE_INCLUDE_DIRECTORIES)
+# (SPEEDO_SLANG_INCLUDE_DIRS, world's)
 
 # gfx for a graphics api: gfx is compiled once per graphics api the platform has (Vulkan's copy gfx, and on macOS Metal's
 # gfx_metal, on Windows D3D12's gfx_d3d12), each copy in an inline namespace of its own, SPEEDO_GRAPHICS_API_NAMESPACE
@@ -764,10 +798,7 @@ foreach(entry EnvironmentSky EnvironmentDownsample EnvironmentCopy EnvironmentSp
 		EnvironmentSkyTransmittance EnvironmentSkyMultipleScattering EnvironmentSkyView EnvironmentIrradianceRows)
 	list(APPEND ENVIRONMENT_KERNELS_ENTRY_POINTS -entry ${entry} -stage compute)
 endforeach()
-# the kernels' sources by their paths from the build directory, where slangc runs and the compiler after it, so that the
-# generated sources' #line directives hold no absolute path (nor their prelude's include, see scripts/cmake/slangcpp.cmake):
-# FASTBuild's cache keys are then the same wherever the checkout is, and a debugger still finds the slang sources
-file(RELATIVE_PATH SPEEDO_SOURCE_DIR_RELATIVE "${CMAKE_CURRENT_BINARY_DIR}" "${SPEEDO_SOURCE_DIR}")
+# (the kernels' sources by their paths from the build directory, as world's: see SPEEDO_SOURCE_DIR_RELATIVE)
 add_custom_command(
 	OUTPUT ${ENVIRONMENT_KERNELS_CPP}
 	COMMAND

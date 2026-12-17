@@ -17,20 +17,24 @@
 #include <shared/math/cbrtf.h>
 #include <shared/math/cos.h>
 #include <shared/math/cosf.h>
+#include <shared/math/coshf.h>
 #include <shared/math/exp.h>
 #include <shared/math/exp2.h>
 #include <shared/math/exp2f.h>
 #include <shared/math/expf.h>
+#include <shared/math/log.h>
 #include <shared/math/log10.h>
 #include <shared/math/log10f.h>
 #include <shared/math/log2.h>
 #include <shared/math/log2f.h>
+#include <shared/math/logf.h>
 #include <shared/math/pow.h>
 #include <shared/math/powf.h>
 #include <shared/math/sin.h>
 #include <shared/math/sinf.h>
 #include <shared/math/tan.h>
 #include <shared/math/tanf.h>
+#include <shared/math/tanhf.h>
 
 namespace core
 {
@@ -75,6 +79,10 @@ float Pow(float base, float exponent) noexcept { return libc::powf(base, exponen
 double Pow(double base, double exponent) noexcept { return libc::pow(base, exponent); }
 float Cbrt(float value) noexcept { return libc::cbrtf(value); }
 double Cbrt(double value) noexcept { return libc::cbrt(value); }
+float Log(float value) noexcept { return libc::logf(value); }
+double Log(double value) noexcept { return libc::log(value); }
+float Cosh(float value) noexcept { return libc::coshf(value); }
+float Tanh(float value) noexcept { return libc::tanhf(value); }
 
 namespace
 {

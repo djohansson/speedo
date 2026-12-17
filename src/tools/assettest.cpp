@@ -16,6 +16,7 @@
 #include <gfx/imageimport.h>
 #include <gfx/gltfimport.h>
 #include <gfx/meshimport.h>
+#include <world/sea.h>
 #include <core/taskexecutor.h>
 #include <core/zip.h>
 
@@ -26,6 +27,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/packing.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <xxhash.h>
 
 #include <core/file.h>
 #include <core/math.h>
@@ -2710,6 +2712,94 @@ Report CheckOcean(core::TaskExecutor& executor)
 			100.0 * mirrorOff, 100.0 * lobeOff);
 		if (mirrorOff > 0.002 || lobeOff > 0.01)
 			report.Fail("the sea's specular's table is {:.3f}% off Fresnel's own in a mirror's row, {:.2f}% off its integral elsewhere", 100.0 * mirrorOff, 100.0 * lobeOff);
+	}
+
+	// world's sea on the cpu (world/sea.h), of the default sea at its default time: its first cascade of 16 texels each way
+	// against the surface the checked kernels above make of its spectrum (the same functions, with the platform's libm); its
+	// heights at points along a line, the place displaced to each within a millimeter of it after 8 steps (and how far after
+	// 2 and 4); 64 and 128 texels' heights against 256's, and the time each takes, for the resolution the physics is to
+	// take; and the 64's displacements' fingerprint, which every platform's is to match
+	{
+		auto waves = world::ocean::WavesOf({});
+		constexpr double kTime = world::ocean::kDefaultTime;
+		{
+			constexpr uint32_t kSize = 16;
+			world::ocean::Sea sea(waves, kSize, executor);
+			sea.Update(kTime, executor);
+			OceanData data{};
+			data.waves = waves;
+			world::ocean::SetTime(data.waves, kTime);
+			std::vector<std::array<float, 4>> spectrum(kSize * kSize);
+			for (uint32_t texelIt = 0; texelIt < spectrum.size(); texelIt++)
+			{
+				const auto& texel = sea.GetSpectrum()[texelIt];
+				spectrum[texelIt] = {texel.x, texel.y, texel.z, texel.w};
+			}
+			auto texels = Surface(data, spectrum, kSize);
+			double off = 0.0;
+			double largest = 0.0;
+			for (uint32_t texelIt = 0; texelIt < texels.size(); texelIt++)
+				for (uint32_t axisIt = 0; axisIt < 3; axisIt++)
+				{
+					off = std::max(off, static_cast<double>(std::abs(sea.GetDisplacements()[texelIt][axisIt] - texels[texelIt].displacement[axisIt])));
+					largest = std::max(largest, static_cast<double>(std::abs(texels[texelIt].displacement[axisIt])));
+				}
+			report.Info("world's sea: its first cascade of {} texels off the checked kernels' surface by {:.2e} m (of {:.3f} m)", kSize, off, largest);
+			if (off > 1e-5 * largest)
+				report.Fail("world's sea's first cascade of {} texels is {:.2e} m off the checked kernels' surface (of {:.3f} m)", kSize, off, largest);
+		}
+		constexpr uint32_t kPointCount = 16;
+		std::vector<glm::vec2> points(kPointCount);
+		for (uint32_t pointIt = 0; pointIt < kPointCount; pointIt++)
+			points[pointIt] = glm::vec2(7.3F * static_cast<float>(pointIt) - 41.0F, 3.1F * static_cast<float>(pointIt) + 12.0F);
+		constexpr uint32_t kStepCount = 8;
+		auto measure = [&](uint32_t size)
+		{
+			auto start = std::chrono::steady_clock::now();
+			world::ocean::Sea sea(waves, size, executor);
+			auto spectrumMade = std::chrono::steady_clock::now();
+			sea.Update(kTime, executor);
+			auto updated = std::chrono::steady_clock::now();
+			auto heights = sea.HeightsAt(points, kStepCount, executor);
+			auto measured = std::chrono::steady_clock::now();
+			report.Info(
+				"world's sea of {} texels: its spectrum made in {:.1f} ms, a surface in {:.1f} ms, {} heights in {:.2f} ms",
+				size,
+				std::chrono::duration<double, std::milli>(spectrumMade - start).count(),
+				std::chrono::duration<double, std::milli>(updated - spectrumMade).count(),
+				kPointCount,
+				std::chrono::duration<double, std::milli>(measured - updated).count());
+			return std::pair{std::move(sea), heights};
+		};
+		auto [full, fullHeights] = measure(SHADER_TYPES_OCEAN_SIZE);
+		for (uint32_t stepCount : {2U, 4U, kStepCount})
+		{
+			auto heights = full.HeightsAt(points, stepCount, executor);
+			float miss = 0.0F;
+			for (const auto& height : heights)
+				miss = std::max(miss, height.miss);
+			report.Info("world's sea's heights at {} points, {} steps: the last step's place {:.2e} m off at most", kPointCount, stepCount, miss);
+			if (stepCount == kStepCount && miss > 1e-3F)
+				report.Fail("world's sea's heights: a point's place is {:.2e} m off after {} steps", miss, stepCount);
+		}
+		for (uint32_t size : {64U, 128U})
+		{
+			auto [sea, heights] = measure(size);
+			double squares = 0.0;
+			double most = 0.0;
+			for (uint32_t pointIt = 0; pointIt < kPointCount; pointIt++)
+			{
+				double difference = heights[pointIt].height - fullHeights[pointIt].height;
+				squares += difference * difference;
+				most = std::max(most, std::abs(difference));
+			}
+			report.Info("world's sea of {} texels: its heights off 256's by {:.3f} m rms, {:.3f} m at most", size, std::sqrt(squares / kPointCount), most);
+			if (size == 64)
+			{
+				auto displacements = sea.GetDisplacements();
+				report.Info("world's sea of 64 texels' fingerprint: {:016x}", XXH3_64bits(displacements.data(), displacements.size_bytes()));
+			}
+		}
 	}
 	return report;
 }

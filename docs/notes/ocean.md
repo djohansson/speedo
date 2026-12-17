@@ -64,6 +64,15 @@ the shader watcher fingerprints it too.
   (`SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE` and after) and makes their mips. The displacement has two images by the
   frame's parity, the last frame's kept for the motion vectors. The slopes' moments are kept besides the slopes, and the
   displacement's w is its divergence squared, so the mips average them into the slopes' and the divergence's variances.
+- **On the cpu.** `world::ocean::Sea` (`world/sea.h`) makes the same surface for what rides it, on the server too: the
+  kernels of `world/sea.slang` call `waves.h`'s functions and are compiled to C++ by slang's c++ target at build time
+  (`sea.generated.cpp`), with `SLANG_LLVM` defined so that the prelude's math (`F32_sin`, `F32_pow`, ...) is declared,
+  not the platform's libm: `world/slangmath.cpp` defines it with core's correctly rounded functions, so the cpu's sea is
+  the same to the bit everywhere. A kernel's group is one thread, a row, a column or a query, and its groups run on the
+  executor (`ForEach`). Its cascades hold the central texels of the gpu's spectra, fewer of them each way if it likes
+  (the same waves up to that many's Nyquist frequency), and it reads a place as the gpu's surface's vertices do
+  (`OceanDisplacementAt`, bilinearly). A point's height inverts the horizontal displacement by fixed-point steps from
+  the point, the place less its displacement (assettest reports how far 2, 4 and 8 leave it).
 
 ## The surface
 
@@ -505,6 +514,10 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the cascades' tiles: their weights none under 0 and their squares summing to 1, and each weight's gradient against
   central differences, at places up to a hundred sizes out, on a triangle's edge and by a lattice point, for each cascade,
   within 0.5% of one over the size;
+- world's sea on the cpu: its first cascade at 16 texels each way against the checked kernels' surface of its spectrum,
+  within 1e-5 of its largest (the same functions, the platform's libm against core's math); its heights at 16 points
+  after 2, 4 and 8 steps, the last within 1e-3 m; 64 and 128 texels' heights against 256's, and each one's times;
+  and the 64's displacements' fingerprint, for comparing platforms;
 - the water's color: the default type's against its reflectance made linear sRGB with the CIE's tables at 1 nm (that the
   folded weights make a flat spectrum white is checked when compiling);
 - the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands

@@ -5,8 +5,6 @@
 #include "capi.h"
 #include "ocean.h"
 
-static const uint kMostSize = SHADER_TYPES_OCEAN_SIZE;
-
 StructuredBuffer<OceanData> gOcean;
 // per texel of the cascades (the cascades one after the other, SHADER_TYPES_OCEAN_SIZE each way): its mean square amplitude
 RWStructuredBuffer<float> gAmplitudes;
@@ -18,26 +16,6 @@ StructuredBuffer<uint4> gSizes;
 // a surface's texels: first each's initial amplitude and its mirror's conjugate (as gOceanSpectrum's), then (written) its
 // displacement, its slopes and its derivatives, a float4 each (OceanSurface's, the last w its Jacobian)
 RWStructuredBuffer<float4> gSurface;
-
-// an inverse FFT of a row of size, as the gpu's stages run it (OceanButterfly)
-void Transform(inout float2 data[kMostSize], uint size)
-{
-	for (uint span = 1u; span < size; span <<= 1u)
-	{
-		float2 next[kMostSize];
-		for (uint j = 0u; j < size / 2u; j++)
-		{
-			float2 first;
-			float2 second;
-			OceanButterfly(j, span, data[j], data[j + size / 2u], first, second);
-			uint destination = OceanButterflyDestination(j, span);
-			next[destination] = first;
-			next[destination + span] = second;
-		}
-		for (uint i = 0u; i < size; i++)
-			data[i] = next[i];
-	}
-}
 
 // the cascades' amplitudes, a thread per texel
 [shader("compute")]
@@ -58,10 +36,10 @@ void OceanTransformRows(uint3 dispatchId: SV_DispatchThreadID)
 {
 	uint size = gSizes[0].x;
 	uint first = dispatchId.x * size;
-	float2 data[kMostSize];
+	float2 data[SHADER_TYPES_OCEAN_SIZE];
 	for (uint i = 0u; i < size; i++)
 		data[i] = gRows[first + i];
-	Transform(data, size);
+	OceanTransformLine(data, size);
 	for (uint i = 0u; i < size; i++)
 		gRows[first + i] = data[i];
 }
@@ -86,12 +64,12 @@ void OceanSurfaceCheck(uint3 dispatchId: SV_DispatchThreadID)
 		}
 	for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
 	{
-		float2 line[kMostSize];
+		float2 line[SHADER_TYPES_OCEAN_SIZE];
 		for (uint y = 0u; y < size; y++)
 		{
 			for (uint x = 0u; x < size; x++)
 				line[x] = fields[fieldIt][y * size + x];
-			Transform(line, size);
+			OceanTransformLine(line, size);
 			for (uint x = 0u; x < size; x++)
 				fields[fieldIt][y * size + x] = line[x];
 		}
@@ -99,7 +77,7 @@ void OceanSurfaceCheck(uint3 dispatchId: SV_DispatchThreadID)
 		{
 			for (uint y = 0u; y < size; y++)
 				line[y] = fields[fieldIt][y * size + x];
-			Transform(line, size);
+			OceanTransformLine(line, size);
 			for (uint y = 0u; y < size; y++)
 				fields[fieldIt][y * size + x] = line[y];
 		}
