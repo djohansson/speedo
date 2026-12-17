@@ -151,14 +151,14 @@ std::vector<const Buffer*> Model::GetUploadedBuffers() const
 	return buffers;
 }
 
-void Model::Animate(size_t frameIndex, const ScenePose& pose, const ScenePose& from, float weight, bool placeBvh)
+void Model::Animate(size_t frameIndex, const ScenePose& pose, const ScenePose& from, float weight, bool placeBvh, std::span<const ScenePlacement> bodies)
 {
 	ZoneScopedN("gfx::Model::Animate");
 
 	if (myDesc.animation.Empty() || frameIndex >= myBuffers.instances.size() || frameIndex >= myBuffers.joints.size())
 		return;
 
-	auto worlds = EvaluateNodes(myDesc.animation, pose, from, weight);
+	auto worlds = EvaluateNodes(myDesc.animation, pose, from, weight, bodies);
 	if (!myDesc.animation.pointerTargets.empty())
 		myPointerValues = EvaluatePointers(myDesc.animation, pose, from, weight);
 	auto visible = NodeVisibility(myDesc.animation, myPointerValues);
@@ -831,7 +831,7 @@ struct BvhCacheHeader
 		params.append(std::format("|variant-{}", *importOptions.variant));
 	params.append(std::format("|chunks-{}", mesh::kChunkTriangles));
 	params.append(std::format("|{}", bvh::Version()));
-	params.append("|cache-v42"); // bump when the serialized layout (ModelDesc) changes, to invalidate stale caches
+	params.append("|cache-v43"); // bump when the serialized layout (ModelDesc) changes, to invalidate stale caches
 	static constexpr size_t kSha2Size = 32;
 	std::array<uint8_t, kSha2Size> sha2;
 	picosha2::hash256(params.cbegin(), params.cend(), sha2.begin(), sha2.end());

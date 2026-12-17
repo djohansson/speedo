@@ -45,6 +45,7 @@ using ::asset::SceneLightLink;
 using ::asset::SceneMatrix;
 using ::asset::SceneMorph;
 using ::asset::SceneNode;
+using ::asset::ScenePlacement;
 using ::asset::ScenePointerTarget;
 using ::asset::ScenePose;
 using ::asset::SceneSkin;

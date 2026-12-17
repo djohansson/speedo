@@ -3120,6 +3120,14 @@ Report CheckPhysicsImport()
 	// the moving body's mesh follows its node, as an animated node's does
 	if (mesh->animation.instanceLinks.size() != 1 || mesh->animation.instanceLinks[0].node != 2 || mesh->animation.nodes.size() != 6)
 		report.Fail("the moving body's mesh isn't linked to its node");
+	// and goes where its body is put: its node placed, scaled as it was, its child under it
+	else
+	{
+		std::array placed{asset::ScenePlacement{.node = 0, .position = glm::vec3(1.0F, 2.0F, 3.0F), .scale = moving.scale}};
+		auto worlds = asset::EvaluateNodes(mesh->animation, {}, {}, 1.0F, placed);
+		if (!near(moving.scale, {2, 2, 2}) || !near(glm::vec3(worlds[2][3]), {1, 2, 3}) || std::abs(glm::length(glm::vec3(worlds[2][0])) - 2.0F) > 1e-6F)
+			report.Fail("the moving body's mesh isn't where its body is put, its node's scale 2 kept");
+	}
 	if (!std::ranges::any_of(mesh->stats.warnings, [](const std::string& warning) { return warning.contains("aren't read"); }))
 		report.Fail("no warning of the joint, which isn't read");
 	// the model cache's round trip: read back, they write the same bytes
@@ -3129,7 +3137,7 @@ Report CheckPhysicsImport()
 	if (zpp::bits::failure(zpp::bits::out(bytes)(mesh->physics)) || zpp::bits::failure(zpp::bits::in(bytes)(read)) ||
 		zpp::bits::failure(zpp::bits::out(again)(read)) || bytes != again)
 		report.Fail("the bodies don't come back from the cache as they went in");
-	report.Info("3 bodies, 4 colliders, a material, the moving body's mesh on its node; {} bytes in the cache", bytes.size());
+	report.Info("3 bodies, 4 colliders, a material, the moving body's mesh on its node and where its body is put; {} bytes in the cache", bytes.size());
 	return report;
 }
 

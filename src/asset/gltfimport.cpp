@@ -2516,6 +2516,7 @@ std::expected<Mesh, std::string> Import(
 				.node = static_cast<uint32_t>(&node - data.nodes),
 				.position = placement.position,
 				.rotation = placement.rotation,
+				.scale = placement.scale,
 				.motion = std::move(motion),
 			};
 		};
