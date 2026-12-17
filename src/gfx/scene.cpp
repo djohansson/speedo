@@ -4711,6 +4711,7 @@ struct Scene::Impl
 				.oceanFoamLives = sea.foamLives,
 				.oceanBreakingSpeeds = sea.breakingSpeeds,
 				.oceanShorterDivergence = sea.shorterDivergence,
+				.oceanSlopeVariance = sea.variance,
 				.oceanTime = myOceanTime,
 				.oceanTimeStep = static_cast<float>(myOceanTimeStep),
 				.oceanWater = OceanWater(),

@@ -112,18 +112,22 @@ no model the passes that draw it bind the default buffers in the model's place.
   wind; Elfouhaily's short waves were made to meet them, and a swell has none. Each principal direction's variance
   makes Beckmann's alpha, held as KHR_materials_anisotropy holds a stretched lobe (`OceanLobe`: the roughness across,
   the strength that stretches it along the larger variance), so the sun's glitter stretches along the wind as Cox and
-  Munk's did. The lights' glitter is Beckmann's lobe of those alphas, kept by Smith's height correlated masking of it
-  (`BaseLobe`: `OceanLobeDistribution`, `OceanLobeSeenBoth`, the reference's own): the sea's slopes are Gaussian, and
-  GGX's of the same alphas has tails far longer (of a lobe of alpha 0.25 a fifth of its facets are steeper than 0.5,
-  under a fiftieth of Beckmann's), which is glitter wide of the sun's path and across from it that the sea doesn't
-  send. The environment's reflection takes the alphas as GGX's still (its filtered mips, and its reflectance's table).
-  It is reflected about the normal leaned as the facets the eye sees lean on the mean (`ReflectionNormal`,
-  `OceanSeenSlope`): by the slopes the stretch adds along it, each facet counted by the area it shows the eye. The glTF
-  anisotropy's bend goes by the strength alone, which is whole for a mirror stretched to a hair: it would take a calm
-  sea's reflection's normal a third of the way toward the eye for a lobe a hundredth wide, and turn with the stretch's
-  direction, which under next to no variance is any. Far off, a rough sea reflects less of the sky at grazing angles
-  than a mirror (the facets it shows face the eye, at steeper angles, and mask each other), as Bruneton's mean Fresnel
-  has it, so the far sea is darker than the sky over it; the sun's glitter widens toward the eye.
+  Munk's did. The lights' glitter is Beckmann's lobe of those alphas, kept by Smith's height correlated masking
+  (`BaseLobe`: `OceanLobeDistribution`, `OceanLobeSeen`, the reference's own): the sea's slopes are Gaussian, and GGX's
+  of the same alphas has tails far longer (of a lobe of alpha 0.25 a fifth of its facets are steeper than 0.5, under a
+  fiftieth of Beckmann's), which is glitter wide of the sun's path and across from it that the sea doesn't send. In
+  that masking the eye's share of the facets is the lobe's, since the waves a pixel resolves hide each other from the
+  eye as geometry; nothing hides them from the light, so the light's share is the whole sea's slopes'
+  (`OceanData::slopeVariance`, about the pixel's normal): the sea's own shadow on its glitter, which under a sun low
+  over the water takes the most from the facets of the waves' sides away from it. The environment's reflection takes
+  the alphas as GGX's still (its filtered mips, and its reflectance's table). It is reflected about the normal leaned
+  as the facets the eye sees lean on the mean (`ReflectionNormal`, `OceanSeenSlope`): by the slopes the stretch adds
+  along it, each facet counted by the area it shows the eye. The glTF anisotropy's bend goes by the strength alone,
+  which is whole for a mirror stretched to a hair: it would take a calm sea's reflection's normal a third of the way
+  toward the eye for a lobe a hundredth wide, and turn with the stretch's direction, which under next to no variance is
+  any. Far off, a rough sea reflects less of the sky at grazing angles than a mirror (the facets it shows face the eye,
+  at steeper angles, and mask each other), as Bruneton's mean Fresnel has it, so the far sea is darker than the sky
+  over it; the sun's glitter widens toward the eye.
 - **Under the sky.** Below the horizon the sky's environment is the sea's (docs/notes/sky.md, "The sea under it"): the
   sky mirrored by the mean reflectance of a sea of the whole slope variance (`ocean::SlopeVariance`: the spectrum's,
   integrated on the cpu as the cascades hold it, and the shorter waves'), and the water's light. So what reflects or
@@ -304,7 +308,11 @@ no model the passes that draw it bind the default buffers in the model's place.
   counted by the two's ratio, `OceanReferenceFacetWeight`). The surfaces it meets after the first are found by stepping
   along its ray over the cascades' heights at the pixel's footprint (`OceanReferenceCross`: each step as long as the
   ray's clearance lets a sea of the steepest slope taken, several deviations of the mean sea's, then by false
-  position), with a lobe there too of what the footprint averages away.
+  position), with a lobe there too of what the footprint averages away. The sun's light at a surface is taken where no
+  wave is in its way from there, which is the sea's own shadow. Its limit: where a pixel's footprint is stretched,
+  toward the horizon, the first surface's lobe holds the waves shorter than the footprint is long, and the rays from it
+  cross heights as fine as the footprint is narrow, so the waves between the two hide the sun from the first surface
+  twice, in the lobe's masking and in the ray's way; the far sea's glitter under a low sun is the darker for it.
   In the water a path carries one wavelength of the type's thirteen (`OceanData::waterOptics`, the frames taking them
   in turn) and its light that wavelength's share of red, green and blue (`waterRgb`), so the water's colors come of its
   spectra, not of a coefficient a channel. It flies on by the attenuation and is scattered by pure water's phase

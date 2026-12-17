@@ -1152,7 +1152,10 @@ struct OceanData
 	// the frames the sea's path traced reference has accumulated in its image (SHADER_TYPES_DEBUG_VIEW_OCEAN_REFERENCE, see
 	// ComputeOceanReference): those it has shown in a row with the sea as it is (its settings and its time), 0 the first
 	alignas(4) UINT1(referenceFrameCount);
-	alignas(4) FLOAT1(padding2);
+	// the whole sea's slopes' variance along a direction (half the whole: ocean::SlopeVariance, the spectrum's as the
+	// cascades hold it and the shorter waves'): the sea's own shadow on its glitter, a light's share of a pixel's facets
+	// by all the sea's waves and not its lobe's alone (BaseLobe)
+	alignas(4) FLOAT1(slopeVariance);
 	// the water's optics at each of its type's wavelengths (see SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT, ocean::WaterOpticsAt),
 	// for the reference's paths through it: x its attenuation (1/m: its absorption and its scattering), y its albedo (the
 	// scattering's share of that), z pure water's share of the scattering (the rest the particles'), w unused; and the
