@@ -252,9 +252,9 @@ constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
 // was 53, the lens's, once entry points were added before it, 79, the Glass History's, once that was, and 92 while the
 // GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92, 93 until the Cloud Volume's
-// took it, 94 until the ocean's took 94 to 96, 97 until its foam's took 97 and 98, 99 until its spray's took 99 and 100, and
-// 101 until its reference's took it)
-constexpr uint8_t kRayQueryReplayEntryPoint = 102;
+// took it, 94 until the ocean's took 94 to 96, 97 until its foam's took 97 and 98, 99 until its spray's took 99 and 100,
+// 101 until its reference's took it, and 102 until the Ocean Light volume's grid's took it)
+constexpr uint8_t kRayQueryReplayEntryPoint = 103;
 // the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
 // view shows
 constexpr uint8_t kGiNearReferenceEntryPoint = 90;
@@ -278,6 +278,8 @@ constexpr uint8_t kOceanSprayEntryPoint = 99;
 constexpr uint8_t kOceanSprayCountEntryPoint = 100;
 // the sea's path traced reference (see ComputeOceanReference), after Main Visibility while its view shows
 constexpr uint8_t kOceanReferenceEntryPoint = 101;
+// the Ocean Light volume's grid (see ComputeOceanLightGrid)
+constexpr uint8_t kOceanLightGridEntryPoint = 102;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -708,6 +710,32 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			std::memcpy(memory.data(), indices.data(), sizeof(indices));
 			myOceanSprayIndices.Flush(0, sizeof(indices));
 			myOceanSprayIndices.Unmap();
+		}
+		// (its Ocean Light volume's: its grid, two float4 a point, its slices' image, and its grid's cells' indices: two
+		// triangles a cell)
+		{
+			constexpr uint32_t kGridSize = SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
+			static_assert(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT == 0);
+			myOceanLightGrid = myGraph.CreateBuffer({.name = "Ocean Light Grid", .size = uint64_t{kGridSize} * kGridSize * 2 * 4 * sizeof(float)});
+			myOceanLightImage = myGraph.CreateImage(
+				{.name = "Ocean Light",
+				 .format = Format::kR16Sfloat,
+				 .extent = {
+					 .width = SHADER_TYPES_OCEAN_LIGHT_SIZE * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT,
+					 .height = SHADER_TYPES_OCEAN_LIGHT_SIZE * (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT)}});
+			constexpr std::array<uint32_t, 6> kCorners{0, 1, kGridSize, kGridSize, 1, kGridSize + 1};
+			std::vector<uint32_t> indices(kCorners.size() * (kGridSize - 1) * (kGridSize - 1));
+			for (uint32_t indexIt = 0; indexIt < indices.size(); indexIt++)
+			{
+				uint32_t cell = indexIt / kCorners.size();
+				indices[indexIt] = ((cell / (kGridSize - 1)) * kGridSize) + (cell % (kGridSize - 1)) + kCorners[indexIt % kCorners.size()];
+			}
+			myOceanLightIndices = Buffer(BufferCreateDesc{
+				device.CreateDeviceObjectCreateDesc("Ocean Light Indices"), indices.size() * sizeof(uint32_t), BufferUsage::kIndex, MemoryProperty::kHostVisible});
+			auto memory = myOceanLightIndices.Map();
+			std::memcpy(memory.data(), indices.data(), indices.size() * sizeof(uint32_t));
+			myOceanLightIndices.Flush(0, indices.size() * sizeof(uint32_t));
+			myOceanLightIndices.Unmap();
 		}
 		for (uint32_t texelsIt = 0; texelsIt < myOceanTexels.size(); texelsIt++)
 			myOceanTexels[texelsIt] = myGraph.CreateBuffer({.name = std::format("Ocean Texels {}", texelsIt), .size = kTexelCount * 4 * sizeof(uint16_t)});
@@ -1228,6 +1256,29 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				image.GenerateMips(context.cmd, ImageLayout::kTransferDestination);
 			}
 		});
+	// its Ocean Light volume (see OceanData::light), where the frame has it: its grid of the surface's points, the light
+	// refracted at each (ComputeOceanLightGrid), and their cells' beams drawn into its slices (FragmentOceanLight, added),
+	// before the passes that light what is under the surface read it (LightWater)
+	myOceanLightGridPass = myGraph.AddPass(
+		"Ocean Light Grid",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto image : myOceanImages)
+				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myOceanLightGrid, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[kernel](FrameGraph::PassContext& context)
+		{
+			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightGridEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE);
+		});
+	myOceanLightDrawPass = myGraph.AddPass(
+		"Ocean Light Draw",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.ColorAttachment(myOceanLightImage, LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
+			builder.Use(myOceanLightGrid, ResourceUse::Storage(PipelineStage::kVertexShader, Access::kShaderRead));
+		},
+		[this](FrameGraph::PassContext& context) { InternalDrawOceanLight(context); });
 	// its foam (see ComputeOceanFoamColumns): on the frames that take steps of it (see Record), each step's fields
 	// transformed along the rows, then along the columns, each texel keeping its last whitecap (gOceanBreaks); and on every
 	// frame its time moved, the columns' texels' cover at that time, copied into the images with their mips: of the cascades
@@ -1582,6 +1633,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -1631,6 +1683,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kFragmentShader)); // the Ocean Light volume's (see LightWater)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kFragmentShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
@@ -1737,6 +1790,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 				for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 					builder.Use(shadow, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
+				builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kFragmentShader)); // the Ocean Light volume's (see LightWater)
 				builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kFragmentShader)); // and in the environment (see CloudEnvironmentAt)
 				builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kFragmentShader));
@@ -1974,6 +2028,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -2082,6 +2137,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -2345,6 +2401,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			for (auto shadow : myCloudShadow)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
 			// (the final gather's: the frame before's light at each pixel, for what its rays meet that no voxel can light,
 			// see GiNearTrace's around; the history images alternate, the last frame's the one GI Near Temporal doesn't write.
 			// and the last frame's composite, what the surfaces sent the eye, with the motion to find a point in it)
@@ -2400,6 +2457,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto shadow : myCloudShadow)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
 			for (auto image : {myGiNearHistory[0], myGiNearHistory[1], myGiNearHistoryDistance[0], myGiNearHistoryDistance[1]})
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		},
@@ -2861,6 +2919,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -2973,6 +3032,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				// the clouds' shadow on the sun's light, LightClouds)
 				for (auto shadow : myCloudShadow)
 					builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+				builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
 				builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader));
 				builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myOceanReference, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
@@ -3025,6 +3085,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
 				for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 					builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+				builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
 				builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 				builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -4549,6 +4610,16 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myOceanSprayImages[imageIt]), .layout = ImageLayout::kShaderReadOnly},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_OCEAN_SPRAY_TEXTURE + imageIt);
+	// (its Ocean Light volume's grid and slices, after the spray's)
+	static_assert(SHADER_TYPES_OCEAN_LIGHT_TEXTURE == SHADER_TYPES_OCEAN_SPRAY_TEXTURE + 2);
+	pipeline.SetDescriptorData(
+		mainLayout, "gOceanLightGrid", BufferBinding{.buffer = myGraph.GetBuffer(myOceanLightGrid), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+	pipeline.SetDescriptorData(
+		mainLayout,
+		"gTextures",
+		ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myOceanLightImage), .layout = ImageLayout::kShaderReadOnly},
+		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+		SHADER_TYPES_OCEAN_LIGHT_TEXTURE);
 	// (the pairs' type named: a slot is an enum's constant, or a range's later one a uint32_t)
 	for (auto [image, slot] : std::to_array<std::pair<FrameGraph::ImageId, uint32_t>>({
 			 std::pair{myScatter, SHADER_TYPES_SCATTER_TEXTURE},
@@ -5905,6 +5976,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myOceanFoamCascadeCount = 0;
 		myOceanWhitecapCut = SHADER_TYPES_OCEAN_CASCADE_COUNT;
 		data.present = simulated ? 1U : 0U;
+		data.light = SHADER_TYPES_NO_SHADOW;
 		if (simulated)
 		{
 			ocean::SetWaves(data, frame.oceanWaves);
@@ -5927,7 +5999,27 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 				heights[viewIt] = (glm::inverse(frame.cameras[viewIt].view)[3].y - seaLevel) * metersPerUnit;
 			myOceanLevelCount = ocean::SetSurface(data, seaLevel, std::span(heights).first(viewCount), frame.oceanWater);
 			myOceanMaterialSlot = frame.oceanMaterialSlot;
+			// (its Ocean Light volume, for the air's light where that is a directional light over the horizon)
+			if (frame.airLightIndex && *frame.airLightIndex < frame.lights.size() && viewCount > 0)
+			{
+				const auto& light = frame.lights[*frame.airLightIndex];
+				auto toLight = -glm::normalize(glm::vec3(light.direction[0], light.direction[1], light.direction[2]));
+				if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL && toLight.y > ocean::kLightLeastHeight)
+				{
+					glm::vec3 eye(glm::inverse(frame.cameras[0].view)[3]);
+					ocean::SetLight(
+						data,
+						*frame.airLightIndex,
+						{toLight.x, toLight.y, toLight.z},
+						{eye.x * metersPerUnit, eye.z * metersPerUnit},
+						(seaLevel - eye.y) * metersPerUnit,
+						frame.oceanSeaLevel);
+				}
+			}
 		}
+		myOceanLightOn = data.light != SHADER_TYPES_NO_SHADOW;
+		for (auto pass : {myOceanLightGridPass, myOceanLightDrawPass})
+			myGraph.SetEnabled(pass, myOceanLightOn);
 		std::array<float, 28> spectrum{};
 		static_assert(offsetof(OceanData, cascadeSizes) == 0 && offsetof(OceanData, swellShape) + sizeof(data.swellShape) == sizeof(spectrum));
 		std::memcpy(spectrum.data(), &data, sizeof(spectrum));
@@ -6305,11 +6397,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			count += lists[listIt]->items.size();
 			PlanDrawRuns(*lists[listIt], myDrawStreams[frame.frameIndex].GetMaxDrawCount());
 		}
-		// (and the ocean's two, after them, and its spray's)
+		// (and the ocean's two, after them, its spray's, and its Ocean Light volume's)
 		size_t listRecordCount = count;
 		if (myOceanLevelCount > 0)
 			count += myOceanRecords.size();
 		if (myOceanSprayOn)
+			count++;
+		if (myOceanLightOn)
 			count++;
 		auto& buffer = InternalReserve(myDrawRecords, pipeline, frame.frameIndex, count);
 		std::vector<DrawRecord> records(count);
@@ -6334,9 +6428,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			}
 		if (myOceanSprayOn)
 		{
-			myOceanSprayRecord = static_cast<uint32_t>(count - 1);
+			myOceanSprayRecord = static_cast<uint32_t>(count - (myOceanLightOn ? 2 : 1));
 			myOceanData.sprayRecord = myOceanSprayRecord;
 			records[myOceanSprayRecord] = DrawRecord{.materialId = myOceanMaterialSlot, .jointBase = SHADER_TYPES_NOT_SKINNED, .flags = SHADER_TYPES_DRAW_FLAG_SPRAY};
+		}
+		if (myOceanLightOn)
+		{
+			myOceanLightRecord = static_cast<uint32_t>(count - 1);
+			records[myOceanLightRecord] = DrawRecord{.materialId = myOceanMaterialSlot, .jointBase = SHADER_TYPES_NOT_SKINNED, .flags = SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT};
 		}
 		{
 			auto& oceanBuffer = myOceanDataBuffers[frame.frameIndex];
@@ -8340,6 +8439,44 @@ void Renderer::InternalDrawSpray(FrameGraph::PassContext& context)
 		binding.PushConstants(cmd, std::as_bytes(std::span(&pushConstants, 1)));
 		encoder.DrawIndexedIndirect(context.graph.GetBuffer(myOceanSprayDraw), 0, 1, sizeof(DrawIndexedIndirectCommand));
 	}
+}
+
+void Renderer::InternalDrawOceanLight(FrameGraph::PassContext& context)
+{
+	ZoneScopedN("Renderer::InternalDrawOceanLight");
+
+	// the Main layout's, through its record (see OceanLightVertex): its grid's cells, an instance a slice, over the whole
+	// image (each fragment keeps to its slice's tile). drawn once its pipeline exists (see InternalDrawViews), its image left
+	// cleared meanwhile, as the mean
+	const auto& inputs = *myFrame.inputs;
+	auto& binding = InternalBinding(context);
+	auto cmd = context.cmd;
+	binding.SetRenderTarget(*context.target);
+	binding.BindLayoutAuto(myFrame.mainLayout, PipelineBindPoint::kGraphics);
+	const GraphicsPipelineVariant variant{.blend = kOceanLightBlend, .fragmentShader = kOceanLightFragmentShader};
+	if (auto missingCount = InternalRequestDrawListPipelines(context, binding, DrawList{}, {&variant, 1}, inputs.executor); missingCount > 0)
+	{
+		myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
+		return;
+	}
+	CommandEncoder encoder(cmd);
+	encoder.BindIndexBuffer(myOceanLightIndices, 0, IndexType::kUint32);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL);
+	binding.BindDescriptorSetAuto(cmd, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+	binding.BindPipelineAuto(cmd, variant);
+	encoder.SetCullMode(CullMode::kNone);
+	encoder.SetFrontFace(FrontFace::kCounterClockwise);
+	encoder.SetStencilReference(0);
+	const auto extent = context.target->GetExtent();
+	encoder.SetViewport(Viewport{.width = static_cast<float>(extent.width), .height = static_cast<float>(extent.height)});
+	encoder.SetScissor(Rect{.width = extent.width, .height = extent.height});
+	binding.PushConstants(cmd, std::as_bytes(std::span(&inputs.pushConstants, 1)));
+	constexpr uint32_t kIndexCount = 6 * (SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE - 1) * (SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE - 1);
+	encoder.DrawIndexed(kIndexCount, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT, 0, 0, myOceanLightRecord);
 }
 
 void Renderer::InternalDrawFlares(FrameGraph::PassContext& context)

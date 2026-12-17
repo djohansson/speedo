@@ -359,8 +359,38 @@ the sea (`OceanData::present`; the sea's own pixels are lit as they are above it
   beam), summed as the water's color weighs them. Not a coefficient a channel: water absorbs too unevenly within one
   (pure water three times as much at 700 nm as at 600), and red dimmed by one goes too fast.
 
-This is the mean the waves' focusing and the surface's own shadow vary about (docs/ocean-plan.md, step 4: the Ocean Light
-volume). The sky's light and the rest come by the probes, which see the air's environment under the water until step 5.
+This is the mean. The sky's light varies about it by the waves' focusing, the Ocean Light volume's (`OceanLightAt`; for
+the air's light alone, `OceanData::light`, a directional light over the horizon); the surface's own shadow and the
+scene's along the bent way come with it (docs/ocean-plan.md, step 4). The sky's light and the rest come by the probes,
+which see the air's environment under the water until step 5.
+
+### The Ocean Light volume
+
+The direct beam under the surface as a share of its mean: horizontal slices about the first view's eye
+(`ocean::SetLight`), from a texel under the sea level down to the model's floor (or `ocean::kLightDepth`), closer together
+near the surface (by the square of their index), side by side in one image. A slice's texels are sheared along the light
+refracted at the mean surface: a point's place is where that light down to it left the mean level, so a flat sea's beams
+stay in their column and the slices between are blended along them. Its corner is on its texels: the grid's points stay
+where they are on the sea as the eye moves, and the pattern doesn't swim.
+
+Made each frame from the sea's state alone, without history, as the sea is:
+
+- **Ocean Light Grid** (`ComputeOceanLightGrid`): a grid of the surface's points at the texels' spacing, a margin past the
+  slices for the beams that land inside from outside, each displaced by the cascades at the mips whose texels are that
+  spacing (the waves the grid can't hold averaged out, as the surface's levels do). At each, the light refracted by its
+  normal, and its share: what goes in through the surface there (the cosine to the light past Fresnel's share) over the
+  level area its part of the surface covers (the normal's height), over the mean's. Over the sea that is the mean: the
+  slopes' mean is none.
+- **Ocean Light Draw** (`OceanLightVertex`, `FragmentOceanLight`): each grid cell's two triangles drawn into every slice,
+  an instance a slice, where their beams land, added. A fragment's light is the share times the level area of the surface
+  it came from over the area it covers there, the texel's: the place's derivatives across the texel are the triangle's,
+  its places and where they land both linear in it (Wallace's caustics). Where the beams converge they brighten, where
+  they fold over each other they add: the bright lines. Where a slice is above the surface (a trough's air, which the
+  lookup takes for water, as it does all under the mean level) the beam is the mean. The fragments keep to their slice's
+  tile; drawn over the whole image in one draw, without layered targets or storage images.
+
+`LightWater` reads it at a point's sheared place, between the two slices about its depth, from 1 at the mean level to the
+first; past the last slice and outside, 1, the outer texels fading to it.
 
 ## Settings
 

@@ -612,6 +612,8 @@ private:
 	void InternalDrawFlares(FrameGraph::PassContext& context);
 	// the Ocean Spray Draw pass's: its bursts' sprites in each view (see SHADER_TYPES_DRAW_FLAG_SPRAY)
 	void InternalDrawSpray(FrameGraph::PassContext& context);
+	// the Ocean Light Draw pass's: its grid's beams into its slices (see SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT)
+	void InternalDrawOceanLight(FrameGraph::PassContext& context);
 	RenderOutput& myRenderOutput;
 	std::vector<FrameGraph::PassId> myRenderOutputPasses; // its final passes that use its image (see SetCaptureOutput)
 	RenderOutput* myCaptureOutput = nullptr; // see SetCaptureOutput
@@ -1229,6 +1231,17 @@ private:
 	FrameGraph::PassId myOceanSprayDrawPass;
 	bool myOceanSprayOn = false;
 	uint32_t myOceanSprayRecord = 0;
+	// its Ocean Light volume (see OceanData::light): its grid of the surface's points (gOceanLightGrid) and its slices' image
+	// (SHADER_TYPES_OCEAN_LIGHT_TEXTURE), transient; the indices of its grid's cells' triangles, host visible, written here;
+	// its passes; whether the frame has it (the sea simulated, and a directional light over the horizon to hold the beam of:
+	// the air's), and its draw's record (see SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT), after the spray's
+	FrameGraph::BufferId myOceanLightGrid;
+	FrameGraph::ImageId myOceanLightImage;
+	Buffer myOceanLightIndices;
+	FrameGraph::PassId myOceanLightGridPass;
+	FrameGraph::PassId myOceanLightDrawPass;
+	bool myOceanLightOn = false;
+	uint32_t myOceanLightRecord = 0;
 	// its path traced reference (see ComputeOceanReference): its image (each pixel's paths' mean and count, kept), its pass,
 	// whether it ran last frame, the frames it has accumulated (OceanData::referenceFrameCount), and what they are of: the
 	// sea (its frame's data, but what a frame changes of it with the sea as it is) and the scene's lights

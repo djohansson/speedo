@@ -613,7 +613,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		// (under the sea: what it lets through, the light bent; the sea's own surface, its foam too, is lit as it is above
 		// it: its troughs are under its mean level)
 		if (!(surface.sea > 0.0) && !(surface.seaFoam > 0.0))
-			attenuation *= LightWater(light, position, toLight);
+			attenuation *= LightWater(lightIt, light, position, toLight);
 		if (all(attenuation <= 0.0))
 			continue;
 
