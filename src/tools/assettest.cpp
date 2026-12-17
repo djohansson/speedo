@@ -1965,6 +1965,24 @@ Report CheckOcean(core::TaskExecutor& executor)
 				report.Fail("the particles' angles drawn are {:.4f} off their numbers, pure water's cosines {:.1e}", particleOff, pureOff);
 			if (opticsOff > 1e-4)
 				report.Fail("a water's optics as a scattering sees them are {:.1e} off", opticsOff);
+			// (the Ocean Light volume's blur's cone, gfx::ocean's: the shader's share within 2e-5, and the mean square of the
+			// angles within it, by the trapezoids of 2 pi p sin angle^2 over the cumulative there, within 0.5%)
+			double coneSquares = 0.0;
+			for (size_t index = 1; index <= coneOutIndex; index++)
+			{
+				auto squares = [&](size_t at) { return 2.0 * kPi * phases[at] * core::Sin(angles[at]) * angles[at] * angles[at]; };
+				coneSquares += 0.5 * (squares(index - 1) + squares(index)) * (angles[index] - angles[index - 1]);
+			}
+			double coneSquare = coneSquares / cumulative[coneOutIndex];
+			double blurShareOff = std::abs(gfx::ocean::kParticleConeShare - coneOutShare);
+			double blurSquareOff = std::abs((gfx::ocean::kParticleConeAngleSquare / coneSquare) - 1.0);
+			report.Info("the Ocean Light volume's blur's cone: its share within {:.1e}, the mean square of its angles ({:.4e} rad^2) within {:.3f}%", blurShareOff, coneSquare, 100.0 * blurSquareOff);
+			if (blurShareOff > 2e-5 || blurSquareOff > 0.005)
+				report.Fail(
+					"the Ocean Light volume's blur's cone (ocean::kParticleConeShare, kParticleConeAngleSquare) is {:.1e} off the particles' share within it, {:.3f}% off the mean square of its angles ({:.4e} rad^2)",
+					blurShareOff,
+					100.0 * blurSquareOff,
+					coneSquare);
 		}
 
 		// (the Monte Carlo of a type at a wavelength, the sun sunZenith (rad) from overhead: the radiance under the surface toward

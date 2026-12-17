@@ -358,10 +358,25 @@ struct WaterLight
 constexpr float kLightWidth = 32.0F;
 constexpr float kLightDepth = 40.0F;
 constexpr float kLightLeastHeight = 0.02F;
-// OceanData's Ocean Light volume, for the directional light of the given gLights index toward toLight (normalized, over
-// the horizon, see kLightLeastHeight): its slices from a texel under the sea level down to the model's floor
+// the particles' light within their forward cone (shaders/ocean.h's kOceanParticleCone, 4.7 degrees), which stays in a beam
+// (OceanSeenOptics): its share of their scattering (kOceanParticleConeShare) and the mean square of its angles (rad^2),
+// of their phase function (OceanParticlePhase's, integrated over the cone; assettest holds both to its table)
+constexpr double kParticleConeShare = 0.5455376;
+constexpr double kParticleConeAngleSquare = 1.2548e-3;
+// the directional light an Ocean Light volume holds the beam of: its gLights index, the way toward it (normalized, over
+// the horizon, see kLightLeastHeight) and its disk's angular radius (rad, LightData::size)
+struct VolumeLight
+{
+	uint32_t index = 0;
+	std::array<float, 3> toLight{};
+	float radius = 0.0F;
+};
+// OceanData's Ocean Light volume for that light: its slices from a texel under the sea level down to the model's floor
 // (floorDepth, m under the sea level) or kLightDepth, about the point under the first view's eye (m across the sea) at its
 // depth (m under the sea level) within them, its corner on its texels (the grid's points stay where they are on the sea as
-// the eye moves)
-void SetLight(OceanData& data, uint32_t light, const std::array<float, 3>& toLight, const std::array<float, 2>& eye, float eyeDepth, float floorDepth);
+// the eye moves); and each slice's blur (OceanData::lightBlurs) in the water of the given type: the light's disk, and
+// what the particles send on within their forward cone, as many small angles' scattering spreads it (its variance across
+// the light, Fermi and Eyges': the cone's scattering times half its angles' mean square times the length cubed over 3,
+// of which the light no particle scattered has none), each wavelength's by its share of the beam's luminance there
+void SetLight(OceanData& data, const VolumeLight& light, const std::array<float, 2>& eye, float eyeDepth, float floorDepth, size_t water);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

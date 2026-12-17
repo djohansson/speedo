@@ -363,6 +363,11 @@ struct ModelInstancesSet
 	// OceanLightVertex), two a point: where the point is (m: across from the volume's corner, and its height over the mean
 	// level) and its beam's share of the light (w), and the direction the light goes on in, refracted (xyz)
 	RWStructuredBuffer<float4> gOceanLightGrid;
+	// its blur's (see ComputeOceanLightBlurX, ComputeOceanLightBlurY): the drawn slices blurred along x, a texel's two
+	// Gaussians' (half floats, the sharp part's in the low bits); and then along y, the parts by their shares, two texels'
+	// half floats a word (the left's in the low bits), which the renderer copies into the image LightWater reads
+	RWStructuredBuffer<uint> gOceanLightBlur;
+	RWStructuredBuffer<uint> gOceanLightTexels;
 #if HARDWARE_RAY_QUERY
 	// where the device's ray queries trace instead (see gfx/accelerationstructures.h), its top level structure per frame index:
 	// what doesn't move (gBvhTriangles' triangles) and what moves (gBvhMovingTriangles[frame]'s), see BvhTraceScene. last, as
@@ -444,6 +449,8 @@ ParameterBlock<ModelInstancesSet> gSetModelInstances;
 #define gOceanSprayCounts gSetModelInstances.gOceanSprayCounts
 #define gOceanSprayDraw gSetModelInstances.gOceanSprayDraw
 #define gOceanLightGrid gSetModelInstances.gOceanLightGrid
+#define gOceanLightBlur gSetModelInstances.gOceanLightBlur
+#define gOceanLightTexels gSetModelInstances.gOceanLightTexels
 #if HARDWARE_RAY_QUERY
 #define gBvhScene gSetModelInstances.gBvhScene
 #if HARDWARE_RAY_QUERY_WATCH

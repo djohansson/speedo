@@ -82,6 +82,8 @@ constexpr bool SpectrumWhite()
 	return true;
 }
 static_assert(SpectrumWhite());
+// linear sRGB's luminance by its channels (Rec. 709's)
+constexpr std::array<double, 3> kLuminance{0.2126, 0.7152, 0.0722};
 // the scattering of pure water (1/m) at 400 nm and its power of the wavelength (Haltrin 1999, the model under Solonenko and
 // Mobley's scattering), half of it back; the particles' backscattering share, Petzold's average particle phase function's
 // (as Mobley, Sundman and Boss 2002 give it); and the reflectance under the surface (the radiance straight up over the
@@ -859,7 +861,6 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	std::array<double, 3> pure{};
 	std::array<double, 3> many{};
 	// (the light's reach: the wavelengths' by their shares of the luminance of the light straight down)
-	constexpr std::array<double, 3> kLuminance{0.2126, 0.7152, 0.0722};
 	double reach = 0.0;
 	double reachWeight = 0.0;
 	static_assert(kWaterSampleCount == SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT);
@@ -896,18 +897,18 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	return levelCount;
 }
 
-void SetLight(OceanData& data, uint32_t light, const std::array<float, 3>& toLight, const std::array<float, 2>& eye, float eyeDepth, float floorDepth)
+void SetLight(OceanData& data, const VolumeLight& light, const std::array<float, 2>& eye, float eyeDepth, float floorDepth, size_t water)
 {
 	constexpr auto kSize = static_cast<float>(SHADER_TYPES_OCEAN_LIGHT_SIZE);
 	float texel = kLightWidth / kSize;
-	data.light = light;
+	data.light = light.index;
 	data.lightTexel = texel;
 	data.lightTop = texel;
 	data.lightBottom = std::max(floorDepth > 0.0F ? std::min(floorDepth, kLightDepth) : kLightDepth, data.lightTop + texel);
 	// (the shear: the light refracted at the mean surface goes across as its horizontal part over the water's index, for
 	// the root of the rest down)
 	constexpr auto kIndex = static_cast<float>(kSeaWaterIndex);
-	std::array<float, 2> across{toLight[0] / kIndex, toLight[2] / kIndex};
+	std::array<float, 2> across{light.toLight[0] / kIndex, light.toLight[2] / kIndex};
 	float down = std::sqrt(std::max(1.0F - (across[0] * across[0]) - (across[1] * across[1]), 1e-6F));
 	float depth = std::clamp(eyeDepth, data.lightTop, data.lightBottom);
 	for (size_t axisIt = 0; axisIt < 2; axisIt++)
@@ -915,6 +916,43 @@ void SetLight(OceanData& data, uint32_t light, const std::array<float, 3>& toLig
 		float shear = across[axisIt] / down;
 		data.lightPlace[axisIt] = (std::floor((eye[axisIt] + (shear * depth)) / texel) - (kSize / 2.0F)) * texel;
 		data.lightPlace[axisIt + 2] = shear;
+	}
+	// (each wavelength's luminance in white light, its attenuation along a beam and the particles' scattering within their
+	// cone: see OceanSeenOptics)
+	std::array<double, kWaterSampleCount> luminances{};
+	std::array<double, kWaterSampleCount> attenuations{};
+	std::array<double, kWaterSampleCount> cones{};
+	for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
+	{
+		auto optics = WaterOpticsAt(water, sampleIt);
+		for (size_t channelIt = 0; channelIt < 3; channelIt++)
+			luminances[sampleIt] += kLuminance[channelIt] * kSpectrumRgb[sampleIt][channelIt];
+		luminances[sampleIt] = std::max(luminances[sampleIt], 0.0);
+		cones[sampleIt] = kParticleConeShare * (optics.scattering - optics.pureScattering);
+		attenuations[sampleIt] = optics.absorption + optics.scattering - cones[sampleIt];
+	}
+	// (the light's disk refracted, its angles narrowed by the index: a disk's variance across, its radius squared over 4)
+	double disk = light.radius / kSeaWaterIndex;
+	for (uint32_t sliceIt = 0; sliceIt < SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT; sliceIt++)
+	{
+		double share = static_cast<double>(sliceIt) / (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 1);
+		double length = (data.lightTop + ((data.lightBottom - data.lightTop) * share * share)) / down;
+		double beam = 0.0;
+		double sharp = 0.0;
+		double spread = 0.0;
+		for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
+		{
+			double left = luminances[sampleIt] * core::Exp(-attenuations[sampleIt] * length);
+			beam += left;
+			sharp += left * core::Exp(-cones[sampleIt] * length);
+			spread += left * cones[sampleIt] * (0.5 * kParticleConeAngleSquare) * length * length * length / 3.0;
+		}
+		double sun = 0.25 * (length * disk) * (length * disk);
+		double halo = beam - sharp > 1e-12 ? spread / (beam - sharp) : 0.0;
+		data.lightBlurs[sliceIt][0] = static_cast<float>(std::sqrt(sun) / texel);
+		data.lightBlurs[sliceIt][1] = static_cast<float>(std::sqrt(sun + halo) / texel);
+		data.lightBlurs[sliceIt][2] = beam > 0.0 ? static_cast<float>(sharp / beam) : 1.0F;
+		data.lightBlurs[sliceIt][3] = 0.0F;
 	}
 }
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean
