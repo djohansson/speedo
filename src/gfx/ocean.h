@@ -342,8 +342,8 @@ struct WaterLight
 // OceanData's surface: its sea level (world space, the scene's units), the planet's radius, each view's finest spacing by its
 // eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's), the water's color
 // (WaterColor's for its type, and BubbleWaterColor's) and its single scattering by angle (waterPure and waterParticles:
-// WaterLightOf's pure and particles over its under, each channel's, as WaterColor weighs the wavelengths); the shorter
-// waves' slopes, its z and w, are SetWaves' and stay as they are. returns how many levels the views need (the most any of
-// them does)
+// WaterLightOf's pure and particles over its under, each channel's, as WaterColor weighs the wavelengths), and each
+// wavelength's own optics and weights (waterOptics, waterRgb: what the reference's paths go by); the shorter waves' slopes,
+// its z and w, are SetWaves' and stay as they are. returns how many levels the views need (the most any of them does)
 [[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights, size_t water);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

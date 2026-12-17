@@ -853,15 +853,23 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	std::array<double, 3> under{};
 	std::array<double, 3> pure{};
 	std::array<double, 3> particles{};
+	static_assert(kWaterSampleCount == SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT);
 	for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
 	{
-		auto light = WaterLightOf(WaterOpticsAt(water, sampleIt));
+		auto optics = WaterOpticsAt(water, sampleIt);
+		auto light = WaterLightOf(optics);
 		for (size_t channelIt = 0; channelIt < 3; channelIt++)
 		{
 			under[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.under;
 			pure[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.pure;
 			particles[channelIt] += kSpectrumRgb[sampleIt][channelIt] * light.particles;
+			data.waterRgb[sampleIt][channelIt] = static_cast<float>(kSpectrumRgb[sampleIt][channelIt]);
 		}
+		// (the wavelength's own, for the reference's paths: see OceanData::waterOptics)
+		double attenuation = optics.absorption + optics.scattering;
+		data.waterOptics[sampleIt][0] = static_cast<float>(attenuation);
+		data.waterOptics[sampleIt][1] = static_cast<float>(optics.scattering / attenuation);
+		data.waterOptics[sampleIt][2] = static_cast<float>(std::min(optics.pureScattering / optics.scattering, 1.0));
 	}
 	// (none where the color has none: the bluest waters' red)
 	for (size_t channelIt = 0; channelIt < 3; channelIt++)

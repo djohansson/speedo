@@ -798,7 +798,8 @@ add_custom_command(
 		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/tools/oceankernels.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE}/gfx/shaders
 		-DSHADERTYPES_H_GPU_TARGET=true -target cpp -entry OceanAmplitudes -stage compute -entry OceanTransformRows -stage compute
 		-entry OceanSurfaceCheck -stage compute -entry OceanClipmapCheck -stage compute -entry OceanWaterCheck -stage compute
-		-entry OceanSkyCheck -stage compute -entry OceanTilesCheck -stage compute -o ${OCEAN_KERNELS_CPP}
+		-entry OceanSkyCheck -stage compute -entry OceanTilesCheck -stage compute -entry OceanScatterCheck -stage compute
+		-o ${OCEAN_KERNELS_CPP}
 	COMMAND ${CMAKE_COMMAND} -DFILE=${OCEAN_KERNELS_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/slangcpp.cmake
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 	DEPENDS

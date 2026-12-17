@@ -224,3 +224,23 @@ void OceanTilesCheck(uint3 dispatchId: SV_DispatchThreadID)
 		gWater[at + 3u] = float4(tiles.gradientsZ.y, tiles.gradientsX.z, tiles.gradientsZ.z, 0.0);
 	}
 }
+
+// what the reference's paths scatter by: per case (gSizes.w of them, in gWater) the cosine of an angle from the way the
+// light goes (x) and a number drawn (y), then a water's optics (xyz, as OceanData::waterOptics'). written after them: per
+// case the particles' phase function as a scattering sees it and how densely their angles are drawn at the cosine (xy:
+// OceanParticlePhaseSeen's and OceanParticleDrawn's) and the cosines drawn for the number (zw: OceanParticleCosine's and
+// OceanPureCosine's); the optics as a scattering sees them (xyz: OceanSeenOptics') and the cone's angle (w); the
+// particles' table's node count (x) and the cone's node (y) and share (z); and the table, a node each (x), as many as
+// gSizes.x holds. one thread
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void OceanScatterCheck(uint3 dispatchId: SV_DispatchThreadID)
+{
+	uint count = gSizes[0].w;
+	for (uint i = 0u; i < count; i++)
+		gWater[count + 1u + i] = float4(OceanParticlePhaseSeen(gWater[i].x), OceanParticleDrawn(gWater[i].x), OceanParticleCosine(gWater[i].y), OceanPureCosine(gWater[i].y));
+	gWater[2u * count + 1u] = float4(OceanSeenOptics(gWater[count].xyz), kOceanParticleCone);
+	gWater[2u * count + 2u] = float4(float(kOceanParticleNodeCount), float(kOceanParticleConeNode), kOceanParticleConeShare, 0.0);
+	for (uint node = 0u; node < min(kOceanParticleNodeCount, gSizes[0].x); node++)
+		gWater[2u * count + 3u + node] = float4(kOceanParticleCumulative[node], 0.0, 0.0, 0.0);
+}

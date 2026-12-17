@@ -972,6 +972,113 @@ float OceanParticlePhase(float cosine)
 	return first + (1.0 - back) / (16.0 * kOceanPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0);
 }
 
+// the particles' phase function as a path's scattering sees it (the reference's, ComputeOceanReference), at any angle's
+// cosine, per steradian of the light it scatters there: OceanParticlePhase's, but near 10 degrees, where its first part is 0
+// over 0 (delta 1), that part by its series there (to the first order of 1 - delta, under 0.02 of it); and none within
+// kOceanParticleCone of the way the light goes, where it grows without bound (as about the angle to the power -1.42) and
+// an estimate's variance with it. the light the particles send on within the cone, kOceanParticleConeShare of theirs, is
+// taken to go on as it went, the water as much clearer (OceanSeenOptics) and the rest of their light as much more of what
+// it scatters: over half of the scatterings are not walked, and the water's light seen from above comes out the same
+// (assettest's Monte Carlo with and without, within its noise)
+static const float kOceanParticleCone = 0.0822; // rad: the table's node 19, 4.7 degrees
+static const float kOceanParticleConeShare = 0.5455376; // the table's value there
+float OceanParticlePhaseSeen(float cosine)
+{
+	if (cosine > cos(kOceanParticleCone))
+		return 0.0;
+	const float nu = (3.0 - 3.5835) / 2.0;
+	const float deltaScale = 4.0 / (3.0 * 0.1 * 0.1);
+	float half2 = 0.5 * (1.0 - cosine);
+	float delta = deltaScale * half2;
+	float deltaNu = pow(delta, nu);
+	float off = 1.0 - delta;
+	float first;
+	if (abs(off) < 0.02)
+		first = (0.5 * nu * (nu - 1.0) - nu * (nu - 1.0) * (nu - 2.0) * off / 6.0 + (-0.5 * nu * (nu + 1.0) + nu * (nu - 1.0) * (nu + 1.0) * off / 6.0) / half2) /
+				(4.0 * kOceanPi * deltaNu);
+	else
+		first = (nu * off - (1.0 - deltaNu) + (delta * (1.0 - deltaNu) - nu * off) / half2) / (4.0 * kOceanPi * off * off * deltaNu);
+	float back = pow(deltaScale, nu);
+	return (first + (1.0 - back) / (16.0 * kOceanPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0)) / (1.0 - kOceanParticleConeShare);
+}
+
+// a water's optics as a path's scattering sees them (see OceanParticlePhaseSeen), of OceanData::waterOptics' (x its
+// attenuation, 1/m, y its albedo, z pure water's share of its scattering): without the light the particles send on within
+// kOceanParticleCone, which is neither scattered nor lost
+float3 OceanSeenOptics(float3 optics)
+{
+	float scattering = optics.x * optics.y;
+	float cone = kOceanParticleConeShare * scattering * (1.0 - optics.z);
+	return float3(optics.x - cone, (scattering - cone) / (optics.x - cone), scattering * optics.z / max(scattering - cone, 1e-12));
+}
+
+// the particles' phase function's cumulative over the angle from the way the light goes, at the angles pi (i / 64)^3 (dense
+// toward 0, where half of it lies within 4 degrees): by the trapezoids of 2 pi p sin over 8192 steps (128 a node), as
+// assettest tabulates it, which holds these to its own
+static const uint kOceanParticleNodeCount = 65u;
+static const float kOceanParticleCumulative[kOceanParticleNodeCount] = {
+	0.0, 0.003739412, 0.01257926, 0.0255761, 0.04230551, 0.06248004, 0.08586284, 0.1122281,
+	0.1413375, 0.1729256, 0.206691, 0.2422939, 0.2793589, 0.3174822, 0.3562438, 0.3952206,
+	0.434002, 0.472204, 0.5094816, 0.5455376, 0.580129, 0.6130687, 0.6442245, 0.6735158,
+	0.7009075, 0.726404, 0.7500418, 0.7718824, 0.7920062, 0.8105064, 0.8274842, 0.8430443,
+	0.8572923, 0.8703317, 0.882262, 0.8931776, 0.9031667, 0.9123107, 0.9206841, 0.9283544,
+	0.9353821, 0.9418211, 0.9477192, 0.9531184, 0.9580559, 0.9625646, 0.9666742, 0.9704123,
+	0.9738052, 0.9768791, 0.9796609, 0.982179, 0.9844633, 0.9865447, 0.9884543, 0.9902213,
+	0.99187, 0.993417, 0.9948674, 0.9962118, 0.9974251, 0.9984663, 0.9992819, 0.9998122,
+	1.0
+};
+
+// the cosine of an angle the particles scatter light by, for a number (0 to 1) drawn evenly, of the light they scatter past
+// kOceanParticleCone (see OceanParticlePhaseSeen): the table's node pair the number falls between, of the table past the
+// cone, and between their angles as evenly over the directions as it lies between their values (each pair's share of the
+// light kept, spread evenly over its ring of directions: at most 8 degrees wide, where the phase function is flat)
+static const uint kOceanParticleConeNode = 19u;
+float OceanParticleCosine(float number)
+{
+	float target = lerp(kOceanParticleCumulative[kOceanParticleConeNode], 1.0, number);
+	uint low = kOceanParticleConeNode;
+	uint high = kOceanParticleNodeCount - 1u;
+	[loop]
+	for (uint it = 0u; it < 6u; it++)
+	{
+		uint middle = (low + high) / 2u;
+		if (kOceanParticleCumulative[middle] <= target)
+			low = middle;
+		else
+			high = middle;
+	}
+	float share = saturate((target - kOceanParticleCumulative[low]) / max(kOceanParticleCumulative[high] - kOceanParticleCumulative[low], 1e-12));
+	float2 t = float2(low, high) / float(kOceanParticleNodeCount - 1u);
+	float2 cosines = cos(kOceanPi * t * t * t);
+	return lerp(cosines.x, cosines.y, share);
+}
+
+// how densely (per steradian) OceanParticleCosine draws the directions at an angle's cosine from the way the light goes:
+// none within the cone, past it the node pair's share of the light scattered there over its ring of directions
+float OceanParticleDrawn(float cosine)
+{
+	if (cosine > cos(kOceanParticleCone))
+		return 0.0;
+	float t = pow(acos(clamp(cosine, -1.0, 1.0)) / kOceanPi, 1.0 / 3.0) * float(kOceanParticleNodeCount - 1u);
+	uint low = clamp(uint(t), kOceanParticleConeNode, kOceanParticleNodeCount - 2u);
+	float2 nodes = float2(low, low + 1u) / float(kOceanParticleNodeCount - 1u);
+	float2 cosines = cos(kOceanPi * nodes * nodes * nodes);
+	return (kOceanParticleCumulative[low + 1u] - kOceanParticleCumulative[low]) /
+		   ((1.0 - kOceanParticleCumulative[kOceanParticleConeNode]) * 2.0 * kOceanPi * (cosines.x - cosines.y));
+}
+
+// the cosine of an angle pure water scatters light by (OceanPurePhase's), for a number (0 to 1) drawn evenly: its cumulative
+// over the cosine, the cosine plus a third of its anisotropy times its cube, inverted (a cubic of one real root, Cardano's)
+float OceanPureCosine(float number)
+{
+	const float anisotropy = (1.0 - 0.039) / (1.0 + 0.039);
+	float p = 3.0 / anisotropy;
+	float q = -(2.0 * number - 1.0) * (3.0 + anisotropy) / anisotropy;
+	float root = sqrt(0.25 * q * q + p * p * p / 27.0);
+	float3 cubes = float3(-0.5 * q + root, -0.5 * q - root, 0.0);
+	return clamp(sign(cubes.x) * pow(abs(cubes.x), 1.0 / 3.0) + sign(cubes.y) * pow(abs(cubes.y), 1.0 / 3.0), -1.0, 1.0);
+}
+
 // the eye's way under the surface, toward it: the view (unit, above the facet of normal) refracted out through the facet,
 // kept from going below the mean surface (of normal up), and its cosine from up
 float3 OceanSeen(float3 normal, float3 up, float3 view, out float seenUp)

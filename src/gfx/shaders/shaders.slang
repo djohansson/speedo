@@ -32,6 +32,7 @@ __include types;
 #include "clouds.slang"
 #include "ocean.h"
 #include "ocean.slang"
+#include "oceanreference.slang"
 #include "uiblur.slang"
 #include "cull.slang"
 #include "bvh.slang"

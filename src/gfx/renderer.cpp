@@ -252,8 +252,9 @@ constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
 // was 53, the lens's, once entry points were added before it, 79, the Glass History's, once that was, and 92 while the
 // GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92, 93 until the Cloud Volume's
-// took it, 94 until the ocean's took 94 to 96, 97 until its foam's took 97 and 98, and 99 until its spray's took 99 and 100)
-constexpr uint8_t kRayQueryReplayEntryPoint = 101;
+// took it, 94 until the ocean's took 94 to 96, 97 until its foam's took 97 and 98, 99 until its spray's took 99 and 100, and
+// 101 until its reference's took it)
+constexpr uint8_t kRayQueryReplayEntryPoint = 102;
 // the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
 // view shows
 constexpr uint8_t kGiNearReferenceEntryPoint = 90;
@@ -275,6 +276,8 @@ constexpr uint8_t kOceanFoamColumnsEntryPoint = 98;
 // its spray's bursts, and their counts and draw (see ComputeOceanSpray, ComputeOceanSprayCount)
 constexpr uint8_t kOceanSprayEntryPoint = 99;
 constexpr uint8_t kOceanSprayCountEntryPoint = 100;
+// the sea's path traced reference (see ComputeOceanReference), after Main Visibility while its view shows
+constexpr uint8_t kOceanReferenceEntryPoint = 101;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -648,6 +651,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myCloudRays[1] = myGraph.CreateImage({.name = "Cloud Ray Distances", .format = Format::kR32Sfloat, .downscale = SHADER_TYPES_CLOUD_DOWNSCALE});
 	for (uint32_t cloudsIt = 0; cloudsIt < myClouds.size(); cloudsIt++)
 		myClouds[cloudsIt] = myGraph.CreateImage({.name = std::format("Clouds {}", cloudsIt), .format = Format::kR16G16B16A16Sfloat, .persistent = true});
+	// (the sea's path traced reference's image, each pixel's paths' mean and count: see ComputeOceanReference)
+	myOceanReference = myGraph.CreateImage({.name = "Ocean Reference", .format = Format::kR16G16B16A16Sfloat, .persistent = true});
 	// the ocean's (see OceanData, ocean.slang): its cascades' spectra and foam, kept (made here), the frame's transforms' fields
 	// and its images' texels, and the cascades' images with their mips, kept for the next frame
 	{
@@ -2950,6 +2955,35 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					extent.width, extent.height, 0, 0, 0, 0, 0, prepassImages());
 			});
 
+		// the sea's path traced reference, while its view shows (see ComputeOceanReference): a path a sea pixel a frame
+		// from where the visibility buffer has its surface (a large frame's pixels in turn), each pixel's paths' mean
+		// while the view and the sea hold still in an image of its own, and from there in the main color in the
+		// shading's place
+		myOceanReferencePass = myGraph.AddPass(
+			"Ocean Reference",
+			[this](FrameGraph::PassBuilder& builder)
+			{
+				builder.Use(myPrepassVisibility, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				for (auto image : myOceanImages)
+					builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				for (auto image : myOceanFoamImages)
+					builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				// (the sky where a path leaves the sea, its clouds and the fog toward it: see EnvironmentRadianceSeenFrom; and
+				// the clouds' shadow on the sun's light, LightClouds)
+				for (auto shadow : myCloudShadow)
+					builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+				builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+				builder.Use(myOceanReference, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+				builder.Use(myColor, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+			},
+			[this, kernel](FrameGraph::PassContext& context)
+			{
+				auto extent = myGraph.GetExtent();
+				kernel(context, ComputePipelineVariant{.entryPoint = kOceanReferenceEntryPoint}, extent.width, extent.height);
+			});
+
 		// the reflections' rays the shading recorded, traced (see ComputeReflectionTrace): the glossy ones' samples, and the
 		// clearcoat's difference added to the main color. a kernel of its own, so that the shading's has no ray queries
 		// (each of its copies of a hit's shading took KosmicKrisp a minute to compile), specialized without the glass
@@ -4580,6 +4614,11 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			mainLayout, "gMainColor",
 			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myColor), .layout = ImageLayout::kGeneral},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
+		// (and the sea's path traced reference's image, which its pass after the shading keeps: see ComputeOceanReference)
+		pipeline.SetDescriptorData(
+			mainLayout, "gOceanReference",
+			ImageBinding{.sampler = {}, .imageView = myGraph.GetView(myOceanReference), .layout = ImageLayout::kGeneral},
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES);
 		// and the traced glossy reflections it samples, and their filter's
 		for (auto [image, slot, rwSlot] : std::array{
 				 std::tuple{myReflectionRaw, SHADER_TYPES_REFLECTION_RAW_TEXTURE, SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE},
@@ -5941,6 +5980,31 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			data.spray = 0.0F;
 		for (auto pass : {myOceanSprayPass, myOceanSprayCountPass, myOceanSprayDrawPass})
 			myGraph.SetEnabled(pass, myOceanSprayOn);
+		// (its path traced reference, while its view shows: see ComputeOceanReference. the frames its image holds the mean
+		// of are those it has shown in a row with the graph keeping the image, the sea as it is and the lights as they
+		// are: the sea's data but what a frame changes of it with its time still, the images' parity and the spray's record)
+		if (myVisibilityBuffer)
+		{
+			bool reference = simulated && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_OCEAN_REFERENCE;
+			myGraph.SetEnabled(myOceanReferencePass, reference);
+			// (copied whole, with the bytes between its fields: they are compared)
+			OceanData sea{};
+			std::memcpy(&sea, &data, sizeof(sea));
+			sea.parity = 0;
+			sea.history = 0;
+			sea.sprayRecord = 0;
+			bool same = reference && myOceanReferenceOn && myGraph.IsPersistentValid(myOceanReference) &&
+				std::memcmp(&sea, &myOceanReferenceSea, sizeof(sea)) == 0 && frame.lights.size() == myOceanReferenceLights.size() &&
+				std::memcmp(frame.lights.data(), myOceanReferenceLights.data(), frame.lights.size_bytes()) == 0;
+			myOceanReferenceFrameCount = same ? myOceanReferenceFrameCount + 1 : 0;
+			myOceanReferenceOn = reference;
+			if (reference && !same)
+			{
+				std::memcpy(&myOceanReferenceSea, &sea, sizeof(sea));
+				myOceanReferenceLights.assign(frame.lights.begin(), frame.lights.end());
+			}
+			data.referenceFrameCount = myOceanReferenceFrameCount;
+		}
 	}
 	// the emissive surfaces as lights (see EmitterData), where the model has them and BVHs to trace their shadow rays
 	// through; the last frame's reservoirs and history count if they lit it (at this size: Resize clears them)

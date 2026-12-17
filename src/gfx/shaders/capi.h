@@ -114,6 +114,9 @@ extern "C"
 #define SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT 3u
 #define SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS 256u
 #define SHADER_TYPES_OCEAN_FOAM_STEP_COUNT 8u
+// the wavelengths the water's optics are given at (see OceanData::waterOptics): every 25 nm from 400 nm, as its types' spectra
+// are (ocean::kWaterSampleCount)
+#define SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT 13u
 // the spray (see ComputeOceanSpray, docs/ocean-plan.md): drops thrown up where whitecaps break, particles in slots of grids
 // about the first view's eye, SHADER_TYPES_OCEAN_SPRAY_LEVEL_COUNT levels of SHADER_TYPES_OCEAN_SPRAY_CELLS cells each way,
 // each twice as coarse as the one inside it, a slot a cell, its burst begun as a whitecap's front passes it and living
@@ -775,7 +778,12 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 // ComputeCloudReference): what their lighting should come to, to compare with the march's (the lit image). magenta
 // where a path ran out of lookups
 #define SHADER_TYPES_DEBUG_VIEW_CLOUD_REFERENCE 39u
-#define SHADER_TYPES_DEBUG_VIEW_COUNT 40u
+// the sea path traced, a path a pixel a frame (a large frame's pixels in turn) accumulated while the view and the sea are
+// still (see ComputeOceanReference): off its surface as the pixel resolves it, through its waves' heights and the water
+// under them by its type's spectra, to the sun and the sky; what its light should come to, to compare with the shading's
+// (the lit image, which a pixel shows until its first path). the rest of the picture as it is
+#define SHADER_TYPES_DEBUG_VIEW_OCEAN_REFERENCE 40u
+#define SHADER_TYPES_DEBUG_VIEW_COUNT 41u
 #define SHADER_TYPES_EMITTER_REFERENCE_SAMPLE_COUNT 64u
 #define SHADER_TYPES_VIEW_INDEX_BITS 4u
 #define SHADER_TYPES_VIEW_COUNT (1u << SHADER_TYPES_VIEW_INDEX_BITS)
@@ -1138,8 +1146,16 @@ struct OceanData
 	// the least of the foam the breakers leave behind that is drawn out along the wind, whatever it blows (0 to 1; the Ocean
 	// section's, ocean::Waves'): OceanFoamDrawn's floor, so that a light wind's sea has streaks where asked. 0: the wind's
 	alignas(4) FLOAT1(foamTrailStreaks);
-	alignas(4) FLOAT1(padding1);
+	// the frames the sea's path traced reference has accumulated in its image (SHADER_TYPES_DEBUG_VIEW_OCEAN_REFERENCE, see
+	// ComputeOceanReference): those it has shown in a row with the sea as it is (its settings and its time), 0 the first
+	alignas(4) UINT1(referenceFrameCount);
 	alignas(4) FLOAT1(padding2);
+	// the water's optics at each of its type's wavelengths (see SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT, ocean::WaterOpticsAt),
+	// for the reference's paths through it: x its attenuation (1/m: its absorption and its scattering), y its albedo (the
+	// scattering's share of that), z pure water's share of the scattering (the rest the particles'), w unused; and the
+	// wavelength's share of red, green and blue (rgb: a spectrum at those wavelengths made linear sRGB, a flat one white)
+	alignas(16) FLOAT4_ARRAY(waterOptics, SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT);
+	alignas(16) FLOAT4_ARRAY(waterRgb, SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT);
 };
 
 // a burst of the spray as ComputeOceanSpray leaves it for its draw (see OceanSprayVertex): the point of the surface it left,
