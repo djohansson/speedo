@@ -358,8 +358,15 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	float3 position = origin + ray * (at * 1e-3);
 	float r = length(position);
 	float altitude = r - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
-	// (the haze's, and its banks' here, by their noise)
-	float extinction = (FogLayerExtinction(data.fog.x, data.fog.y, altitude) + FogBankExtinction(data, point * metersPerUnit, altitude, kFogBankOctaveCount)) * 1e-3; // per meter
+	// (the haze's, and its banks' by their noise, at a place of the cell: the point where it is in the cell, else where the
+	// point would be. a cell past the surface its pixel sees is lit at the surface, but its medium is its own: the pixels
+	// beside that see past the surface read it along their rays, and ComputeFogIntegrate weighs its light by the medium at
+	// its middle. with the banks' at the point, a pier's post's cells past it took the dense bank at the water for the thin
+	// air up there, a bright halo about the posts against the sky)
+	float inCell = at < start ? lerp(start, end, jitter.z) : at; // meters
+	float inCellAltitude = length(origin + ray * (inCell * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
+	float3 inCellPoint = eye + ray * (inCell / metersPerUnit);
+	float extinction = (FogLayerExtinction(data.fog.x, data.fog.y, inCellAltitude) + FogBankExtinction(data, inCellPoint * metersPerUnit, inCellAltitude, kFogBankOctaveCount)) * 1e-3; // per meter
 
 	bool emitters = EmittersLight();
 
