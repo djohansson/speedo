@@ -556,18 +556,10 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 // and of the default one, linear, repeating and anisotropic (what a texture without a sampler of its own takes), for
 // what tiles (the clouds' noises)
 #define SHADER_TYPES_DEFAULT_SAMPLER 2u
-// the clouds (docs/volumetrics-plan.md, step 7; see clouds.slang, AerialPerspectiveData::clouds): their shape's noise, a
-// tile of _SHAPE_SIZE texels each way (3d: simplex-Worley and Worley at three frequencies), their detail's (_DETAIL_SIZE,
-// Worley at three frequencies), and their weather over the ground (_WEATHER_SIZE, 2d), made by a kernel; their rays a frame, one
-// per _DOWNSCALE by _DOWNSCALE pixels, through one of them turned every frame, which their image at the frame's size takes
-// (the pixel whose turn it is) and keeps over frames; and the tiles' sizes (km): the detail's, the weather's (the shape's
-// is a setting: AerialPerspectiveData::cloudDetail's y)
-#define SHADER_TYPES_CLOUD_SHAPE_SIZE 128u
-#define SHADER_TYPES_CLOUD_DETAIL_SIZE 64u
-#define SHADER_TYPES_CLOUD_WEATHER_SIZE 1024u
+// the clouds (docs/volumetrics-plan.md, step 7; see clouds.slang, AerialPerspectiveData::clouds; their images' and tiles'
+// sizes are world's: world/shaders/air.h): their rays a frame, one per _DOWNSCALE by _DOWNSCALE pixels, through one of
+// them turned every frame, which their image at the frame's size takes (the pixel whose turn it is) and keeps over frames
 #define SHADER_TYPES_CLOUD_DOWNSCALE 4u
-#define SHADER_TYPES_CLOUD_DETAIL_TILE 0.8
-#define SHADER_TYPES_CLOUD_WEATHER_TILE 60.0
 // the clouds' shadow's map (SHADER_TYPES_CLOUD_SHADOW_TEXTURE): a level's texels each way, how many times as far across
 // each level is as the one before (the finest 2.2 km of 2 m texels, the last the weather's tile of 59 m ones), and the
 // texels each way of the blocks a texel of which is made a frame (all of it over _TURN squared frames: the clouds drift
@@ -921,17 +913,9 @@ struct AerialPerspectiveData
 	// by a noise (FogBankExtinction), everything else at their mean (fog's z and w)
 	alignas(16) FLOAT4(fogBanks);
 	alignas(16) FLOAT4(fogBankPlace);
-	// the clouds (docs/volumetrics-plan.md, step 7; see clouds.slang): x how much of the sky they cover (0 for none), y the
-	// altitude of their base (km over the planet's surface), z their layer's thickness (km), w their extinction within a
-	// cloud (per km); cloudPlace: xz where the wind has taken them (km, the world's), y how far their billows have risen
-	// through them (km, see environment::kCloudRise: the noises' lookups take it with the drift, the weather's are by xz
-	// alone), w whether the last frame's image is valid (1; it has the clouds' history); and their shape (see clouds.slang's
-	// CloudShape): cloudShape x how far their formations are separate heaps rather than masses (0 to 1), y the heaps' size
-	// (km between them), z their height (km), w their outlines' irregularity (0 to 1); cloudDetail x how deep the billows
-	// cut a heap (the share of its height), y the billows' size (km: the shape's tile), z how much the finer noise erodes
-	// their edges (0 to 1), w their edges' softness (the density under which they fade); and how finely they are marched
-	// (cloudQuality, see gfx::environment::CloudQuality): x a step's length as a share of the distance from the eye, y the
-	// shortest (km), z the steps a ray takes at most, w how many are lit together
+	// the clouds (see clouds.slang): the same fields as world's CloudMedium (air.h), which describes them; and how finely
+	// they are marched (cloudQuality, see gfx::environment::CloudQuality): x a step's length as a share of the distance
+	// from the eye, y the shortest (km), z the steps a ray takes at most, w how many are lit together
 	alignas(16) FLOAT4(clouds);
 	alignas(16) FLOAT4(cloudPlace);
 	alignas(16) FLOAT4(cloudShape);
