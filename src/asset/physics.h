@@ -127,6 +127,9 @@ struct Body
 	uint32_t node = 0; // the file's node (see SceneAnimationData::nodes, which a moving one's are kept in)
 	glm::vec3 position{0.0F};
 	glm::quat rotation = glm::identity<glm::quat>();
+	// its node's scale in the world (negative along x where the node mirrors), which its colliders carry and its node takes
+	// back where the body puts it (see ScenePlacement)
+	glm::vec3 scale{1.0F};
 	std::optional<Motion> motion;
 	std::vector<Collider> colliders;
 };

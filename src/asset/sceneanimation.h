@@ -284,9 +284,21 @@ struct ScenePose
 	float time = 0.0F;
 };
 
+// a node put in the world by something other than the hierarchy (a rigid body, see asset/physics.h): its world transform,
+// translation * rotation * scale, in place of its parent's times its own, its descendants under it as ever
+struct ScenePlacement
+{
+	uint32_t node = 0;
+	glm::vec3 position{0.0F};
+	glm::quat rotation = glm::identity<glm::quat>();
+	glm::vec3 scale{1.0F};
+};
+
 // the nodes' world transforms with pose crossfaded in over from: their local transforms blended by weight (0: from's,
-// 1: pose's; translation and scale lerped, rotation slerped), as when one animation fades into another
-[[nodiscard]] std::vector<SceneMatrix> EvaluateNodes(const SceneAnimationData& data, const ScenePose& pose, const ScenePose& from, float weight);
+// 1: pose's; translation and scale lerped, rotation slerped), as when one animation fades into another; the placed nodes
+// where they are put
+[[nodiscard]] std::vector<SceneMatrix> EvaluateNodes(
+	const SceneAnimationData& data, const ScenePose& pose, const ScenePose& from, float weight, std::span<const ScenePlacement> placed = {});
 
 // the morph target weights (see SceneMorph) with pose crossfaded in over from (lerped by weight): defaults (a node's, else
 // its mesh's, see ModelDesc::morphWeights) where the animations don't move them

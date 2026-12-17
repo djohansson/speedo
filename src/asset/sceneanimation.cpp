@@ -150,9 +150,14 @@ static void Sample(const SceneAnimationChannel& channel, float time, size_t comp
 	return locals;
 }
 
-// the nodes' world transforms from their local ones
-[[nodiscard]] static std::vector<SceneMatrix> ComposeWorlds(const SceneAnimationData& data, const std::vector<sceneanimation::Trs>& locals)
+// the nodes' world transforms from their local ones, the placed ones' where they are put
+[[nodiscard]] static std::vector<SceneMatrix>
+ComposeWorlds(const SceneAnimationData& data, const std::vector<sceneanimation::Trs>& locals, std::span<const ScenePlacement> placed = {})
 {
+	std::vector<const ScenePlacement*> placedOf(placed.empty() ? 0 : data.nodes.size(), nullptr);
+	for (const auto& placement : placed)
+		if (placement.node < placedOf.size())
+			placedOf[placement.node] = &placement;
 	// world = parent's world * local, parents first (the nodes needn't be ordered)
 	std::vector<SceneMatrix> worlds(data.nodes.size());
 	std::vector<uint8_t> done(data.nodes.size(), 0);
@@ -173,6 +178,9 @@ static void Sample(const SceneAnimationChannel& channel, float time, size_t comp
 											  : glm::translate(glm::mat4(1.0F), local.translation) * glm::mat4_cast(local.rotation) *
 													glm::scale(glm::mat4(1.0F), local.scale);
 			worlds[*it] = node.parent >= 0 && done[node.parent] != 0 ? worlds[node.parent] * matrix : matrix;
+			if (const auto* placement = placedOf.empty() ? nullptr : placedOf[*it]; placement != nullptr)
+				worlds[*it] = glm::translate(glm::mat4(1.0F), placement->position) * glm::mat4_cast(placement->rotation) *
+							  glm::scale(glm::mat4(1.0F), placement->scale);
 			done[*it] = 1;
 		}
 		chain.clear();
@@ -188,7 +196,8 @@ std::vector<SceneMatrix> EvaluateNodes(const SceneAnimationData& data, size_t an
 	return ComposeWorlds(data, EvaluateLocals(data, animation, time));
 }
 
-std::vector<SceneMatrix> EvaluateNodes(const SceneAnimationData& data, const ScenePose& pose, const ScenePose& from, float weight)
+std::vector<SceneMatrix> EvaluateNodes(
+	const SceneAnimationData& data, const ScenePose& pose, const ScenePose& from, float weight, std::span<const ScenePlacement> placed)
 {
 	ZoneScopedN("asset::EvaluateNodes");
 
@@ -208,7 +217,7 @@ std::vector<SceneMatrix> EvaluateNodes(const SceneAnimationData& data, const Sce
 			local.scale = glm::mix(fromLocal.scale, local.scale, t);
 		}
 	}
-	return ComposeWorlds(data, locals);
+	return ComposeWorlds(data, locals, placed);
 }
 
 // the morph weights with one animation at a time (or the defaults alone, if animation is out of range)

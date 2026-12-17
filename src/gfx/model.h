@@ -315,9 +315,11 @@ public:
 	[[nodiscard]] bool Moves() const noexcept { return !myDesc.animation.Empty(); }
 
 	// writes a frame's instance and joint buffers with a pose (see ScenePose: an animation at a time, looping, or the rest
-	// pose), crossfaded in over from by weight (see EvaluateNodes; 1: pose alone). call on the draw thread, once the
-	// frame's previous use of its buffers is done.
-	void Animate(size_t frameIndex, const ScenePose& pose, const ScenePose& from = {}, float weight = 1.0F, bool placeBvh = true);
+	// pose), crossfaded in over from by weight (see EvaluateNodes; 1: pose alone), its rigid bodies' nodes where they are
+	// put. call on the draw thread, once the frame's previous use of its buffers is done.
+	void Animate(
+		size_t frameIndex, const ScenePose& pose, const ScenePose& from = {}, float weight = 1.0F, bool placeBvh = true,
+		std::span<const ScenePlacement> bodies = {});
 	// what the last Animate (or the rest pose) left: the pointer values (see ScenePointerTarget, for the materials and
 	// texture transforms to follow), and the lights (ModelDesc::lights, the linked ones where their nodes are). call on
 	// the draw thread.
