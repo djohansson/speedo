@@ -9,7 +9,8 @@
 #   light over the water by night), half of it under the water.
 # the hull and the buoy float on the waves, rigid bodies (KHR_physics_rigid_bodies) of the masses those drafts take in
 # still water, the pier a still one they meet (the hull's shape its mesh's and its cabin's convex hull, the buoy's its
-# float's sphere, KHR_implicit_shapes; their moorings later: docs/ocean-plan.md, step 10).
+# float's sphere, KHR_implicit_shapes), moored: the hull by lines to the pier, the buoy by a chain to the floor (joints:
+# docs/ocean-plan.md, step 10).
 # its camera is off the pier's +z side, the eye 3 m over the water, looking at the hull with the pier's posts behind it
 # and the buoy to its left.
 # run it again after changing it: pwsh scripts/test-assets/oceanpier.ps1 (it writes
@@ -218,6 +219,31 @@ $hullMass = 6370.0
 $buoyTranslation = @(-9.0, -0.7, 10.0)
 $buoyMass = 718.0
 
+# the moorings (KHR_physics_rigid_bodies' joints, a distance between their ends kept under the length: lines that go
+# slack): a bow line from the hull's stem to the mooring post at the pier's head (5.25 m at rest), a stern line from its
+# transom to the deck's edge by the posts at x -12 (4.08 m), a little slack in each, and the buoy's chain from its float's
+# bottom to an anchor on the floor under it (5.3 m). past its length each stretches as a spring, as nylon lines do: the
+# hull's two a surge of 6 s on its mass between them (3.5 kN/m each, a fifth of the critical damping), the chain 3 s on
+# the buoy's
+$bowLineEnd = @(4.4, 1.5, 0.0)
+$sternLineEnd = @(-4.4, 1.4, 0.0)
+$mooringPost = @(1.7, 4.0, 1.2)
+$sternCleat = @(-12.0, 3.2, 1.5)
+$anchor = @(-9.0, -6.0, 10.0)
+$bowLineLength = 5.5; $sternLineLength = 4.3; $chainLength = 6.0
+$lineStiffness = 3500.0; $lineDamping = 1300.0
+$chainStiffness = 3150.0; $chainDamping = 600.0
+# a joint's definition: a distance kept under length, a spring past it
+function MooringLine([double] $length, [double] $stiffness, [double] $damping)
+{
+	[ordered]@{ limits = @([ordered]@{ linearAxes = @(0, 1, 2); max = $length; stiffness = $stiffness; damping = $damping }) }
+}
+# a line's end on its node, made fast to another (its joint's connected node) by a joint's definition
+function LineEnd([string] $name, [double[]] $translation, [int] $connected, [int] $joint)
+{
+	[ordered]@{ name = $name; translation = $translation; extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{ joint = [ordered]@{ connectedNode = $connected; joint = $joint } } } }
+}
+
 # the camera: off the pier's +z side past its head, the eye 3 m over the water, looking back at the hull and the pier (a
 # node looks along its -z: turned about +y, then pitched)
 $eye = @(9.0, 3.0, 13.0)
@@ -291,28 +317,39 @@ $bytes = $stream.ToArray()
 $gltf = [ordered]@{
 	asset = [ordered]@{ version = '2.0'; generator = 'speedo test assets' }
 	extensionsUsed = @('KHR_materials_emissive_strength', 'KHR_physics_rigid_bodies', 'KHR_implicit_shapes')
-	extensions = [ordered]@{ KHR_implicit_shapes = [ordered]@{ shapes = @([ordered]@{ type = 'sphere'; sphere = [ordered]@{ radius = 0.7 } }) } }
+	extensions = [ordered]@{
+		KHR_implicit_shapes = [ordered]@{ shapes = @([ordered]@{ type = 'sphere'; sphere = [ordered]@{ radius = 0.7 } }) }
+		KHR_physics_rigid_bodies = [ordered]@{ physicsJoints = @(
+			(MooringLine $bowLineLength $lineStiffness $lineDamping), (MooringLine $sternLineLength $lineStiffness $lineDamping),
+			(MooringLine $chainLength $chainStiffness $chainDamping)) }
+	}
 	scene = 0
-	scenes = @([ordered]@{ name = 'OceanPier'; nodes = @(0, 1, 2, 4, 6); extras = [ordered]@{ waterLine = 0.0 } })
+	scenes = @([ordered]@{ name = 'OceanPier'; nodes = @(0, 1, 2, 4, 6, 13); extras = [ordered]@{ waterLine = 0.0 } })
 	# the cabin rides on the hull and the lamp on the buoy, their children; the buoy's float a child of its own, its sphere's
-	# center
+	# center; the lines' and the chain's ends children of what they are made fast to (the pier's: still, so the world's)
 	nodes = @(
-		[ordered]@{ name = 'pier'; mesh = 0; extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{ collider = [ordered]@{ geometry = [ordered]@{ node = 0 } } } } },
+		[ordered]@{
+			name = 'pier'; mesh = 0; children = @(10, 11)
+			extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{ collider = [ordered]@{ geometry = [ordered]@{ node = 0 } } } }
+		},
 		[ordered]@{ name = 'rail'; mesh = 1 },
 		[ordered]@{
-			name = 'hull'; mesh = 2; translation = $hullTranslation; rotation = $hullRotation; children = @(3)
+			name = 'hull'; mesh = 2; translation = $hullTranslation; rotation = $hullRotation; children = @(3, 8, 9)
 			extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{
 				motion = [ordered]@{ mass = $hullMass; centerOfMass = @(0.0, 0.4, 0.0) }
 				collider = [ordered]@{ geometry = [ordered]@{ node = 2; convexHull = $true } } } }
 		},
 		[ordered]@{ name = 'cabin'; mesh = 3 },
 		[ordered]@{
-			name = 'buoy'; mesh = 4; translation = $buoyTranslation; children = @(5, 7)
+			name = 'buoy'; mesh = 4; translation = $buoyTranslation; children = @(5, 7, 12)
 			extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{ motion = [ordered]@{ mass = $buoyMass; centerOfMass = @(0.0, 0.4, 0.0) } } }
 		},
 		[ordered]@{ name = 'lamp'; mesh = 5 },
 		[ordered]@{ name = 'camera'; camera = 0; translation = $eye; rotation = $cameraRotation },
-		[ordered]@{ name = 'buoy float'; translation = @(0.0, 0.7, 0.0); extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{ collider = [ordered]@{ geometry = [ordered]@{ shape = 0 } } } } }
+		[ordered]@{ name = 'buoy float'; translation = @(0.0, 0.7, 0.0); extensions = [ordered]@{ KHR_physics_rigid_bodies = [ordered]@{ collider = [ordered]@{ geometry = [ordered]@{ shape = 0 } } } } },
+		(LineEnd 'bow line' $bowLineEnd 10 0), (LineEnd 'stern line' $sternLineEnd 11 1),
+		[ordered]@{ name = 'mooring post'; translation = $mooringPost }, [ordered]@{ name = 'stern cleat'; translation = $sternCleat },
+		(LineEnd 'chain' @(0.0, 0.0, 0.0) 13 2), [ordered]@{ name = 'anchor'; translation = $anchor }
 	)
 	cameras = @([ordered]@{ type = 'perspective'; perspective = [ordered]@{ yfov = 0.9; znear = 0.1; zfar = 5000.0 } })
 	meshes = $gltfMeshes
