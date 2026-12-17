@@ -217,6 +217,9 @@ struct Mesh
 	// files without scenes (whose root nodes are loaded)
 	std::vector<std::string> scenes;
 	uint32_t scene = 0;
+	// gltf: the height of the sea's mean surface (world space, its units), where a model made for the sea has it: the
+	// loaded scene's extras' "waterLine"
+	std::optional<float> waterLine;
 	// gltf KHR_materials_variants: the file's variants (their names), and which one was loaded (none: the default
 	// materials)
 	std::vector<std::string> variants;

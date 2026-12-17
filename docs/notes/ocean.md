@@ -63,7 +63,9 @@ functions, which both the gpu's kernels (`ocean.slang`) and the cpu's checks (`s
 
 The sea is the scene's, not a model's: drawn with a model installed or with none (`FrameInputs::ocean`,
 `Scene::SetGround`). Under a model it is where the ground plane would be (`ModelGround::kOcean`: the model gets no ground
-triangles), at the model's floor (`ModelDesc::floor`) as the sea level; alone, at the origin's height. Its material is
+triangles), at its water line where it says where the sea is (`ModelDesc::waterLine`, a glTF scene's extras'
+`waterLine`, as OceanPier.gltf's 0, its posts going down 6 m to its floor), else under its lowest point, which is then its
+floor (`ModelDesc::floor`), as the sea level; alone, at the origin's height. Its material is
 the scene's too, in the slot after the model's (`FrameInputs::oceanMaterialSlot`). It has no vertex or index buffer: a
 vertex is made from its index (`OceanPlaceVertex`), by the vertex stage and by the visibility buffer's shading alike; with
 no model the passes that draw it bind the default buffers in the model's place.
@@ -370,7 +372,7 @@ The direct beam under the surface as a share of its mean: levels about the first
 `SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT`), each a quarter as wide as the one around it (the outermost `ocean::kLightWidth`),
 its texels as much finer, of horizontal slices from a texel under the sea level down to its bottom, closer together near
 the surface (by the square of their index); every level's slices side by side in one image, a level's rows under the
-one's inside it. The outermost goes down to the model's floor (or `ocean::kLightDepth`); one inside as deep as its width's
+one's inside it. The outermost goes down to the model's lowest point (or `ocean::kLightDepth`); one inside as deep as its width's
 share of that, and no deeper than the one around it: a beam wanders across as far as it goes down, and its grid's margin
 is a level's texels. A slice's texels are sheared along the light refracted at the mean surface: a point's place is where
 that light down to it left the mean level, so a flat sea's beams stay in their column and the slices between are blended
@@ -437,8 +439,8 @@ fog's banks (`Scene::Settings::windSpeed` and `windDirection`, `SPEEDO_WIND`): o
 - **Time**: the waves' time is the scene's (`Scene::GetOceanTime`). `Settings::oceanTime` asks for a time, which the next
   frame takes (`SPEEDO_OCEAN_TIME`, written by Copy Scene to the millisecond, and the section's Time, to scrub through the
   waves while the time stands still); NaN asks for none, so a pose without it leaves the time going.
-- **Sea Level**: how high the sea stands over the model's floor, where the ground plane would be (m, -1000 to 1000; 0
-  there): what the model holds under it is under the water.
+- **Sea Level**: how high the sea stands over the model's water line, else where the ground plane would be (m, -1000 to
+  1000; 0 there): what the model holds under it is under the water.
 - **Chop**: the wind sea's short waves' energy as a multiple of JONSWAP's (0 to 8; 1 its own).
 - **Foam**: the whitecaps' coverage as a multiple of Monahan's (0 none, 1 theirs).
 - **Whitecap Scale**: the shortest wavelength that breaks (2 to 100 m): shorter, more and smaller whitecaps scattered over

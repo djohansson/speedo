@@ -6067,7 +6067,9 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 						{.index = *frame.airLightIndex, .toLight = {toLight.x, toLight.y, toLight.z}, .radius = light.size},
 						{eye.x * metersPerUnit, eye.z * metersPerUnit},
 						(seaLevel - eye.y) * metersPerUnit,
-						frame.oceanSeaLevel,
+						// (how deep the water is over the model's lowest point: under its water line, or under the plane's
+						// place at its lowest point, as much as the sea is raised; with no model, as much as it is raised)
+						frame.model != nullptr ? std::max(seaLevel - frame.sceneBounds.GetMin().y, 0.0F) * metersPerUnit : frame.oceanSeaLevel,
 						frame.oceanWater);
 					// (its beams' ways traced through the model where it has the structures, within its bounds)
 					if (frame.model != nullptr && frame.model->HasBvh())

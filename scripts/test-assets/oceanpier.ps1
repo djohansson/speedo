@@ -1,7 +1,7 @@
 # writes OceanPier.gltf: a pier's head in open water, a hull moored beside it and a buoy off it, for the ocean's pictures
 # (docs/ocean-plan.md, "A test scene"): the sea against things of known size, standing in it and floating on it. y 0 is
-# the mean sea's level, 6 m over the model's floor, where the pier's posts stand (its run on the ocean, SPEEDO_OCEAN=1,
-# takes SPEEDO_OCEAN_SEA_LEVEL=6: scripts/test-assets/ocean.txt):
+# the mean sea's level, 6 m over the floor where the pier's posts stand, and the scene says so (its extras' waterLine, 0:
+# on the ocean, SPEEDO_OCEAN=1, the sea stands there, not under the model's lowest point):
 # - the pier, along x from -16 to 2 and 3 m wide, its deck 3 m over the water on six pairs of round posts 3 m apart from
 #   the floor up, a beam under the deck at each pair, two mooring posts at its head, and a rail along its -z side;
 # - a hull 9 m long by the pier's +z side, its bottom at the water's level (it doesn't float with the waves: they wash
@@ -287,7 +287,7 @@ $gltf = [ordered]@{
 	asset = [ordered]@{ version = '2.0'; generator = 'speedo test assets' }
 	extensionsUsed = @('KHR_materials_emissive_strength')
 	scene = 0
-	scenes = @([ordered]@{ name = 'OceanPier'; nodes = @(0, 1, 2, 3, 4, 5, 6) })
+	scenes = @([ordered]@{ name = 'OceanPier'; nodes = @(0, 1, 2, 3, 4, 5, 6); extras = [ordered]@{ waterLine = 0.0 } })
 	nodes = @(
 		[ordered]@{ name = 'pier'; mesh = 0 }, [ordered]@{ name = 'rail'; mesh = 1 },
 		[ordered]@{ name = 'hull'; mesh = 2; translation = $hullTranslation; rotation = $hullRotation },
