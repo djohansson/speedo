@@ -3,6 +3,7 @@
 #include <core/application.h>
 #include <core/assert.h>
 #include <core/file.h>
+#include <core/glm_extra.h>
 #include <core/math.h>
 #include <core/profiling.h>
 #include <core/runtimings.h>
@@ -28,6 +29,7 @@
 #include <gfx/shaders/capi.h>
 #include <gfx/texture.h>
 #include <gfx/views.h>
+#include <world/bodies.h>
 #include <platform/capi.h>
 #include <rhi/capi.h>
 
@@ -824,10 +826,41 @@ struct Scene::Impl
 		std::optional<size_t> previous;
 		float previousTime = 0.0F;
 		float weight = 1.0F;
+		std::vector<ScenePlacement> bodies; // where the rigid bodies put their nodes (see InternalBodyPlacements)
 		bool operator==(const PosedAs&) const = default;
 	};
 	std::optional<PosedAs> myPosedAs;
 	bool myModelStill = false;
+	// the model's rigid bodies (world::Bodies, docs/ocean-plan.md step 10): built and stepped toward the scene's sea time
+	// on the executor, a task at a time (the sea's surface takes 1.5 ms a step), off the draw thread (but where the frames'
+	// length is fixed: see InternalStepBodies), which draws their snapshots once a task is done: what the server is to send
+	// (step 11). built again where the model, its frame or the waves change (the bodies at rest again)
+	struct BodiesRun
+	{
+		struct Key
+		{
+			const Model* model = nullptr;
+			std::optional<world::ocean::SeaState> sea; // none: no sea under the model
+			world::BodiesFrame frame;
+			bool operator==(const Key&) const = default;
+		};
+		Key key;
+		asset::physics::Bodies source; // the model's, a copy (the task holds no model: its gpu objects end on the draw thread)
+		bool report = false; // the bodies left out told of (the first build for the model)
+		std::unique_ptr<world::Bodies> bodies; // null until its first task built them
+	};
+	std::shared_ptr<BodiesRun> myBodiesRun;
+	core::Future<void> myBodiesStep;
+	// the draw thread's copy of the last two snapshots, the bodies' nodes and their scales (see InternalTakeBodies)
+	struct BodiesShown
+	{
+		const Model* model = nullptr;
+		world::BodiesSnapshot beforeLast;
+		world::BodiesSnapshot last;
+		std::vector<uint32_t> nodes;
+		std::vector<glm::vec3> scales;
+	};
+	BodiesShown myBodiesShown;
 	core::ConcurrentAccess<AnimationState> myAnimation;
 	core::ConcurrentAccess<SceneState> myScenes;
 	// gLights (SHADER_TYPES_LIGHT_COUNT of them): the installed model's, or the default light. draw thread.
@@ -3398,6 +3431,8 @@ struct Scene::Impl
 			myShaderReloadFuture.Wait();
 		for (const auto& future : myPipelineFutures)
 			future.Wait();
+		if (myBodiesStep.Valid())
+			myBodiesStep.Wait();
 		InternalWriteKeptGraphicsPipelines();
 	}
 
@@ -4337,6 +4372,108 @@ struct Scene::Impl
 		CreateOutputDependentObjects(rhi);
 	}
 
+	// the bodies' last two snapshots, once their task is done (see myBodiesRun)
+	void InternalTakeBodies()
+	{
+		if (!myBodiesRun || (myBodiesStep.Valid() && !myBodiesStep.IsReady()) || !myBodiesRun->bodies)
+			return;
+		const auto& bodies = *myBodiesRun->bodies;
+		auto& shown = myBodiesShown;
+		shown.model = myBodiesRun->key.model;
+		shown.beforeLast = bodies.GetBeforeLast();
+		shown.last = bodies.GetLast();
+		shown.nodes.assign(bodies.GetNodes().begin(), bodies.GetNodes().end());
+		shown.scales.assign(bodies.GetScales().begin(), bodies.GetScales().end());
+	}
+
+	// where the bodies put their nodes at time (s, the scene's sea time): between the last two snapshots, where it falls
+	// between them, else at the nearer one's
+	std::vector<ScenePlacement> InternalBodyPlacements(double time) const
+	{
+		const auto& shown = myBodiesShown;
+		std::vector<ScenePlacement> placements;
+		if (!myModel || shown.model != myModel.get())
+			return placements;
+		auto firstStep = static_cast<double>(shown.beforeLast.step);
+		auto lastStep = static_cast<double>(shown.last.step);
+		float amount = lastStep > firstStep ? static_cast<float>(std::clamp(((time / world::Bodies::kStepSeconds) - firstStep) / (lastStep - firstStep), 0.0, 1.0)) : 1.0F;
+		placements.reserve(shown.nodes.size());
+		for (size_t bodyIt = 0; bodyIt < shown.nodes.size(); bodyIt++)
+		{
+			const auto& before = shown.beforeLast.bodies[bodyIt];
+			const auto& last = shown.last.bodies[bodyIt];
+			placements.push_back(
+				{.node = shown.nodes[bodyIt],
+				 .position = glm::mix(before.position, last.position, amount),
+				 .rotation = core::Slerp(before.rotation, last.rotation, amount),
+				 .scale = shown.scales[bodyIt],
+				});
+		}
+		return placements;
+	}
+
+	// the bodies stepped to the scene's sea time in a task, where the last one is done (built first where none are for the
+	// model, its frame and its waves: see myBodiesRun). where the frames' length is fixed (SPEEDO_TIME_FRAME_SECONDS, for
+	// comparing runs) stepped here instead, on the draw thread, so that each frame draws the step its time asks for, not
+	// what a task had done by then (the draw thread waits for no task: a frame's recording may hold every thread)
+	void InternalStepBodies()
+	{
+		if (myBodiesStep.Valid() && !myBodiesStep.IsReady())
+			return;
+		// (with nothing under the model, neither the sea nor the plane, or none of its bodies moving, its bodies where the
+		// file puts them)
+		auto moving = [](const asset::physics::Body& body) { return body.motion.has_value(); };
+		if (!myModel || myModel->GetGround() == ModelGround::kNone || std::ranges::none_of(myModel->GetDesc().physics.bodies, moving))
+		{
+			myBodiesRun.reset();
+			myBodiesShown = {};
+			return;
+		}
+		float metersPerUnit = std::max(mySettings.metersPerUnit.load(std::memory_order_relaxed), 1e-6F);
+		BodiesRun::Key key{
+			.model = myModel.get(),
+			.frame = {
+				.metersPerUnit = metersPerUnit,
+				.seaLevel = myModel->GetDesc().floor + (mySettings.oceanSeaLevel.load(std::memory_order_relaxed) / metersPerUnit),
+			},
+		};
+		// on the sea, floating; on the plane, standing on it
+		if (InternalOcean())
+			key.sea = OceanWaves().sea;
+		else
+			key.frame.floor = myModel->GetDesc().floor;
+		if (!myBodiesRun || myBodiesRun->key != key)
+		{
+			bool report = !myBodiesRun || myBodiesRun->key.model != key.model;
+			myBodiesRun = std::make_shared<BodiesRun>(BodiesRun{.key = key, .source = myModel->GetDesc().physics, .report = report});
+		}
+		auto step = [run = myBodiesRun, time = myOceanTime]
+		{
+			ZoneScopedN("Scene::Bodies");
+			auto& executor = core::Application::Get()->GetExecutor();
+			if (run->bodies)
+			{
+				run->bodies->StepTo(time);
+				return;
+			}
+			std::optional<::OceanWaves> waves;
+			if (run->key.sea)
+				waves = world::ocean::WavesOf(*run->key.sea);
+			run->bodies = std::make_unique<world::Bodies>(run->source, run->key.frame, waves, time, executor);
+			if (run->report)
+				for (const auto& error : run->bodies->GetErrors())
+					std::println("physics: {}", error);
+		};
+		if (FixedFrameSeconds() >= 0.0)
+		{
+			step();
+			return;
+		}
+		auto task = core::CreateTask(std::move(step));
+		myBodiesStep = std::move(task.future);
+		core::Application::Get()->GetExecutor().Submit(std::span(&task.handle, 1));
+	}
+
 	void Update(QueueRecorder& graphics, uint32_t frameIndex)
 	{
 		myMovingPlaced = false;
@@ -4351,6 +4488,7 @@ struct Scene::Impl
 		// (the caller waited for the last one, the next slot's, which read them as its last frame's:
 		// WindowedApplication::Draw)
 		UpdateAutoExposure(myRHI, frameIndex);
+		InternalTakeBodies();
 		if (myModel && myModel->Moves())
 		{
 			ScenePose pose;
@@ -4393,24 +4531,29 @@ struct Scene::Impl
 				mySettings.tracedReflections.load(std::memory_order_relaxed) ||
 				mySettings.tracedRefractions.load(std::memory_order_relaxed) ||
 				(mySettings.shadows.load(std::memory_order_relaxed) && mySettings.caustics.load(std::memory_order_relaxed));
-			myModel->Animate(frameIndex, pose, from, weight, myMovingPlaced);
+			// the rigid bodies a step behind the scene's sea time, between the last two snapshots that hold it
+			auto bodies = InternalBodyPlacements(myOceanTime - world::Bodies::kStepSeconds);
+			myModel->Animate(frameIndex, pose, from, weight, myMovingPlaced, bodies);
 			ApplyPointerValues(myRHI, graphics, *myModel);
-			// the pose decides all that moves (the nodes, skins and morph weights, and the animated materials, lights and
-			// visibility): the same as the last frame's (paused, SPEEDO_ANIMATION_TIME), nothing moved
+			// the pose and the bodies decide all that moves (the nodes, skins and morph weights, and the animated materials,
+			// lights and visibility): the same as the last frame's (paused, SPEEDO_ANIMATION_TIME), nothing moved
 			PosedAs posed{
 				.model = myModel.get(),
 				.animation = pose.animation,
 				.time = pose.time,
 				.previous = from.animation,
 				.previousTime = from.time,
-				.weight = weight};
+				.weight = weight,
+				.bodies = std::move(bodies),
+			};
 			myModelStill = myPosedAs == posed;
-			myPosedAs = posed;
+			myPosedAs = std::move(posed);
 		}
 		else
 			myModelStill = true;
-		
+
 		UpdateSky(myRHI, graphics);
+		InternalStepBodies();
 		SyncLights(myRHI, graphics);
 		SyncGroundPattern(myRHI, graphics);
 	}
