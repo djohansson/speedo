@@ -1975,6 +1975,19 @@ std::expected<Mesh, std::string> Import(
 		mesh.scene = static_cast<uint32_t>(scene - data.scenes);
 		for (cgltf_size nodeIt = 0; nodeIt < scene->nodes_count; nodeIt++)
 			roots.push_back(scene->nodes[nodeIt]);
+		// (a model made for the sea says where its mean surface is: {"extras": {"waterLine": <y>}} on the scene)
+		if (scene->extras.data != nullptr)
+		{
+			if (auto value = JsonValue(scene->extras.data, "waterLine"))
+			{
+				float height = 0.0F;
+				if (auto [end, error] = std::from_chars(value->data(), value->data() + value->size(), height);
+					error == std::errc{} && end == value->data() + value->size() && std::isfinite(height))
+					mesh.waterLine = height;
+				else
+					warn("the scene's waterLine isn't a number: {}", *value);
+			}
+		}
 	}
 	else
 	{

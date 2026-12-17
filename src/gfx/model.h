@@ -127,6 +127,10 @@ struct ModelDesc
 	// the height of its floor (world space, its units): the lowest under which a tenth of its upward facing area lies, what
 	// lies on the ground lies on (the fog's banks); its bounds' lowest where nothing faces up
 	float floor = 0.0F;
+	// where the sea's mean surface is (world space, its units) for a model made for the sea, which says so (see
+	// mesh::Mesh::waterLine; a set's the first of its files' that has one, placed): the ocean's sea level is over it, else
+	// over its lowest point, as a ground plane would be (see AddOcean)
+	std::optional<float> waterLine;
 	uint32_t indexCount = 0; // uint32_t indices: triangle, line or point lists (see ModelSubmesh::topology)
 	uint32_t vertexCount = 0; // VertexP3fN3fTa4fT014fC4f vertices (see gfx/shaders/capi.h)
 	std::vector<ModelSubmesh> submeshes;

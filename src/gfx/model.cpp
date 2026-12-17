@@ -665,6 +665,7 @@ struct BvhCacheHeader
 
 		desc.bounds = mesh->bounds;
 		desc.floor = FloorHeight(*mesh);
+		desc.waterLine = mesh->waterLine;
 		AnimatedBounds(*mesh, desc.bounds);
 		desc.indexCount = static_cast<uint32_t>(mesh->indices.size());
 		desc.vertexCount = static_cast<uint32_t>(mesh->vertices.size());
@@ -806,7 +807,7 @@ struct BvhCacheHeader
 		params.append(std::format("|variant-{}", *importOptions.variant));
 	params.append(std::format("|chunks-{}", mesh::kChunkTriangles));
 	params.append(std::format("|{}", bvh::Version()));
-	params.append("|cache-v40"); // bump when the serialized layout (ModelDesc) changes, to invalidate stale caches
+	params.append("|cache-v41"); // bump when the serialized layout (ModelDesc) changes, to invalidate stale caches
 	static constexpr size_t kSha2Size = 32;
 	std::array<uint8_t, kSha2Size> sha2;
 	picosha2::hash256(params.cbegin(), params.cend(), sha2.begin(), sha2.end());
@@ -1044,6 +1045,8 @@ static void MergeAnimation(
 			merged.desc.bounds.Merge(placedMax);
 			merged.desc.floor = std::min(merged.desc.floor, placedFloor);
 		}
+		if (desc.waterLine && !merged.desc.waterLine)
+			merged.desc.waterLine = place(glm::vec3(desc.bounds.GetMin().x, *desc.waterLine, desc.bounds.GetMin().z)).y;
 
 		merged.desc.indexCount += desc.indexCount;
 		merged.desc.vertexCount += desc.vertexCount;
@@ -1167,13 +1170,15 @@ struct GroundPlace
 
 // the ocean under the model (ModelGround::kOcean, docs/ocean-plan.md): nothing of it is the model's (the sea is the scene's,
 // with a model on it or none, and the renderer draws its surface: see Scene's SceneState::ground,
-// SHADER_TYPES_DRAW_FLAG_OCEAN) but its sea level where the plane would be (the model's floor, see PlaceGround) and its
-// bounds taking in the plane's patch (the shadows' cascades and the indirect lighting cover what the model casts on the sea
-// about it)
+// SHADER_TYPES_DRAW_FLAG_OCEAN) but its sea level, at its water line where it has one (a model made for the sea: its
+// pier's posts go down to the seabed, its hull's bottom is under the water), else where the plane would be (under its lowest
+// point, see PlaceGround), which is its floor, and its bounds taking in the plane's patch there (the shadows' cascades and
+// the indirect lighting cover what the model casts on the sea about it)
 static void AddOcean(Staged& staged)
 {
 	auto& desc = staged.desc;
 	auto [height, tile, first, last] = PlaceGround(desc);
+	height = desc.waterLine.value_or(height);
 	desc.floor = height;
 	desc.bounds.Merge(Bounds3f(
 		glm::vec3(static_cast<float>(first.x) * tile, height, static_cast<float>(first.y) * tile),

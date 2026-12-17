@@ -3,5 +3,5 @@
 # quick tier's that are here, the full sets' all of them, with the variables after the label (NAME=value, apart by
 # spaces). the sea stands still at its starting time, as the scene's time does in the captures (SPEEDO_TIME_SPEED=0), so
 # a capture is of one moment of it (see docs/ocean-plan.md, "A test scene")
-# a pier's posts standing in the sea from its floor 6 m down, a hull and a buoy on it
-gltf-OceanPier.gltf SPEEDO_OCEAN_SEA_LEVEL=6
+# a pier's posts standing in the sea from its floor 6 m down, a hull and a buoy on it (its scene says where the water is)
+gltf-OceanPier.gltf

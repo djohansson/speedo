@@ -227,7 +227,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_OCEAN` | `0` off. On. | Scene. The ocean ([plan](ocean-plan.md)): its waves to the horizon, in the scene's time (`SPEEDO_TIME_SPEED`). The autoloaded model stands on it in place of the ground plane, whatever `SPEEDO_GROUND_PLANE` says; with no model to load it is the sea alone. |
 | `SPEEDO_OCEAN_FETCH` | km, 1 to 3000. 88.66 (Beaufort 5's preset). | Scene. How far the wind has blown over the sea: the farther, the higher and longer the waves, up to a fully developed sea. |
 | `SPEEDO_OCEAN_DEPTH` | m, 0 to 1000, 0 deep. 0. | Scene. The water's depth: a shallow sea's waves are shorter and lower. |
-| `SPEEDO_OCEAN_SEA_LEVEL` | m, -1000 to 1000. 0. | Scene. How high the sea stands over the model's floor (where the ground plane would be): what the model holds under it is under the water, lit by the light that comes through the surface. |
+| `SPEEDO_OCEAN_SEA_LEVEL` | m, -1000 to 1000. 0. | Scene. How high the sea stands over the model's water line where the model has one (a glTF scene's extras' `waterLine`, in its units), else over where the ground plane would be, under its lowest point: what the model holds under it is under the water, lit by the light that comes through the surface. |
 | `SPEEDO_OCEAN_SWELL` | m, 0 to 15, 0 none. 2. | Scene. The swell's significant height: waves from a storm far away. |
 | `SPEEDO_OCEAN_SWELL_PERIOD` | s, 4 to 25. 11. | Scene. The swell's peak period: the longer, the longer and faster its waves. |
 | `SPEEDO_OCEAN_SWELL_DIRECTION` | degrees, -360 to 360. 75. | Scene. Which way the swell travels. |

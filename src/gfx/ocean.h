@@ -41,8 +41,9 @@ constexpr float kDefaultSwellPeriod = 11.0F;
 constexpr float kDefaultSwellDirection = 75.0F;
 constexpr float kDefaultSwellSpread = 0.0F;
 constexpr float kDefaultChoppiness = 0.8F;
-// the sea's level over the model's floor (m; the Environment window's Ocean's Sea level, SPEEDO_OCEAN_SEA_LEVEL): where the
-// ground plane would be by default, and as much higher as asked, so that what the model holds under it is under the water
+// the sea's level over the model's floor (m; the Environment window's Ocean's Sea level, SPEEDO_OCEAN_SEA_LEVEL): its water
+// line where it has one (ModelDesc::waterLine), else where the ground plane would be by default, and as much higher as
+// asked, so that what the model holds under it is under the water
 constexpr float kDefaultSeaLevel = 0.0F;
 // the wind's sea's chop (Waves::chop, see OceanChop): how many times JONSWAP's energy its short waves hold (1: JONSWAP's own,
 // which the checks against the measured slopes and heights are at), within 0 and kMostChop
