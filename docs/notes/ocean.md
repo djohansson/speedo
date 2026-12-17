@@ -73,6 +73,10 @@ the shader watcher fingerprints it too.
   (the same waves up to that many's Nyquist frequency), and it reads a place as the gpu's surface's vertices do
   (`OceanDisplacementAt`, bilinearly). A point's height inverts the horizontal displacement by fixed-point steps from
   the point, the place less its displacement (assettest reports how far 2, 4 and 8 leave it).
+  The gpu's surface (`SPEEDO_OCEAN_DUMP`) agrees with it to the half floats' rounding but in the finest cascade: a
+  wave's whole frequency (`OceanPhase`'s n, up to about 4e5) takes 19 of a float's 24 bits there, and the gpu's
+  relaxed math rounds a few texels' to the next, which drift from the cpu's by the time over the sea's period
+  (`assettest --ocean-dump`).
 
 ## The surface
 
@@ -518,6 +522,8 @@ assettest's `ocean` check runs the kernels on the cpu:
   within 1e-5 of its largest (the same functions, the platform's libm against core's math); its heights at 16 points
   after 2, 4 and 8 steps, the last within 1e-3 m; 64 and 128 texels' heights against 256's, and each one's times;
   and the 64's displacements' fingerprint, for comparing platforms;
+- with `--ocean-dump <file>` alone, a client's `SPEEDO_OCEAN_DUMP`: world's sea of 256 texels at its time against the
+  gpu's cascades' displacements, each within a tenth of its largest;
 - the water's color: the default type's against its reflectance made linear sRGB with the CIE's tables at 1 nm (that the
   folded weights make a flat spectrum white is checked when compiling);
 - the clipmap's levels about several eyes: each ring covers its grid around the level inside it, the inner level's edge lands

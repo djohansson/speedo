@@ -1,5 +1,5 @@
 // imports models and images the way the client does (gfx::mesh::Import, gfx::image::Import) and checks the results.
-// usage: assettest [--models-only | --images-only] <file, directory or zip archive>...
+// usage: assettest [--models-only | --images-only] <file, directory or zip archive>...; assettest --ocean-dump <file>
 // directories (and zip archives, extracted to a temporary directory) are searched recursively for models (.obj, .gltf, .glb) and images. the textures that models' materials name are
 // checked too. prints one line per asset (PASS, WARN or FAIL, with details) and a summary, and exits with 1 if any
 // asset failed.
@@ -2804,6 +2804,66 @@ Report CheckOcean(core::TaskExecutor& executor)
 	return report;
 }
 
+// world's sea against the gpu's (--ocean-dump <file>, a client's SPEEDO_OCEAN_DUMP: its last frame's cascades'
+// displacements as its images took them, after the frame's time and waves): world's sea of as many texels at that time,
+// each texel's displacement against the gpu's, per cascade, and how much of it the half floats' rounding alone makes; and
+// the cascades within a tenth of their largest (see below)
+Report CheckOceanDump(const std::filesystem::path& path, core::TaskExecutor& executor)
+{
+	Report report;
+	constexpr size_t kTexelCount = size_t{SHADER_TYPES_OCEAN_SIZE} * SHADER_TYPES_OCEAN_SIZE;
+	auto file = core::file::Map(path);
+	if (!file)
+	{
+		report.Fail("couldn't map it: {}", file.error().message());
+		return report;
+	}
+	if (file->size() != sizeof(gfx::ocean::OceanDump) + (SHADER_TYPES_OCEAN_CASCADE_COUNT * kTexelCount * 4 * sizeof(uint16_t)))
+	{
+		report.Fail("its size ({} bytes) isn't a dump's", file->size());
+		return report;
+	}
+	gfx::ocean::OceanDump dump;
+	std::memcpy(&dump, file->data(), sizeof(dump));
+	auto waves = dump.waves;
+	world::ocean::SetTime(waves, dump.time);
+	if (waves.timeSteps != dump.waves.timeSteps || waves.timeRest != dump.waves.timeRest)
+		report.Fail("its waves' time isn't its time's ({}: {} steps and {}, not {} and {})", dump.time, dump.waves.timeSteps, dump.waves.timeRest, waves.timeSteps, waves.timeRest);
+	world::ocean::Sea sea(dump.waves, SHADER_TYPES_OCEAN_SIZE, executor);
+	sea.Update(dump.time, executor);
+	auto displacements = sea.GetDisplacements();
+	std::vector<uint16_t> texels(SHADER_TYPES_OCEAN_CASCADE_COUNT * kTexelCount * 4);
+	std::memcpy(texels.data(), file->data() + sizeof(dump), texels.size() * sizeof(uint16_t));
+	for (uint32_t cascadeIt = 0; cascadeIt < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascadeIt++)
+	{
+		double squares = 0.0;
+		double most = 0.0;
+		double rounding = 0.0;
+		double largest = 0.0;
+		for (size_t texelIt = 0; texelIt < kTexelCount; texelIt++)
+			for (uint32_t axisIt = 0; axisIt < 3; axisIt++)
+			{
+				size_t index = (cascadeIt * kTexelCount) + texelIt;
+				float cpu = displacements[index][static_cast<glm::length_t>(axisIt)];
+				double off = std::abs(static_cast<double>(glm::unpackHalf1x16(texels[(index * 4) + axisIt])) - cpu);
+				squares += off * off;
+				most = std::max(most, off);
+				rounding = std::max(rounding, std::abs(static_cast<double>(glm::unpackHalf1x16(glm::packHalf1x16(cpu))) - cpu));
+				largest = std::max(largest, static_cast<double>(std::abs(cpu)));
+			}
+		report.Info(
+			"cascade {} ({:.0f} m): the gpu's texels off world's by {:.2e} m rms, {:.2e} m at most (of {:.3f} m; the half floats' rounding {:.2e} m at most)",
+			cascadeIt, static_cast<double>(dump.waves.cascadeSizes[cascadeIt]), std::sqrt(squares / (3.0 * kTexelCount)), most, largest, rounding);
+		// (a texel whose wave's whole frequency the gpu's relaxed math rounds to the next, OceanPhase's n, drifts from the cpu's by
+		// the time over the sea's period: the finest cascade's, whose frequencies take the most of a float, are a few; past a
+		// tenth of the cascade's largest, more than they make, it is the dump that is wrong)
+		if (std::sqrt(squares / (3.0 * kTexelCount)) > 0.1 * largest)
+			report.Fail("cascade {}: the gpu's texels are off world's by more than a tenth of its largest displacement", cascadeIt);
+	}
+	report.Info("at {:.3f} s ({} steps of the sea's)", dump.time, dump.waves.timeSteps);
+	return report;
+}
+
 Report CheckSky(core::TaskExecutor& executor)
 {
 	using namespace gfx::environment;
@@ -3014,6 +3074,15 @@ int main(int argc, char* argv[])
 		{
 			models = false;
 			continue;
+		}
+		// (that check alone, see CheckOceanDump)
+		if (arg == "--ocean-dump" && argIt + 1 < argc)
+		{
+			std::filesystem::path path(argv[++argIt]); //NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+			auto start = std::chrono::steady_clock::now();
+			auto report = CheckOceanDump(path, executor);
+			Print(path, report, std::chrono::steady_clock::now() - start);
+			return report.result == Result::kFail ? 1 : 0;
 		}
 		if (arg == "--jobs" && argIt + 1 < argc)
 		{
