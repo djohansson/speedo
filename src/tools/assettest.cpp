@@ -3021,7 +3021,7 @@ Report CheckPhysics(core::TaskExecutor& executor)
 	// world's bodies stepped by number (world/bodies.h, what the server is to run): a box of half the water's density on
 	// world's default sea for 2 s, riding it (its middle within half its height of the water under it), its snapshots the
 	// last two steps', the same to the bit stepped again; the time jumping ahead, at rest again; and a box in centimeters
-	// dropped onto a floor, without the sea, resting in centimeters where it would in meters
+	// dropped onto the frame's floor, without the sea, resting in centimeters where it would in meters
 	{
 		using asset::physics::Box;
 		constexpr double kTime = world::ocean::kDefaultTime;
@@ -3061,16 +3061,13 @@ Report CheckPhysics(core::TaskExecutor& executor)
 		jumping.StepTo(kTime + 0.5 + 2.0 * world::Bodies::kCatchUpSeconds);
 		if (jumping.GetLast().bodies[0].position != glm::vec3(0.0F, 0.2F, 0.0F) || jumping.GetLast().step != jumping.GetBeforeLast().step)
 			report.Fail("the bodies stepped past a jump in time aren't at rest again");
-		// (a floor 100 cm thick under 0, a box of 100 cm dropped from 5 cm over it)
-		asset::physics::Bodies centimeters{.bodies = {
-			body(Box{.size = glm::vec3(1000.0F, 100.0F, 1000.0F)}, glm::vec3(0.0F, -50.0F, 0.0F), std::nullopt),
-			body(Box{.size = glm::vec3(100.0F)}, glm::vec3(0.0F, 55.0F, 0.0F)),
-		}};
-		world::Bodies dropped(centimeters, {.metersPerUnit = 0.01F}, std::nullopt, kTime, executor);
+		// (the frame's floor at 20 cm, a box of 100 cm dropped from 5 cm over it)
+		asset::physics::Bodies centimeters{.bodies = {body(Box{.size = glm::vec3(100.0F)}, glm::vec3(0.0F, 75.0F, 0.0F))}};
+		world::Bodies dropped(centimeters, {.metersPerUnit = 0.01F, .floor = 20.0F}, std::nullopt, kTime, executor);
 		stepTwoSeconds(dropped);
-		float rest = dropped.GetLast().bodies[1].position.y;
-		if (!dropped.GetErrors().empty() || std::abs(rest - 50.0F) > 0.01F || glm::length(dropped.GetLast().bodies[1].velocity) > kStillSpeed)
-			report.Fail("a box of 100 cm dropped onto a floor rests at {:.4f} cm, not 50", rest);
+		float rest = dropped.GetLast().bodies[0].position.y;
+		if (!dropped.GetErrors().empty() || std::abs(rest - 70.0F) > 0.01F || glm::length(dropped.GetLast().bodies[0].velocity) > kStillSpeed)
+			report.Fail("a box of 100 cm dropped onto a floor at 20 cm rests at {:.4f} cm, not 70", rest);
 	}
 	// the extension's combining's precedence: average, minimum, maximum, multiply; neither asking, the average
 	{
