@@ -82,7 +82,7 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 	if (surface.seaFoam > 0.0)
 	{
 		// the sea's: Beckmann's lobe, its slopes Gaussian as the sea's are, and Smith's height correlated masking of
-		// it (OceanLobeDistribution, OceanLobeSeenBoth), in the lobe's frame (stretched along t; any, where it is round)
+		// it (OceanLobeDistribution, OceanLobeSeen), in the lobe's frame (stretched along t; any, where it is round)
 		float2 alphas = alpha;
 		float3 h = float3(sqrt(max(1.0 - nDotH * nDotH, 0.0)), 0.0, nDotH);
 		float3 v = float3(sqrt(max(1.0 - nDotV * nDotV, 0.0)), 0.0, nDotV);
@@ -96,7 +96,13 @@ float3 BaseLobe(Surface surface, float3 view, float3 toLight, float nDotL)
 			v = float3(dot(t, view), dot(b, view), nDotV);
 			l = float3(dot(t, toLight), dot(b, toLight), nDotL);
 		}
-		specular = fresnel * OceanLobeDistribution(alphas, h) * OceanLobeSeenBoth(alphas, v, l) / (4.0 * max(nDotL, 1e-4) * nDotV);
+		// (the sea's own shadow on its glitter: the eye's share of the facets is the lobe's, since the waves the pixel
+		// resolves hide each other from the eye as geometry; nothing hides them from the light, so its share is the
+		// whole sea's slopes', OceanData::slopeVariance, about the pixel's normal: a facet of a wave's side away from a
+		// low sun is in the next wave's shadow the sooner)
+		float2 seen = float2(OceanLobeSeen(alphas, v), OceanLobeSeen(max(alphas, sqrt(2.0 * gOceanData[gPushConstants.frameIndex][0].slopeVariance)), l));
+		float both = seen.x > 0.0 && seen.y > 0.0 ? 1.0 / (1.0 / seen.x + 1.0 / seen.y - 1.0) : 0.0;
+		specular = fresnel * OceanLobeDistribution(alphas, h) * both / (4.0 * max(nDotL, 1e-4) * nDotV);
 	}
 	else if (surface.anisotropy > 0.0)
 	{
