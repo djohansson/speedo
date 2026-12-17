@@ -9,9 +9,9 @@
 #include <span>
 #include <vector>
 
-// the ocean's simulation (shaders/ocean.h) runs on the cpu (src/tools/oceankernels.slang, compiled to c++), behind an
-// interface of plain types, as the environment kernels' (see environmentkernelsbridge.h): slang's prelude declares many
-// names globally
+// the ocean's simulation (world/shaders/waves.h, shaders/ocean.h) runs on the cpu (src/tools/oceankernels.slang, compiled
+// to c++), behind an interface of plain types, as the environment kernels' (see environmentkernelsbridge.h): slang's
+// prelude declares many names globally
 namespace oceankernels::bridge
 {
 

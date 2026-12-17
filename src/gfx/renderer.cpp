@@ -6089,8 +6089,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		for (auto pass : {myOceanLightGridPass, myOceanLightDrawPass, myOceanLightBlurXPass, myOceanLightBlurYPass, myOceanLightImagesPass})
 			myGraph.SetEnabled(pass, myOceanLightOn);
 		std::array<float, 28> spectrum{};
-		static_assert(offsetof(OceanData, cascadeSizes) == 0 && offsetof(OceanData, swellShape) + sizeof(data.swellShape) == sizeof(spectrum));
-		std::memcpy(spectrum.data(), &data, sizeof(spectrum));
+		static_assert(offsetof(OceanWaves, cascadeSizes) == 0 && offsetof(OceanWaves, swellShape) + sizeof(data.waves.swellShape) == sizeof(spectrum));
+		std::memcpy(spectrum.data(), &data.waves, sizeof(spectrum));
 		bool remake = simulated && myOceanSpectrumMade != spectrum;
 		if (remake)
 			myOceanSpectrumMade = spectrum;
@@ -6106,12 +6106,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		{
 			constexpr uint32_t kStepMask = SHADER_TYPES_OCEAN_TIME_STEPS - 1;
 			constexpr double kStepsPerSecond = SHADER_TYPES_OCEAN_TIME_STEPS / SHADER_TYPES_OCEAN_PERIOD;
-			std::array<float, 3> made{data.choppiness, data.whitecapThreshold, data.whitecapWaveNumber};
-			uint32_t behind = (data.timeSteps - myOceanFoamStep) & kStepMask;
+			std::array<float, 3> made{data.waves.choppiness, data.whitecapThreshold, data.whitecapWaveNumber};
+			uint32_t behind = (data.waves.timeSteps - myOceanFoamStep) & kStepMask;
 			bool reset = !myOceanFoamValid || remake || made != myOceanFoamMade || behind > SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS;
 			if (reset)
 			{
-				myOceanFoamStep = (data.timeSteps - SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS) & kStepMask;
+				myOceanFoamStep = (data.waves.timeSteps - SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS) & kStepMask;
 				behind = SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS;
 				myOceanFoamMade = made;
 				myOceanFoamValid = true;
@@ -6124,7 +6124,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			// (since its last step: the whole steps, and what is left of one)
 			double steps = frame.oceanTime * kStepsPerSecond;
 			data.foamAge = static_cast<float>(
-				(static_cast<double>((data.timeSteps - myOceanFoamStep) & kStepMask) + (steps - std::floor(steps))) / kStepsPerSecond);
+				(static_cast<double>((data.waves.timeSteps - myOceanFoamStep) & kStepMask) + (steps - std::floor(steps))) / kStepsPerSecond);
 		}
 		else
 		{

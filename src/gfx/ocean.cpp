@@ -319,7 +319,7 @@ double Jonswap(double omega, double alpha, double peak, double gamma)
 	return alpha * kGravity * kGravity / core::Pow(omega, 5.0) * core::Exp(-1.25 * p4) * core::Pow(gamma, core::Exp(-0.5 * d * d));
 }
 
-// the wind's sea's short waves' energy over JONSWAP's at so many peak frequencies, as shaders/ocean.h's OceanChop
+// the wind's sea's short waves' energy over JONSWAP's at so many peak frequencies, as world/shaders/waves.h's OceanChop
 double Chop(double peaks, double chop)
 {
 	constexpr std::array<double, 2> kChopPeaks{2.0, 4.0};
@@ -327,11 +327,11 @@ double Chop(double peaks, double chop)
 	return 1.0 + ((chop - 1.0) * t * t * (3.0 - (2.0 * t)));
 }
 
-// the surface tension over the water's density (m^3/s^2), as shaders/ocean.h's kOceanSurfaceTension
+// the surface tension over the water's density (m^3/s^2), as world/shaders/waves.h's kOceanSurfaceTension
 constexpr double kSurfaceTension = 7.2e-5;
 
-// the angular frequency of a wave of wave number k over a depth (m; 0: deep) and its derivative along k, as shaders/ocean.h's
-// OceanDispersion
+// the angular frequency of a wave of wave number k over a depth (m; 0: deep) and its derivative along k, as
+// world/shaders/waves.h's OceanDispersion
 std::array<double, 2> Dispersion(double k, double depth)
 {
 	double tension = kSurfaceTension * k * k;
@@ -351,7 +351,7 @@ std::array<double, 2> Dispersion(double k, double depth)
 	return {omega, (((kGravity + (3.0 * tension)) * bottom) + (k * (kGravity + tension) * bottomSlope)) / (2.0 * omega)};
 }
 
-// what a depth (m; 0: deep) leaves of a deep sea's spectrum at an angular frequency, as shaders/ocean.h's OceanTma
+// what a depth (m; 0: deep) leaves of a deep sea's spectrum at an angular frequency, as world/shaders/waves.h's OceanTma
 double Tma(double omega, double depth)
 {
 	if (depth <= 0.0)
@@ -477,18 +477,18 @@ BandSlopes SlopesOver(const OceanData& data, double lowWaveNumber, double highWa
 	// slopes' variance k^2 times it integrates to, by Simpson's rule over log k from the band's start, or a tenth of the lower
 	// peak's frequency's wave number where that is past it (nothing below, as JonswapVariance has it), to its end; and the
 	// spreads' mean cosines and sines (in the wind's frame: the swell's turned by its angle from the wind) weighted by it
-	double depth = data.windSpectrum[3];
-	bool wind = data.windSpectrum[0] > 0.0F;
-	bool swell = data.swell[2] > 0.0F;
+	double depth = data.waves.windSpectrum[3];
+	bool wind = data.waves.windSpectrum[0] > 0.0F;
+	bool swell = data.waves.swell[2] > 0.0F;
 	if (!wind && !swell)
 		return {};
-	double peak = std::min(wind ? data.windSpectrum[1] : data.swell[3], swell ? data.swell[3] : data.windSpectrum[1]);
+	double peak = std::min(wind ? data.waves.windSpectrum[1] : data.waves.swell[3], swell ? data.waves.swell[3] : data.waves.windSpectrum[1]);
 	double lowOmega = 0.1 * peak;
 	double from = std::max(lowWaveNumber, lowOmega * lowOmega / kGravity);
 	if (from >= highWaveNumber)
 		return {};
-	double swellCos = (data.wind[0] * data.swell[0]) + (data.wind[1] * data.swell[1]);
-	double swellSin = (data.wind[0] * data.swell[1]) - (data.wind[1] * data.swell[0]);
+	double swellCos = (data.waves.wind[0] * data.waves.swell[0]) + (data.waves.wind[1] * data.waves.swell[1]);
+	double swellSin = (data.waves.wind[0] * data.waves.swell[1]) - (data.waves.wind[1] * data.waves.swell[0]);
 	std::array<double, 2> swellTwice{(swellCos * swellCos) - (swellSin * swellSin), 2.0 * swellCos * swellSin};
 	std::array<double, 2> swellFour{(swellTwice[0] * swellTwice[0]) - (swellTwice[1] * swellTwice[1]), 2.0 * swellTwice[0] * swellTwice[1]};
 	constexpr int kStepCount = 2000;
@@ -508,17 +508,17 @@ BandSlopes SlopesOver(const OceanData& data, double lowWaveNumber, double highWa
 		double slopes = 0.0;
 		if (wind)
 		{
-			double windSlopes = scale * Jonswap(omega, data.windSpectrum[0], data.windSpectrum[1], data.windSpectrum[2]);
-			windSlopes *= Chop(omega / data.windSpectrum[1], data.swellShape[2]);
-			auto [twice, four] = WindSpreadCosines(omega, data.windSpectrum[1]);
+			double windSlopes = scale * Jonswap(omega, data.waves.windSpectrum[0], data.waves.windSpectrum[1], data.waves.windSpectrum[2]);
+			windSlopes *= Chop(omega / data.waves.windSpectrum[1], data.waves.swellShape[2]);
+			auto [twice, four] = WindSpreadCosines(omega, data.waves.windSpectrum[1]);
 			directions[0] += windSlopes * twice;
 			directions[2] += windSlopes * four;
 			slopes += windSlopes;
 		}
 		if (swell)
 		{
-			double swellSlopes = scale * Jonswap(omega, data.swell[2], data.swell[3], data.swellShape[0]);
-			auto [twice, four] = SwellSpreadCosines(omega, data.swell[3], data.swellShape[1]);
+			double swellSlopes = scale * Jonswap(omega, data.waves.swell[2], data.waves.swell[3], data.waves.swellShape[0]);
+			auto [twice, four] = SwellSpreadCosines(omega, data.waves.swell[3], data.waves.swellShape[1]);
 			directions[0] += swellSlopes * twice * swellTwice[0];
 			directions[1] += swellSlopes * twice * swellTwice[1];
 			directions[2] += swellSlopes * four * swellFour[0];
@@ -547,21 +547,21 @@ BandSlopes SlopesOver(const OceanData& data, double lowWaveNumber, double highWa
 
 double SlopeVariance(const OceanData& data)
 {
-	return SlopesOver(data, 0.0, data.bandHigh[kCascadeSizes.size() - 1]).variance + data.surface[2];
+	return SlopesOver(data, 0.0, data.waves.bandHigh[kCascadeSizes.size() - 1]).variance + data.surface[2];
 }
 
 double ShorterDivergence(const OceanData& data)
 {
-	return data.choppiness * data.choppiness * SlopesOver(data, data.whitecapWaveNumber, data.bandLow[kCascadeSizes.size() - 1]).variance;
+	return data.waves.choppiness * data.waves.choppiness * SlopesOver(data, data.whitecapWaveNumber, data.waves.bandLow[kCascadeSizes.size() - 1]).variance;
 }
 
 void SetWaves(OceanData& data, const Waves& waves)
 {
 	for (size_t cascadeIt = 0; cascadeIt < kCascadeSizes.size(); cascadeIt++)
 	{
-		data.cascadeSizes[cascadeIt] = kCascadeSizes[cascadeIt];
-		data.bandLow[cascadeIt] = cascadeIt == 0 ? 0.0F : kBandStepCount * 2.0F * std::numbers::pi_v<float> / kCascadeSizes[cascadeIt];
-		data.bandHigh[cascadeIt] = cascadeIt + 1 < kCascadeSizes.size()
+		data.waves.cascadeSizes[cascadeIt] = kCascadeSizes[cascadeIt];
+		data.waves.bandLow[cascadeIt] = cascadeIt == 0 ? 0.0F : kBandStepCount * 2.0F * std::numbers::pi_v<float> / kCascadeSizes[cascadeIt];
+		data.waves.bandHigh[cascadeIt] = cascadeIt + 1 < kCascadeSizes.size()
 									   ? kBandStepCount * 2.0F * std::numbers::pi_v<float> / kCascadeSizes[cascadeIt + 1]
 									   : std::numbers::pi_v<float> * SHADER_TYPES_OCEAN_SIZE / kCascadeSizes[cascadeIt];
 	}
@@ -572,42 +572,42 @@ void SetWaves(OceanData& data, const Waves& waves)
 	};
 	auto windDirection = direction(waves.windDirection);
 	auto windSpectrum = WindJonswap(waves.windSpeed, waves.fetch * 1e3);
-	data.wind[0] = windDirection[0];
-	data.wind[1] = windDirection[1];
-	data.wind[2] = waves.windSpeed;
-	data.wind[3] = waves.fetch * 1e3F;
-	data.windSpectrum[0] = static_cast<float>(windSpectrum[0]);
-	data.windSpectrum[1] = static_cast<float>(windSpectrum[1]);
-	data.windSpectrum[2] = kGamma;
-	data.windSpectrum[3] = std::max(waves.depth, 0.0F);
+	data.waves.wind[0] = windDirection[0];
+	data.waves.wind[1] = windDirection[1];
+	data.waves.wind[2] = waves.windSpeed;
+	data.waves.wind[3] = waves.fetch * 1e3F;
+	data.waves.windSpectrum[0] = static_cast<float>(windSpectrum[0]);
+	data.waves.windSpectrum[1] = static_cast<float>(windSpectrum[1]);
+	data.waves.windSpectrum[2] = kGamma;
+	data.waves.windSpectrum[3] = std::max(waves.depth, 0.0F);
 	// the swell's alpha, by its height (4 times the root of its variance) over its JONSWAP's of alpha 1
 	auto swellDirection = direction(waves.swellDirection);
 	double swellPeak = waves.swellPeriod > 0.0F ? 2.0 * std::numbers::pi / waves.swellPeriod : 0.0;
 	double swellAlpha =
 		waves.swellHeight > 0.0F && swellPeak > 0.0 ? (waves.swellHeight / 4.0) * (waves.swellHeight / 4.0) / JonswapVariance(1.0, swellPeak, kGamma) : 0.0;
-	data.swell[0] = swellDirection[0];
-	data.swell[1] = swellDirection[1];
-	data.swell[2] = static_cast<float>(swellAlpha);
-	data.swell[3] = static_cast<float>(swellPeak);
+	data.waves.swell[0] = swellDirection[0];
+	data.waves.swell[1] = swellDirection[1];
+	data.waves.swell[2] = static_cast<float>(swellAlpha);
+	data.waves.swell[3] = static_cast<float>(swellPeak);
 	float spread = std::clamp(waves.swellSpread, 0.0F, 1.0F);
-	data.swellShape[0] = kGamma;
-	data.swellShape[1] = kSwellNarrowS * core::Pow(kSwellBroadS / kSwellNarrowS, spread);
-	data.swellShape[2] = std::clamp(waves.chop, 0.0F, kMostChop);
-	data.swellShape[3] = 0.0F;
+	data.waves.swellShape[0] = kGamma;
+	data.waves.swellShape[1] = kSwellNarrowS * core::Pow(kSwellBroadS / kSwellNarrowS, spread);
+	data.waves.swellShape[2] = std::clamp(waves.chop, 0.0F, kMostChop);
+	data.waves.swellShape[3] = 0.0F;
 	// (the shorter waves' slopes: their variance both ways together, and how much more of it is along the wind than across it,
 	// over the whole; spread about the wind sea's peak's phase speed in deep water)
-	auto shortSlopes = UnresolvedSlopeVariance(waves.windSpeed, data.windSpectrum[1] > 0.0F ? kGravity / data.windSpectrum[1] : 0.0, data.bandHigh[kCascadeSizes.size() - 1]);
+	auto shortSlopes = UnresolvedSlopeVariance(waves.windSpeed, data.waves.windSpectrum[1] > 0.0F ? kGravity / data.waves.windSpectrum[1] : 0.0, data.waves.bandHigh[kCascadeSizes.size() - 1]);
 	double shortVariance = shortSlopes.upwind + shortSlopes.crosswind;
 	data.surface[2] = static_cast<float>(shortVariance);
 	data.surface[3] = shortVariance > 0.0 ? static_cast<float>((shortSlopes.upwind - shortSlopes.crosswind) / shortVariance) : 0.0F;
-	data.choppiness = std::max(waves.choppiness, 0.0F);
+	data.waves.choppiness = std::max(waves.choppiness, 0.0F);
 	data.whitecapThreshold = kNoWhitecaps;
-	float peakLength = data.windSpectrum[1] > 0.0F ? 2.0F * std::numbers::pi_v<float> * static_cast<float>(kGravity) / (data.windSpectrum[1] * data.windSpectrum[1]) : 0.0F;
+	float peakLength = data.waves.windSpectrum[1] > 0.0F ? 2.0F * std::numbers::pi_v<float> * static_cast<float>(kGravity) / (data.waves.windSpectrum[1] * data.waves.windSpectrum[1]) : 0.0F;
 	data.whitecapWaveNumber =
 		2.0F * std::numbers::pi_v<float> / std::clamp(std::max(waves.whitecapScale, peakLength / kPeakLengthsPerWhitecapScale), kLeastWhitecapScale, kMostWhitecapScale);
 	for (size_t cascadeIt = 1; cascadeIt < kCascadeSizes.size(); cascadeIt++)
-		if (std::abs(data.whitecapWaveNumber - data.bandLow[cascadeIt]) < kBandEndTolerance * data.bandLow[cascadeIt])
-			data.whitecapWaveNumber = data.bandLow[cascadeIt];
+		if (std::abs(data.whitecapWaveNumber - data.waves.bandLow[cascadeIt]) < kBandEndTolerance * data.waves.bandLow[cascadeIt])
+			data.whitecapWaveNumber = data.waves.bandLow[cascadeIt];
 	data.spray = std::clamp(waves.spray, 0.0F, kMostSpray);
 	data.sprayHeight = std::clamp(waves.sprayHeight, 0.0F, kMostSprayHeight);
 	data.froth = std::clamp(waves.froth, 0.0F, kMostFroth);
@@ -618,7 +618,7 @@ void SetWaves(OceanData& data, const Waves& waves)
 	data.foamTrailCurl = std::clamp(waves.foamTrailCurl, 0.0F, kMostFoamTrailCurl);
 	data.foamTrailStreaks = std::clamp(waves.foamTrailStreaks, 0.0F, 1.0F);
 	data.breakLead = std::clamp(waves.breakLead, kLeastBreakLead, kMostBreakLead);
-	double heightVariance = windSpectrum[0] > 0.0 && windSpectrum[1] > 0.0 ? JonswapVariance(windSpectrum[0], windSpectrum[1], kGamma, data.swellShape[2]) : 0.0;
+	double heightVariance = windSpectrum[0] > 0.0 && windSpectrum[1] > 0.0 ? JonswapVariance(windSpectrum[0], windSpectrum[1], kGamma, data.waves.swellShape[2]) : 0.0;
 	if (swellAlpha > 0.0)
 		heightVariance += (waves.swellHeight / 4.0) * (waves.swellHeight / 4.0);
 	data.seaHeight = static_cast<float>(kSeaHeightDeviations * std::sqrt(heightVariance));
@@ -712,7 +712,7 @@ float WhitecapThreshold(const Waves& waves, const OceanData& data)
 uint32_t FoamCascadeCount(const OceanData& data)
 {
 	uint32_t count = 0;
-	while (count < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT && data.bandLow[count] < data.whitecapWaveNumber)
+	while (count < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT && data.waves.bandLow[count] < data.whitecapWaveNumber)
 		count++;
 	return count;
 }
@@ -720,7 +720,7 @@ uint32_t FoamCascadeCount(const OceanData& data)
 uint32_t WhitecapCut(const OceanData& data)
 {
 	for (uint32_t cascadeIt = 0; cascadeIt < FoamCascadeCount(data); cascadeIt++)
-		if (data.whitecapWaveNumber < data.bandHigh[cascadeIt])
+		if (data.whitecapWaveNumber < data.waves.bandHigh[cascadeIt])
 			return cascadeIt;
 	return SHADER_TYPES_OCEAN_CASCADE_COUNT;
 }
@@ -729,7 +729,7 @@ std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> FoamBands(const Oc
 {
 	std::array<BandSlopes, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> bands{};
 	for (uint32_t cascadeIt = 0; cascadeIt < FoamCascadeCount(data); cascadeIt++)
-		bands[cascadeIt] = SlopesOver(data, data.bandLow[cascadeIt], std::min(data.bandHigh[cascadeIt], data.whitecapWaveNumber));
+		bands[cascadeIt] = SlopesOver(data, data.waves.bandLow[cascadeIt], std::min(data.waves.bandHigh[cascadeIt], data.whitecapWaveNumber));
 	return bands;
 }
 
@@ -749,8 +749,8 @@ void SetTime(OceanData& data, double time, float step)
 	constexpr double kStepsPerSecond = SHADER_TYPES_OCEAN_TIME_STEPS / SHADER_TYPES_OCEAN_PERIOD;
 	double steps = std::floor(time * kStepsPerSecond);
 	double wrapped = std::fmod(steps, static_cast<double>(SHADER_TYPES_OCEAN_TIME_STEPS));
-	data.timeSteps = static_cast<uint32_t>(wrapped < 0.0 ? wrapped + SHADER_TYPES_OCEAN_TIME_STEPS : wrapped);
-	data.timeRest = static_cast<float>((time * kStepsPerSecond - steps) / SHADER_TYPES_OCEAN_TIME_STEPS);
+	data.waves.timeSteps = static_cast<uint32_t>(wrapped < 0.0 ? wrapped + SHADER_TYPES_OCEAN_TIME_STEPS : wrapped);
+	data.waves.timeRest = static_cast<float>((time * kStepsPerSecond - steps) / SHADER_TYPES_OCEAN_TIME_STEPS);
 	data.timeStep = step;
 }
 

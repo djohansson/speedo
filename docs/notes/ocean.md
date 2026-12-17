@@ -6,11 +6,15 @@ An open sea, in place of a model's ground plane or alone ([plan](../ocean-plan.m
 
 The waves are random but deterministic: the same settings and the same time give the same sea. They are Tessendorf's FFT
 synthesis over spectra from oceanography, as Horvath ("Empirical Directional Wave Spectra for Computer Graphics", 2015) lays
-them out. `gfx/ocean.h` holds the settings and what the gpu gets of them (`OceanData`). `shaders/ocean.h` holds the pure
-functions, which both the gpu's kernels (`ocean.slang`) and the cpu's checks (`src/tools/oceankernels.slang`) call.
+them out. `gfx/ocean.h` holds the settings and what the gpu gets of them (`OceanData`, whose first member is the waves'
+`OceanWaves`). `world/shaders/waves.h` holds the waves' pure functions and `shaders/ocean.h` the look's, which both the
+gpu's kernels (`ocean.slang`) and the cpu's checks (`src/tools/oceankernels.slang`) call. world's folder holds the slang
+gpu and cpu share (`sea.h`, `waves.h`, and `shared.h`'s macros that declare a struct's fields alike in C++ and slang);
+gfx's shaders include it by its path from theirs (`../../world/shaders/`), so it needs no include path of its own, and
+the shader watcher fingerprints it too.
 
 - **Cascades.** Four square patches of 256 texels each way (`ocean::kCascadeSizes`), each holding a band of wave numbers
-  (`OceanData::bandLow`, `bandHigh`). A band ends 6 of the finer cascade's steps up, where its coarse steps would draw its
+  (`OceanWaves::bandLow`, `bandHigh`). A band ends 6 of the finer cascade's steps up, where its coarse steps would draw its
   longest waves poorly. The finest goes up to its Nyquist frequency; the waves shorter than that are left to the shading's
   slope variance. No size is a multiple of another, so their repeats don't line up.
 - **Tiles.** A cascade's patch still repeats every size. The eye follows a line of its repeats toward the horizon, which

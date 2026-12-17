@@ -1,329 +1,8 @@
-// the ocean's waves (docs/ocean-plan.md, see OceanData): a sea of oceanographic spectra (Horvath 2015's: JONSWAP and TMA, spread
-// by frequency, and a swell of its own) drawn as random waves in SHADER_TYPES_OCEAN_CASCADE_COUNT square patches that repeat,
-// each holding a band of wave numbers, evolved by their dispersion and brought back from wave numbers to the sea by inverse
-// FFTs (Tessendorf 2001), with the horizontal displacement that sharpens the crests. pure functions over OceanData, included by
-// ocean.slang (the gpu's kernels) and by the cpu's checks (src/tools/oceankernels.slang): no bindings
+// the ocean's look over its waves (docs/ocean-plan.md, see OceanData; the waves themselves are world/shaders/waves.h's): its
+// whitecaps and foam, the surface's clipmap and tiles, its lobe, and the water's light and its particles' scattering. pure
+// functions, included by ocean.slang (the gpu's kernels) and by the cpu's checks (src/tools/oceankernels.slang): no bindings
 
-// gravity (m/s^2), and the surface tension over the water's density (m^3/s^2: seawater's, 0.074 N/m over 1025 kg/m^3), which
-// speeds the waves of a few centimeters
-static const float kOceanGravity = 9.81;
-static const float kOceanSurfaceTension = 7.2e-5;
-static const float kOceanPi = 3.14159265358979;
-
-// a cascade's wave vector at a texel (rad/m): its spectrum is centered, the texel SHADER_TYPES_OCEAN_SIZE / 2 each way k = 0,
-// in steps of 2 pi over its patch's size (so its inverse FFT's results take (-1)^(x + y), see OceanResolve)
-float2 OceanWaveVector(uint2 texel, uint size, float patchSize)
-{
-	return (float2(texel) - float(size / 2u)) * (2.0 * kOceanPi / patchSize);
-}
-
-// the angular frequency of a wave of wave number k (rad/m, above 0) over water depth deep (m; 0: deep), and its derivative
-// along k: gravity's and the surface tension's dispersion, slowed by the bottom (Horvath 2015, eq. 4 to 6)
-float2 OceanDispersion(float k, float depth)
-{
-	float tension = kOceanSurfaceTension * k * k;
-	float bottom = 1.0;
-	float bottomSlope = 0.0;
-	if (depth > 0.0)
-	{
-		// (tanh is 1 to a float's precision past 10)
-		float kh = min(k * depth, 10.0);
-		bottom = tanh(kh);
-		float c = cosh(kh);
-		bottomSlope = depth / (c * c);
-	}
-	float omega = sqrt(k * (kOceanGravity + tension) * bottom);
-	float slope = ((kOceanGravity + 3.0 * tension) * bottom + k * (kOceanGravity + tension) * bottomSlope) / (2.0 * omega);
-	return float2(omega, slope);
-}
-
-// JONSWAP (Hasselmann et al. 1973): the variance of the sea's height per angular frequency (m^2 s) of a sea of energy alpha whose
-// peak is at angular frequency peak (rad/s), enhanced there by gamma (3.3 for the wind's young sea; 1: Pierson-Moskowitz's)
-float OceanJonswap(float omega, float alpha, float peak, float gamma)
-{
-	float p = peak / omega;
-	float p4 = p * p * p * p;
-	// (nothing of it so far below the peak, and no float's infinity)
-	if (p4 > 64.0)
-		return 0.0;
-	float sigma = omega <= peak ? 0.07 : 0.09;
-	float d = (omega - peak) / (sigma * peak);
-	float enhancement = pow(gamma, exp(-0.5 * d * d));
-	float o2 = omega * omega;
-	return alpha * kOceanGravity * kOceanGravity / (o2 * o2 * omega) * exp(-1.25 * p4) * enhancement;
-}
-
-// TMA's factor (Bouws et al. 1985, Thompson and Vincent's approximation, Horvath 2015, eq. 29): what a depth of water (m; 0:
-// deep) leaves of a deep sea's spectrum at an angular frequency
-float OceanTma(float omega, float depth)
-{
-	if (depth <= 0.0)
-		return 1.0;
-	float wh = omega * sqrt(depth / kOceanGravity);
-	if (wh <= 1.0)
-		return 0.5 * wh * wh;
-	if (wh < 2.0)
-		return 1.0 - 0.5 * (2.0 - wh) * (2.0 - wh);
-	return 1.0;
-}
-
-// the wind's sea's spread over directions (Donelan, Hamilton and Hui 1985 with Banner 1990's tail, Horvath 2015, eq. 38 and 39):
-// per radian at an angle from the wind (-pi to pi), at an angular frequency, its peak's peak. a unit integral over the angles
-float OceanWindSpread(float theta, float omega, float peak)
-{
-	float r = omega / peak;
-	float beta;
-	if (r < 0.95)
-		beta = 2.61 * pow(r, 1.3);
-	else if (r < 1.6)
-		beta = 2.28 * pow(r, -0.65);
-	else
-		beta = pow(10.0, -0.4 + 0.8393 * exp(-0.567 * log(r * r)));
-	// (far below the peak, all but uniform: 1 / 2pi, and no 0 / 0)
-	beta = max(beta, 1e-3);
-	float c = cosh(beta * theta);
-	return beta / (2.0 * tanh(beta * kOceanPi) * c * c);
-}
-
-// the log of the gamma function, for x of 1 and up: Stirling's series past a shift by 3 (within 1e-7 there)
-float OceanLnGamma(float x)
-{
-	float z = x + 3.0;
-	float z2 = z * z;
-	float series = (1.0 / 12.0 - (1.0 / 360.0 - 1.0 / (1260.0 * z2)) / z2) / z;
-	return (z - 0.5) * log(z) - z + 0.918938533 + series - log(x * (x + 1.0) * (x + 2.0));
-}
-
-// the swell's spread over directions: cos^2s of half the angle from its direction (Longuet-Higgins et al. 1963, Horvath 2015,
-// eq. 36 and 37), s narrowing toward the peak as Mitsuyasu et al. 1975 measured, peakS at it: per radian, a unit integral over
-// the angles (-pi to pi)
-float OceanSwellSpread(float theta, float omega, float peak, float peakS)
-{
-	float r = omega / peak;
-	float s = peakS * (r < 1.0 ? pow(r, 5.0) : pow(r, -2.5));
-	// Q(s) = 2^(2s) Gamma(s + 1)^2 / (2 pi Gamma(2s + 1)), the cosine's power's normalization, by logs (Gamma(151) is past
-	// a float)
-	float lnQ = 2.0 * s * 0.693147181 + 2.0 * OceanLnGamma(s + 1.0) - 1.837877066 - OceanLnGamma(2.0 * s + 1.0);
-	float c = max(abs(cos(0.5 * theta)), 1e-20);
-	return exp(lnQ + 2.0 * s * log(c));
-}
-
-// the wind's sea's short waves (ocean::Waves::chop): how many times JONSWAP's energy its waves hold at so many times its peak's
-// frequency. JONSWAP's own up to kOceanChopPeaks.x of them, chop times it from its y on (smoothly between), so the tail falls
-// as JONSWAP's does, at a level of its own: JONSWAP's one alpha is fitted to the energy at the peak, and its tail leaves the
-// waves that ride the dominant ones low and round; steeper, they are the sharp crests that crowd a sea under a hard wind
-static const float2 kOceanChopPeaks = float2(2.0, 4.0);
-float OceanChop(float peaks, float chop)
-{
-	return 1.0 + (chop - 1.0) * smoothstep(kOceanChopPeaks.x, kOceanChopPeaks.y, peaks);
-}
-
-// the sea's directional spectrum at a wave vector (rad/m, not 0): the variance of its height per unit area of wave vectors (m^4),
-// the wind's sea's (its short waves' by its chop) and the swell's, each by its angular frequency's spectrum, its spread and
-// the change of variables from (omega, theta) to k (d omega / dk over k)
-float OceanSpectrum(OceanData ocean, float2 k)
-{
-	float kLength = length(k);
-	float2 dispersion = OceanDispersion(kLength, ocean.windSpectrum.w);
-	float omega = dispersion.x;
-	float jacobian = dispersion.y / kLength;
-	float tma = OceanTma(omega, ocean.windSpectrum.w);
-	float2 direction = k / kLength;
-	float spectrum = 0.0;
-	if (ocean.windSpectrum.x > 0.0)
-	{
-		float theta = atan2(direction.y * ocean.wind.x - direction.x * ocean.wind.y, dot(direction, ocean.wind.xy));
-		spectrum += OceanJonswap(omega, ocean.windSpectrum.x, ocean.windSpectrum.y, ocean.windSpectrum.z) *
-					OceanWindSpread(theta, omega, ocean.windSpectrum.y) * OceanChop(omega / ocean.windSpectrum.y, ocean.swellShape.z);
-	}
-	if (ocean.swell.z > 0.0)
-	{
-		float theta = atan2(direction.y * ocean.swell.x - direction.x * ocean.swell.y, dot(direction, ocean.swell.xy));
-		spectrum += OceanJonswap(omega, ocean.swell.z, ocean.swell.w, ocean.swellShape.x) *
-					OceanSwellSpread(theta, omega, ocean.swell.w, ocean.swellShape.y);
-	}
-	return spectrum * tma * jacobian;
-}
-
-// a cascade's mean square amplitude at a texel (m^2: E|h0|^2, half its share of the height's variance, the other half its
-// mirror's): half the spectrum's integral over the texel's cell (dk each way about its wave vector) within the cascade's band
-// (bandLow <= |k| < bandHigh), by kOceanCellSampleCount points each way; 0 at k = 0, and on the first row and column, the
-// Nyquist frequency's, which has no mirror. the cell's integral, not the spectrum at its middle times its area: a coarse
-// cascade's cells about the peak (its band beginning near it) differ a lot, and the band's circle cuts them, so that the middle's
-// alone took a share of the sea's variance that went by where the texels fell, by the wind's direction (aligned with the rows,
-// 11% more in the second cascade). so every cell's share is the spectrum's over it, the cascades' bands together hold the
-// whole, whatever the wind's direction
-static const uint kOceanCellSampleCount = 8u;
-float OceanAmplitude2(OceanData ocean, uint cascade, uint2 texel, uint size)
-{
-	if (texel.x == 0u || texel.y == 0u)
-		return 0.0;
-	float patchSize = ocean.cascadeSizes[cascade];
-	float2 k = OceanWaveVector(texel, size, patchSize);
-	float kLength = length(k);
-	float dk = 2.0 * kOceanPi / patchSize;
-	// (a cell reaches half its diagonal from its middle)
-	float reach = 0.70710678 * dk;
-	if (kLength <= 0.0 || kLength + reach < ocean.bandLow[cascade] || kLength - reach >= ocean.bandHigh[cascade])
-		return 0.0;
-	float sum = 0.0;
-	for (uint y = 0u; y < kOceanCellSampleCount; y++)
-		for (uint x = 0u; x < kOceanCellSampleCount; x++)
-		{
-			float2 at = k + ((float2(x, y) + 0.5) / float(kOceanCellSampleCount) - 0.5) * dk;
-			float atLength = length(at);
-			if (atLength >= ocean.bandLow[cascade] && atLength < ocean.bandHigh[cascade])
-				sum += OceanSpectrum(ocean, at);
-		}
-	return 0.5 * sum / float(kOceanCellSampleCount * kOceanCellSampleCount) * dk * dk;
-}
-
-// three random words of three (pcg3d, Jarzynski and Olano 2020)
-uint3 OceanPcg3d(uint3 v)
-{
-	v = v * 1664525u + 1013904223u;
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-	v ^= v >> 16u;
-	v.x += v.y * v.z;
-	v.y += v.z * v.x;
-	v.z += v.x * v.y;
-	return v;
-}
-
-// two independent standard normal deviates per texel and cascade (OceanPcg3d, then Box-Muller): the sea's waves' random
-// amplitudes and phases, the same every run
-float2 OceanGaussian(uint2 texel, uint cascade)
-{
-	uint3 v = OceanPcg3d(uint3(texel, cascade));
-	float u1 = (float(v.x >> 8u) + 0.5) * (1.0 / 16777216.0);
-	float u2 = float(v.y >> 8u) * (1.0 / 16777216.0);
-	float r = sqrt(-2.0 * log(u1));
-	float angle = 2.0 * kOceanPi * u2;
-	return r * float2(cos(angle), sin(angle));
-}
-
-// a cascade's initial complex amplitude at a texel (Tessendorf's h0(k)): complex normal, of mean square OceanAmplitude2
-float2 OceanInitial(OceanData ocean, uint cascade, uint2 texel, uint size)
-{
-	return OceanGaussian(texel, cascade) * sqrt(0.5 * OceanAmplitude2(ocean, cascade, texel, size));
-}
-
-// the texel of the opposite wave vector (-k), in a spectrum SHADER_TYPES_OCEAN_SIZE wide
-uint2 OceanMirror(uint2 texel, uint size)
-{
-	return (size - texel) % size;
-}
-
-// how many turns of its phase a wave of angular frequency omega has made at the time (OceanData::timeSteps, timeRest), modulo
-// 1: its frequency a whole multiple n of the period's (2 pi / SHADER_TYPES_OCEAN_PERIOD, so that the sea repeats over it), its
-// turns n times the time over the period, its whole steps' share exact in integers
-float OceanPhase(float omega, uint timeSteps, float timeRest)
-{
-	uint n = uint(omega * (SHADER_TYPES_OCEAN_PERIOD / (2.0 * kOceanPi)) + 0.5);
-	float steps = float((n * timeSteps) & (SHADER_TYPES_OCEAN_TIME_STEPS - 1u)) * (1.0 / float(SHADER_TYPES_OCEAN_TIME_STEPS));
-	return frac(steps + float(n) * timeRest);
-}
-
-float2 OceanMultiply(float2 a, float2 b)
-{
-	return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
-}
-
-// i times a complex number
-float2 OceanI(float2 a)
-{
-	return float2(-a.y, a.x);
-}
-
-// the four complex fields a texel's inverse FFTs take (SHADER_TYPES_OCEAN_FIELD_COUNT): the spectra of the surface's eight real
-// fields, two each, the second times i (an inverse FFT of a + ib, a and b Hermitian, is the real a's plus i times the real b's):
-// the height and the displacement along x; along z and the height's slope along x; the slope along z and the displacement along
-// x's derivative along x; along z's along z and along x's along z
-struct OceanFields
-{
-	float2 fields[SHADER_TYPES_OCEAN_FIELD_COUNT];
-};
-
-// a texel's fields at the time: its wave (h0, its initial amplitude) travelling along k and its mirror's (h0Mirror, conj(h0(-k)))
-// against it, each turned by its phase (Tessendorf 2001, eq. 43), and the derivatives of the height and of the horizontal
-// displacement, choppiness times i k / |k| times the height (as a Gerstner wave's: toward the crests, which it sharpens)
-OceanFields OceanEvolve(OceanData ocean, float2 k, float2 h0, float2 h0Mirror)
-{
-	OceanFields result;
-	float kLength = length(k);
-	if (kLength <= 0.0)
-	{
-		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
-			result.fields[fieldIt] = float2(0.0, 0.0);
-		return result;
-	}
-	float omega = OceanDispersion(kLength, ocean.windSpectrum.w).x;
-	float angle = 2.0 * kOceanPi * OceanPhase(omega, ocean.timeSteps, ocean.timeRest);
-	float2 turn = float2(cos(angle), sin(angle));
-	float2 h = OceanMultiply(h0, float2(turn.x, -turn.y)) + OceanMultiply(h0Mirror, turn);
-	float2 direction = k / kLength;
-	float lambda = ocean.choppiness;
-	float2 dx = OceanI(h) * (lambda * direction.x);
-	float2 dz = OceanI(h) * (lambda * direction.y);
-	float2 hx = OceanI(h) * k.x;
-	float2 hz = OceanI(h) * k.y;
-	float2 dxx = h * (-lambda * k.x * direction.x);
-	float2 dzz = h * (-lambda * k.y * direction.y);
-	float2 dxz = h * (-lambda * k.x * direction.y);
-	result.fields[0] = h + OceanI(dx);
-	result.fields[1] = dz + OceanI(hx);
-	result.fields[2] = hz + OceanI(dxx);
-	result.fields[3] = dzz + OceanI(dxz);
-	return result;
-}
-
-// one butterfly of a stage of an inverse FFT (Stockham's radix 2, as Govindaraju et al. 2008 lay it out): from the stage's
-// sources j and j + size / 2 (a and b) into its destinations OceanButterflyDestination(j, span) and that + span (first and
-// second), the stages' spans 1, 2, 4 ... size / 2, each from the last's destinations. unnormalized: x_j = sum of X_k
-// e^(2 pi i jk / size)
-void OceanButterfly(uint j, uint span, float2 a, float2 b, out float2 first, out float2 second)
-{
-	uint k = j & (span - 1u);
-	float angle = kOceanPi * float(k) / float(span);
-	float2 twiddled = OceanMultiply(b, float2(cos(angle), sin(angle)));
-	first = a + twiddled;
-	second = a - twiddled;
-}
-
-uint OceanButterflyDestination(uint j, uint span)
-{
-	uint k = j & (span - 1u);
-	return ((j - k) << 1u) + k;
-}
-
-// a texel's surface from its fields' inverse FFTs (centered spectra: each times (-1)^(x + y)): its displacement (along x, up,
-// along z: m), the height's slopes along x and z, the horizontal displacement's derivatives along x of its x, along z of its z,
-// and along z of its x (= along x of its z)
-struct OceanSurface
-{
-	float3 displacement;
-	float2 slope;
-	float3 derivatives;
-};
-
-OceanSurface OceanResolve(uint2 texel, OceanFields fft)
-{
-	float sign = ((texel.x + texel.y) & 1u) != 0u ? -1.0 : 1.0;
-	OceanSurface surface;
-	surface.displacement = sign * float3(fft.fields[0].y, fft.fields[0].x, fft.fields[1].x);
-	surface.slope = sign * float2(fft.fields[1].y, fft.fields[2].x);
-	surface.derivatives = sign * float3(fft.fields[2].y, fft.fields[3].x, fft.fields[3].y);
-	return surface;
-}
-
-// the Jacobian of the horizontal displacement (Tessendorf 2001, eq. 46): the share of its area a patch of the surface keeps, under
-// 0 where the surface folds over itself (a crest breaking)
-float OceanJacobian(float3 derivatives)
-{
-	return (1.0 + derivatives.x) * (1.0 + derivatives.y) - derivatives.z * derivatives.z;
-}
+#include "../../world/shaders/waves.h"
 
 // erfc(z) e^(z^2) for z at least 0 (Abramowitz and Stegun's 7.1.26: erfc within 1.5e-7), so that a tail times an exponential
 // can be taken as one exponential
@@ -388,7 +67,7 @@ float2 OceanWhitecapShares(float threshold, float variance)
 // waves longer than the whitecap scale (OceanData::whitecapWaveNumber; as ocean::FoamCascadeCount counts them)
 bool OceanBreaks(OceanData ocean, uint cascade)
 {
-	return cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT && ocean.bandLow[cascade] < ocean.whitecapWaveNumber;
+	return cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT && ocean.waves.bandLow[cascade] < ocean.whitecapWaveNumber;
 }
 
 // the cascade that breaks into foam whose band the whitecap scale cuts (its waves from bandLow to the scale's wave number
@@ -397,7 +76,7 @@ bool OceanBreaks(OceanData ocean, uint cascade)
 uint OceanWhitecapCut(OceanData ocean)
 {
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT; cascade++)
-		if (OceanBreaks(ocean, cascade) && ocean.whitecapWaveNumber < ocean.bandHigh[cascade])
+		if (OceanBreaks(ocean, cascade) && ocean.whitecapWaveNumber < ocean.waves.bandHigh[cascade])
 			return cascade;
 	return SHADER_TYPES_OCEAN_CASCADE_COUNT;
 }
@@ -516,7 +195,7 @@ static const float kOceanFoamTextureScale = 8.8;
 
 // a lattice of cells at a place (in cells): two gradient noises (Perlin's, quintic) of a gradient at each corner by hash and
 // seed, 0 at the corners and within about 0.7 of it, each corner's gradients turning at up to swirl (radians a second of the
-// sea's time, OceanData::timeSteps and timeRest), either way by hash (Perlin and Neyret 2001's flow noise: the noise churns
+// sea's time, OceanWaves::timeSteps and timeRest), either way by hash (Perlin and Neyret 2001's flow noise: the noise churns
 // where it is, as eddies turn the water). measured (each the same, turning or not): its sigma, its density at 0 and its
 // gradient's mean length where it is 0 (a cell)
 float2 OceanFoamNoise(float2 at, uint seed, float swirl, uint timeSteps, float timeRest)
@@ -721,7 +400,7 @@ float OceanFoamDrawn(float windSpeed)
 // the share of a place on the sea foam covers (see OceanPixelAt), where whitecaps and their fresh foam cover a share of the
 // surface about it (dense), the rest of their young foam another (lace) and their aged foam, drawn out by the wind, another
 // (streaks), at a place (m across the sea, the undisplaced place, so that its texture moves and stretches with the water) over
-// a footprint (m), at the sea's time (OceanData::timeSteps, timeRest), its texture scale times its sizes (the whitecap scale
+// a footprint (m), at the sea's time (OceanWaves::timeSteps, timeRest), its texture scale times its sizes (the whitecap scale
 // over kOceanFoamTextureScale): the dense foam's as its texture dissolves it (OceanFoamDissolve), and the lace's and the
 // streaks' threads (OceanLace, of its look), kOceanLaceOpacity of the light through them blocked
 float OceanFoam(float2 place, float2 wind, float scale, float dense, float lace, float streaks, float2 look, float footprint, uint timeSteps, float timeRest)

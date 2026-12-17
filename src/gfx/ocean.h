@@ -9,8 +9,8 @@
 #include <span>
 #include <string_view>
 
-// the ocean's waves (docs/ocean-plan.md; the gpu's simulation is shaders/ocean.h's and ocean.slang's): their settings, physical,
-// and what the gpu is given of them (OceanData). cpu only
+// the ocean's waves (docs/ocean-plan.md; the gpu's simulation is world/shaders/waves.h's and ocean.slang's): their settings,
+// physical, and what the gpu is given of them (OceanData). cpu only
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean
 {
 
