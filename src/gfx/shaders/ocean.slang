@@ -409,7 +409,7 @@ VertexOutput OceanPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 // the sea at a pixel of its surface (see MaterialData::ocean): its normal, its lobe (OceanLobe's: the roughness across, the
 // strength that stretches it along, and the direction along, along the world's x and z), the share of it foam covers and
 // how dense the bubbles under it are (0 to 1, the water's color toward OceanData::bubbleWater's), and the mean surface's
-// normal there (the planet's)
+// normal there (the planet's) and how wide the pixel's footprint is there (m, the longer of its sides)
 struct OceanPixel
 {
 	float3 normal;
@@ -419,6 +419,7 @@ struct OceanPixel
 	float foam;
 	float bubbles;
 	float3 up;
+	float wide;
 };
 
 // the foam's albedo: whitecaps' reflectance, about 40% and flat across the visible (Dierssen 2019's measurements, which put
@@ -494,6 +495,60 @@ OceanPixelCopy OceanPixelCopyAt(uint displacementImage, uint cascade, SamplerSta
 		copy.dxz = lerp(moments.w, OceanCatmullRom(gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade], wrap, uv).w, smooth);
 	}
 	return copy;
+}
+
+// the sea's surface as a footprint wide (m) across smooths it, at a place (m across the sea): what the light that comes
+// into the water takes for the surface it comes in through (OceanWaterLight). its normal, by the cascades' slopes at the
+// mips that wide (their copies blended as OceanPixelAt blends them; the blend's own slopes, the weights' gradients times
+// the displacements, a hundredth of the waves', left out), and the covariance of the slopes the footprint averages away
+// (as OceanLobe takes it: the mips' moments less the slopes' squares, counted from a texel across, and the waves' too
+// short for the finest cascade). a cascade whose patch is no wider than the footprint is all averaged away: its moments'
+// last mip, one texel, whichever copy
+struct OceanSmooth
+{
+	float3 normal;
+	float3 covariance;
+};
+
+OceanSmooth OceanSmoothAt(OceanData ocean, float2 place, float wide)
+{
+	SamplerState wrap = gSamplers[SHADER_TYPES_DEFAULT_SAMPLER];
+	float4 slopes = 0.0;
+	float dxz = 0.0;
+	float2 wind = ocean.wind.xy;
+	OceanSmooth smooth;
+	smooth.covariance = 0.5 * ocean.surface.z * (1.0 - ocean.surface.w) * float3(1.0, 1.0, 0.0) +
+						ocean.surface.z * ocean.surface.w * float3(wind.x * wind.x, wind.y * wind.y, wind.x * wind.y);
+	[unroll]
+	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
+	{
+		float size = ocean.cascadeSizes[cascade];
+		if (wide >= size)
+		{
+			smooth.covariance += gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleLevel(wrap, 0.5, log2(float(SHADER_TYPES_OCEAN_SIZE))).xyz;
+			continue;
+		}
+		float texelsWide = wide * float(SHADER_TYPES_OCEAN_SIZE) / size;
+		float lod = max(log2(texelsWide), 0.0);
+		float texels = saturate(texelsWide - 1.0);
+		OceanTiles tiles = OceanTilesAt(place, cascade, size);
+		[unroll]
+		for (uint corner = 0u; corner < 3u; corner++)
+		{
+			float weight = tiles.weights[corner];
+			if (weight <= 0.0)
+				continue;
+			float2 uv = place / size + tiles.offsets[corner];
+			float4 copySlopes = gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleLevel(wrap, uv, lod);
+			float4 moments = gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleLevel(wrap, uv, lod);
+			slopes += weight * copySlopes;
+			dxz += weight * moments.w;
+			smooth.covariance += weight * weight * texels *
+								 float3(max(moments.x - copySlopes.x * copySlopes.x, 0.0), max(moments.y - copySlopes.y * copySlopes.y, 0.0), moments.z - copySlopes.x * copySlopes.y);
+		}
+	}
+	smooth.normal = OceanSurfaceNormal(slopes, dxz, place, ocean.surface.y);
+	return smooth;
 }
 
 // the sea at a pixel of its surface, at its undisplaced place (m across the sea): its normal by every cascade's slopes over the
@@ -687,6 +742,7 @@ OceanPixel OceanPixelAt(float2 place)
 		max(length(derivatives.xy), length(derivatives.zw)), ocean.timeSteps, ocean.timeRest);
 	pixel.bubbles = 1.0 - bubblesBare;
 	pixel.up = normalize(float3(place.x, ocean.surface.y, place.y));
+	pixel.wide = sqrt(max(dot(derivatives.xy, derivatives.xy), dot(derivatives.zw, derivatives.zw)));
 	return pixel;
 }
 

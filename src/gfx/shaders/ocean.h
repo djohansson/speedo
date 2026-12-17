@@ -1002,6 +1002,29 @@ float OceanParticlePhaseSeen(float cosine)
 	return (first + (1.0 - back) / (16.0 * kOceanPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0)) / (1.0 - kOceanParticleConeShare);
 }
 
+// the particles' phase function (per steradian) at any scattering angle's cosine no nearer the light's way than
+// kOceanParticleCone, the angles nearer taken as that (see OceanParticlePhaseSeen: it grows without bound there):
+// OceanParticlePhase's, but near 10 degrees, where its first part is 0 over 0 (delta 1), that part by its series there (to
+// the first order of 1 - delta, under 0.02 of it)
+float OceanParticlePhaseAt(float cosine)
+{
+	cosine = min(cosine, cos(kOceanParticleCone));
+	const float nu = (3.0 - 3.5835) / 2.0;
+	const float deltaScale = 4.0 / (3.0 * 0.1 * 0.1);
+	float half2 = 0.5 * (1.0 - cosine);
+	float delta = deltaScale * half2;
+	float deltaNu = pow(delta, nu);
+	float off = 1.0 - delta;
+	float first;
+	if (abs(off) < 0.02)
+		first = (0.5 * nu * (nu - 1.0) - nu * (nu - 1.0) * (nu - 2.0) * off / 6.0 + (-0.5 * nu * (nu + 1.0) + nu * (nu - 1.0) * (nu + 1.0) * off / 6.0) / half2) /
+				(4.0 * kOceanPi * deltaNu);
+	else
+		first = (nu * off - (1.0 - deltaNu) + (delta * (1.0 - deltaNu) - nu * off) / half2) / (4.0 * kOceanPi * off * off * deltaNu);
+	float back = pow(deltaScale, nu);
+	return first + (1.0 - back) / (16.0 * kOceanPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0);
+}
+
 // a water's optics as a path's scattering sees them (see OceanParticlePhaseSeen), of OceanData::waterOptics' (x its
 // attenuation, 1/m, y its albedo, z pure water's share of its scattering): without the light the particles send on within
 // kOceanParticleCone, which is neither scattered nor lost
@@ -1121,6 +1144,66 @@ float3 OceanWaterAngles(float3 pure, float3 many, float3 normal, float3 up, floa
 	float3 light = 2.0 * (particles + pure * (OceanPurePhase(cosine) / OceanPurePhase(-1.0) - particles) + many * (1.0 - cosine * cosine));
 	float straight = (kOceanWaterIndex - 1.0) / (kOceanWaterIndex + 1.0);
 	return light / (underL + seenUp) * (1.0 - OceanFresnelIn(upDotL)) / (1.0 - straight * straight);
+}
+
+// Gauss and Hermite's nodes and weights for a normal deviate's mean (five: a polynomial's of the ninth degree whole), which
+// OceanWaterLit takes its lobe's slopes at
+static const uint kOceanWaterLitCount = 5u;
+static const float kOceanWaterLitNodes[kOceanWaterLitCount] = {-2.8569700, -1.3556262, 0.0, 1.3556262, 2.8569700};
+static const float kOceanWaterLitWeights[kOceanWaterLitCount] = {0.0112574, 0.2220759, 0.5333333, 0.2220759, 0.0112574};
+
+// the water's light lit along toLight through a surface of waves (into: its normal as the light's reach in the water
+// smooths it, OceanSmoothAt's; deviation: the standard deviation of the shorter waves' slopes along the light's azimuth,
+// the lobe they are) and seen along view through a facet (of normal), over its light straight down with the sun
+// overhead, per unit of the light's irradiance across its way and per channel: OceanWaterAngles' over the lobe's facets,
+// each letting the light in by Fresnel's at its own angle and bending it its own way, with the share of the light its
+// area toward the light is of its area along the surface. the lobe is shadowed as a whole, so that its facets take in
+// what falls on the surface (Smith's: the shares' sum over the surface's cosine). a facet that leans toward a low sun
+// takes more of its light, lets more of it in and sends it on flatter, nearer the eye's way out, where the particles
+// scatter many times as much: a rough sea under a low sun gives back much more than a flat one, and most toward the sun
+// (slopes of a deviation of 0.2 under a sun 10 degrees up: 1.6 times toward it, 1.3 away). the slopes across the
+// light's azimuth turn the light's way a little and are left out; five slopes hold the lobe's mean (assettest's check of
+// them against a sum over both slopes' facets: within 3%). the angles' form is a flat sea's: over a Monte Carlo of the
+// default water it reads a tenth high where either way lies 70 degrees from the surface's normal under it, a third at
+// 80, which a flat sea's refraction never sends and a few of a lobe's facets do. with no lobe it is OceanWaterAngles'
+// times the cosine of the light's angle from the surface
+float3 OceanWaterLit(float3 pure, float3 many, float3 normal, float3 into, float3 view, float3 toLight, float deviation)
+{
+	const float eta = 1.0 / kOceanWaterIndex;
+	float intoDotL = dot(into, toLight);
+	if (intoDotL <= 0.0)
+		return 0.0;
+	float3 flat = toLight - intoDotL * into;
+	float flatLength = length(flat);
+	if (deviation < 1e-4 || flatLength < 1e-4)
+		return OceanWaterAngles(pure, many, normal, into, view, toLight) * intoDotL;
+	float3 toward = flat / flatLength;
+	float seenUp;
+	float3 seen = OceanSeen(normal, into, view, seenUp);
+	float3 sum = 0.0;
+	float shares = 0.0;
+	[unroll]
+	for (uint node = 0u; node < kOceanWaterLitCount; node++)
+	{
+		// (a facet whose surface rises toward the light by the node's slope leans away from it)
+		float3 facet = normalize(into - kOceanWaterLitNodes[node] * deviation * toward);
+		float facetDotL = dot(facet, toLight);
+		if (facetDotL <= 0.0)
+			continue;
+		float share = kOceanWaterLitWeights[node] * facetDotL / dot(facet, into);
+		shares += share;
+		float underL = sqrt(1.0 - eta * eta * (1.0 - facetDotL * facetDotL));
+		float3 back = eta * toLight + (underL - eta * facetDotL) * facet;
+		float backUp = dot(back, into);
+		if (backUp <= 0.0)
+			continue;
+		float cosine = -dot(back, seen);
+		float particles = OceanParticlePhaseAt(cosine) / OceanParticlePhase(-1.0);
+		float3 light = 2.0 * (particles + pure * (OceanPurePhase(cosine) / OceanPurePhase(-1.0) - particles) + many * (1.0 - cosine * cosine));
+		sum += share * light / (backUp + seenUp) * (1.0 - OceanFresnelIn(facetDotL));
+	}
+	float straight = (kOceanWaterIndex - 1.0) / (kOceanWaterIndex + 1.0);
+	return sum * (intoDotL / (shares * (1.0 - straight * straight)));
 }
 
 // the water's light under a sky alike in every direction, over its light straight down with the sun overhead, per unit of

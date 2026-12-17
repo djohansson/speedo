@@ -190,6 +190,24 @@ void OceanWaterCheck(uint3 dispatchId: SV_DispatchThreadID)
 	}
 }
 
+// the water's light through a sea's waves (OceanWaterLit): per case (gSizes.w of them, four each) a view, a light's way
+// (unit vectors, xyz; the light's w the deviation of the shorter waves' slopes along its azimuth), the facet the eye
+// sees through and the surface the light comes in through (their normals), then (written, after the cases) each case's
+// light (rgb). one thread
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void OceanWaterLitCheck(uint3 dispatchId: SV_DispatchThreadID)
+{
+	uint count = gSizes[0].w;
+	OceanData ocean = gOcean[0];
+	for (uint i = 0u; i < count; i++)
+	{
+		float3 light = OceanWaterLit(
+			ocean.waterPure.rgb, ocean.waterMany.rgb, gWater[4u * i + 2u].xyz, gWater[4u * i + 3u].xyz, gWater[4u * i].xyz, gWater[4u * i + 1u].xyz, gWater[4u * i + 1u].w);
+		gWater[4u * count + i] = float4(light, 0.0);
+	}
+}
+
 // the water's light under a sky alike in every direction (OceanWaterSkyAt) apart: per case (gSizes.w of them, in gWater) the
 // cosine of the eye's way under the surface from the mean surface's normal (x), then (written, after the cases) the light
 // of a water whose light straight down is all pure water's, of one whose is all the particles', and what a unit of the

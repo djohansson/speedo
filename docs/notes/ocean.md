@@ -142,15 +142,32 @@ no model the passes that draw it bind the default buffers in the model's place.
   angle (`ocean::kScatteredManyTimes`, fitted to the checks' Monte Carlo run for the types' waters). All of it is slanted
   as single scattering is (over the sum of those ways' cosines), times what Fresnel's lets in at the light's angle; per
   color, as the color weighs the wavelengths (`OceanData::waterPure`, `waterMany`). Toward a low sun the default water
-  gives about twice the light that one color for every angle would show. The light goes in through the mean surface
-  (the planet's normal at the sea level) and out through the facet toward the eye (`OceanWaterLight`): the water is lit
-  as a whole, as Bruneton et al. 2010 light it, not through each facet's plane, so the waves' sides away from the light
-  keep their color (the traced shadows take the sea as lit from behind, as they do diffuse transmission, and trace those
-  sides). It applies to the water's share of the diffuse (`Surface::sea`, the foam's apart). The sky's light takes its
-  mean over a sky alike in every direction, weighted by the directions' cosines (`OceanWaterSky`): linear in the two
-  coefficients, it is three functions of the eye's way's cosine under the surface alone, tabulated by quadrature
-  (`kOceanWaterSky`), which the sky's irradiance takes for the water in place of its color straight down. The sea rays
-  see still take its light straight down.
+  gives about twice the light that one color for every angle would show. The eye sees into the water through the facet
+  it sees on the mean (`OceanSeenNormal`: the pixel's normal leant toward the eye as the facets its lobe shows it are,
+  `OceanSeenSlope`), under the sun and under the sky alike: along the horizon that is the waves' sides toward it,
+  through which it looks farther along under the surface than through a flat sea. The water is lit as a whole, as
+  Bruneton et al. 2010 light it, not through each facet's plane, so the waves' sides away from the light keep their
+  color (the traced shadows take the sea as lit from behind, as they do diffuse transmission, and trace those sides).
+  What a far light (the sun's, the moon's) comes in through is the sea's surface as the water smooths it
+  (`OceanWaterLight`): the light seen at a point was scattered within the light's reach of it (`OceanData::water`'s a:
+  one over the absorption and backscattering, the colors' mean by their luminance), so it came in through a surface
+  about that wide, over where the light the eye sees came down (from the eye's way under the facet, at the mean of how
+  far along it that light comes from, back along the light's way). `OceanSmoothAt` gives that surface from the
+  cascades: its normal by their slopes' mips at that width (no narrower than half the reach, or the pixel), and the
+  slopes the width averages away as their covariance, as the lobe's is made (a cascade whose patch is no wider all of
+  it, by its moments' last mip). Those shorter waves are a lobe of facets the light comes in through (`OceanWaterLit`):
+  five slopes along the light's azimuth (Gauss and Hermite's nodes of their deviation there), each taking the light by
+  the area it shows it, letting it in by Fresnel's at its own angle and bending it its own way, the lobe shadowed as a
+  whole. A facet that leans toward a low sun takes more of its light, lets more of it in and sends it on flatter,
+  nearer the eye's way out, where the particles scatter many times as much: a rough sea under a low sun gives back much
+  more than a flat one, most toward the sun, and the water behind a crest that faces the sun glows. The light by angle
+  stays a flat sea's form, which reads high where either way lies far from the surface's normal under it (past 60
+  degrees: a flat sea's refraction never sends the light so, a few of a lobe's facets do). A light near takes the mean
+  surface, flat. It applies to the water's share of the diffuse (`Surface::sea`, the foam's apart). The sky's light
+  takes its mean over a sky alike in every direction, weighted by the directions' cosines (`OceanWaterSky`), seen
+  through that facet too: linear in the two coefficients, it is three functions of the eye's way's cosine under the
+  surface alone, tabulated by quadrature (`kOceanWaterSky`), which the sky's irradiance takes for the water in place of
+  its color straight down. The sea rays see still take its light straight down.
 - **Whitecaps and foam** (Dupuy and Bruneton 2012, the foam kept as the water carries it). The waves longer than the
   whitecap scale (`OceanData::whitecapWaveNumber`, by default a little over 8.8 m, where the third cascade's band begins; no shorter than
   a seventh of the wind sea's peak wavelength, `ocean::kPeakLengthsPerWhitecapScale`, since the waves that break are the
@@ -377,6 +394,10 @@ assettest's `ocean` check runs the kernels on the cpu:
 - the water's light under a sky alike in every direction: the shader's table (`OceanWaterSkyAt`) against the light by
   angle's mean over the sky by quadrature, at the table's cosines and halfway between, each part's error times the largest
   coefficient a water type gives it within 0.5% of the particles' part;
+- the water's light through a sea's waves (`OceanWaterLit`, the shader's own): with no lobe over a flat sea against
+  the light by angle times the light's cosine; and its five slopes against a sum over both slopes of the lobe's facets,
+  of lobes of a deviation of 0.1 and of 0.2, in the default water's green under a sun 10 degrees up, seen 12 degrees
+  down toward it, beside it, across its way and away from it, within 3%;
 - the cascades' tiles: their weights none under 0 and their squares summing to 1, and each weight's gradient against
   central differences, at places up to a hundred sizes out, on a triangle's edge and by a lattice point, for each cascade,
   within 0.5% of one over the size;

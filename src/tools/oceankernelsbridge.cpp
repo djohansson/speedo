@@ -13,6 +13,7 @@ void OceanSurfaceCheck(ComputeVaryingInput* varyingInput, void* entryPointParams
 void OceanClipmapCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanWaterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanSkyCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
+void OceanWaterLitCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanTilesCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 void OceanScatterCheck(ComputeVaryingInput* varyingInput, void* entryPointParams, void* globalParams);
 }
@@ -181,6 +182,38 @@ std::vector<std::array<float, 3>> WaterAngles(const OceanData& ocean, std::span<
 	for (size_t rayIt = 0; rayIt < rays.size(); rayIt++)
 	{
 		const auto& light = water[(2 * rays.size()) + rayIt];
+		lights[rayIt] = {light.x, light.y, light.z};
+	}
+	return lights;
+}
+
+std::vector<std::array<float, 3>> WaterLit(const OceanData& ocean, std::span<const WaterLitRay> rays)
+{
+	using namespace detail;
+
+	auto count = static_cast<uint32_t>(rays.size());
+	UInt4 sizes{0, 0, 0, count};
+	auto globals = Make(ocean, sizes);
+	std::vector<Float4> water(5 * rays.size(), Float4{0.0F, 0.0F, 0.0F, 0.0F});
+	for (size_t rayIt = 0; rayIt < rays.size(); rayIt++)
+	{
+		const auto& ray = rays[rayIt];
+		water[4 * rayIt] = Float4{ray.view[0], ray.view[1], ray.view[2], 0.0F};
+		water[(4 * rayIt) + 1] = Float4{ray.toLight[0], ray.toLight[1], ray.toLight[2], ray.deviation};
+		water[(4 * rayIt) + 2] = Float4{ray.seen[0], ray.seen[1], ray.seen[2], 0.0F};
+		water[(4 * rayIt) + 3] = Float4{ray.into[0], ray.into[1], ray.into[2], 0.0F};
+	}
+	globals.water.data = water.data();
+	globals.water.count = water.size();
+	ComputeVaryingInput input{};
+	input.startGroupID = {0, 0, 0};
+	input.endGroupID = {1, 1, 1};
+	OceanWaterLitCheck(&input, nullptr, &globals);
+
+	std::vector<std::array<float, 3>> lights(rays.size());
+	for (size_t rayIt = 0; rayIt < rays.size(); rayIt++)
+	{
+		const auto& light = water[(4 * rays.size()) + rayIt];
 		lights[rayIt] = {light.x, light.y, light.z};
 	}
 	return lights;
