@@ -248,6 +248,7 @@ A model that comes with its reference's conditions (the glTF research set's `con
 | `SPEEDO_OCEAN_FOAM_TRAIL_STREAKS` | 0 to 1. 0.6. | Scene. The least of that foam drawn out into long streaks along the wind: 0 by the wind alone, which draws none under 12 m/s and all of it from 28. |
 | `SPEEDO_OCEAN_WATER` | `I`, `IA`, `IB`, `II`, `III`, `1C`, `7C`, `9C`. `1C`. | Scene. The water's type, Jerlov's: the open ocean's from the clearest (`I`) to the most turbid (`III`), the coastal waters' from the clearest (`1C`) to the most turbid (`9C`); what it absorbs and scatters colors the light it gives back. |
 | `SPEEDO_OCEAN_TIME` | Seconds. Goes on from where it is (1753.374 at start). | Scene. The waves' time to go to: a moment of the sea, which Copy Scene writes; it goes on from there as the scene's time does (`SPEEDO_TIME_SPEED`). |
+| `SPEEDO_OCEAN_DUMP` | A file path. Off. | Diagnostic. At exit writes the last frame's sea: its time, its waves and its cascades' displacements as their images took them, which `assettest --ocean-dump <file>` compares with world's sea on the cpu. |
 
 ## Lighting, shadows and ray tracing
 

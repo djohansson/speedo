@@ -216,6 +216,13 @@ struct BandFoam
 // OceanData's time (see OceanPhase) at the ocean's (s, the scene's: wrapped by SHADER_TYPES_OCEAN_PERIOD, which the sea
 // repeats over), and how far it went since the last frame (s)
 void SetTime(OceanData& data, double time, float step);
+// what SPEEDO_OCEAN_DUMP writes (see Renderer::myOceanDumpPath): this, then each cascade's displacement texels as its image
+// takes them (SHADER_TYPES_OCEAN_SIZE each way, row by row, four half floats each: the displacement and its divergence squared)
+struct OceanDump
+{
+	double time = 0.0; // the frame's (s, SetTime's)
+	OceanWaves waves{};
+};
 // the clipmap's finest spacing (m) for an eye at a height over the sea (m), and how many levels from it reach past the horizon
 [[nodiscard]] float FinestSpacing(float height);
 [[nodiscard]] uint32_t LevelCount(float height, float finestSpacing);

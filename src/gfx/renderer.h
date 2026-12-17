@@ -1193,6 +1193,12 @@ private:
 	FrameGraph::PassId myOceanRowsPass;
 	FrameGraph::PassId myOceanColumnsPass;
 	FrameGraph::PassId myOceanImagesPass;
+	// SPEEDO_OCEAN_DUMP=<path>: the cascades' displacements' texels as the images take them, copied by every frame's Ocean
+	// Images pass, written at exit after the last frame's time and waves (see OceanDump), which assettest compares world's
+	// sea with (--ocean-dump)
+	std::string myOceanDumpPath;
+	std::vector<Buffer> myOceanDumpBuffers;
+	ocean::OceanDump myOceanDump;
 	std::optional<std::array<float, 28>> myOceanSpectrumMade;
 	// its foam (see ComputeOceanFoamColumns): each cascade's that breaks into it, its texels, kept (gOceanFoam), and its
 	// images (gTextures from SHADER_TYPES_OCEAN_FOAM_TEXTURE), kept; its passes; the last step its texels took (a whole step

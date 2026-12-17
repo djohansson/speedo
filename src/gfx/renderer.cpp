@@ -751,6 +751,17 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				 .extent = {.width = SHADER_TYPES_OCEAN_SIZE, .height = SHADER_TYPES_OCEAN_SIZE},
 				 .mipChain = true,
 				 .persistent = true});
+		// (its displacements' texels for the host, SPEEDO_OCEAN_DUMP's)
+		if (const char* dump = std::getenv("SPEEDO_OCEAN_DUMP"); dump != nullptr && *dump != '\0')
+		{
+			myOceanDumpPath = dump;
+			for (uint32_t cascadeIt = 0; cascadeIt < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascadeIt++)
+				myOceanDumpBuffers.emplace_back(BufferCreateDesc{
+					device.CreateDeviceObjectCreateDesc(std::format("Ocean Dump {}", cascadeIt)),
+					kTexelCount * 4 * sizeof(uint16_t),
+					BufferUsage::kTransferDestination,
+					MemoryProperty::kHostVisible});
+		}
 	}
 	// the sky's views from the eyes (see ComputeSkyEyeView): a table per split view, stacked along y
 	{
@@ -1259,6 +1270,20 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				CommandEncoder(context.cmd).CopyBufferToImage(
 					context.graph.GetBuffer(myOceanTexels.back()), image, Rect{.width = SHADER_TYPES_OCEAN_SIZE, .height = SHADER_TYPES_OCEAN_SIZE});
 				image.GenerateMips(context.cmd, ImageLayout::kTransferDestination);
+			}
+			if (!myOceanDumpBuffers.empty())
+			{
+				// (after the last frame's copies, which wrote them too)
+				CommandEncoder encoder(context.cmd);
+				encoder.Barrier(PipelineStage::kTransfer, Access::kTransferWrite, PipelineStage::kTransfer, Access::kTransferWrite);
+				for (uint32_t cascadeIt = 0; cascadeIt < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascadeIt++)
+				{
+					const auto& dump = myOceanDumpBuffers[cascadeIt];
+					encoder.CopyBuffer(
+						context.graph.GetBuffer(myOceanTexels[cascadeIt * SHADER_TYPES_OCEAN_IMAGE_COUNT]), dump, dump.GetDesc().size);
+				}
+				encoder.Barrier(PipelineStage::kTransfer, Access::kTransferWrite, PipelineStage::kHost, Access::kHostRead);
+				myOceanDump = {.time = myFrame.inputs->oceanTime, .waves = myOceanData.waves};
 			}
 		});
 	// its foam (see ComputeOceanFoamColumns): on the frames that take steps of it (see Record), each step's fields
@@ -4355,6 +4380,22 @@ Renderer::~Renderer()
 				listed += std::format("{}{} {:.3f}", listed.empty() ? "" : ", ", times[timeIt].first, times[timeIt].second);
 		}
 		std::println("pass recording (mean ms a frame on the cpu): all {} passes {:.3f}; {}", times.size(), all, listed);
+	}
+	// the last frame's displacements' texels (SPEEDO_OCEAN_DUMP; the gpu idle by now), after its time and waves
+	if (!myOceanDumpBuffers.empty())
+	{
+		std::vector<std::byte> file(sizeof(myOceanDump));
+		std::memcpy(file.data(), &myOceanDump, sizeof(myOceanDump));
+		for (auto& dump : myOceanDumpBuffers)
+		{
+			auto size = static_cast<size_t>(dump.GetDesc().size);
+			auto memory = dump.Map();
+			dump.Invalidate(0, size);
+			file.insert(file.end(), memory.begin(), memory.begin() + static_cast<ptrdiff_t>(size));
+			dump.Unmap();
+		}
+		if (!core::file::Write(myOceanDumpPath, file))
+			std::println(stderr, "SPEEDO_OCEAN_DUMP: couldn't write {}", myOceanDumpPath);
 	}
 }
 
