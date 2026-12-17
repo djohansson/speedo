@@ -17,6 +17,7 @@
 #include <asset/gltfimport.h>
 #include <asset/meshimport.h>
 #include <asset/sceneanimation.h>
+#include <world/bodies.h>
 #include <world/physics.h>
 #include <world/sea.h>
 #include <core/taskexecutor.h>
@@ -3016,6 +3017,60 @@ Report CheckPhysics(core::TaskExecutor& executor)
 		if (simulation.Get(weightless).position.y != 3.0F)
 			report.Fail("a ball with no gravity fell to {:.4f} m", simulation.Get(weightless).position.y);
 		report.Info("shapes dropped 5 cm, after {} s above where they'd rest: {}", seconds, heights);
+	}
+	// world's bodies stepped by number (world/bodies.h, what the server is to run): a box of half the water's density on
+	// world's default sea for 2 s, riding it (its middle within half its height of the water under it), its snapshots the
+	// last two steps', the same to the bit stepped again; the time jumping ahead, at rest again; and a box in centimeters
+	// dropped onto a floor, without the sea, resting in centimeters where it would in meters
+	{
+		using asset::physics::Box;
+		constexpr double kTime = world::ocean::kDefaultTime;
+		auto waves = world::ocean::WavesOf({});
+		asset::physics::Bodies floating{.bodies = {body(Box{}, glm::vec3(0.0F, 0.2F, 0.0F), Motion{.mass = 0.5F * kWaterDensity})}};
+		// (2 s, a tenth at a time, as frames step them: kCatchUpSeconds at once would be a jump)
+		auto stepTwoSeconds = [&kTime](world::Bodies& bodies)
+		{
+			constexpr uint32_t kTenthCount = 20;
+			for (uint32_t tenth = 1; tenth <= kTenthCount; tenth++)
+				bodies.StepTo(kTime + (0.1 * tenth));
+		};
+		auto ride = [&]()
+		{
+			world::Bodies bodies(floating, {}, waves, kTime, executor);
+			stepTwoSeconds(bodies);
+			return std::pair(bodies.GetBeforeLast(), bodies.GetLast());
+		};
+		auto [beforeLast, last] = ride();
+		auto [againBeforeLast, again] = ride();
+		auto first = static_cast<uint64_t>(kTime / world::Bodies::kStepSeconds);
+		auto steps = static_cast<uint64_t>((kTime + 2.0) / world::Bodies::kStepSeconds);
+		if (last.step != steps || beforeLast.step != steps - 1)
+			report.Fail("the bodies' snapshots are steps {} and {}, not {} and {}", beforeLast.step, last.step, steps - 1, steps);
+		world::ocean::Sea sea(waves, world::Bodies::kSeaTexelCount, executor);
+		sea.Update(static_cast<double>(last.step) * world::Bodies::kStepSeconds, executor);
+		glm::vec3 place = last.bodies[0].position;
+		std::array points{glm::vec2(place.x, place.z)};
+		float water = sea.HeightsAt(points, world::Bodies::kHeightStepCount, executor)[0].height;
+		report.Info("a box of half the water's density on the default sea, after {} steps: its middle {:+.3f} m from the water under it", steps - first, place.y - water);
+		if (std::abs(place.y - water) > 0.5F)
+			report.Fail("a box of half the water's density on the default sea is {:+.3f} m from the water under it", place.y - water);
+		if (std::memcmp(last.bodies.data(), again.bodies.data(), sizeof(BodyState)) != 0)
+			report.Fail("the bodies stepped again aren't where they were");
+		world::Bodies jumping(floating, {}, waves, kTime, executor);
+		jumping.StepTo(kTime + 0.5);
+		jumping.StepTo(kTime + 0.5 + 2.0 * world::Bodies::kCatchUpSeconds);
+		if (jumping.GetLast().bodies[0].position != glm::vec3(0.0F, 0.2F, 0.0F) || jumping.GetLast().step != jumping.GetBeforeLast().step)
+			report.Fail("the bodies stepped past a jump in time aren't at rest again");
+		// (a floor 100 cm thick under 0, a box of 100 cm dropped from 5 cm over it)
+		asset::physics::Bodies centimeters{.bodies = {
+			body(Box{.size = glm::vec3(1000.0F, 100.0F, 1000.0F)}, glm::vec3(0.0F, -50.0F, 0.0F), std::nullopt),
+			body(Box{.size = glm::vec3(100.0F)}, glm::vec3(0.0F, 55.0F, 0.0F)),
+		}};
+		world::Bodies dropped(centimeters, {.metersPerUnit = 0.01F}, std::nullopt, kTime, executor);
+		stepTwoSeconds(dropped);
+		float rest = dropped.GetLast().bodies[1].position.y;
+		if (!dropped.GetErrors().empty() || std::abs(rest - 50.0F) > 0.01F || glm::length(dropped.GetLast().bodies[1].velocity) > kStillSpeed)
+			report.Fail("a box of 100 cm dropped onto a floor rests at {:.4f} cm, not 50", rest);
 	}
 	// the extension's combining's precedence: average, minimum, maximum, multiply; neither asking, the average
 	{
