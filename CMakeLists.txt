@@ -274,12 +274,18 @@ add_custom_command(
 set_source_files_properties(${SEA_KERNELS_CPP} PROPERTIES COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS SLANG_LLVM)
 set(WORLD_SOURCE_FILES
 	${SPEEDO_SOURCE_DIR}/world/ocean.cpp
+	${SPEEDO_SOURCE_DIR}/world/physics.cpp
 	${SPEEDO_SOURCE_DIR}/world/sea.cpp
 	${SPEEDO_SOURCE_DIR}/world/slangmath.cpp
 	${SEA_KERNELS_CPP})
 add_library(world STATIC ${WORLD_SOURCE_FILES})
 target_compile_features(world PUBLIC cxx_std_26)
 target_link_libraries(world PUBLIC core glm::glm)
+# rigid bodies (world/physics.cpp, which alone includes it): private, its headers nowhere else. its file without rtti, as
+# Jolt is built (its CPP_RTTI_ENABLED, off by default): the job system there derives from its JobSystemWithBarrier, whose
+# type info the library has none of
+target_link_libraries(world PRIVATE Jolt::Jolt)
+set_source_files_properties(${SPEEDO_SOURCE_DIR}/world/physics.cpp PROPERTIES COMPILE_OPTIONS "-fno-rtti")
 # slang's c++ prelude (its headers alone), and a <stdfloat> for it, which it includes from c++23 on, though libc++ has none
 # (see the header)
 get_target_property(SPEEDO_SLANG_INCLUDE_DIRS slang::slang INTERFACE_INCLUDE_DIRECTORIES)

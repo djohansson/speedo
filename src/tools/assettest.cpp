@@ -16,6 +16,7 @@
 #include <gfx/imageimport.h>
 #include <gfx/gltfimport.h>
 #include <gfx/meshimport.h>
+#include <world/physics.h>
 #include <world/sea.h>
 #include <core/taskexecutor.h>
 #include <core/zip.h>
@@ -2864,6 +2865,69 @@ Report CheckOceanDump(const std::filesystem::path& path, core::TaskExecutor& exe
 	return report;
 }
 
+// world's rigid bodies alone (world/physics.h, Jolt): a box of half the water's density, let go partly under still water,
+// floating half under (its middle at the water's level) once it has settled; a ball dropped onto a box standing on a
+// floor, resting on it; and that drop run again, the same to the bit (and its fingerprint, which every platform's is to match)
+Report CheckPhysics(core::TaskExecutor& executor)
+{
+	using namespace world::physics;
+	Report report;
+	constexpr float kStepSeconds = 1.0F / 60.0F;
+	constexpr float kStillSpeed = 0.01F; // m/s
+	auto calm = [](std::span<const glm::vec2> /*points*/, std::span<float> heights) { std::ranges::fill(heights, 0.0F); };
+	{
+		// (Jolt's drag is quadratic in the speed, so its bobbing dies away slowly: where it floats is the middle of its
+		// last swings, the last 5 s of 10, about three of them)
+		Simulation simulation(1, executor);
+		BodyId box = simulation.Add({.shape = Box{}, .position = glm::vec3(0.0F, 0.3F, 0.0F), .density = 0.5F * kWaterDensity, .floats = true});
+		constexpr uint32_t kStepCount = 600;
+		float lowest = std::numeric_limits<float>::max();
+		float highest = std::numeric_limits<float>::lowest();
+		for (uint32_t stepIt = 0; stepIt < kStepCount; stepIt++)
+		{
+			simulation.Step(kStepSeconds, calm);
+			if (stepIt >= kStepCount / 2)
+			{
+				float height = simulation.Get(box).position.y;
+				lowest = std::min(lowest, height);
+				highest = std::max(highest, height);
+			}
+		}
+		float middle = 0.5F * (lowest + highest);
+		report.Info(
+			"a box of half the water's density, its last 5 s of 10: its middle {:.4f} m from the water's level, {:.4f} m either way of it",
+			middle, 0.5F * (highest - lowest));
+		if (std::abs(middle) > 0.005F)
+			report.Fail("a box of half the water's density doesn't float half under: its middle {:.4f} m from the water's level", middle);
+	}
+	auto drop = [&executor, &calm](std::array<BodyState, 2>& states)
+	{
+		Simulation simulation(3, executor);
+		(void)simulation.Add({.shape = Box{.halfExtents = glm::vec3(5.0F, 0.5F, 5.0F)}, .motion = Motion::kStatic, .position = glm::vec3(0.0F, -0.5F, 0.0F)});
+		BodyId lower = simulation.Add({.shape = Box{}, .position = glm::vec3(0.0F, 0.5F, 0.0F)});
+		BodyId upper = simulation.Add({.shape = Sphere{}, .position = glm::vec3(0.1F, 3.0F, 0.0F)});
+		constexpr uint32_t kStepCount = 240;
+		auto start = std::chrono::steady_clock::now();
+		for (uint32_t stepIt = 0; stepIt < kStepCount; stepIt++)
+			simulation.Step(kStepSeconds, calm);
+		states = {simulation.Get(lower), simulation.Get(upper)};
+		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / kStepCount;
+	};
+	std::array<BodyState, 2> first{};
+	std::array<BodyState, 2> second{};
+	double stepMilliseconds = drop(first);
+	(void)drop(second);
+	report.Info(
+		"a ball dropped onto a box after 4 s: the box's middle at {:.4f} m, the ball's at {:.4f} m, {:.4f} m/s; {:.3f} ms a step",
+		first[0].position.y, first[1].position.y, glm::length(first[1].velocity), stepMilliseconds);
+	if (std::abs(first[0].position.y - 0.5F) > 0.05F || std::abs(first[1].position.y - 1.5F) > 0.05F || glm::length(first[1].velocity) > kStillSpeed)
+		report.Fail("a ball dropped onto a box isn't resting on it (its middle at {:.4f} m, the box's at {:.4f} m)", first[1].position.y, first[0].position.y);
+	if (std::memcmp(first.data(), second.data(), sizeof(first)) != 0)
+		report.Fail("a ball dropped onto a box came to rest elsewhere the second time");
+	report.Info("its fingerprint: {:016x}", XXH3_64bits(first.data(), sizeof(first)));
+	return report;
+}
+
 Report CheckSky(core::TaskExecutor& executor)
 {
 	using namespace gfx::environment;
@@ -3257,6 +3321,10 @@ int main(int argc, char* argv[])
 		auto oceanReport = CheckOcean(executor);
 		Print("ocean", oceanReport, std::chrono::steady_clock::now() - start);
 		Count(environmentResults, oceanReport.result)++;
+		start = std::chrono::steady_clock::now();
+		auto physicsReport = CheckPhysics(executor);
+		Print("physics", physicsReport, std::chrono::steady_clock::now() - start);
+		Count(environmentResults, physicsReport.result)++;
 
 		std::ranges::sort(environmentFiles);
 		for (const auto& path : environmentFiles)
