@@ -419,6 +419,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"FragmentPrepass", SLANG_STAGE_FRAGMENT}, // see kPrepassFragmentShader
 			{"FragmentShadowTransmittance", SLANG_STAGE_FRAGMENT}, // see kShadowTransmittanceFragmentShader
 			{"FragmentSpray", SLANG_STAGE_FRAGMENT}, // see kSprayFragmentShader
+			{"FragmentOceanLight", SLANG_STAGE_FRAGMENT}, // see kOceanLightFragmentShader
 			{"ComputeMain", SLANG_STAGE_COMPUTE},
 			{"ComputeScatter", SLANG_STAGE_COMPUTE}, // see the Scatter Blur pass
 			{"ComputeScatterDenoise", SLANG_STAGE_COMPUTE}, // see the Scatter Denoise pass
@@ -521,6 +522,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeOceanSpray", SLANG_STAGE_COMPUTE}, // see the Ocean Spray and Ocean Spray Count passes
 			{"ComputeOceanSprayCount", SLANG_STAGE_COMPUTE},
 			{"ComputeOceanReference", SLANG_STAGE_COMPUTE}, // see the Ocean Reference pass (the sea's path traced reference's view)
+			{"ComputeOceanLightGrid", SLANG_STAGE_COMPUTE}, // see the Ocean Light Grid pass
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,

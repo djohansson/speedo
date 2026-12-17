@@ -1726,3 +1726,163 @@ OceanSprayOutput FragmentSpray(VertexOutput input)
 	output.through = coverage;
 	return output;
 }
+
+// the Ocean Light volume (see OceanData::light; docs/notes/ocean.md, "Under the surface"): the waves' focusing of a
+// directional light's beam under the surface, as a share of its mean (LightWater's). made each frame from the sea's state
+// alone: a grid of the surface's points at its texels' spacing (ComputeOceanLightGrid), the light refracted at each by its
+// normal with Fresnel's share, and each grid cell's beam drawn into every slice where it lands (OceanLightVertex), its light
+// spread over the area it covers there (FragmentOceanLight): where the beams converge they brighten, and where they fold
+// over each other they add, the bright lines. read by LightWater (OceanLightAt)
+
+// the volume's edges fade to the mean over this many texels (its grid's margin takes in the beams that land inside them)
+static const float kOceanLightFade = 8.0;
+
+// a slice's depth (m under the mean level): closer together near the surface, where the finer waves focus
+float OceanLightDepth(OceanData ocean, float slice)
+{
+	float share = slice / float(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 1u);
+	return lerp(ocean.lightTop, ocean.lightBottom, share * share);
+}
+
+// the share of a directional light the mean surface lets in, over a level surface's area, at the cosine of the light's
+// height: the beam's mean, which the volume holds its focusing as a share of
+float OceanLightMean(float cosine)
+{
+	return cosine * (1.0 - OceanFresnelIn(cosine));
+}
+
+// the surface at a place (m across the sea), each cascade's texels at least spacing (m) across (the waves its grid can't
+// hold averaged out): its displacement (m; x and z across the sea, y up), and its normal (OceanSurfaceNormal's)
+float3 OceanSurfaceAt(OceanData ocean, float2 place, float spacing, out float3 normal)
+{
+	SamplerState wrap = gSamplers[SHADER_TYPES_DEFAULT_SAMPLER];
+	uint current = SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + ocean.parity * SHADER_TYPES_OCEAN_CASCADE_COUNT;
+	float3 displacement = 0.0;
+	float4 slopes = 0.0;
+	float dxz = 0.0;
+	[unroll]
+	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
+	{
+		float size = ocean.cascadeSizes[cascade];
+		float lod = max(log2(spacing * float(SHADER_TYPES_OCEAN_SIZE) / size), 0.0);
+		OceanTiles tiles = OceanTilesAt(place, cascade, size);
+		[unroll]
+		for (uint corner = 0u; corner < 3u; corner++)
+		{
+			float weight = tiles.weights[corner];
+			if (weight <= 0.0)
+				continue;
+			float2 uv = place / size + tiles.offsets[corner];
+			float3 copy = gTextures[current + cascade].SampleLevel(wrap, uv, lod).xyz;
+			displacement += weight * copy;
+			float tileDxz;
+			slopes += weight * gTextures[SHADER_TYPES_OCEAN_SLOPES_TEXTURE + cascade].SampleLevel(wrap, uv, lod) +
+					  OceanTileSlopes(copy, float2(tiles.gradientsX[corner], tiles.gradientsZ[corner]), tileDxz);
+			dxz += weight * gTextures[SHADER_TYPES_OCEAN_MOMENTS_TEXTURE + cascade].SampleLevel(wrap, uv, lod).w + tileDxz;
+		}
+	}
+	normal = OceanSurfaceNormal(slopes, dxz, place, ocean.surface.y);
+	return displacement;
+}
+
+// the volume's grid (see gOceanLightGrid): a thread a point, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE each way from
+// SHADER_TYPES_OCEAN_LIGHT_MARGIN texels outside the slices' corner. a point's beam's share: what goes in through the surface
+// at its normal (its cosine to the light past Fresnel's share) over the level area its part of the surface covers (the
+// normal's height: the displaced grid's cells' level areas are the derivatives' in FragmentOceanLight), over the mean's;
+// over the sea that is the mean, the slopes' mean none. where the light is behind the surface none goes in (its beam
+// refracted as the mean's, to land somewhere)
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeOceanLightGrid(uint3 threadId: SV_DispatchThreadID)
+{
+	if (any(threadId.xy >= SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE))
+		return;
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	float3 toLight = -gLights[ocean.light].direction.xyz;
+	float2 offset = (float2(threadId.xy) - float(SHADER_TYPES_OCEAN_LIGHT_MARGIN)) * ocean.lightTexel;
+	float3 normal;
+	float3 displacement = OceanSurfaceAt(ocean, ocean.lightPlace.xy + offset, ocean.lightTexel, normal);
+	float cosine = dot(normal, toLight);
+	bool lit = cosine > 0.0;
+	float share = lit ? cosine * (1.0 - OceanFresnelIn(cosine)) / (normal.y * OceanLightMean(toLight.y)) : 0.0;
+	float3 refracted = refract(-toLight, lit ? normal : float3(0.0, 1.0, 0.0), 1.0 / kOceanWaterIndex);
+	uint index = 2u * (threadId.y * SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE + threadId.x);
+	gOceanLightGrid[index] = float4(offset.x + displacement.x, displacement.y, offset.y + displacement.z, share);
+	gOceanLightGrid[index + 1u] = float4(refracted, 0.0);
+}
+
+// a vertex of the volume's beams (see SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT): its grid point's beam where it lands in the
+// instance's slice, at its sheared place (OceanData::lightPlace) in the slice's tile of the image (hPos: clip space, not a
+// view's). texCoord01's xy the point's place (m, from the corner: the cell's level area, see FragmentOceanLight), the
+// color's x its share. where the slice is above the surface there (a trough's air, which LightWater takes for the water's,
+// as it does all under the mean level) the mean: it lands at its own place, its share whole. the instance
+// (visibilityInstance) the slice, for the fragments to keep to its tile
+VertexOutput OceanLightVertex(DrawRecord draw, uint drawRecord, uint vertexId, uint instance, uint frameIndex)
+{
+	OceanData ocean = gOceanData[frameIndex][0];
+	float4 grid = gOceanLightGrid[2u * vertexId];
+	float3 refracted = gOceanLightGrid[2u * vertexId + 1u].xyz;
+	float depth = OceanLightDepth(ocean, float(instance));
+	float down = grid.y + depth;
+	float way = max(down, 0.0) / max(-refracted.y, 1e-3);
+	float2 landed = down > 0.0 ? grid.xz + refracted.xz * way + ocean.lightPlace.zw * depth : grid.xz;
+	uint2 tile = uint2(instance % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT, instance / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT);
+	float2 pixel = float2(tile * SHADER_TYPES_OCEAN_LIGHT_SIZE) + landed / ocean.lightTexel;
+	float2 clip = pixel * (2.0 / float(SHADER_TYPES_OCEAN_LIGHT_SIZE * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT)) - 1.0;
+
+	VertexOutput output = (VertexOutput)0;
+	output.hPos = ClipSpace(float4(clip, 0.0, 1.0));
+	output.vertex.texCoord01 = float4(grid.xz, 0.0, 0.0);
+	output.vertex.color = float4(down > 0.0 ? grid.w : 1.0, 0.0, 0.0, 0.0);
+	output.modelScale = 1.0;
+	output.materialId = draw.materialId;
+	output.drawRecord = drawRecord;
+	output.visibilityInstance = instance;
+	return output;
+}
+
+// a texel of a slice the beam of a grid cell's triangle covers (added): its share times the level area of the surface it
+// came from over the area it covers (the texel's: the place's derivatives across the texel are the triangle's, its places
+// and where they land both linear in it). within its slice's tile alone
+[shader("fragment")]
+float4 FragmentOceanLight(VertexOutput input) : SV_Target0
+{
+	float2 dx = ddx(input.vertex.texCoord01.xy);
+	float2 dy = ddy(input.vertex.texCoord01.xy);
+	float area = abs(dx.x * dy.y - dx.y * dy.x);
+	uint slice = input.visibilityInstance;
+	uint2 tile = uint2(slice % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT, slice / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT);
+	if (any(uint2(input.hPos.xy) / SHADER_TYPES_OCEAN_LIGHT_SIZE != tile))
+		discard;
+	float texel = gOceanData[gPushConstants.frameIndex][0].lightTexel;
+	return float4(input.vertex.color.x * area / (texel * texel), 0.0, 0.0, 0.0);
+}
+
+// the volume's focusing at a point (place: m across the sea; depth: m under the mean level) of the light of the given
+// gLights index: 1 for another light, and past the volume (its outer texels fade to it); between the slices by their
+// depths, and between the mean level and the first slice from 1
+float OceanLightAt(OceanData ocean, uint lightIndex, float2 place, float depth)
+{
+	if (lightIndex != ocean.light || !(depth < ocean.lightBottom))
+		return 1.0;
+	float size = float(SHADER_TYPES_OCEAN_LIGHT_SIZE);
+	float2 at = (place + ocean.lightPlace.zw * depth - ocean.lightPlace.xy) / ocean.lightTexel;
+	float edge = saturate(min(min(at.x, at.y), size - max(at.x, at.y)) / kOceanLightFade);
+	if (!(edge > 0.0))
+		return 1.0;
+	float slice = float(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 1u) * sqrt(saturate((depth - ocean.lightTop) / (ocean.lightBottom - ocean.lightTop)));
+	uint first = min(uint(slice), SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 2u);
+	float2 inTile = clamp(at, 0.5, size - 0.5);
+	SamplerState clamped = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
+	float2 focusings;
+	[unroll]
+	for (uint it = 0u; it < 2u; it++)
+	{
+		uint2 tile = uint2((first + it) % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT, (first + it) / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT);
+		float2 uv = (float2(tile) * size + inTile) / (size * float(SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT));
+		focusings[it] = gTextures[SHADER_TYPES_OCEAN_LIGHT_TEXTURE].SampleLevel(clamped, uv, 0.0).x;
+	}
+	float focusing = lerp(focusings.x, focusings.y, saturate(slice - float(first)));
+	focusing = lerp(1.0, focusing, saturate(depth / ocean.lightTop));
+	return lerp(1.0, focusing, edge);
+}

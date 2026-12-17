@@ -42,7 +42,7 @@ float3 ScatterLight(Surface surface, float3 view, float3 position, float3 albedo
 		LightData light = gLights[lightIt];
 		float3 toLight;
 		float3 attenuation = LightAttenuation(lightIt, light, position, surface.geometryNormal, toLight);
-		attenuation *= LightWater(light, position, toLight);
+		attenuation *= LightWater(lightIt, light, position, toLight);
 		if (all(attenuation <= 0.0))
 			continue;
 

@@ -895,4 +895,26 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	data.waterMany[3] = 0.0F;
 	return levelCount;
 }
+
+void SetLight(OceanData& data, uint32_t light, const std::array<float, 3>& toLight, const std::array<float, 2>& eye, float eyeDepth, float floorDepth)
+{
+	constexpr auto kSize = static_cast<float>(SHADER_TYPES_OCEAN_LIGHT_SIZE);
+	float texel = kLightWidth / kSize;
+	data.light = light;
+	data.lightTexel = texel;
+	data.lightTop = texel;
+	data.lightBottom = std::max(floorDepth > 0.0F ? std::min(floorDepth, kLightDepth) : kLightDepth, data.lightTop + texel);
+	// (the shear: the light refracted at the mean surface goes across as its horizontal part over the water's index, for
+	// the root of the rest down)
+	constexpr auto kIndex = static_cast<float>(kSeaWaterIndex);
+	std::array<float, 2> across{toLight[0] / kIndex, toLight[2] / kIndex};
+	float down = std::sqrt(std::max(1.0F - (across[0] * across[0]) - (across[1] * across[1]), 1e-6F));
+	float depth = std::clamp(eyeDepth, data.lightTop, data.lightBottom);
+	for (size_t axisIt = 0; axisIt < 2; axisIt++)
+	{
+		float shear = across[axisIt] / down;
+		data.lightPlace[axisIt] = (std::floor((eye[axisIt] + (shear * depth)) / texel) - (kSize / 2.0F)) * texel;
+		data.lightPlace[axisIt + 2] = shear;
+	}
+}
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

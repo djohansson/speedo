@@ -55,9 +55,9 @@ float LightFog(LightData light, float3 position, float3 toLight)
 // as much (so that a level surface under the water takes what went in, the cosine's of the bent way), and what the water
 // leaves of it over the way down to position (OceanWaterLeft); a point or spot light's what the water leaves of it over
 // the part of its straight way under the level, Fresnel's share where that crosses it. after the shadows, which go by
-// the light's way in the air. the waves' focusing and the surface's own shadow are the Ocean Light volume's, which this
-// is the mean of (docs/ocean-plan.md, step 4)
-float3 LightWater(LightData light, float3 position, inout float3 toLight)
+// the light's way in the air. the directional light of the Ocean Light volume (by its gLights index, lightIndex) by the
+// waves' focusing there too (OceanLightAt, of which the rest is the mean)
+float3 LightWater(uint lightIndex, LightData light, float3 position, inout float3 toLight)
 {
 	if (Skipped(SHADER_TYPES_LAYERS_OCEAN))
 		return 1.0;
@@ -74,7 +74,8 @@ float3 LightWater(LightData light, float3 position, inout float3 toLight)
 		float2 across = toLight.xz / kOceanWaterIndex;
 		float bent = sqrt(max(1.0 - dot(across, across), 1e-6));
 		toLight = float3(across.x, bent, across.y);
-		return (1.0 - OceanFresnelIn(cosine)) * cosine / bent * OceanWaterLeft(ocean, depth / bent);
+		float focusing = OceanLightAt(ocean, lightIndex, position.xz * metersPerUnit, depth);
+		return (OceanLightMean(cosine) * focusing / bent) * OceanWaterLeft(ocean, depth / bent);
 	}
 	float lightDepth = (ocean.surface.x - light.positionRange.y) * metersPerUnit;
 	if (!(depth > 0.0) && !(lightDepth > 0.0))

@@ -172,6 +172,17 @@ VertexMainOutput VertexMain(InputStream input)
 #endif
 	}
 
+	// the Ocean Light volume's beams: into its slices' tiles, not a view (the Ocean Light Draw pass's alone)
+	if (!Skipped(SHADER_TYPES_LAYERS_OCEAN) && (draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT) != 0u)
+	{
+		VertexOutput beam = OceanLightVertex(draw, input.drawRecord, input.vertexId, input.instanceId, frameIndex);
+#if defined(SHADER_TARGET_NO_POINT_SIZE)
+		return { beam };
+#else
+		return { beam, 1.0 };
+#endif
+	}
+
 	// the sea's surface: its vertices its own (the pre-pass's alone, and the main pass's without the visibility buffer)
 	if (!Skipped(SHADER_TYPES_LAYERS_OCEAN) && (draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN) != 0u)
 	{

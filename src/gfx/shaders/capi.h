@@ -141,6 +141,16 @@ extern "C"
 #define SHADER_TYPES_OCEAN_SPRAY_STARTS SHADER_TYPES_OCEAN_SPRAY_GROUP_COUNT
 #define SHADER_TYPES_OCEAN_SPRAY_COUNT_SIZE (2u * SHADER_TYPES_OCEAN_SPRAY_GROUP_COUNT)
 #define SHADER_TYPES_OCEAN_SPRAY_DRAW_SIZE 5u
+// the Ocean Light volume (see OceanData::light, docs/notes/ocean.md): the direct beam under the surface as a share of its
+// mean, the waves' focusing. SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT horizontal slices of SHADER_TYPES_OCEAN_LIGHT_SIZE texels
+// each way, side by side in its image, SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT a row; drawn from a grid of the surface's points
+// at its texels' spacing (see ComputeOceanLightGrid, OceanLightVertex), SHADER_TYPES_OCEAN_LIGHT_MARGIN of them past a
+// slice's edges on each side (for the beams that land inside it from outside)
+#define SHADER_TYPES_OCEAN_LIGHT_SIZE 256u
+#define SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT 16u
+#define SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT 4u
+#define SHADER_TYPES_OCEAN_LIGHT_MARGIN 16u
+#define SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE (SHADER_TYPES_OCEAN_LIGHT_SIZE + 2u * SHADER_TYPES_OCEAN_LIGHT_MARGIN)
 // the ocean's surface (docs/ocean-plan.md, step 2; see OceanPlaceVertex): a clipmap about each view's eye, levels of quads
 // SHADER_TYPES_OCEAN_GRID_SIZE each way, each level twice as coarse as the one inside it, whose middle it leaves out; its two
 // draws' vertex counts: the finest level whole, and each coarser level's ring (three quarters of its quads)
@@ -441,6 +451,8 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// the spray's layer (see FragmentSpray), at the frame's size: the sum of its drops' light (rgb, each by its coverage) and
 	// of their coverages (a), RGBA16F; and what they let through, the product of their coverages' complements, R16F
 	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_SPRAY_TEXTURE, 2u),
+	// the Ocean Light volume's slices side by side (see OceanData::light, FragmentOceanLight; R16F)
+	SHADER_TYPES_OCEAN_LIGHT_TEXTURE,
 	// the slots before the models' textures (see the scene's kModelTextureFirstSlot)
 	SHADER_TYPES_FIXED_TEXTURE_COUNT
 };
@@ -1159,6 +1171,17 @@ struct OceanData
 	// 1 where the scene stands on the sea (else this is all none): what is under its level takes the light under the
 	// surface (LightWater)
 	alignas(4) UINT1(present);
+	// the Ocean Light volume (see SHADER_TYPES_OCEAN_LIGHT_SIZE, LightWater): the gLights index of the directional light it
+	// holds the beam of (SHADER_TYPES_NO_SHADOW: none made, the mean everywhere), and the depths of its first and last
+	// slices (m under the mean level; the first a texel under it, the slices between them closer together near the
+	// surface, by the square of their index). a texel's place is sheared along the light refracted at the mean surface: a
+	// point's is where that light down to it left the mean level (lightPlace's xy the slices' corner, m across the sea; zw
+	// how far across that light goes for a meter down); and its texels' spacing (m)
+	alignas(4) UINT1(light);
+	alignas(4) FLOAT1(lightTop);
+	alignas(4) FLOAT1(lightBottom);
+	alignas(16) FLOAT4(lightPlace);
+	alignas(4) FLOAT1(lightTexel);
 	alignas(4) UINT1(padding0);
 	alignas(4) UINT1(padding1);
 	alignas(4) UINT1(padding2); // to the next 16 byte aligned field, explicit (see the top of the file)
@@ -1821,6 +1844,9 @@ struct DrawRecord
 // SHADER_TYPES_OCEAN_SPRAY_INSTANCE_SPRITES an instance, its vertices from the index buffer's values (the renderer's spray
 // indices: four vertices a quad), drawn by the Ocean Spray Draw pass alone
 #define SHADER_TYPES_DRAW_FLAG_SPRAY 8u
+// the Ocean Light volume's beams (see OceanLightVertex): a vertex a point of its grid (gOceanLightGrid), from the renderer's
+// grid indices, an instance a slice, drawn by the Ocean Light Draw pass alone
+#define SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT 16u
 // the visibility buffer's shading's tiles, of this many pixels a side (its kernels' thread groups): one with a pixel of a
 // material with an extended layer is left to the generic kernel (see gVisibilityTiles)
 #define SHADER_TYPES_VISIBILITY_TILE_SIZE 8u

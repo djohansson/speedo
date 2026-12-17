@@ -57,6 +57,10 @@ constexpr std::array kShadowTransmittanceBlend{rhi::BlendMode::kMultiplyMax, rhi
 // multiplied (weighted blended transparency, see SHADER_TYPES_OCEAN_SPRAY_TEXTURE)
 constexpr uint8_t kSprayFragmentShader = 6;
 constexpr std::array kSprayBlend{rhi::BlendMode::kAdd, rhi::BlendMode::kMultiplyInverse, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
+// the Ocean Light volume's beams' fragments (FragmentOceanLight, the eighth): their light added into its slices' image
+// (see SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT)
+constexpr uint8_t kOceanLightFragmentShader = 7;
+constexpr std::array kOceanLightBlend{rhi::BlendMode::kAdd, rhi::BlendMode::kNone, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
 static_assert(kOpaqueBlend.size() == rhi::kMaxColorAttachments);
 
 // the gMaterialData slot drawn for a submesh's material (-1: none)

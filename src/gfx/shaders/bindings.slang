@@ -359,6 +359,10 @@ struct ModelInstancesSet
 	RWStructuredBuffer<OceanSprayBurst> gOceanSpray;
 	RWStructuredBuffer<uint> gOceanSprayCounts;
 	RWStructuredBuffer<uint> gOceanSprayDraw;
+	// the Ocean Light volume's grid of the surface's points as ComputeOceanLightGrid leaves it for its draw (see
+	// OceanLightVertex), two a point: where the point is (m: across from the volume's corner, and its height over the mean
+	// level) and its beam's share of the light (w), and the direction the light goes on in, refracted (xyz)
+	RWStructuredBuffer<float4> gOceanLightGrid;
 #if HARDWARE_RAY_QUERY
 	// where the device's ray queries trace instead (see gfx/accelerationstructures.h), its top level structure per frame index:
 	// what doesn't move (gBvhTriangles' triangles) and what moves (gBvhMovingTriangles[frame]'s), see BvhTraceScene. last, as
@@ -439,6 +443,7 @@ ParameterBlock<ModelInstancesSet> gSetModelInstances;
 #define gOceanSpray gSetModelInstances.gOceanSpray
 #define gOceanSprayCounts gSetModelInstances.gOceanSprayCounts
 #define gOceanSprayDraw gSetModelInstances.gOceanSprayDraw
+#define gOceanLightGrid gSetModelInstances.gOceanLightGrid
 #if HARDWARE_RAY_QUERY
 #define gBvhScene gSetModelInstances.gBvhScene
 #if HARDWARE_RAY_QUERY_WATCH
