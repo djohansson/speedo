@@ -1,4 +1,5 @@
-#include "imageimport.h"
+#include <asset/imageimport.h>
+#include <asset/importversions.h>
 
 #include <core/file.h>
 #include <core/taskexecutor.h>
@@ -12,20 +13,21 @@
 #include <format>
 #include <iterator>
 #include <memory>
+#include <utility>
 
 #include <glm/glm.hpp>
 #include <ktx.h>
 #include <webp/decode.h>
 #include <webp/demux.h>
 
-// their implementations in gfx/libraries.cpp
+// their implementations in asset/libraries.cpp
 #include <stb_dxt.h>
 #include <stb_image.h>
 #include <stb_image_resize2.h>
 
 //NOLINTBEGIN(readability-magic-numbers)
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::image
+namespace asset::image
 {
 
 namespace detail
@@ -741,6 +743,31 @@ void DecompressBlock(Format format, std::span<const std::byte> block, std::span<
 		rgbaOut[(pixelIt * 4) + 3] = alphas[pixelIt];
 }
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::image
+std::string ImportVersion()
+{
+	// stb_image, stb_image_resize2 and stb_dxt; bump imageimport when Import changes what it produces
+	return std::format("stb-{}|imageimport-v4", kStbVersion);
+}
+
+std::string ImportParams(const std::filesystem::path& path, std::optional<uint32_t> embeddedImage, const Options& options)
+{
+	auto params = ImportVersion();
+	// the decoders of the formats stb_image doesn't read
+	auto extension = path.extension().string();
+	std::ranges::transform(extension, extension.begin(), [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+	if (extension == ".webp")
+		params.append(std::format("|libwebp-{}", kLibWebpVersion));
+	else if (extension == ".ktx2")
+		params.append(std::format("|ktx-{}|ktx2-direct-v2", kKtxVersion));
+	// an image a model embeds is cached against the model's file: any of the decoders may read it
+	if (embeddedImage)
+		params.append(std::format("|embedded-{}|libwebp-{}|ktx-{}|ktx2-direct-v2", *embeddedImage, kLibWebpVersion, kKtxVersion));
+	params.append(std::format("|usage-{}", std::to_underlying(options.usage)));
+	if (options.usage == Usage::kBump)
+		params.append(std::format("|bump-scale-{}", options.bumpScale));
+	return params;
+}
+
+} // namespace asset::image
 
 //NOLINTEND(readability-magic-numbers)

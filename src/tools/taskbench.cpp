@@ -6,7 +6,7 @@
 //   do (AddDependency(..., true)): the time per link;
 // - foreach: ForEach over the executor's thread count of indices with a trivial body, n times: the time per call;
 // - nested: the shape of a model's texture loads, a ForEach over <outer> textures, each a ForEach per <levels> mip level over
-//   <inner> rows of about a microsecond's work (gfx::image's CompressLevel): the time, and the pool's peak use, which on
+//   <inner> rows of about a microsecond's work (asset::image's CompressLevel): the time, and the pool's peak use, which on
 //   many threads ran out (Bistro's cold import on 32 threads: "Ensure failed: myAvailable > 0" in the task pool).
 //
 // - alloc: the task pool's free list alone (core::MemoryPool, a pool of its own): each thread allocating 16 slots and freeing

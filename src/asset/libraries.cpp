@@ -1,5 +1,5 @@
-// the header only libraries the importers use (cgltf, tinyobjloader), their implementations, configured as the sources that
-// include them configure them (by nothing)
+// the header only libraries the importers use (cgltf, tinyobjloader; stb's image decoders, resizer and block compressor),
+// their implementations, configured as the sources that include them configure them (by nothing)
 
 // first: it includes cgltf.h, whose implementation's section, below, has no include guard of its own
 #include <asset/libraries.h>
@@ -9,6 +9,15 @@
 
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
+
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
+#define STB_DXT_IMPLEMENTATION
+#include <stb_dxt.h>
+
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
+#include <stb_image_resize2.h>
 
 #include <algorithm>
 #include <charconv>

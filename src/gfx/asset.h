@@ -1,6 +1,8 @@
 #pragma once
 
+#include <asset/environment.h>
 #include <asset/gltfimport.h>
+#include <asset/imageimport.h>
 #include <asset/meshimport.h>
 #include <asset/objimport.h>
 #include <asset/sceneanimation.h>
@@ -13,14 +15,28 @@
 
 #include <utility>
 
-// what gfx takes of asset (the importers and what they make: meshes, materials, nodes, animations, lights, cameras) by
-// gfx's own names, and asset's vocabulary as rhi's
+// what gfx takes of asset (the importers and what they make: meshes, materials, nodes, animations, lights, cameras,
+// images and the environment's panorama) by gfx's own names, and asset's vocabulary as rhi's
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
 
 namespace mesh = ::asset::mesh;
 namespace gltf = ::asset::gltf;
 namespace obj = ::asset::obj;
+namespace image = ::asset::image;
+
+// the panorama's import, beside what gfx makes of it (gfx/environment.h)
+namespace environment
+{
+using ::asset::environment::Import;
+using ::asset::environment::ImportVersion;
+using ::asset::environment::kMaxFileWidth;
+using ::asset::environment::kMinWidth;
+using ::asset::environment::Panorama;
+using ::asset::environment::ParseUniform;
+using ::asset::environment::Uniform;
+using ::asset::environment::UniformName;
+} // namespace environment
 
 using ::asset::ApplyCameraPointers;
 using ::asset::ApplyLightPointers;

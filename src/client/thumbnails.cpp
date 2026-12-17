@@ -7,7 +7,6 @@
 #include <core/task.h>
 
 #include <gfx/environment.h>
-#include <gfx/imageimport.h>
 #include <gfx/asset.h>
 #include <gfx/model.h>
 #include <gfx/texture.h>
@@ -136,7 +135,7 @@ struct CaptureId
 	}
 	auto shaders = XXH3_64bits_digest(state);
 	XXH3_freeState(state);
-	return std::format("shaders-{:016x}|{}|{}", shaders, gfx::TextureImportVersion(), kRendererTag);
+	return std::format("shaders-{:016x}|{}|{}", shaders, gfx::image::ImportVersion(), kRendererTag);
 }
 
 // rgba8 scaled down (by the mean of each pixel's box) so that its larger side is at most size; as it is if already

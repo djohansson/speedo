@@ -1,6 +1,5 @@
 #include <gfx/texture.h>
 #include <gfx/environment.h>
-#include <gfx/importversions.h>
 #include <gfx/asset.h>
 
 #include <core/application.h>
@@ -12,7 +11,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <filesystem>
 #include <format>
 #include <print>
@@ -120,12 +118,6 @@ namespace detail
 }
 
 } // namespace detail
-
-std::string TextureImportVersion()
-{
-	// stb_image, stb_image_resize2 and stb_dxt; bump imageimport when image::Import changes what it produces
-	return std::format("stb-{}|imageimport-v4", kStbVersion);
-}
 
 Texture LoadTexture(
 	std::string_view filePath,
@@ -238,21 +230,8 @@ Texture LoadTexture(
 		return {};
 	};
 
-	std::string params = TextureImportVersion();
+	std::string params = image::ImportParams(std::filesystem::path(filePath), embeddedImage, options);
 	std::string paramsHash;
-	// the decoders of the formats stb_image doesn't read
-	auto extension = std::filesystem::path(filePath).extension().string();
-	std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-	if (extension == ".webp")
-		params.append(std::format("|libwebp-{}", kLibWebpVersion));
-	else if (extension == ".ktx2")
-		params.append(std::format("|ktx-{}|ktx2-direct-v2", kKtxVersion));
-	// an image a model embeds is cached against the model's file: any of the decoders may read it
-	if (embeddedImage)
-		params.append(std::format("|embedded-{}|libwebp-{}|ktx-{}|ktx2-direct-v2", *embeddedImage, kLibWebpVersion, kKtxVersion));
-	params.append(std::format("|usage-{}", std::to_underlying(options.usage)));
-	if (options.usage == image::Usage::kBump)
-		params.append(std::format("|bump-scale-{}", options.bumpScale));
 	params.append("|cache-v5"); // bump when the serialized layout (image::Image) changes, to invalidate stale caches
 	static constexpr size_t kSha2Size = 32;
 	std::array<uint8_t, kSha2Size> sha2;
@@ -422,9 +401,8 @@ EnvironmentTexture LoadEnvironment(std::optional<std::string_view> filePath, std
 			return {};
 		};
 
-		// bump environment-vN when environment::Import or ExtractDominantLights change what they produce, cache-vN when
-		// what is cached does
-		std::string params = std::format("stb-{}|environment-v8|cache-v8", kStbVersion);
+		// bump environment-vN when ExtractDominantLights changes what it produces, cache-vN when what is cached does
+		std::string params = std::format("{}|environment-v8|cache-v8", environment::ImportVersion());
 		std::string paramsHash;
 		static constexpr size_t kSha2Size = 32;
 		std::array<uint8_t, kSha2Size> sha2;

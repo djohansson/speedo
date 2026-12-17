@@ -20,9 +20,9 @@
 #include <core/mio_extra.h>
 #include <core/taskexecutor.h>
 #include <core/zip.h>
+#include <asset/environment.h>
+#include <asset/imageimport.h>
 #include <asset/meshimport.h>
-#include <gfx/environment.h>
-#include <gfx/imageimport.h>
 
 #include <xxhash.h>
 
@@ -249,7 +249,7 @@ struct Result
 	return Result{.medianSeconds = seconds[seconds.size() / 2], .hash = hash};
 }
 
-// --import: times the gfx importers on files (models, panoramas, images), warm (each imported once before timing). an
+// --import: times the importers on files (models, panoramas, images), warm (each imported once before timing). an
 // image is decoded alone, then imported (decoded, mipmapped and compressed) on one thread and with an executor compressing
 [[nodiscard]] int ImportFiles(const std::vector<std::filesystem::path>& files, unsigned iterations)
 {
@@ -270,15 +270,15 @@ struct Result
 		if (asset::mesh::IsModelFile(file))
 			imports.emplace_back("import", [&file] { auto mesh = asset::mesh::Import(file); return mesh ? std::nullopt : std::optional(mesh.error()); });
 		else if (extension == ".hdr")
-			imports.emplace_back("import", [&file] { auto panorama = gfx::environment::Import(file); return panorama ? std::nullopt : std::optional(panorama.error()); });
+			imports.emplace_back("import", [&file] { auto panorama = asset::environment::Import(file); return panorama ? std::nullopt : std::optional(panorama.error()); });
 		else
 		{
-			imports.emplace_back("decode", [&file] { auto pixels = gfx::image::Decode(file, {}); return pixels ? std::nullopt : std::optional(pixels.error()); });
+			imports.emplace_back("decode", [&file] { auto pixels = asset::image::Decode(file, {}); return pixels ? std::nullopt : std::optional(pixels.error()); });
 			auto import = [&file, &allocate](core::TaskExecutor* on)
 			{
-				gfx::image::Options options;
+				asset::image::Options options;
 				options.executor = on;
-				auto image = gfx::image::Import(file, options, allocate);
+				auto image = asset::image::Import(file, options, allocate);
 				return image ? std::nullopt : std::optional(image.error());
 			};
 			imports.emplace_back("import, 1 thread", [import] { return import(nullptr); });

@@ -1,4 +1,4 @@
-// imports models and images the way the client does (asset::mesh::Import, gfx::image::Import) and checks the results.
+// imports models and images the way the client does (asset::mesh::Import, asset::image::Import) and checks the results.
 // usage: assettest [--models-only | --images-only] <file, directory or zip archive>...; assettest --ocean-dump <file>
 // directories (and zip archives, extracted to a temporary directory) are searched recursively for models (.obj, .gltf, .glb) and images. the textures that models' materials name are
 // checked too. prints one line per asset (PASS, WARN or FAIL, with details) and a summary, and exits with 1 if any
@@ -13,7 +13,8 @@
 #include "oceankernelsbridge.h"
 #include <gfx/ocean.h>
 #include <gfx/bvh.h>
-#include <gfx/imageimport.h>
+#include <asset/environment.h>
+#include <asset/imageimport.h>
 #include <asset/gltfimport.h>
 #include <asset/meshimport.h>
 #include <asset/sceneanimation.h>
@@ -142,18 +143,18 @@ glm::dvec3 ToDvec3(const float* v) { return glm::dvec3(glm::make_vec3(v)); }
 
 // an image (a file, or an image the gltf file at the path embeds, see TextureRef::embeddedImage), with the usage it is
 // checked for, and its bump scale for kBump
-using ImageCheck = std::tuple<std::filesystem::path, std::optional<uint32_t>, gfx::image::Usage, float>;
+using ImageCheck = std::tuple<std::filesystem::path, std::optional<uint32_t>, asset::image::Usage, float>;
 
 // the images to check, each (with its usage and bump scale) once
 using ImageChecks = core::UnorderedMap<std::string, ImageCheck>;
 
-void Add(ImageChecks& checks, std::filesystem::path path, std::optional<uint32_t> embeddedImage, gfx::image::Usage usage, float bumpScale)
+void Add(ImageChecks& checks, std::filesystem::path path, std::optional<uint32_t> embeddedImage, asset::image::Usage usage, float bumpScale)
 {
 	auto key = std::format("{}|{}|{}|{}", path.string(), embeddedImage.value_or(~0U), std::to_underlying(usage), bumpScale);
 	checks.try_emplace(std::move(key), std::move(path), embeddedImage, usage, bumpScale);
 }
 
-void Add(ImageChecks& checks, const asset::TextureRef& texture, gfx::image::Usage usage, float bumpScale)
+void Add(ImageChecks& checks, const asset::TextureRef& texture, asset::image::Usage usage, float bumpScale)
 {
 	Add(checks, std::filesystem::weakly_canonical(texture.path), texture.embeddedImage, usage, bumpScale);
 }
@@ -796,49 +797,49 @@ Report CheckModel(
 	for (const auto& material : mesh->materials)
 	{
 		if (!material.diffuseTexture.empty())
-			Add(texturesOut, material.diffuseTexture, gfx::image::Usage::kColor, 1.0F);
+			Add(texturesOut, material.diffuseTexture, asset::image::Usage::kColor, 1.0F);
 		if (!material.alphaTexture.empty())
-			Add(texturesOut, material.alphaTexture, gfx::image::Usage::kMask, 1.0F);
+			Add(texturesOut, material.alphaTexture, asset::image::Usage::kMask, 1.0F);
 		if (!material.occlusionTexture.empty())
-			Add(texturesOut, material.occlusionTexture, gfx::image::Usage::kOcclusion, 1.0F);
+			Add(texturesOut, material.occlusionTexture, asset::image::Usage::kOcclusion, 1.0F);
 		if (!material.metallicRoughnessTexture.empty())
-			Add(texturesOut, material.metallicRoughnessTexture, gfx::image::Usage::kMetallicRoughness, 1.0F);
+			Add(texturesOut, material.metallicRoughnessTexture, asset::image::Usage::kMetallicRoughness, 1.0F);
 		if (!material.specularTexture.empty())
-			Add(texturesOut, material.specularTexture, gfx::image::Usage::kAlpha, 1.0F);
+			Add(texturesOut, material.specularTexture, asset::image::Usage::kAlpha, 1.0F);
 		if (!material.specularColorTexture.empty())
-			Add(texturesOut, material.specularColorTexture, gfx::image::Usage::kColor, 1.0F);
+			Add(texturesOut, material.specularColorTexture, asset::image::Usage::kColor, 1.0F);
 		if (!material.clearcoatTexture.empty())
-			Add(texturesOut, material.clearcoatTexture, gfx::image::Usage::kOcclusion, 1.0F);
+			Add(texturesOut, material.clearcoatTexture, asset::image::Usage::kOcclusion, 1.0F);
 		if (!material.clearcoatRoughnessTexture.empty())
-			Add(texturesOut, material.clearcoatRoughnessTexture, gfx::image::Usage::kMetallicRoughness, 1.0F);
+			Add(texturesOut, material.clearcoatRoughnessTexture, asset::image::Usage::kMetallicRoughness, 1.0F);
 		if (!material.clearcoatNormalTexture.empty())
-			Add(texturesOut, material.clearcoatNormalTexture, gfx::image::Usage::kNormal, 1.0F);
+			Add(texturesOut, material.clearcoatNormalTexture, asset::image::Usage::kNormal, 1.0F);
 		if (!material.sheenColorTexture.empty())
-			Add(texturesOut, material.sheenColorTexture, gfx::image::Usage::kColor, 1.0F);
+			Add(texturesOut, material.sheenColorTexture, asset::image::Usage::kColor, 1.0F);
 		if (!material.sheenRoughnessTexture.empty())
-			Add(texturesOut, material.sheenRoughnessTexture, gfx::image::Usage::kAlpha, 1.0F);
+			Add(texturesOut, material.sheenRoughnessTexture, asset::image::Usage::kAlpha, 1.0F);
 		if (!material.transmissionTexture.empty())
-			Add(texturesOut, material.transmissionTexture, gfx::image::Usage::kOcclusion, 1.0F);
+			Add(texturesOut, material.transmissionTexture, asset::image::Usage::kOcclusion, 1.0F);
 		if (!material.thicknessTexture.empty())
-			Add(texturesOut, material.thicknessTexture, gfx::image::Usage::kMetallicRoughness, 1.0F);
+			Add(texturesOut, material.thicknessTexture, asset::image::Usage::kMetallicRoughness, 1.0F);
 		if (!material.anisotropyTexture.empty())
-			Add(texturesOut, material.anisotropyTexture, gfx::image::Usage::kLinear, 1.0F);
+			Add(texturesOut, material.anisotropyTexture, asset::image::Usage::kLinear, 1.0F);
 		if (!material.iridescenceTexture.empty())
-			Add(texturesOut, material.iridescenceTexture, gfx::image::Usage::kOcclusion, 1.0F);
+			Add(texturesOut, material.iridescenceTexture, asset::image::Usage::kOcclusion, 1.0F);
 		if (!material.iridescenceThicknessTexture.empty())
-			Add(texturesOut, material.iridescenceThicknessTexture, gfx::image::Usage::kMetallicRoughness, 1.0F);
+			Add(texturesOut, material.iridescenceThicknessTexture, asset::image::Usage::kMetallicRoughness, 1.0F);
 		if (!material.diffuseTransmissionTexture.empty())
-			Add(texturesOut, material.diffuseTransmissionTexture, gfx::image::Usage::kAlpha, 1.0F);
+			Add(texturesOut, material.diffuseTransmissionTexture, asset::image::Usage::kAlpha, 1.0F);
 		if (!material.diffuseTransmissionColorTexture.empty())
-			Add(texturesOut, material.diffuseTransmissionColorTexture, gfx::image::Usage::kColor, 1.0F);
+			Add(texturesOut, material.diffuseTransmissionColorTexture, asset::image::Usage::kColor, 1.0F);
 		if (!material.retroreflectionTexture.empty())
-			Add(texturesOut, material.retroreflectionTexture, gfx::image::Usage::kOcclusion, 1.0F);
+			Add(texturesOut, material.retroreflectionTexture, asset::image::Usage::kOcclusion, 1.0F);
 		if (!material.multiscatterColorTexture.empty())
-			Add(texturesOut, material.multiscatterColorTexture, gfx::image::Usage::kColor, 1.0F);
+			Add(texturesOut, material.multiscatterColorTexture, asset::image::Usage::kColor, 1.0F);
 		if (!material.normalTexture.empty())
-			Add(texturesOut, material.normalTexture, gfx::image::Usage::kNormal, 1.0F);
+			Add(texturesOut, material.normalTexture, asset::image::Usage::kNormal, 1.0F);
 		else if (!material.bumpTexture.empty())
-			Add(texturesOut, material.bumpTexture, gfx::image::Usage::kBump, material.bumpScale);
+			Add(texturesOut, material.bumpTexture, asset::image::Usage::kBump, material.bumpScale);
 	}
 
 	return report;
@@ -891,38 +892,38 @@ Report CheckEncodings(const std::vector<std::pair<std::filesystem::path, ModelSu
 	return report;
 }
 
-constexpr std::string_view ToString(gfx::image::Format format)
+constexpr std::string_view ToString(asset::image::Format format)
 {
 	switch (format)
 	{
-	case gfx::image::Format::kBC1: return "BC1";
-	case gfx::image::Format::kBC3: return "BC3";
-	case gfx::image::Format::kBC4: return "BC4";
-	case gfx::image::Format::kBC5: return "BC5";
-	case gfx::image::Format::kBC7: return "BC7";
+	case asset::image::Format::kBC1: return "BC1";
+	case asset::image::Format::kBC3: return "BC3";
+	case asset::image::Format::kBC4: return "BC4";
+	case asset::image::Format::kBC5: return "BC5";
+	case asset::image::Format::kBC7: return "BC7";
 	}
 	return "?";
 }
 
-constexpr std::string_view ToString(gfx::image::Usage usage)
+constexpr std::string_view ToString(asset::image::Usage usage)
 {
 	switch (usage)
 	{
-	case gfx::image::Usage::kColor: return "color";
-	case gfx::image::Usage::kLinear: return "linear";
-	case gfx::image::Usage::kNormal: return "normal";
-	case gfx::image::Usage::kBump: return "bump";
-	case gfx::image::Usage::kMask: return "mask";
-	case gfx::image::Usage::kOcclusion: return "occlusion";
-	case gfx::image::Usage::kMetallicRoughness: return "metallic-roughness";
-	case gfx::image::Usage::kAlpha: return "alpha";
+	case asset::image::Usage::kColor: return "color";
+	case asset::image::Usage::kLinear: return "linear";
+	case asset::image::Usage::kNormal: return "normal";
+	case asset::image::Usage::kBump: return "bump";
+	case asset::image::Usage::kMask: return "mask";
+	case asset::image::Usage::kOcclusion: return "occlusion";
+	case asset::image::Usage::kMetallicRoughness: return "metallic-roughness";
+	case asset::image::Usage::kAlpha: return "alpha";
 	}
 	return "?";
 }
 
-Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> embeddedImage, const gfx::image::Options& options)
+Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> embeddedImage, const asset::image::Options& options)
 {
-	using gfx::image::Usage;
+	using asset::image::Usage;
 
 	Report report;
 
@@ -952,7 +953,7 @@ Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> emb
 
 	static constexpr std::byte kFill{0xcd};
 	std::vector<std::byte> data;
-	auto image = gfx::image::Import(
+	auto image = asset::image::Import(
 		bytes,
 		name,
 		options,
@@ -968,7 +969,7 @@ Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> emb
 	}
 
 	// what Import compressed: the image prepared for the usage
-	auto reference = gfx::image::Decode(bytes, name, options);
+	auto reference = asset::image::Decode(bytes, name, options);
 	if (!reference)
 	{
 		report.Fail("reference decode failed: {}", reference.error());
@@ -997,7 +998,7 @@ Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> emb
 	if (image->mipLevels.size() != expectedLevels)
 		report.Fail("{} mip levels, expected {}", image->mipLevels.size(), expectedLevels);
 
-	auto blockSize = gfx::image::BlockSize(format);
+	auto blockSize = asset::image::BlockSize(format);
 	size_t offset = 0;
 	for (size_t levelIt = 0; levelIt < image->mipLevels.size(); levelIt++)
 	{
@@ -1026,7 +1027,7 @@ Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> emb
 		return report;
 
 	// decode the blocks back, and compare level 0 to the reference, and the average of each level to level 0's
-	auto decodeLevel = [&](const gfx::image::MipLevel& level)
+	auto decodeLevel = [&](const asset::image::MipLevel& level)
 	{
 		std::vector<uint8_t> rgba(static_cast<size_t>(level.width) * level.height * 4);
 		auto blockCols = (level.width + 3) / 4;
@@ -1036,24 +1037,24 @@ Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> emb
 			for (uint32_t bx = 0; bx < blockCols; bx++)
 			{
 				auto compressed = std::span(data).subspan(level.offset + (((by * blockCols) + bx) * blockSize), blockSize);
-				// bc7 (only from KTX2 files) with bcdec, the others as gfx::image decodes them
-				if (format == gfx::image::Format::kBC7)
+				// bc7 (only from KTX2 files) with bcdec, the others as asset::image decodes them
+				if (format == asset::image::Format::kBC7)
 					bcdec_bc7(compressed.data(), block.data(), 4 * 4);
 				else
-					gfx::image::DecompressBlock(format, compressed, block);
-				// a normal map's y as the shader flips it (see gfx::image::Image::normalYUp)
+					asset::image::DecompressBlock(format, compressed, block);
+				// a normal map's y as the shader flips it (see asset::image::Image::normalYUp)
 				if (image->normalYUp)
 					for (uint32_t pixelIt = 0; pixelIt < 16; pixelIt++)
 						block[(pixelIt * 4) + 1] = static_cast<uint8_t>(255 - block[(pixelIt * 4) + 1]);
-				// sampled with the image's channels (see gfx::image::Image::channels)
+				// sampled with the image's channels (see asset::image::Image::channels)
 				if (image->channels != std::array<uint8_t, 4>{0, 1, 2, 3})
 					for (uint32_t pixelIt = 0; pixelIt < 16; pixelIt++)
 					{
 						std::array<uint8_t, 4> texel;
 						std::copy_n(&block[pixelIt * 4], 4, texel.begin());
 						for (size_t channel = 0; channel < 4; channel++)
-							block[(pixelIt * 4) + channel] = image->channels[channel] == gfx::image::Image::kZero  ? 0
-															 : image->channels[channel] == gfx::image::Image::kOne ? 255
+							block[(pixelIt * 4) + channel] = image->channels[channel] == asset::image::Image::kZero  ? 0
+															 : image->channels[channel] == asset::image::Image::kOne ? 255
 																													: texel[image->channels[channel]];
 					}
 				for (uint32_t y = 0; y < 4 && (by * 4) + y < level.height; y++)
@@ -1069,7 +1070,7 @@ Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> emb
 
 	// the channels the shader samples: one for the single channel usages (bc4), x and y of normal maps (whose z is
 	// reconstructed) and of metallic-roughness textures (bc5, or a KTX2 file's bc7 with those swizzled in), else rgb
-	using gfx::image::Usage;
+	using asset::image::Usage;
 	size_t channelCount = options.usage == Usage::kMask || options.usage == Usage::kOcclusion || options.usage == Usage::kAlpha ? 1
 						  : options.usage == Usage::kNormal || options.usage == Usage::kBump || options.usage == Usage::kMetallicRoughness ? 2
 																																		   : 3;
@@ -1130,7 +1131,7 @@ Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> emb
 		uint32_t maxAlphaError = 0;
 		for (size_t i = 0; i < pixelCount; i++)
 		{
-			bool hasAlpha = format == gfx::image::Format::kBC3 || format == gfx::image::Format::kBC7;
+			bool hasAlpha = format == asset::image::Format::kBC3 || format == asset::image::Format::kBC7;
 			auto sourceAlpha = hasAlpha ? pixels[(i * 4) + 3] : 255;
 			maxAlphaError = std::max(maxAlphaError, static_cast<uint32_t>(std::abs(level0[(i * 4) + 3] - sourceAlpha)));
 		}
@@ -1138,7 +1139,7 @@ Report CheckImage(const std::filesystem::path& path, std::optional<uint32_t> emb
 			failOrWarn(std::format("max alpha error {} is too high", maxAlphaError));
 
 		// bc7 holds alpha whether the image has it or not
-		if (format != gfx::image::Format::kBC7 && reference->alpha != (format == gfx::image::Format::kBC3))
+		if (format != asset::image::Format::kBC7 && reference->alpha != (format == asset::image::Format::kBC3))
 			report.Fail("alpha {} but format is {}", reference->alpha ? "present" : "absent", ToString(format));
 	}
 
@@ -1285,7 +1286,7 @@ Report CheckEnvironment(
 	}
 
 	// how much a level varies (the standard deviation of its luminance, by solid angle): rougher levels are smoother
-	auto deviation = [&data, &luminance](const gfx::image::MipLevel& level)
+	auto deviation = [&data, &luminance](const asset::image::MipLevel& level)
 	{
 		const auto* texels = reinterpret_cast<const uint16_t*>(data.data() + level.offset);
 		double sum = 0.0;
@@ -3535,7 +3536,7 @@ int main(int argc, char* argv[])
 				else if (IsEnvironment(entry.path()))
 					environmentFiles.push_back(entry.path());
 				else if (IsImage(entry.path()))
-					Add(imageFiles, std::filesystem::weakly_canonical(entry.path()), std::nullopt, gfx::image::Usage::kColor, 1.0F);
+					Add(imageFiles, std::filesystem::weakly_canonical(entry.path()), std::nullopt, asset::image::Usage::kColor, 1.0F);
 			}
 		}
 		else if (IsModel(path))
@@ -3548,7 +3549,7 @@ int main(int argc, char* argv[])
 		}
 		else if (IsImage(path))
 		{
-			Add(imageFiles, std::filesystem::weakly_canonical(path), std::nullopt, gfx::image::Usage::kColor, 1.0F);
+			Add(imageFiles, std::filesystem::weakly_canonical(path), std::nullopt, asset::image::Usage::kColor, 1.0F);
 		}
 		else
 		{
@@ -3676,7 +3677,7 @@ int main(int argc, char* argv[])
 		for (const auto& path : environmentFiles)
 		{
 			start = std::chrono::steady_clock::now();
-			auto panorama = gfx::environment::Import(path);
+			auto panorama = asset::environment::Import(path);
 			Report report;
 			if (!panorama)
 				report.Fail("{}", panorama.error());
