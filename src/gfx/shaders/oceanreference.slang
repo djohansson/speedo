@@ -8,9 +8,10 @@
 // as the shading has it) and goes on through the waves' heights as fine as the pixel's footprint (the cascades'
 // displacement at that mip, the rest of their slopes and the waves shorter than the finest cascade's a lobe at every
 // surface it meets after), and through the water under them:
-// - at a surface the path takes a facet of the lobe (GGX's, by its visible normals, Heitz 2018) and is reflected or
-//   refracted by Fresnel's of seawater's index, either way from either side (all of it reflected past the critical angle
-//   from under), a reflection kept by Smith's height correlated masking, as the shading's is (OceanReferenceSeenBoth);
+// - at a surface the path takes a facet of the lobe (Beckmann's: Gaussian slopes, as the sea's are; drawn by GGX's
+//   visible normals, Heitz 2018, and counted by the two's ratio) and is reflected or refracted by Fresnel's of seawater's
+//   index, either way from either side (all of it reflected past the critical angle from under), a reflection kept by
+//   Smith's height correlated masking, the form the shading's has (OceanReferenceSeenBoth);
 // - in the water it flies on by its type's attenuation at one wavelength (OceanData::waterOptics: a path takes one of the
 //   type's 13 as it first enters the water, and its light the wavelength's share of red, green and blue, so the water's
 //   colors come of its spectra, not of a coefficient a channel), is scattered by pure water's phase function or the
@@ -33,9 +34,12 @@
 // what it leaves out: the model (its shadow on the sea, and the sea's rays meeting it), the bubbles under the foam (the
 // foam itself is a Lambertian of its albedo where the first surface has it, its share of the paths), the spray, light
 // polarized by the sky or the surface, and a facet's light scattered a second time by the lobe it is of. the water is as
-// deep as a path goes. and its lobes are the shading's, GGX's of Beckmann's alpha (see OceanLobe): slopes that are
-// Gaussian, as the unresolved waves' are, make Beckmann's, whose tails are shorter, so the glitter's far reach is the
-// shading's own here and not a reference for it
+// deep as a path goes.
+//
+// its lobes are Beckmann's where the shading's specular is GGX's of the same alphas (see OceanLobe): the sea's slopes
+// are Gaussian (Cox and Munk 1954), and GGX's tails are far longer than theirs (of a lobe of alpha 0.25, a fifth of
+// GGX's facets are steeper than 0.5, under a fiftieth of Beckmann's). that is light the sea doesn't send: glitter wide
+// of the sun's path and across from it, and water lit through steep facets toward a low sun
 
 // the most vertices a path has with its branches (a turbid water's scatter many times; one that has more is ended, its
 // light so far kept), and the most steps a ray takes to the surface, then to within a part of its last step of it (one
@@ -278,15 +282,42 @@ float3 OceanReferenceWorld(OceanReferenceSurface surface, float3 local, float si
 	return local.x * surface.along + local.y * cross(surface.normal, surface.along) + side * local.z * surface.normal;
 }
 
-// GGX's distribution of a lobe's facets' normals (per steradian, in its frame), and Smith's share of a direction's
-// facets that the others don't hide
+// Beckmann's distribution of a lobe's facets' normals (per steradian, in its frame): their slopes Gaussian, as the sea's
+// are (Cox and Munk 1954) and as OceanLobe takes the alphas from their covariance; and Smith's share of a direction's
+// facets that the others don't hide, for such slopes (Walter et al. 2007's: 1 over 1 plus lambda, which is
+// (erf(a) - 1) / 2 + exp(-a^2) / (2 a root pi) at a, the direction's steepness over the alpha along it), from either
+// side of the lobe's surface
 float OceanReferenceDistribution(float2 alphas, float3 m)
+{
+	if (m.z <= 0.0)
+		return 0.0;
+	float z2 = m.z * m.z;
+	float slope2 = (m.x * m.x / (alphas.x * alphas.x) + m.y * m.y / (alphas.y * alphas.y)) / z2;
+	return exp(-slope2) / (kOceanPi * alphas.x * alphas.y * z2 * z2);
+}
+
+float OceanReferenceSeen(float2 alphas, float3 direction)
+{
+	float z = abs(direction.z);
+	if (z <= 0.0)
+		return 0.0;
+	float across = sqrt(alphas.x * alphas.x * direction.x * direction.x + alphas.y * alphas.y * direction.y * direction.y);
+	if (across <= 1e-9 * z)
+		return 1.0;
+	float a = z / across;
+	float lambda = OceanNormalCdf(a * sqrt(2.0)) - 1.0 + exp(-a * a) / (2.0 * a * sqrt(kOceanPi));
+	return 1.0 / (1.0 + max(lambda, 0.0));
+}
+
+// GGX's of the same alphas, which the facets are drawn by (OceanReferenceFacet): its tails are the longer, so it draws
+// every facet the lobe has
+float OceanReferenceDistributionDrawn(float2 alphas, float3 m)
 {
 	float d = m.x * m.x / (alphas.x * alphas.x) + m.y * m.y / (alphas.y * alphas.y) + m.z * m.z;
 	return 1.0 / (kOceanPi * alphas.x * alphas.y * d * d);
 }
 
-float OceanReferenceSeen(float2 alphas, float3 direction)
+float OceanReferenceSeenDrawn(float2 alphas, float3 direction)
 {
 	float z2 = direction.z * direction.z;
 	if (z2 <= 0.0)
@@ -294,10 +325,19 @@ float OceanReferenceSeen(float2 alphas, float3 direction)
 	return 2.0 / (1.0 + sqrt(1.0 + (alphas.x * alphas.x * direction.x * direction.x + alphas.y * alphas.y * direction.y * direction.y) / z2));
 }
 
+// what a facet drawn of those a direction sees (OceanReferenceFacet's) counts for: the lobe's density of the facets the
+// direction sees over the one it was drawn by (the two distributions' ratio, at most 4 / e, times the two shares', at
+// most 1.8: a steep facet of GGX's tail, which the lobe has next to none of, counts for next to nothing)
+float OceanReferenceFacetWeight(float2 alphas, float3 direction, float3 facet)
+{
+	float drawn = OceanReferenceDistributionDrawn(alphas, facet) * OceanReferenceSeenDrawn(alphas, direction);
+	return drawn > 0.0 ? OceanReferenceDistribution(alphas, facet) * OceanReferenceSeen(alphas, direction) / drawn : 0.0;
+}
+
 // Smith's share of the facets two directions over the lobe's surface both see, the heights they are hidden at taken as
-// one (Heitz 2014's height correlated form, the shading's own: VisibilityGgxAnisotropic, VisibilitySmithGgxCorrelated),
-// which is what a reflection off a height field keeps: a facet low in a trough is hidden from both at once, and the two
-// shares' product counts it twice, a tenth too few at grazing angles over a rough sea
+// one (Heitz 2014's height correlated form, as the shading's own of GGX's: VisibilityGgxAnisotropic,
+// VisibilitySmithGgxCorrelated), which is what a reflection off a height field keeps: a facet low in a trough is hidden
+// from both at once, and the two shares' product counts it twice, a tenth too few at grazing angles over a rough sea
 float OceanReferenceSeenBoth(float2 alphas, float3 first, float3 second)
 {
 	float2 seen = float2(OceanReferenceSeen(alphas, first), OceanReferenceSeen(alphas, second));
@@ -306,8 +346,9 @@ float OceanReferenceSeenBoth(float2 alphas, float3 first, float3 second)
 	return 1.0 / (1.0 / seen.x + 1.0 / seen.y - 1.0);
 }
 
-// a facet's normal of those a direction (in the lobe's frame, over it) sees, by two numbers (0 to 1) drawn evenly (Heitz,
-// "Sampling the GGX Distribution of Visible Normals", 2018)
+// a facet's normal of those a direction (in the lobe's frame, over it) sees, by two numbers (0 to 1) drawn evenly: GGX's
+// of the alphas (Heitz, "Sampling the GGX Distribution of Visible Normals", 2018), which the lobe's own counts by
+// OceanReferenceFacetWeight
 float3 OceanReferenceFacet(float2 alphas, float3 direction, float2 numbers)
 {
 	float3 stretched = normalize(float3(alphas * direction.xy, direction.z));
@@ -351,9 +392,9 @@ float OceanReferenceThrough(float2 alphas, float3 toLight, float3 onward, out fl
 	if (facet.z <= 0.0 || lightCosine <= 0.0 || onwardCosine >= 0.0)
 		return 0.0;
 	float bend = lightCosine + kOceanWaterIndex * onwardCosine;
-	float both = lightCosine * -onwardCosine * kOceanWaterIndex * kOceanWaterIndex * OceanReferenceSeen(alphas, toLight) * OceanReferenceDistribution(alphas, facet) /
-				 (bend * bend);
-	density = both / toLight.z;
+	float shape = lightCosine * -onwardCosine * kOceanWaterIndex * kOceanWaterIndex / (bend * bend);
+	density = shape * OceanReferenceSeenDrawn(alphas, toLight) * OceanReferenceDistributionDrawn(alphas, facet) / toLight.z;
+	float both = shape * OceanReferenceSeen(alphas, toLight) * OceanReferenceDistribution(alphas, facet);
 	return both * (1.0 - OceanReferenceFresnel(lightCosine, 1.0, kOceanWaterIndex)) * OceanReferenceSeen(alphas, onward) / -onward.z;
 }
 
@@ -410,7 +451,7 @@ float3 OceanReferenceSky(OceanData ocean, EnvironmentData environment, OceanRefe
 		failed = true;
 	if (crossed != 0u)
 		return 0.0;
-	return (1.0 - reflected) * kOceanWaterIndex * kOceanWaterIndex * OceanReferenceSeen(surface.alphas, onward) *
+	return OceanReferenceFacetWeight(surface.alphas, v, facet) * (1.0 - reflected) * kOceanWaterIndex * kOceanWaterIndex * OceanReferenceSeen(surface.alphas, onward) *
 		   EnvironmentRadianceSeenFrom(environment, air, from.y / gPushConstants.metersPerUnit + ocean.surface.x);
 }
 
@@ -628,8 +669,10 @@ float3 OceanReferencePath(
 					}
 				}
 				// (what the lobe's other facets leave of it: off it by the heights the eye's way and the way on are both seen at,
-				// the eye's own share in the facet drawn; through it, the two on either side of it, by the way on's alone)
+				// the eye's own share in the facet drawn; through it, the two on either side of it, by the way on's alone; and
+				// what the facet drawn counts for in the lobe)
 				float seen = off ? OceanReferenceSeenBoth(surface.alphas, v, onward) / OceanReferenceSeen(surface.alphas, v) : OceanReferenceSeen(surface.alphas, onward);
+				seen *= OceanReferenceFacetWeight(surface.alphas, v, facet);
 				throughput *= seen;
 				left *= seen;
 				d = OceanReferenceWorld(surface, onward, side);
