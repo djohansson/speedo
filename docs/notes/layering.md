@@ -25,6 +25,10 @@ This note describes how the layers (core, platform, rhi, gfx, client) divide the
 
 ## Layering: core ← platform ← rhi ← gfx ← client
 
+### world
+
+`world` is what the server and the client simulate alike (docs/ocean-plan.md, step 10): the weather (`world/weather.h`) and the sea's waves (`world/ocean.h`: the sea state, its spectrum's parameters and statistics). It sits on core alone, compiled once (no graphics api), and is the same to the bit on every platform (core's math). gfx links it and draws it; the server is to link it without gfx. Its shared slang (`src/world/shaders`: `shared.h`'s field macros, `sea.h`'s `OceanWaves`, `waves.h`'s pure functions) is the gpu's too: gfx's shaders include it by its path from theirs (docs/notes/ocean.md).
+
 ### The platform
 
 `platform` is the window system and the only code that calls glfw (`platform/glfw.cpp`). Its interface knows nothing of graphics, and the server does not link it.

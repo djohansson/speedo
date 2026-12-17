@@ -7,6 +7,7 @@ The rules most tasks need below. Their details, and each subsystem's notes, are 
 ## Layering: core ← platform ← rhi ← gfx ← client
 
 - `core`: application, tasks and executor, files, containers, math, assertions. No graphics.
+- `world`, on core: what the server and the client simulate alike (the weather, the sea's waves), cpu only, compiled once; gfx draws it. Its slang (`src/world/shaders`) is the gpu's too, included by gfx's shaders. Never includes platform, rhi or gfx.
 - `platform`: windows (glfw only in `platform/glfw.cpp`), imgui's context, presentation. Knows nothing of graphics; nothing above it includes glfw.
 - `rhi`: the abstraction over Vulkan, Metal and D3D12, templated on `GraphicsApi`, with its own vocabulary (`rhi/vocabulary.h`; convert at the backend boundary). Never includes gfx, imgui or slang.
 - `gfx`: importers, scene, cameras and views, renderer, frame graph, Slang shaders (`gfx/shaders`, sharing `capi.h` with C++). No backend calls or types (aliases in `gfx/gpu.h`).

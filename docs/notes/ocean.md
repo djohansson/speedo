@@ -6,8 +6,10 @@ An open sea, in place of a model's ground plane or alone ([plan](../ocean-plan.m
 
 The waves are random but deterministic: the same settings and the same time give the same sea. They are Tessendorf's FFT
 synthesis over spectra from oceanography, as Horvath ("Empirical Directional Wave Spectra for Computer Graphics", 2015) lays
-them out. `gfx/ocean.h` holds the settings and what the gpu gets of them (`OceanData`, whose first member is the waves'
-`OceanWaves`). `world/shaders/waves.h` holds the waves' pure functions and `shaders/ocean.h` the look's, which both the
+them out. `world/ocean.h` holds the sea's state (the wind, fetch, depth, swell, choppiness and chop), the spectrum's
+parameters and statistics, and what the waves' functions take of them (`OceanWaves`: `WavesOf`, `SetTime`); `gfx/ocean.h`
+holds the look's settings beside it (`ocean::Waves::sea` is world's) and what the gpu gets (`OceanData`, whose first member
+is the `OceanWaves`). `world/shaders/waves.h` holds the waves' pure functions and `shaders/ocean.h` the look's, which both the
 gpu's kernels (`ocean.slang`) and the cpu's checks (`src/tools/oceankernels.slang`) call. world's folder holds the slang
 gpu and cpu share (`sea.h`, `waves.h`, and `shared.h`'s macros that declare a struct's fields alike in C++ and slang);
 gfx's shaders include it by its path from theirs (`../../world/shaders/`), so it needs no include path of its own, and

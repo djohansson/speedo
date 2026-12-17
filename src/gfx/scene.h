@@ -387,15 +387,15 @@ public:
 		std::atomic<uint8_t> groundPattern = std::to_underlying(GroundPattern::kZigzag);
 		// the ocean's waves (docs/ocean-plan.md, see gfx/ocean.h; ocean::Waves', SPEEDO_OCEAN_*), where the scene stands on
 		// the ocean (SceneState::ground: SPEEDO_OCEAN), under the wind (windSpeed)
-		std::atomic<float> oceanFetch = ocean::kDefaultFetch;
-		std::atomic<float> oceanDepth = ocean::kDefaultDepth;
+		std::atomic<float> oceanFetch = world::ocean::kDefaultFetch;
+		std::atomic<float> oceanDepth = world::ocean::kDefaultDepth;
 		std::atomic<float> oceanSeaLevel = ocean::kDefaultSeaLevel;
-		std::atomic<float> oceanSwellHeight = ocean::kDefaultSwellHeight;
-		std::atomic<float> oceanSwellPeriod = ocean::kDefaultSwellPeriod;
-		std::atomic<float> oceanSwellDirection = ocean::kDefaultSwellDirection;
-		std::atomic<float> oceanSwellSpread = ocean::kDefaultSwellSpread;
-		std::atomic<float> oceanChoppiness = ocean::kDefaultChoppiness;
-		std::atomic<float> oceanChop = ocean::kDefaultChop;
+		std::atomic<float> oceanSwellHeight = world::ocean::kDefaultSwellHeight;
+		std::atomic<float> oceanSwellPeriod = world::ocean::kDefaultSwellPeriod;
+		std::atomic<float> oceanSwellDirection = world::ocean::kDefaultSwellDirection;
+		std::atomic<float> oceanSwellSpread = world::ocean::kDefaultSwellSpread;
+		std::atomic<float> oceanChoppiness = world::ocean::kDefaultChoppiness;
+		std::atomic<float> oceanChop = world::ocean::kDefaultChop;
 		std::atomic<float> oceanFoam = ocean::kDefaultFoam;
 		std::atomic<float> oceanWhitecapScale = ocean::kDefaultWhitecapScale;
 		std::atomic<float> oceanSpray = ocean::kDefaultSpray;

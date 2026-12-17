@@ -3,6 +3,7 @@
 #include <gfx/imageimport.h>
 #include <gfx/quality.h>
 #include <gfx/shaders/capi.h>
+#include <world/weather.h>
 
 #include <glm/vec3.hpp>
 
@@ -122,12 +123,9 @@ constexpr float kFogBankDefaultHeight = 15.0F;
 constexpr float kFogBankDefaultCoverage = 0.7F;
 constexpr float kFogBankDefaultSize = 50.0F;
 
-// the wind (Scene::Settings::windSpeed and windDirection; the Environment window's Wind, SPEEDO_WIND and
-// SPEEDO_WIND_DIRECTION): its speed 10 m over the ground or the sea (m/s) and the direction it blows toward (degrees from +x
-// toward +z, the scene's). one wind for all it moves: the clouds' drift, the fog's banks' and the ocean's waves (aloft it
-// blows harder and turns: one for now, the user's call), by default a fresh breeze (Beaufort 5) toward +x (the user's picks)
-constexpr float kDefaultWindSpeed = 10.0F;
-constexpr float kDefaultWindDirection = 0.0F;
+// the wind: the world's (see world/weather.h)
+using world::weather::kDefaultWindDirection;
+using world::weather::kDefaultWindSpeed;
 
 // the clouds (see AerialPerspectiveData::clouds; docs/volumetrics-plan.md, step 7): a layer of the air between two
 // altitudes, on by default (Scene::Settings::clouds). how much of the sky they cover (0 to 1), their base's altitude and

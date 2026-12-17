@@ -903,7 +903,7 @@ struct Scene::Impl
 	glm::dvec3 myCloudDrift{0.0};
 	double myCloudRise = 0.0;
 	// the ocean's time (s, the scene's: its waves move in it), and how far it went in the last frame. the draw thread's
-	double myOceanTime = ocean::kDefaultTime;
+	double myOceanTime = world::ocean::kDefaultTime;
 	double myOceanTimeStep = 0.0;
 	std::atomic<double> myOceanTimeShown = 0.0; // myOceanTime, for the ui (see Scene::GetOceanTime)
 
@@ -1334,16 +1334,17 @@ struct Scene::Impl
 	ocean::Waves OceanWaves() const
 	{
 		return {
-			.windSpeed = mySettings.windSpeed.load(std::memory_order_relaxed),
-			.windDirection = mySettings.windDirection.load(std::memory_order_relaxed),
-			.fetch = mySettings.oceanFetch.load(std::memory_order_relaxed),
-			.depth = mySettings.oceanDepth.load(std::memory_order_relaxed),
-			.swellHeight = mySettings.oceanSwellHeight.load(std::memory_order_relaxed),
-			.swellPeriod = mySettings.oceanSwellPeriod.load(std::memory_order_relaxed),
-			.swellDirection = mySettings.oceanSwellDirection.load(std::memory_order_relaxed),
-			.swellSpread = mySettings.oceanSwellSpread.load(std::memory_order_relaxed),
-			.choppiness = mySettings.oceanChoppiness.load(std::memory_order_relaxed),
-			.chop = mySettings.oceanChop.load(std::memory_order_relaxed),
+			.sea =
+				{.windSpeed = mySettings.windSpeed.load(std::memory_order_relaxed),
+				 .windDirection = mySettings.windDirection.load(std::memory_order_relaxed),
+				 .fetch = mySettings.oceanFetch.load(std::memory_order_relaxed),
+				 .depth = mySettings.oceanDepth.load(std::memory_order_relaxed),
+				 .swellHeight = mySettings.oceanSwellHeight.load(std::memory_order_relaxed),
+				 .swellPeriod = mySettings.oceanSwellPeriod.load(std::memory_order_relaxed),
+				 .swellDirection = mySettings.oceanSwellDirection.load(std::memory_order_relaxed),
+				 .swellSpread = mySettings.oceanSwellSpread.load(std::memory_order_relaxed),
+				 .choppiness = mySettings.oceanChoppiness.load(std::memory_order_relaxed),
+				 .chop = mySettings.oceanChop.load(std::memory_order_relaxed)},
 			.foam = mySettings.oceanFoam.load(std::memory_order_relaxed),
 			.whitecapScale = mySettings.oceanWhitecapScale.load(std::memory_order_relaxed),
 			.spray = mySettings.oceanSpray.load(std::memory_order_relaxed),
