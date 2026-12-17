@@ -1,5 +1,6 @@
 #pragma once
 
+#include <asset/physics.h>
 #include <core/std_extra.h>
 
 #include <glm/gtc/quaternion.hpp>
@@ -7,9 +8,10 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <span>
-#include <variant>
+#include <string>
 
 namespace core
 {
@@ -22,36 +24,19 @@ class TaskExecutor;
 namespace world::physics
 {
 
-// what a body moves by: not at all, by the caller's hand (moved to its places), or by its forces and contacts
-enum class Motion : uint8_t
-{
-	kStatic,
-	kKinematic,
-	kDynamic,
-};
+// bodies are described as a model file describes them (asset/physics.h), whether read from one or made in code. where the
+// extension leaves it to the simulation:
+// - a mass left out is its colliders' volume at kDensity;
+// - a collider's friction is its material's dynamic friction (Jolt's one coefficient);
+// - a dynamic body's triangle collider is their convex hull (Jolt doesn't move a triangle mesh by its volume);
+// - a plane bounded both ways is a thin box (kPlaneThickness: under its surface, or about it where double sided), an
+//   unbounded one the half space under it, which only a static or kinematic body may have;
+// - a sphere's, capsule's or cylinder's scale is made one Jolt can take (uniform across, Jolt's MakeScaleValid).
 
-// a body's shape about its position: a box by its half extents (m), a sphere by its radius (m)
-struct Box
-{
-	glm::vec3 halfExtents{0.5F};
-};
-struct Sphere
-{
-	float radius = 0.5F;
-};
-using Shape = std::variant<Box, Sphere>;
-
-struct BodyDesc
-{
-	Shape shape;
-	Motion motion = Motion::kDynamic;
-	glm::vec3 position{0.0F};
-	glm::quat rotation = glm::identity<glm::quat>();
-	// its mass's, uniform (kg/m³): its mass is its shape's volume times it
-	float density = 1000.0F;
-	// whether the water carries it (by the water's heights over its footprint, see Simulation::Step)
-	bool floats = false;
-};
+// the density of a body whose mass its file doesn't give (kg/m³, water's, Jolt's own)
+constexpr float kDensity = 1000.0F;
+// a bounded plane's thickness (m)
+constexpr float kPlaneThickness = 0.02F;
 
 // a body, by the order it was added in
 enum class BodyId : uint32_t
@@ -82,8 +67,11 @@ public:
 	Simulation& operator=(const Simulation&) = delete;
 	~Simulation();
 
-	// a body, at rest where desc puts it
-	[[nodiscard]] BodyId Add(const BodyDesc& desc);
+	// a body at rest where it is, its colliders' materials indices into materials (the file's). floats: whether the water
+	// carries it (by the water's heights over its footprint, see Step), a dynamic body's alone. an error where the body
+	// can't be simulated: no colliders, an unbounded plane on a dynamic body, a shape Jolt can't make (its reason)
+	[[nodiscard]] std::expected<BodyId, std::string>
+	Add(const asset::physics::Body& body, std::span<const asset::physics::Material> materials = {}, bool floats = false);
 
 	// a step of seconds: the water's buoyancy and drag on the floating bodies first, by a plane through its heights at their
 	// footprints' corners and middles (still water, flowing nowhere), then the bodies moved and their contacts solved

@@ -2501,15 +2501,22 @@ std::expected<Mesh, std::string> Import(
 			return world;
 		};
 		std::vector<int32_t> bodyOf(data.nodes_count, -1); // a moving node's body
-		// a body at its node, its scale left to its colliders
-		auto bodyAt = [&](const cgltf_node& node, const std::optional<physics::Motion>& motion)
+		// a body at its node, its scale left to its colliders, and to its motion's center and velocity (from its node's
+		// space to its own)
+		auto bodyAt = [&](const cgltf_node& node, std::optional<physics::Motion> motion)
 		{
 			auto placement = PlacementOf(worldOf(node));
+			if (motion)
+			{
+				if (motion->centerOfMass)
+					*motion->centerOfMass *= placement.scale;
+				motion->linearVelocity *= placement.scale;
+			}
 			return physics::Body{
 				.node = static_cast<uint32_t>(&node - data.nodes),
 				.position = placement.position,
 				.rotation = placement.rotation,
-				.motion = motion,
+				.motion = std::move(motion),
 			};
 		};
 		size_t unread = 0;

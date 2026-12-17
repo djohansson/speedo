@@ -18,16 +18,31 @@
 #include <Jolt/Physics/Collision/BroadPhase/ObjectVsBroadPhaseLayerFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
+#include <Jolt/Physics/Collision/Shape/PlaneShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/Collision/Shape/TaperedCapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/TaperedCylinderShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <format>
 #include <mutex>
 #include <print>
+#include <type_traits>
 #include <vector>
 
 namespace world::physics
@@ -75,6 +90,131 @@ glm::vec3 FromJolt(JPH::Vec3Arg value)
 glm::quat FromJolt(JPH::QuatArg value)
 {
 	return {value.GetW(), value.GetX(), value.GetY(), value.GetZ()};
+}
+
+// a body's colliders' materials, one each (by its colliders' order, which their leaf shapes' user data index), which its
+// body's user data points to (the simulation owns them): what a contact's friction and restitution are combined from
+struct ColliderMaterials
+{
+	std::vector<asset::physics::Material> materials;
+};
+
+const asset::physics::Material& MaterialOf(const JPH::Body& body, const JPH::SubShapeID& subShape)
+{
+	const auto* colliders = std::bit_cast<const ColliderMaterials*>(body.GetUserData());
+	return colliders->materials[body.GetShape()->GetSubShapeUserData(subShape)];
+}
+
+// the extension's combining (asset::physics::Combined), of the materials' dynamic friction (Jolt's one coefficient)
+float CombineFriction(const JPH::Body& body, const JPH::SubShapeID& subShape, const JPH::Body& other, const JPH::SubShapeID& otherSubShape)
+{
+	const auto& material = MaterialOf(body, subShape);
+	const auto& otherMaterial = MaterialOf(other, otherSubShape);
+	return asset::physics::Combined(
+		material.dynamicFriction, material.frictionCombine, otherMaterial.dynamicFriction, otherMaterial.frictionCombine);
+}
+
+float CombineRestitution(const JPH::Body& body, const JPH::SubShapeID& subShape, const JPH::Body& other, const JPH::SubShapeID& otherSubShape)
+{
+	const auto& material = MaterialOf(body, subShape);
+	const auto& otherMaterial = MaterialOf(other, otherSubShape);
+	return asset::physics::Combined(
+		material.restitution, material.restitutionCombine, otherMaterial.restitution, otherMaterial.restitutionCombine);
+}
+
+using ShapeRef = JPH::RefConst<JPH::Shape>;
+
+std::expected<ShapeRef, std::string> Made(const JPH::ShapeSettings::ShapeResult& result)
+{
+	if (result.HasError())
+		return std::unexpected(std::string(std::string_view(result.GetError())));
+	return ShapeRef(result.Get());
+}
+
+// Jolt's rounding of a convex shape's corners (m), no more than its smallest extent allows
+float ConvexRadius(float smallest)
+{
+	return std::min(JPH::cDefaultConvexRadius, smallest);
+}
+
+// a collider's shape about its own origin, unscaled (a triangle collider's in its body's space), its leaf shapes' user
+// data its collider's index
+std::expected<ShapeRef, std::string> ShapeOf(const asset::physics::Shape& shape, bool dynamic, uint64_t collider)
+{
+	using namespace asset::physics;
+	auto leaf = [collider]<typename Settings>(Settings&& settings)
+	{
+		settings.mUserData = collider;
+		if constexpr (std::is_base_of_v<JPH::ConvexShapeSettings, std::remove_cvref_t<Settings>>)
+			settings.SetDensity(kDensity);
+		return Made(settings.Create());
+	};
+	return std::visit(
+		[&](const auto& shape) -> std::expected<ShapeRef, std::string>
+		{
+			using T = std::decay_t<decltype(shape)>;
+			if constexpr (std::is_same_v<T, Sphere>)
+			{
+				return leaf(JPH::SphereShapeSettings(shape.radius));
+			}
+			else if constexpr (std::is_same_v<T, Box>)
+			{
+				glm::vec3 half = 0.5F * shape.size;
+				return leaf(JPH::BoxShapeSettings(ToJolt(half), ConvexRadius(std::min({half.x, half.y, half.z}))));
+			}
+			else if constexpr (std::is_same_v<T, Capsule>)
+			{
+				float halfHeight = 0.5F * shape.height;
+				if (shape.radiusTop == shape.radiusBottom)
+					return leaf(JPH::CapsuleShapeSettings(halfHeight, shape.radiusTop));
+				return leaf(JPH::TaperedCapsuleShapeSettings(halfHeight, shape.radiusTop, shape.radiusBottom));
+			}
+			else if constexpr (std::is_same_v<T, Cylinder>)
+			{
+				float halfHeight = 0.5F * shape.height;
+				float radius = ConvexRadius(std::min({halfHeight, shape.radiusTop, shape.radiusBottom}));
+				if (shape.radiusTop == shape.radiusBottom)
+					return leaf(JPH::CylinderShapeSettings(halfHeight, shape.radiusTop, radius));
+				return leaf(JPH::TaperedCylinderShapeSettings(halfHeight, shape.radiusTop, shape.radiusBottom, radius));
+			}
+			else if constexpr (std::is_same_v<T, Plane>)
+			{
+				if (!shape.sizeX || !shape.sizeZ)
+				{
+					if (dynamic)
+						return std::unexpected("an unbounded plane on a dynamic body");
+					return leaf(JPH::PlaneShapeSettings(JPH::Plane(JPH::Vec3::sAxisY(), 0.0F)));
+				}
+				float halfThickness = 0.5F * kPlaneThickness;
+				auto box = leaf(JPH::BoxShapeSettings(
+					JPH::Vec3(0.5F * *shape.sizeX, halfThickness, 0.5F * *shape.sizeZ), ConvexRadius(halfThickness)));
+				if (!box || shape.doubleSided)
+					return box;
+				return Made(JPH::RotatedTranslatedShapeSettings(JPH::Vec3(0.0F, -halfThickness, 0.0F), JPH::Quat::sIdentity(), *box).Create());
+			}
+			else
+			{
+				static_assert(std::is_same_v<T, Triangles>);
+				if (shape.convexHull || dynamic)
+				{
+					JPH::Array<JPH::Vec3> points;
+					points.reserve(shape.positions.size());
+					for (const auto& position : shape.positions)
+						points.push_back(ToJolt(position));
+					return leaf(JPH::ConvexHullShapeSettings(points));
+				}
+				JPH::VertexList vertices;
+				vertices.reserve(shape.positions.size());
+				for (const auto& position : shape.positions)
+					vertices.emplace_back(position.x, position.y, position.z);
+				JPH::IndexedTriangleList triangles;
+				triangles.reserve(shape.indices.size() / 3);
+				for (size_t indexIt = 0; indexIt + 2 < shape.indices.size(); indexIt += 3)
+					triangles.emplace_back(shape.indices[indexIt], shape.indices[indexIt + 1], shape.indices[indexIt + 2]);
+				return leaf(JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)));
+			}
+		},
+		shape);
 }
 
 // what Jolt reports, printed (its hook takes a printf format)
@@ -204,7 +344,10 @@ struct Simulation::Impl
 		layerVsBroadPhase = std::make_unique<JPH::ObjectVsBroadPhaseLayerFilterTable>(broadPhaseLayers, kBroadPhaseLayerCount, layerPairs, kLayerCount);
 		system.Init(bodyCount, 0, bodyCount * kBodyPairCountPerBody, bodyCount * kContactCountPerBody, broadPhaseLayers, *layerVsBroadPhase, layerPairs);
 		system.SetGravity(JPH::Vec3(0.0F, -static_cast<float>(ocean::kGravity), 0.0F));
+		system.SetCombineFriction(CombineFriction);
+		system.SetCombineRestitution(CombineRestitution);
 		bodies.reserve(bodyCount);
+		colliderMaterials.reserve(bodyCount);
 	}
 
 	ExecutorJobSystem jobs;
@@ -212,6 +355,8 @@ struct Simulation::Impl
 	JPH::BroadPhaseLayerInterfaceTable broadPhaseLayers;
 	JPH::ObjectLayerPairFilterTable layerPairs;
 	std::unique_ptr<JPH::ObjectVsBroadPhaseLayerFilterTable> layerVsBroadPhase;
+	// each body's colliders' materials (its user data points to them; before the system, to outlive its bodies)
+	std::vector<std::unique_ptr<ColliderMaterials>> colliderMaterials;
 	JPH::PhysicsSystem system;
 	std::vector<JPH::BodyID> bodies;
 	// the floating bodies, and the water's buoyancy for each (its density over theirs)
@@ -231,50 +376,98 @@ Simulation::Simulation(uint32_t bodyCount, core::TaskExecutor& executor)
 
 Simulation::~Simulation() = default;
 
-BodyId Simulation::Add(const BodyDesc& desc)
+std::expected<BodyId, std::string>
+Simulation::Add(const asset::physics::Body& body, std::span<const asset::physics::Material> materials, bool floats)
 {
-	JPH::Shape::ShapeResult shape = std::visit(
-		[&desc](const auto& shape) -> JPH::Shape::ShapeResult
-		{
-			using T = std::decay_t<decltype(shape)>;
-			if constexpr (std::is_same_v<T, Box>)
-			{
-				JPH::BoxShapeSettings settings(ToJolt(shape.halfExtents));
-				settings.SetDensity(desc.density);
-				return settings.Create();
-			}
-			else
-			{
-				JPH::SphereShapeSettings settings(shape.radius);
-				settings.SetDensity(desc.density);
-				return settings.Create();
-			}
-		},
-		desc.shape);
-	ENSUREF(!shape.HasError(), "a body's shape: {}", shape.GetError().c_str());
-	JPH::EMotionType motion = JPH::EMotionType::Dynamic;
-	switch (desc.motion)
+	const auto& motion = body.motion;
+	bool dynamic = motion && !motion->kinematic;
+	if (body.colliders.empty())
+		return std::unexpected(std::format("node {}'s body has no colliders", body.node));
+
+	// its shape: its one collider's, or a compound of them, its colliders' materials beside it
+	auto colliderMaterials = std::make_unique<ColliderMaterials>();
+	colliderMaterials->materials.reserve(body.colliders.size());
+	JPH::StaticCompoundShapeSettings compound;
+	ShapeRef shape;
+	for (size_t colliderIt = 0; colliderIt < body.colliders.size(); colliderIt++)
 	{
-	case Motion::kStatic:
-		motion = JPH::EMotionType::Static;
-		break;
-	case Motion::kKinematic:
-		motion = JPH::EMotionType::Kinematic;
-		break;
-	case Motion::kDynamic:
-		break;
+		const auto& collider = body.colliders[colliderIt];
+		ENSUREF(std::cmp_less(collider.material, materials.size()), "a collider's material {} of {}", collider.material, materials.size());
+		colliderMaterials->materials.push_back(
+			collider.material >= 0 ? materials[static_cast<size_t>(collider.material)] : asset::physics::Material{});
+		auto made = ShapeOf(collider.shape, dynamic, colliderIt);
+		if (made && collider.scale != glm::vec3(1.0F))
+			made = Made(JPH::ScaledShapeSettings(*made, (*made)->MakeScaleValid(ToJolt(collider.scale))).Create());
+		bool placed = collider.position != glm::vec3(0.0F) || collider.rotation != glm::identity<glm::quat>();
+		if (made && placed && body.colliders.size() == 1)
+			made = Made(JPH::RotatedTranslatedShapeSettings(ToJolt(collider.position), ToJolt(collider.rotation), *made).Create());
+		if (!made)
+			return std::unexpected(std::format("node {}'s collider: {}", collider.node, made.error()));
+		if (body.colliders.size() == 1)
+			shape = *made;
+		else
+			compound.AddShape(ToJolt(collider.position), ToJolt(collider.rotation), *made);
 	}
-	JPH::BodyCreationSettings settings(
-		shape.Get(), ToJolt(desc.position), ToJolt(desc.rotation), motion, desc.motion == Motion::kStatic ? kStillLayer : kMovingLayer);
+	if (body.colliders.size() > 1)
+	{
+		auto made = Made(compound.Create());
+		if (!made)
+			return std::unexpected(std::format("node {}'s colliders: {}", body.node, made.error()));
+		shape = *made;
+	}
+	if (motion && motion->centerOfMass)
+	{
+		auto made = Made(JPH::OffsetCenterOfMassShapeSettings(ToJolt(*motion->centerOfMass) - shape->GetCenterOfMass(), shape).Create());
+		if (!made)
+			return std::unexpected(std::format("node {}'s center of mass: {}", body.node, made.error()));
+		shape = *made;
+	}
+
+	JPH::EMotionType type = JPH::EMotionType::Static;
+	if (motion)
+		type = motion->kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
+	JPH::BodyCreationSettings settings(shape, ToJolt(body.position), ToJolt(body.rotation), type, motion ? kMovingLayer : kStillLayer);
+	settings.mUserData = std::bit_cast<uint64_t>(colliderMaterials.get());
+	bool floating = floats && dynamic;
 	// (what floats never sleeps: the water moves it, by impulses that don't wake it, see Step)
-	settings.mAllowSleeping = !desc.floats;
+	settings.mAllowSleeping = !floating;
+	if (motion)
+	{
+		settings.mLinearVelocity = ToJolt(body.rotation * motion->linearVelocity);
+		settings.mAngularVelocity = ToJolt(body.rotation * motion->angularVelocity);
+		settings.mGravityFactor = motion->gravityFactor;
+		if (motion->mass && *motion->mass > 0.0F)
+		{
+			settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+			settings.mMassPropertiesOverride.mMass = *motion->mass;
+		}
+	}
 	auto& bodyInterface = myImpl->system.GetBodyInterface();
-	JPH::BodyID body = bodyInterface.CreateAndAddBody(
-		settings, desc.motion == Motion::kStatic ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
-	ENSUREF(!body.IsInvalid(), "more bodies than the simulation's room ({})", myImpl->bodies.capacity());
-	if (desc.floats)
-		myImpl->floating.push_back({.body = body, .buoyancy = kWaterDensity / desc.density});
-	myImpl->bodies.push_back(body);
+	JPH::Body* created = bodyInterface.CreateBody(settings);
+	ENSUREF(created != nullptr, "more bodies than the simulation's room ({})", myImpl->bodies.capacity());
+	if (dynamic)
+	{
+		// (an infinite mass, or inertia about an axis, the file's 0, is Jolt's inverse 0)
+		JPH::MotionProperties& properties = *created->GetMotionProperties();
+		if (motion->mass == 0.0F)
+			properties.SetInverseMass(0.0F);
+		if (motion->inertiaDiagonal)
+		{
+			glm::vec3 inverse = glm::vec3(1.0F) / *motion->inertiaDiagonal;
+			for (glm::length_t axis = 0; axis < 3; axis++)
+				inverse[axis] = (*motion->inertiaDiagonal)[axis] > 0.0F ? inverse[axis] : 0.0F;
+			properties.SetInverseInertia(ToJolt(inverse), ToJolt(motion->inertiaOrientation.value_or(glm::identity<glm::quat>())));
+		}
+		if (floating)
+		{
+			// the water's density over its own
+			float buoyancy = kWaterDensity * shape->GetVolume() * properties.GetInverseMass();
+			myImpl->floating.push_back({.body = created->GetID(), .buoyancy = buoyancy});
+		}
+	}
+	bodyInterface.AddBody(created->GetID(), motion ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+	myImpl->bodies.push_back(created->GetID());
+	myImpl->colliderMaterials.push_back(std::move(colliderMaterials));
 	return static_cast<BodyId>(myImpl->bodies.size() - 1);
 }
 
