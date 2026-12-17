@@ -3681,22 +3681,24 @@ struct Scene::Impl
 		(void)core::file::Write(myGraphicsPipelinesPath, std::as_bytes(std::span(text)));
 	}
 
-	// the shaders' sources' fingerprint: each file of the shader directory, its name, time and size hashed (an install's
-	// precompiled sets there are files too, which never change)
+	// the shaders' sources' fingerprint: each file of the shader directory and of world's shared one beside it in a checkout
+	// (src/world/shaders, which they include by its path from theirs), its path, time and size hashed (an install's
+	// precompiled sets there are files too, which never change; it has no world folder)
 	[[nodiscard]] uint64_t ShaderFingerprint() const
 	{
 		uint64_t fingerprint = 0;
 		std::error_code error;
-		for (const auto& entry : std::filesystem::directory_iterator(myShaderCompiles->includePath, error))
-		{
-			if (!entry.is_regular_file(error))
-				continue;
-			const auto name = entry.path().filename().string();
-			const auto time = static_cast<uint64_t>(entry.last_write_time(error).time_since_epoch().count());
-			const auto size = static_cast<uint64_t>(entry.file_size(error));
-			const uint64_t words[2] = {time, size};
-			fingerprint ^= XXH3_64bits(name.data(), name.size()) ^ XXH3_64bits(words, sizeof(words));
-		}
+		for (const auto& directory : {myShaderCompiles->includePath, myShaderCompiles->includePath / "../../world/shaders"})
+			for (const auto& entry : std::filesystem::directory_iterator(directory, error))
+			{
+				if (!entry.is_regular_file(error))
+					continue;
+				const auto name = entry.path().generic_string();
+				const auto time = static_cast<uint64_t>(entry.last_write_time(error).time_since_epoch().count());
+				const auto size = static_cast<uint64_t>(entry.file_size(error));
+				const uint64_t words[2] = {time, size};
+				fingerprint ^= XXH3_64bits(name.data(), name.size()) ^ XXH3_64bits(words, sizeof(words));
+			}
 		return fingerprint;
 	}
 

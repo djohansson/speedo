@@ -123,13 +123,13 @@ OceanReferenceSurface OceanReferenceSurfaceAt(OceanData ocean, float2 place, flo
 	surface.slope = 0.0;
 	float4 slopes = 0.0;
 	float dxz = 0.0;
-	float2 wind = ocean.wind.xy;
+	float2 wind = ocean.waves.wind.xy;
 	float3 covariance = 0.5 * ocean.surface.z * (1.0 - ocean.surface.w) * float3(1.0, 1.0, 0.0) +
 						ocean.surface.z * ocean.surface.w * float3(wind.x * wind.x, wind.y * wind.y, wind.x * wind.y);
 	[loop]
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
 	{
-		float size = ocean.cascadeSizes[cascade];
+		float size = ocean.waves.cascadeSizes[cascade];
 		float wide = spacing * float(SHADER_TYPES_OCEAN_SIZE) / size;
 		float lod = max(log2(max(wide, 1e-6)), 0.0);
 		float texels = saturate(wide - 1.0);
@@ -198,7 +198,7 @@ uint OceanReferenceCross(OceanData ocean, float3 origin, float3 direction, bool 
 	place = origin.xz;
 	float side = under ? -1.0 : 1.0;
 	float radius = ocean.surface.y;
-	float least = 0.5 * max(spacing, ocean.cascadeSizes[SHADER_TYPES_OCEAN_CASCADE_COUNT - 1u] / float(SHADER_TYPES_OCEAN_SIZE));
+	float least = 0.5 * max(spacing, ocean.waves.cascadeSizes[SHADER_TYPES_OCEAN_CASCADE_COUNT - 1u] / float(SHADER_TYPES_OCEAN_SIZE));
 	float bound = ocean.seaHeight + 2.0 * least;
 	float away = side * direction.y;
 	float beyond = side * (origin.y + OceanDrop(length(origin.xz), radius)) - bound;

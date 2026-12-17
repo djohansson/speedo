@@ -1,5 +1,6 @@
-// the ocean's simulation on the cpu (see src/tools/oceankernelsbridge.h): shaders/ocean.h's functions as the gpu's kernels
-// (ocean.slang) call them, compiled by slang's c++ target, for assettest's checks against references of their own
+// the ocean's simulation on the cpu (see src/tools/oceankernelsbridge.h): world/shaders/waves.h's and shaders/ocean.h's
+// functions as the gpu's kernels (ocean.slang) call them, compiled by slang's c++ target, for assettest's checks against
+// references of their own
 
 #include "capi.h"
 #include "ocean.h"
@@ -47,7 +48,7 @@ void OceanAmplitudes(uint3 dispatchId: SV_DispatchThreadID)
 	uint index = dispatchId.x;
 	uint cascade = index / (size * size);
 	uint2 texel = uint2(index % size, (index / size) % size);
-	gAmplitudes[index] = OceanAmplitude2(gOcean[0], cascade, texel, size);
+	gAmplitudes[index] = OceanAmplitude2(gOcean[0].waves, cascade, texel, size);
 }
 
 // rows transformed, a thread each
@@ -79,7 +80,7 @@ void OceanSurfaceCheck(uint3 dispatchId: SV_DispatchThreadID)
 		for (uint x = 0u; x < size; x++)
 		{
 			float4 h0 = gSurface[y * size + x];
-			OceanFields evolved = OceanEvolve(ocean, OceanWaveVector(uint2(x, y), size, ocean.cascadeSizes[0]), h0.xy, h0.zw);
+			OceanFields evolved = OceanEvolve(ocean.waves, OceanWaveVector(uint2(x, y), size, ocean.waves.cascadeSizes[0]), h0.xy, h0.zw);
 			for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
 				fields[fieldIt][y * size + x] = evolved.fields[fieldIt];
 		}

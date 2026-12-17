@@ -2,63 +2,11 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
+#include "../../world/shaders/sea.h"
+
 #ifdef __cplusplus
-#if !defined(SHADERTYPES_H_GPU_TARGET)
-#	include <cstdint>
-#	include <climits>
-#endif
 extern "C"
 {
-#else
-#if !defined(SHADERTYPES_H_GPU_TARGET)
-#	include <stdint.h>
-#	include <limits.h>
-#endif
-#endif
-
-// the scalars are FLOAT1, UINT1 and INT1, not FLOAT, UINT and INT: windows.h writes its typedefs of those names as
-// `UINT (CALLBACK *YIELDPROC)(...)`, which a function like macro of the same name rewrites
-//
-// a struct a buffer holds pads explicitly where std430 would (a field after a FLOAT3 or a smaller one before a 16 byte
-// aligned one, and the tail up to the struct's alignment), with padding fields: slang lays out every buffer of Metal's
-// packed (each value at its scalar's alignment, a struct's size not rounded up), Vulkan's std430, and the C++ side as
-// std430 by its alignas, so the backends read the same bytes only where the two agree. the shader compiler checks every
-// buffer of every layout it compiles (gfx/shadercompiler.cpp, CheckPackedLayout)
-#if !defined(SHADERTYPES_H_GPU_TARGET)
-#	define FLOAT4X4(name) float name[4][4]
-#	define FLOAT4_ARRAY(name, count) float name[count][4]
-#	define FLOAT4(name) float name[4]
-#	define FLOAT3(name) float name[3]
-#	define FLOAT2(name) float name[2]
-#	define FLOAT1(name) float name
-#	define UINT1(name) uint32_t name
-#	define UINT2(name) uint32_t name[2]
-#	define UINT3(name) uint32_t name[3]
-#	define UINT4(name) uint32_t name[4]
-#	define INT1(name) int32_t name
-#	define INT2(name) int32_t name[2]
-#	define INT3(name) int32_t name[3]
-#	define INT4(name) int32_t name[4]
-#else
-#	define alignas(x)
-#	define FLT_MAX 3.402823466e+38
-#	define FLT_MIN 1.175494351e-38
-#	define DBL_MAX 1.7976931348623158e+308
-#	define DBL_MIN 2.2250738585072014e-308
-#	define FLOAT4X4(name) float4x4 name
-#	define FLOAT4_ARRAY(name, count) float4 name[count]
-#	define FLOAT4(name) float4 name
-#	define FLOAT3(name) float3 name
-#	define FLOAT2(name) float2 name
-#	define FLOAT1(name) float name
-#	define UINT1(name) uint name
-#	define UINT2(name) uint2 name
-#	define UINT3(name) uint3 name
-#	define UINT4(name) uint4 name
-#	define INT1(name) int name
-#	define INT2(name) int2 name
-#	define INT3(name) int3 name
-#	define INT4(name) int4 name
 #endif
 
 #define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL 0
@@ -86,23 +34,13 @@ extern "C"
 #define SHADER_TYPES_OUTPUT_IMAGE_COUNT 8u
 // the levels of the clouds' shadow's map about the eye (see SHADER_TYPES_CLOUD_SHADOW_TEXTURE), each a slot
 #define SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT 4u
-// the ocean's waves (see ocean.h, ocean.slang, OceanData; docs/ocean-plan.md): SHADER_TYPES_OCEAN_CASCADE_COUNT cascades,
-// square patches of the sea SHADER_TYPES_OCEAN_SIZE texels each way, each holding the waves of a band of wave numbers, made
-// each frame by inverse FFTs of SHADER_TYPES_OCEAN_FIELD_COUNT complex fields (pairs of the real ones the surface is made of,
-// see OceanEvolve) and resolved into SHADER_TYPES_OCEAN_IMAGE_COUNT images a cascade (its displacement and its divergence
-// squared, its slopes, and its slopes' moments: see ComputeOceanColumns); and of the cascade whose band the whitecap scale cuts
-// (see OceanData::whitecapWaveNumber, OceanWhitecapCut), its whitecaps' SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT more (its
+// the ocean's waves' cascades (world/shaders/sea.h's, see ocean.slang, OceanData; docs/ocean-plan.md), each frame's
+// resolved into SHADER_TYPES_OCEAN_IMAGE_COUNT images a cascade (its displacement and its divergence squared, its slopes,
+// and its slopes' moments: see ComputeOceanColumns); and of the cascade whose band the whitecap scale cuts (see
+// OceanData::whitecapWaveNumber, OceanWhitecapCut), its whitecaps' SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT more (its
 // derivatives' fields of the waves longer than the scale) transformed past the cascades', resolved into an image
-#define SHADER_TYPES_OCEAN_CASCADE_COUNT 4u
-#define SHADER_TYPES_OCEAN_SIZE 256u
-#define SHADER_TYPES_OCEAN_FIELD_COUNT 4u
 #define SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT 2u
 #define SHADER_TYPES_OCEAN_IMAGE_COUNT 3u
-// the period the sea repeats over (s), 2^16: its waves' frequencies are whole multiples of its own, so that their phases
-// stay exact however long the sea runs (see OceanPhase); its time is given in SHADER_TYPES_OCEAN_TIME_STEPS steps of the
-// period, 2^20 (OceanData::timeSteps), and what is left of one
-#define SHADER_TYPES_OCEAN_PERIOD 65536.0
-#define SHADER_TYPES_OCEAN_TIME_STEPS 1048576u
 // the whitecaps' foam (see ComputeOceanFoamColumns, OceanData::foamFirstStep): the waves longer than the whitecap scale break
 // into it (OceanData::whitecapWaveNumber: the shorter's whitecaps are small and short, and scattered over the sea with no
 // longer waves' crests gathering them, as a sea's do, they read as specks), of at most the first
@@ -1065,23 +1003,8 @@ struct AerialPerspectiveData
 // (SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE and after). gOceanData[frame][0]
 struct OceanData
 {
-	// per cascade: its patch's size (m: the sea repeats by it along x and z), and the band of wave numbers it holds (rad/m: from
-	// bandLow up to bandHigh): the bands join, the coarsest's from 0, the finest's up to its texels' Nyquist frequency
-	alignas(16) FLOAT4(cascadeSizes);
-	alignas(16) FLOAT4(bandLow);
-	alignas(16) FLOAT4(bandHigh);
-	// the wind's sea (JONSWAP, spread by Donelan-Banner's, see OceanSpectrum): xy toward where the wind blows (a unit vector along
-	// the world's x and z), z its speed 10 m over the sea (m/s), w the fetch (m: how far it has blown over the sea); windSpectrum:
-	// x its energy (JONSWAP's alpha, 0: none), y its peak's angular frequency (rad/s), z its peak's enhancement (gamma), w the
-	// water's depth (m; 0: deep, bottomless), which shapes the swell's too
-	alignas(16) FLOAT4(wind);
-	alignas(16) FLOAT4(windSpectrum);
-	// the swell (the waves of a storm far away: a JONSWAP of its own by its height and period, spread by cos^2s, see
-	// OceanSwellSpread): xy toward where it travels, z its alpha (0: none), w its peak's angular frequency; swellShape: x its
-	// gamma, y its spread's s at the peak (the more, the narrower); and its z the wind's sea's chop (how many times JONSWAP's
-	// energy its short waves hold, see OceanChop, ocean::Waves::chop), w unused
-	alignas(16) FLOAT4(swell);
-	alignas(16) FLOAT4(swellShape);
+	// the waves: their spectrum, time and choppiness (see world/shaders/sea.h)
+	alignas(16) OceanWaves waves;
 	// the surface (see OceanPlaceVertex): x the sea level (world space, the scene's units: where the ground plane would be), y the
 	// planet's radius (m), which the sea is curved onto about the world's origin, z the slope variance of the waves shorter than
 	// the finest cascade's (both ways together, see ocean::UnresolvedSlopeVariance), w how much more of it is along the wind
@@ -1098,13 +1021,8 @@ struct OceanData
 	// that light (ocean::WaterLightOf)
 	alignas(16) FLOAT4(waterPure);
 	alignas(16) FLOAT4(waterMany);
-	// the time (see OceanPhase): its whole steps of SHADER_TYPES_OCEAN_PERIOD (0 to SHADER_TYPES_OCEAN_TIME_STEPS - 1) and what
-	// is left of a step as a share of the period, and how far it went since the last frame (s; 0 where it stands still)
-	alignas(4) UINT1(timeSteps);
-	alignas(4) FLOAT1(timeRest);
+	// how far the waves' time went since the last frame (s; 0 where it stands still)
 	alignas(4) FLOAT1(timeStep);
-	// how far the horizontal displacement goes (Tessendorf's lambda: the crests sharpen, the troughs widen)
-	alignas(4) FLOAT1(choppiness);
 	// which of each cascade's two displacement images the frame writes (its parity: the other holds the last frame's), and
 	// whether the other holds the last frame's (the passes ran then)
 	alignas(4) UINT1(parity);
@@ -1125,6 +1043,16 @@ struct OceanData
 	// Whitecap Scale, see ocean::Waves::whitecapScale; on a band's end where it is within a hair of it, ocean::SetWaves): the
 	// waves shorter don't
 	alignas(4) FLOAT1(whitecapWaveNumber);
+	// the whole sea's slopes' variance along a direction (half the whole: ocean::SlopeVariance, the spectrum's as the
+	// cascades hold it and the shorter waves'): the sea's own shadow on its glitter, a light's share of a pixel's facets
+	// by all the sea's waves and not its lobe's alone (BaseLobe)
+	alignas(4) FLOAT1(slopeVariance);
+	// 1 where the scene stands on the sea (else this is all none): what is under its level takes the light under the
+	// surface (LightWater)
+	alignas(4) UINT1(present);
+	// the Ocean Light volume (see SHADER_TYPES_OCEAN_LIGHT_SIZE, LightWater): the gLights index of the directional light it
+	// holds the beam of (SHADER_TYPES_NO_SHADOW: none made, the mean everywhere)
+	alignas(4) UINT1(light);
 	// per cascade that breaks into foam, how long its foam lasts (s: from 1 it fades by 1/e over it, to none 16 s on, see
 	// OceanFoamCover): ocean::FoamLife's, ocean::kFoamPeriods of its waves' periods (2 pi over their frequencies' root mean
 	// square), so that the larger whitecaps' foam lasts longer; the rest unused
@@ -1172,22 +1100,7 @@ struct OceanData
 	// the frames the sea's path traced reference has accumulated in its image (SHADER_TYPES_DEBUG_VIEW_OCEAN_REFERENCE, see
 	// ComputeOceanReference): those it has shown in a row with the sea as it is (its settings and its time), 0 the first
 	alignas(4) UINT1(referenceFrameCount);
-	// the whole sea's slopes' variance along a direction (half the whole: ocean::SlopeVariance, the spectrum's as the
-	// cascades hold it and the shorter waves'): the sea's own shadow on its glitter, a light's share of a pixel's facets
-	// by all the sea's waves and not its lobe's alone (BaseLobe)
-	alignas(4) FLOAT1(slopeVariance);
-	// 1 where the scene stands on the sea (else this is all none): what is under its level takes the light under the
-	// surface (LightWater)
-	alignas(4) UINT1(present);
-	// the Ocean Light volume (see SHADER_TYPES_OCEAN_LIGHT_SIZE, LightWater): the gLights index of the directional light it
-	// holds the beam of (SHADER_TYPES_NO_SHADOW: none made, the mean everywhere)
-	alignas(4) UINT1(light);
-	alignas(4) UINT1(padding0);
-	alignas(4) UINT1(padding1);
-	alignas(4) UINT1(padding2);
-	alignas(4) UINT1(padding3);
-	alignas(4) UINT1(padding4);
-	alignas(4) UINT1(padding5); // to the next 16 byte aligned field, explicit (see the top of the file)
+	alignas(4) UINT1(padding0); // to the next 16 byte aligned field, explicit (see world/shaders/shared.h)
 	// a texel's place is sheared along the light refracted at the mean surface: a point's is where that light down to it
 	// left the mean level (lightShear's xy how far across that light goes for a meter down; zw unused)
 	alignas(16) FLOAT4(lightShear);

@@ -1409,9 +1409,9 @@ Report CheckLenses()
 	return report;
 }
 
-// the ocean's simulation (gfx/ocean.h, shaders/ocean.h), its kernels run on the cpu: its inverse FFT against a direct DFT, the
-// default wind's sea's and a swell's variance over the cascades against their spectra's (their significant heights), and a
-// wave's surface, made as the gpu makes it, against its closed form at two times, a day apart
+// the ocean's simulation (gfx/ocean.h, world/shaders/waves.h), its kernels run on the cpu: its inverse FFT against a direct
+// DFT, the default wind's sea's and a swell's variance over the cascades against their spectra's (their significant
+// heights), and a wave's surface, made as the gpu makes it, against its closed form at two times, a day apart
 Report CheckOcean(core::TaskExecutor& executor)
 {
 	using namespace oceankernels::bridge;
@@ -1549,10 +1549,10 @@ Report CheckOcean(core::TaskExecutor& executor)
 		double resolvedUpwind = 0.0;
 		for (size_t index = 0; index < amplitudes.size(); index++)
 		{
-			double step = 2.0 * std::numbers::pi / data.cascadeSizes[index / kTexelCount];
+			double step = 2.0 * std::numbers::pi / data.waves.cascadeSizes[index / kTexelCount];
 			double kx = (static_cast<double>(index % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
 			double ky = (static_cast<double>((index / SHADER_TYPES_OCEAN_SIZE) % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
-			double along = (kx * data.wind[0]) + (ky * data.wind[1]);
+			double along = (kx * data.waves.wind[0]) + (ky * data.waves.wind[1]);
 			resolved += 2.0 * amplitudes[index] * ((kx * kx) + (ky * ky));
 			resolvedUpwind += 2.0 * amplitudes[index] * along * along;
 		}
@@ -1603,7 +1603,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 		double resolved = 0.0;
 		for (size_t index = 0; index < amplitudes.size(); index++)
 		{
-			double step = 2.0 * std::numbers::pi / data.cascadeSizes[index / kTexelCount];
+			double step = 2.0 * std::numbers::pi / data.waves.cascadeSizes[index / kTexelCount];
 			double kx = (static_cast<double>(index % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
 			double ky = (static_cast<double>((index / SHADER_TYPES_OCEAN_SIZE) % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
 			resolved += 2.0 * amplitudes[index] * ((kx * kx) + (ky * ky));
@@ -1658,7 +1658,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 			// (Dxx Dxx, Dzz Dzz, Dxz Dxz, Dxx Dzz, Dxx Dxz, Dzz Dxz, of the derivatives and of their rates, each wave's its
 			// frequency squared times its own: a rate is uncorrelated with the derivatives)
 			std::array<std::array<double, 6>, 2> covariances{};
-			double step = 2.0 * std::numbers::pi / data.cascadeSizes[cascadeIt];
+			double step = 2.0 * std::numbers::pi / data.waves.cascadeSizes[cascadeIt];
 			for (size_t texel = 0; texel < kTexelCount; texel++)
 			{
 				double kx = (static_cast<double>(texel % SHADER_TYPES_OCEAN_SIZE) - (SHADER_TYPES_OCEAN_SIZE / 2)) * step;
@@ -1666,7 +1666,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 				double k2 = (kx * kx) + (kz * kz);
 				if (k2 <= 0.0 || k2 >= whitecapWaveNumber2)
 					continue;
-				double weight = 2.0 * amplitudes[(cascadeIt * kTexelCount) + texel] * data.choppiness * data.choppiness / k2;
+				double weight = 2.0 * amplitudes[(cascadeIt * kTexelCount) + texel] * data.waves.choppiness * data.waves.choppiness / k2;
 				std::array<double, 6> terms{kx * kx * kx * kx, kz * kz * kz * kz, kx * kx * kz * kz, kx * kx * kz * kz, kx * kx * kx * kz, kx * kz * kz * kz};
 				for (size_t termIt = 0; termIt < terms.size(); termIt++)
 				{
@@ -1735,7 +1735,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 			}
 			area /= static_cast<double>(kChunkCount * kChunkSampleCount);
 			ends /= 2.0 * kNear * static_cast<double>(kChunkCount * kChunkSampleCount);
-			auto model = gfx::ocean::BandFoamOf(bands[cascadeIt], data.choppiness, threshold);
+			auto model = gfx::ocean::BandFoamOf(bands[cascadeIt], data.waves.choppiness, threshold);
 			bare *= 1.0 - std::min(area + (ends * model.kept), 1.0);
 			cascades += std::format(
 				"{}{}: whitecaps {:.3f}% (the model's {:.3f}%), ending {:.5f} a second ({:.5f}), foam kept {:.2f} s",
@@ -2536,8 +2536,8 @@ Report CheckOcean(core::TaskExecutor& executor)
 		constexpr double kChoppiness = 0.7;
 		constexpr std::array<int, 2> kWave{2, 1};
 		OceanData data{};
-		data.cascadeSizes[0] = kPatch;
-		data.choppiness = static_cast<float>(kChoppiness);
+		data.waves.cascadeSizes[0] = kPatch;
+		data.waves.choppiness = static_cast<float>(kChoppiness);
 		std::vector<std::array<float, 4>> spectrum(kSize * kSize, std::array<float, 4>{});
 		spectrum[((kSize / 2 + kWave[1]) * kSize) + (kSize / 2 + kWave[0])] = {static_cast<float>(kAmplitude / 2.0), 0.0F, 0.0F, 0.0F};
 		spectrum[((kSize / 2 - kWave[1]) * kSize) + (kSize / 2 - kWave[0])] = {0.0F, 0.0F, static_cast<float>(kAmplitude / 2.0), 0.0F};
