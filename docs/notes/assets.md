@@ -23,14 +23,14 @@ Speedo decodes models (in `asset`, which the server shares), images and environm
 
 ## Importers and loading
 
-- Importers: `asset::obj::Import` (tinyobjloader), `asset::gltf::Import` (cgltf), `gfx::image::Import` (stb_image, stb_image_resize2, stb_dxt, libwebp, libktx for KTX2, which also transcodes Basis Universal). `asset/meshimport.h` dispatches on the extension (`mesh::Import`, `IsModelFile`, `Dependencies`).
+- Importers: `asset::obj::Import` (tinyobjloader), `asset::gltf::Import` (cgltf), `asset::image::Import` (stb_image, stb_image_resize2, stb_dxt, libwebp, libktx for KTX2, which also transcodes Basis Universal), `asset::environment::Import` (stb_image: a panorama). `asset/meshimport.h` dispatches on the extension (`mesh::Import`, `IsModelFile`, `Dependencies`).
 - `gfx::Model::Load` and `gfx::LoadTexture` cache the result and fill rhi staging buffers (`Buffer::CreateStaging`). A failed load prints why and returns null instead of trapping.
 - The loaders don't wait for their uploads: they return the resource with its `gfx::Upload` (transfer timeline semaphore and value, queue family). Whatever uses it on another queue must wait for the upload and acquire the resource for its family (`TransitionThenBind` does both); resources are exclusive-sharing and released to the graphics family. Staged images stay in `kTransferDestination`, since transitioning from `kUndefined` would let the driver discard the contents.
 - `InstallModel` switches model, textures and materials in one draw thread step, then sets the views to the model's first camera or frames its bounds (`Views::SetScene`, `Views::FrameBounds`).
 
 ## Caches
 
-- The model cache key includes the importer's tag in the loader's params hash (`src/gfx/model.cpp`): `objimport-vN` with tinyobjloader's version, `gltfimport-vN` with the versions of cgltf, draco and meshoptimizer. Images (`src/gfx/texture.cpp`) have `imageimport-vN` with stb's version, and libwebp's or libktx's for those formats; environments `environment-vN` and `cache-vN`. When an importer changes what it produces, bump its tag, or stale caches keep the old output.
+- The model cache key includes the importer's tag in the loader's params hash (`src/gfx/model.cpp`): `objimport-vN` with tinyobjloader's version, `gltfimport-vN` with the versions of cgltf, draco and meshoptimizer. Images (`src/gfx/texture.cpp`) have `imageimport-vN` with stb's version, and libwebp's or libktx's for those formats (`asset::image::ImportParams`); environments `panorama-vN` with stb's version (`asset::environment::ImportVersion`), `environment-vN` (the dominant lights) and `cache-vN`. When an importer changes what it produces, bump its tag, or stale caches keep the old output.
 - A glTF scene other than the default and each `KHR_materials_variants` variant are cache entries of their own. Assets outside `RootPath` are cached under `<user profile>/external/<absolute path>`. Nothing of the ground plane is cached.
 - An entry (`core::file::LoadAsset`'s manifest; the compiled shader sets are entries too) is found by the asset's path under the root and is valid while the files it names are as they were: the source, the cache file and the dependencies, by size and time. It names the file it was made from, so a profile used from another root (a second checkout, a copy of the shaders) imports that root's file again rather than load the first's.
 
@@ -66,12 +66,12 @@ Speedo decodes models (in `asset`, which the server shares), images and environm
 
 ## Images
 
-- `gfx::image::Import` decodes (the byte overload tells formats apart by signature), resizes and compresses. Color textures are srgb with mips filtered in linear space.
+- `asset::image::Import` decodes (the byte overload tells formats apart by signature), resizes and compresses. Color textures are srgb with mips filtered in linear space.
 - Opening an image puts it on material 0 (`SPEEDO_AUTOLOAD_IMAGE`).
 
 ## Environments
 
-- `gfx/environment.h` (cpu only): an equirectangular panorama (+y up, +x at its center: Blender's convention), a Radiance `.hdr` (`environment::Import`), a uniform one (`uniform:<r>,<g>,<b>`; `uniform:0,0,0` is none), or by default and in automated runs the sky (docs/notes/sky.md). View > Environment... picks one, and `SPEEDO_AUTOLOAD_ENVIRONMENT` loads one. A model with a directional light of its own replaces the sky unless `SPEEDO_SKY_WITH_MODEL_LIGHTS=1`.
+- `gfx/environment.h` (cpu only): an equirectangular panorama (+y up, +x at its center: Blender's convention), a Radiance `.hdr` (`environment::Import`, asset's: `asset/environment.h`), a uniform one (`uniform:<r>,<g>,<b>`; `uniform:0,0,0` is none), or by default and in automated runs the sky (docs/notes/sky.md). View > Environment... picks one, and `SPEEDO_AUTOLOAD_ENVIRONMENT` loads one. A model with a directional light of its own replaces the sky unless `SPEEDO_SKY_WITH_MODEL_LIGHTS=1`.
 - A panorama's strongest compact sources are its dominant lights (`environment::ExtractDominantLights`, at most `kMaxDominantLights`). They light the scene as directional lights and cast shadows; one within 5 degrees of a model's own directional light is merged with it (`SPEEDO_MERGE_LIGHTS=0` turns that off).
 - `LoadEnvironment` decodes and extracts on the cpu (cached); `InstallEnvironment` records the prefilter on the gpu (`gfx::EnvironmentFilter`, `environment.slang`): 6 levels of GGX prefiltered radiance, 6 of the sheen's Charlie lobe, and 9 spherical harmonics coefficients (`EnvironmentData`). Intensity and rotation are `SPEEDO_ENVIRONMENT_INTENSITY` and `SPEEDO_ENVIRONMENT_ROTATION`. The panorama is also the backdrop where nothing was drawn.
 - `assettest` runs the same kernels on the cpu (slang compiles `environment.slang` to C++ at build time; `src/tools/environmentkernels*`), so they can't use shared memory or group barriers. It checks the prefiltered levels' and irradiance's means, the dominant lights, and the sky's sun.

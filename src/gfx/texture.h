@@ -1,8 +1,8 @@
 #pragma once
 
+#include <gfx/asset.h>
 #include <gfx/environment.h>
 #include <gfx/gpu.h>
-#include <gfx/imageimport.h>
 
 #include <core/cancelled.h>
 #include <gfx/upload.h>
@@ -34,10 +34,7 @@ struct Texture
 // layout of the upload, so the caller must transition it before sampling from it. returns an empty texture if the load was cancelled because the
 // application is exiting, or failed (the reason is printed to stderr).
 // embeddedImage: an image the gltf file at filePath embeds (see TextureRef::embeddedImage), else filePath is the image
-// what textures are imported with (the importer's version and its decoders'): part of their cache keys, and of anything
-// derived from how they look (e.g. a model's thumbnail)
-[[nodiscard]] std::string TextureImportVersion();
-
+// (its cache key image::ImportParams')
 // cancelled: given up where it takes long (as when the application exits), returning an empty texture
 [[nodiscard]] Texture LoadTexture(
 	std::string_view filePath,

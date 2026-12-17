@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,7 +19,7 @@ namespace core
 class TaskExecutor;
 }
 
-namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::image
+namespace asset::image
 {
 
 enum class Format : uint8_t
@@ -135,4 +136,11 @@ struct Pixels
 // reconstructed z (each * 0.5 + 0.5) in rgb, both with alpha 255. for testing.
 void DecompressBlock(Format format, std::span<const std::byte> block, std::span<uint8_t, 64> rgbaOut) noexcept;
 
-} // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::image
+// what Import produces depends on, for the caches of what it imports: the decoders' versions and the importer's tag
+[[nodiscard]] std::string ImportVersion();
+// the same for one image (a file's, or the image index embeddedImage of a gltf file): ImportVersion's, the decoders its
+// file may take beyond stb_image, and its options (not their executor)
+[[nodiscard]] std::string ImportParams(
+	const std::filesystem::path& path, std::optional<uint32_t> embeddedImage, const Options& options);
+
+} // namespace asset::image
