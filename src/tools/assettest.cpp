@@ -2868,19 +2868,32 @@ Report CheckOceanDump(const std::filesystem::path& path, core::TaskExecutor& exe
 
 // world's rigid bodies alone (world/physics.h, Jolt): a box of half the water's density, let go partly under still water,
 // floating half under (its middle at the water's level) once it has settled; a ball dropped onto a box standing on a
-// floor, resting on it; and that drop run again, the same to the bit (and its fingerprint, which every platform's is to match)
+// floor, resting on it; and that drop run again, the same to the bit (and its fingerprint, which every platform's is to match);
+// each of the extension's shapes made by world, resting where it should; and the materials' combining
 Report CheckPhysics(core::TaskExecutor& executor)
 {
 	using namespace world::physics;
+	using asset::physics::Motion;
 	Report report;
 	constexpr float kStepSeconds = 1.0F / 60.0F;
 	constexpr float kStillSpeed = 0.01F; // m/s
 	auto calm = [](std::span<const glm::vec2> /*points*/, std::span<float> heights) { std::ranges::fill(heights, 0.0F); };
+	// a body of one collider, and one added (none: a failure)
+	auto body = [](asset::physics::Shape shape, glm::vec3 position, std::optional<Motion> motion = Motion{})
+	{ return asset::physics::Body{.position = position, .motion = motion, .colliders = {{.shape = std::move(shape)}}}; };
+	auto added = [&report](std::expected<BodyId, std::string> result)
+	{
+		if (!result)
+			report.Fail("a body isn't added: {}", result.error());
+		return result.value_or(BodyId{});
+	};
 	{
 		// (where it floats is the middle of its last swings, over the last 5 s of 10; by then its heave's damping has all but
 		// stopped them, within a centimeter)
 		Simulation simulation(1, executor);
-		BodyId box = simulation.Add({.shape = Box{}, .position = glm::vec3(0.0F, 0.3F, 0.0F), .density = 0.5F * kWaterDensity, .floats = true});
+		// (a cubic meter of half the water's density)
+		BodyId box = added(simulation.Add(
+			body(asset::physics::Box{}, glm::vec3(0.0F, 0.3F, 0.0F), Motion{.mass = 0.5F * kWaterDensity}), {}, true));
 		constexpr uint32_t kStepCount = 600;
 		float lowest = std::numeric_limits<float>::max();
 		float highest = std::numeric_limits<float>::lowest();
@@ -2903,12 +2916,12 @@ Report CheckPhysics(core::TaskExecutor& executor)
 		if (0.5F * (highest - lowest) > 0.01F)
 			report.Fail("a box of half the water's density is still bobbing {:.4f} m either way after 5 s", 0.5F * (highest - lowest));
 	}
-	auto drop = [&executor, &calm](std::array<BodyState, 2>& states)
+	auto drop = [&executor, &calm, &body, &added](std::array<BodyState, 2>& states)
 	{
 		Simulation simulation(3, executor);
-		(void)simulation.Add({.shape = Box{.halfExtents = glm::vec3(5.0F, 0.5F, 5.0F)}, .motion = Motion::kStatic, .position = glm::vec3(0.0F, -0.5F, 0.0F)});
-		BodyId lower = simulation.Add({.shape = Box{}, .position = glm::vec3(0.0F, 0.5F, 0.0F)});
-		BodyId upper = simulation.Add({.shape = Sphere{}, .position = glm::vec3(0.1F, 3.0F, 0.0F)});
+		(void)added(simulation.Add(body(asset::physics::Box{.size = glm::vec3(10.0F, 1.0F, 10.0F)}, glm::vec3(0.0F, -0.5F, 0.0F), std::nullopt)));
+		BodyId lower = added(simulation.Add(body(asset::physics::Box{}, glm::vec3(0.0F, 0.5F, 0.0F))));
+		BodyId upper = added(simulation.Add(body(asset::physics::Sphere{}, glm::vec3(0.1F, 3.0F, 0.0F))));
 		constexpr uint32_t kStepCount = 240;
 		auto start = std::chrono::steady_clock::now();
 		for (uint32_t stepIt = 0; stepIt < kStepCount; stepIt++)
@@ -2928,6 +2941,93 @@ Report CheckPhysics(core::TaskExecutor& executor)
 	if (std::memcmp(first.data(), second.data(), sizeof(first)) != 0)
 		report.Fail("a ball dropped onto a box came to rest elsewhere the second time");
 	report.Info("its fingerprint: {:016x}", XXH3_64bits(first.data(), sizeof(first)));
+
+	// each of the extension's shapes, as world makes it, dropped from 5 cm above where it would rest on a floor: an unbounded
+	// plane, a mesh's triangles 1 m up and a one sided plane 2 m up; and a kinematic ball moving, a ball with no gravity, and
+	// a dynamic body's unbounded plane, which it can't have
+	{
+		using namespace asset::physics;
+		constexpr float kFall = 0.05F;
+		constexpr glm::quat kOnItsSide(0.70710677F, 0.0F, 0.0F, 0.70710677F); // a quarter turn about z
+		Simulation simulation(12, executor);
+		(void)added(simulation.Add(body(Plane{}, glm::vec3(0.0F), std::nullopt)));
+		Body triangles{.position = glm::vec3(20.0F, 1.0F, 0.0F)};
+		triangles.colliders.push_back({
+			.shape = Triangles{
+				.positions = {{-2.0F, 0.0F, -2.0F}, {2.0F, 0.0F, -2.0F}, {2.0F, 0.0F, 2.0F}, {-2.0F, 0.0F, 2.0F}},
+				.indices = {0, 2, 1, 0, 3, 2},
+			},
+		});
+		(void)added(simulation.Add(triangles));
+		(void)added(simulation.Add(body(Plane{.sizeX = 4.0F, .sizeZ = 4.0F}, glm::vec3(30.0F, 2.0F, 0.0F), std::nullopt)));
+		// each with where its middle rests
+		std::vector<std::pair<std::string_view, BodyId>> dropped;
+		std::vector<float> rests;
+		auto dropOne = [&](std::string_view name, Body&& one, float rest)
+		{
+			one.position.y = rest + kFall;
+			dropped.emplace_back(name, added(simulation.Add(one)));
+			rests.push_back(rest);
+		};
+		Body ball = body(Sphere{}, glm::vec3(0.0F));
+		ball.colliders[0].scale = glm::vec3(2.0F);
+		dropOne("a ball scaled 2", std::move(ball), 1.0F);
+		Body capsule = body(Capsule{.height = 1.0F}, glm::vec3(3.0F, 0.0F, 0.0F));
+		capsule.colliders[0].rotation = kOnItsSide;
+		dropOne("a capsule on its side", std::move(capsule), 0.25F);
+		dropOne("a cylinder", body(Cylinder{.height = 1.0F}, glm::vec3(6.0F, 0.0F, 0.0F)), 0.5F);
+		// (two materials, the contacts' combining each collider's)
+		Body pair = body(Box{}, glm::vec3(9.0F, 0.0F, 0.0F));
+		pair.colliders.push_back({.shape = Box{}, .position = glm::vec3(0.5F, 0.0F, 0.0F), .material = 1});
+		pair.colliders[0].position = glm::vec3(-0.5F, 0.0F, 0.0F);
+		pair.colliders[0].material = 0;
+		std::array<Material, 2> materials{Material{.frictionCombine = Combine::kMinimum}, Material{.restitution = 0.5F}};
+		pair.position.y = 0.5F + kFall;
+		dropped.emplace_back("two boxes side by side", added(simulation.Add(pair, materials)));
+		rests.push_back(0.5F);
+		Triangles hull{.convexHull = true};
+		for (uint32_t corner = 0; corner < 8; corner++)
+			hull.positions.emplace_back((corner & 1U) != 0 ? 0.5F : -0.5F, (corner & 2U) != 0 ? 0.5F : -0.5F, (corner & 4U) != 0 ? 0.5F : -0.5F);
+		dropOne("a cube's convex hull", body(std::move(hull), glm::vec3(12.0F, 0.0F, 0.0F)), 0.5F);
+		dropOne("a box on the triangles", body(Box{}, glm::vec3(20.0F, 0.0F, 0.0F)), 1.5F);
+		dropOne("a ball on the plane", body(Sphere{}, glm::vec3(30.0F, 0.0F, 0.0F)), 2.5F);
+		BodyId moving = added(simulation.Add(body(Sphere{}, glm::vec3(40.0F, 1.0F, 0.0F), Motion{.kinematic = true, .linearVelocity = {1.0F, 0.0F, 0.0F}})));
+		BodyId weightless = added(simulation.Add(body(Sphere{}, glm::vec3(50.0F, 3.0F, 0.0F), Motion{.gravityFactor = 0.0F})));
+		if (simulation.Add(body(Plane{}, glm::vec3(60.0F, 0.0F, 0.0F))))
+			report.Fail("a dynamic body's unbounded plane is added");
+
+		constexpr uint32_t kStepCount = 120;
+		for (uint32_t stepIt = 0; stepIt < kStepCount; stepIt++)
+			simulation.Step(kStepSeconds, calm);
+		constexpr float kRestError = 0.02F; // m
+		std::string heights;
+		for (size_t droppedIt = 0; droppedIt < dropped.size(); droppedIt++)
+		{
+			BodyState state = simulation.Get(dropped[droppedIt].second);
+			float error = state.position.y - rests[droppedIt];
+			heights += std::format("{}{} {:+.4f} m ({:.4f} m/s)", droppedIt > 0 ? ", " : "", dropped[droppedIt].first, error, glm::length(state.velocity));
+			if (std::abs(error) > kRestError || glm::length(state.velocity) > kStillSpeed)
+				report.Fail("{} isn't resting: its middle {:.4f} m from where it would, {:.4f} m/s", dropped[droppedIt].first, error, glm::length(state.velocity));
+		}
+		float seconds = kStepCount * kStepSeconds;
+		BodyState kinematic = simulation.Get(moving);
+		if (std::abs(kinematic.position.x - (40.0F + seconds)) > 1e-3F || kinematic.position.y != 1.0F)
+			report.Fail("a kinematic ball moving at 1 m/s for {} s is at ({:.4f} {:.4f})", seconds, kinematic.position.x, kinematic.position.y);
+		if (simulation.Get(weightless).position.y != 3.0F)
+			report.Fail("a ball with no gravity fell to {:.4f} m", simulation.Get(weightless).position.y);
+		report.Info("shapes dropped 5 cm, after {} s above where they'd rest: {}", seconds, heights);
+	}
+	// the extension's combining's precedence: average, minimum, maximum, multiply; neither asking, the average
+	{
+		using asset::physics::Combine;
+		using asset::physics::Combined;
+		// (values a float holds exactly, and their products)
+		if (Combined(0.25F, Combine::kMultiply, 0.75F, Combine::kAverage) != 0.5F ||
+			Combined(0.25F, Combine::kMaximum, 0.75F, Combine::kMinimum) != 0.25F ||
+			Combined(0.25F, Combine::kMultiply, 0.75F, Combine::kMaximum) != 0.75F ||
+			Combined(0.25F, std::nullopt, 0.75F, Combine::kMultiply) != 0.1875F || Combined(0.25F, std::nullopt, 0.75F, std::nullopt) != 0.5F)
+			report.Fail("materials' values aren't combined by the extension's precedence");
+	}
 	return report;
 }
 
@@ -2988,10 +3088,10 @@ Report CheckPhysicsImport()
 		return report;
 	}
 	const auto& moving = bodies[0];
-	if (moving.node != 0 || !moving.motion || moving.motion->mass != 3.0F || !near(moving.motion->linearVelocity, {1, 0, 0}) ||
+	if (moving.node != 0 || !moving.motion || moving.motion->mass != 3.0F || !near(moving.motion->linearVelocity, {2, 0, 0}) ||
 		!near(moving.position, {0, 2, 0}) || moving.colliders.size() != 2)
 	{
-		report.Fail("the moving body isn't node 0's at (0 2 0) of 3 kg moving along x with two colliders");
+		report.Fail("the moving body isn't node 0's at (0 2 0) of 3 kg moving at 2 m/s along x (its node scaled 2) with two colliders");
 	}
 	else
 	{

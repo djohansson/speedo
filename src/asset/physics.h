@@ -4,6 +4,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -59,8 +60,7 @@ struct Triangles
 
 using Shape = std::variant<Sphere, Box, Capsule, Cylinder, Plane, Triangles>;
 
-// how a collider's friction or restitution combines with the other's in a contact (where the two ask for different ones,
-// the extension's rule picks one: the simulation's to apply)
+// how a collider's friction or restitution combines with the other's in a contact
 enum class Combine : uint8_t
 {
 	kAverage,
@@ -68,6 +68,20 @@ enum class Combine : uint8_t
 	kMaximum,
 	kMultiply,
 };
+
+// two colliders' values in a contact, combined by the extension's rule: average if either asks for it, else the minimum
+// if either does, else the maximum, else their product; where neither asks (the extension doesn't say), their average
+[[nodiscard]] constexpr float Combined(float value, std::optional<Combine> mode, float other, std::optional<Combine> otherMode) noexcept
+{
+	auto either = [&](Combine combine) { return mode == combine || otherMode == combine; };
+	if (either(Combine::kAverage) || (!mode && !otherMode))
+		return std::midpoint(value, other);
+	if (either(Combine::kMinimum))
+		return value < other ? value : other;
+	if (either(Combine::kMaximum))
+		return value > other ? value : other;
+	return value * other;
+}
 
 struct Material
 {
@@ -91,14 +105,15 @@ struct Collider
 };
 
 // a body's motion (KHR_physics_rigid_bodies' motion): its node moves, and its descendants with it, but those with a
-// motion of their own. its values in its node's space, as the file says them: what it leaves out the simulation works out
-// from its colliders
+// motion of their own. its values in its body's space: the file's, in its node's, with the node's scale applied to the
+// center and the velocity (the inertia's orientation as given, a mirrored node's too); what it leaves out the simulation
+// works out from its colliders
 struct Motion
 {
 	bool kinematic = false; // moved, not pushed: as if of infinite mass, at a constant velocity
-	std::optional<float> mass; // kg
+	std::optional<float> mass; // kg, 0 for an infinite mass
 	std::optional<glm::vec3> centerOfMass;
-	std::optional<glm::vec3> inertiaDiagonal; // kg m^2, about inertiaOrientation's axes
+	std::optional<glm::vec3> inertiaDiagonal; // kg m^2, about inertiaOrientation's axes, 0 for an infinite one
 	std::optional<glm::quat> inertiaOrientation;
 	glm::vec3 linearVelocity{0.0F}; // m/s
 	glm::vec3 angularVelocity{0.0F}; // rad/s
