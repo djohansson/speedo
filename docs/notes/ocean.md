@@ -287,7 +287,10 @@ no model the passes that draw it bind the default buffers in the model's place.
     a plane of every view. A sprite faces the eye, drawn out
     along its velocity over a shutter's time, at least a fraction of a pixel across (a smaller one grown, fainter by the
     area). A clump's droplets are drawn in its fragments, a droplet a cell by hash (sized, stretched and turned apart),
-    with a level of detail by the pixel: cells too small to see are merged into flecks. A coarser level's burst draws
+    with a level of detail by the pixel: cells too small to see are merged into flecks; more of them toward the corners
+    its hash picks, so no two clumps have one shape. A sprite whose middle and quad's corners are all behind what is drawn
+    there is none (the vertex stage reads the main depth): behind a wave's crest were most of the draw's sprites. A
+    fragment behind what is drawn, or between a clump's droplets, leaves first. A coarser level's burst draws
     fewer, larger clumps, laid flat along the water as the area they stand for looks from the eye. A wisp's quad ends as far
     as its shape can show (`kOceanSprayWispReach`), sparing the large wisps' empty pixels. The sprites go into a
     layer of their own by weighted blended transparency (the sum of light and coverage, the product of what passes:
