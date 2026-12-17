@@ -58,6 +58,14 @@ if(PORT STREQUAL "draco")
 	# collides with the static one on windows ("multiple rules generate draco.lib"). link statically.
 	set(VCPKG_LIBRARY_LINKAGE static)
 endif()
+if(PORT STREQUAL "joltphysics")
+	# its results the same on every platform, as ours are (docs/notes/core.md: IEEE 754, no fused multiply-add), and
+	# static: for a shared build vcpkg's portfile writes defines into its installed Core.h that clang doesn't build the
+	# library with (JPH_FLOATING_POINT_EXCEPTIONS_ENABLED, which its CMake sets for MSVC alone), so its users' build
+	# configuration would differ from the library's
+	set(VCPKG_LIBRARY_LINKAGE static)
+	list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS -DCROSS_PLATFORM_DETERMINISTIC=ON)
+endif()
 
 # vcpkg_copy_pdbs reads each dll's pdb path with dumpbin, which isn't on the path here (vcpkg loads no visual studio
 # environment for a chainloaded toolchain), so no package got its pdbs. this replaces it (the triplet is included after

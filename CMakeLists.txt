@@ -174,6 +174,7 @@ find_package(meshoptimizer CONFIG REQUIRED)
 find_package(mikktspace CONFIG REQUIRED)
 find_package(libdeflate CONFIG REQUIRED)
 find_package(CURL CONFIG REQUIRED)
+find_package(Jolt CONFIG REQUIRED) # rigid bodies (docs/ocean-plan.md, step 10): static and cross-platform deterministic, by the triplets
 
 if(DEFINED CMAKE_SYSTEM_NAME AND (CMAKE_SYSTEM_NAME STREQUAL "Windows" OR CMAKE_SYSTEM_NAME STREQUAL "") AND SPEEDO_USE_MIMALLOC)
 	find_program(MINJECT NAMES minject.exe minject32.exe HINTS ENV PATH REQUIRED)
