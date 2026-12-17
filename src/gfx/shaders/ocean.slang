@@ -818,14 +818,23 @@ static const float kOceanSprayClumpSpread = 0.4;
 static const float kOceanSprayClumpWorn = 0.5;
 static const float kOceanSprayDropCell = 0.035;
 static const float2 kOceanSprayDropRadius = float2(0.08, 0.5);
+// (the mean area of a droplet in its cell: of a radius kOceanSprayDropRadius.x to y by a uniform roll cubed)
+static const float kOceanSprayDropMean = kOceanPi * (kOceanSprayDropRadius.x * kOceanSprayDropRadius.x +
+	0.5 * kOceanSprayDropRadius.x * (kOceanSprayDropRadius.y - kOceanSprayDropRadius.x) +
+	(kOceanSprayDropRadius.y - kOceanSprayDropRadius.x) * (kOceanSprayDropRadius.y - kOceanSprayDropRadius.x) / 7.0);
 // (a droplet is up to 1 + kOceanSprayDropLonger times as long as wide, over the same area, turned up to kOceanSprayDropTurn
 // radians from its clump's way; a clump fades into what is behind it over twice its radius, kOceanSprayDropSoft (m) at most)
 static const float kOceanSprayDropLonger = 2.0;
 static const float kOceanSprayDropTurn = 1.0;
 static const float kOceanSprayDropSoft = 0.12;
 // (droplets a pixel can't tell apart are drawn as flecks of them: cells twice as large each level, so that a cell is
-// kOceanSprayFleckPixels pixels at least, a level fading into the next)
+// kOceanSprayFleckPixels pixels at least, a level fading into the next, and no fewer than kOceanSprayFleckFewest a clump's
+// radius: past that, the next level is the droplets' mean cover (else a clump far off were one droplet its size)
 static const float kOceanSprayFleckPixels = 5.0;
+static const float kOceanSprayFleckFewest = 2.0;
+// (a fleck of so many merged cells each way is that to this power wider than a droplet of its cell, and as much fainter
+// by its area: far off, droplets a mottled veil, not larger droplets)
+static const float kOceanSprayFleckSpread = 0.5;
 // (a clump has more droplets toward some of its corners than others: each corner's share of them 1 more or less by
 // hash, of this deviation, within none and all)
 static const float kOceanSprayLobes = 0.85;
@@ -1560,12 +1569,13 @@ static const float kOceanSprayWispCells = 2.5;
 // cells so many a radius: a droplet a cell, at a place and of a radius in it by hash (kOceanSprayDropRadius of the cell,
 // less as the clump has grown, and no more than fits inside the clump), there by the clump's share of them, thinning
 // toward its edge; the cells as much longer along the streak as it is to a cell, and as much taller as the sprite is flat.
-// where a pixel (its footprint in the sprite) can't resolve a droplet, the cell's mean cover. and how bright the droplet
-// is, by hash
-float OceanSprayDroplets(float2 local, float2 footprint, float longer, float flat, float cells, float grown, float share, uint code, out float bright)
+// where a pixel (its footprint in the sprite) can't resolve a droplet, the cell's mean cover. a cell merged from so many
+// of the finest each way (see kOceanSprayFleckPixels) holds a fleck of their droplets: wider and fainter than one droplet
+// of its cell would be, by kOceanSprayFleckSpread, over the same area (so as much water as many small droplets, not one
+// large one). and how bright the droplet is, by hash
+float OceanSprayDroplets(float2 local, float2 footprint, float longer, float flat, float cells, float merged, float grown, float share, uint code, out float bright)
 {
 	const float2 radius = kOceanSprayDropRadius;
-	const float mean = kOceanPi * (radius.x * radius.x + 0.5 * radius.x * (radius.y - radius.x) + (radius.y - radius.x) * (radius.y - radius.x) / 7.0);
 	float drawn = 1.0 + longer * cells;
 	float2 at = float2(local.x / drawn, local.y * flat) * cells + 0.5;
 	float2 cell = floor(at);
@@ -1576,6 +1586,8 @@ float OceanSprayDroplets(float2 local, float2 footprint, float longer, float fla
 	float2 rollsMore = float2((hash.y >> 10u) & 0x3ffu, hash.y & 0x3ffu) / 1024.0;
 	float size = lerp(radius.x, radius.y, rolls.z * rolls.z * rolls.z) / grown;
 	float aspect = sqrt(1.0 + kOceanSprayDropLonger * rollsMore.x * rollsMore.x);
+	float spread = clamp(pow(merged, kOceanSprayFleckSpread), 1.0, max(0.5 / (size * aspect), 1.0));
+	size *= spread;
 	float turn = (rollsMore.y - 0.5) * 2.0 * kOceanSprayDropTurn;
 	float2 way = float2(cos(turn), sin(turn));
 	float2 middle = 0.5 + (rolls.xy - 0.5) * (1.0 - 2.0 * min(size * aspect, 0.5));
@@ -1592,8 +1604,8 @@ float OceanSprayDroplets(float2 local, float2 footprint, float longer, float fla
 		return 0.0;
 	float2 from = at - cell - middle;
 	from = float2(dot(from, way) / aspect, (way.x * from.y - way.y * from.x) * aspect);
-	float droplet = there * saturate((size - length(from)) / pixel + 0.5);
-	return lerp(saturate(chance) * mean / (grown * grown), droplet, saturate(1.5 - pixel / size));
+	float droplet = there * saturate((size - length(from)) / pixel + 0.5) / (spread * spread);
+	return lerp(saturate(chance) * kOceanSprayDropMean / (grown * grown), droplet, saturate(1.5 - pixel / size));
 }
 
 [shader("fragment")]
@@ -1673,16 +1685,27 @@ OceanSprayOutput FragmentSpray(VertexOutput input)
 		// (the place's footprint in the sprite, a pixel's, as flat as the sprite is)
 		float2 footprint = float2(abs(pixel.x) + abs(pixel.z), (abs(pixel.y) + abs(pixel.w)) * flat);
 		float level = max(log2(max(length(footprint) * cells * kOceanSprayFleckPixels, 1e-6)), 0.0);
-		float coarse = min(floor(level), 16.0);
-		float coarser = level - coarse;
-		float2 levelCells = max(cells * exp2(-coarse) * float2(1.0, 0.5), 0.5);
-		float2 brights = 1.0;
-		float2 covers = 0.0;
-		covers.x = OceanSprayDroplets(local, footprint, longer, flat, levelCells.x, input.vertex.tangent.z, share, code + uint(coarse) * 0x9e3779b9u, brights.x);
-		if (coarser > 0.0)
-			covers.y = OceanSprayDroplets(local, footprint, longer, flat, levelCells.y, input.vertex.tangent.z, share, code + (uint(coarse) + 1u) * 0x9e3779b9u, brights.y);
-		shape = lerp(covers.x, covers.y, coarser);
-		bright = lerp(brights.x, brights.y, coarser);
+		// (its flecks no coarser than kOceanSprayFleckFewest cells a radius: past that, the droplets' mean cover, thinning
+		// toward its edge as they do)
+		float fewest = log2(max(cells / kOceanSprayFleckFewest, 1.0));
+		float blur = saturate(level - fewest);
+		float grown = input.vertex.tangent.z;
+		shape = saturate(share * saturate(1.6 * (1.0 - r2))) * kOceanSprayDropMean / (grown * grown);
+		if (blur < 1.0)
+		{
+			level = min(level, fewest);
+			float coarse = min(floor(level), 16.0);
+			float coarser = level - coarse;
+			float2 levelCells = max(cells * exp2(-coarse) * float2(1.0, 0.5), 0.5);
+			float2 brights = 1.0;
+			float2 covers = 0.0;
+			float2 merged = cells / levelCells;
+			covers.x = OceanSprayDroplets(local, footprint, longer, flat, levelCells.x, merged.x, grown, share, code + uint(coarse) * 0x9e3779b9u, brights.x);
+			if (coarser > 0.0)
+				covers.y = OceanSprayDroplets(local, footprint, longer, flat, levelCells.y, merged.y, grown, share, code + (uint(coarse) + 1u) * 0x9e3779b9u, brights.y);
+			shape = lerp(lerp(covers.x, covers.y, coarser), shape, blur);
+			bright = lerp(lerp(brights.x, brights.y, coarser), 1.0, blur);
+		}
 	}
 	else
 	{
