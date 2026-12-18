@@ -616,48 +616,60 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		// it: its troughs are under its mean level)
 		float3 attenuation = surface.sea > 0.0 || surface.seaFoam > 0.0 ? LightAttenuation(lightIt, light, position, surface.geometryNormal, toLight)
 																		  : LightAttenuationWater(lightIt, light, position, surface.geometryNormal, toLight);
-		if (all(attenuation <= 0.0))
-			continue;
-
-		float3 halfway = normalize(toLight + view);
-		float vDotH = saturate(dot(view, halfway));
-		float3 lit = 0.0;
-		float nDotL = dot(normal, toLight);
-		if (nDotL > 0.0)
+		// and the light the sea's surface reflects up to the point, over the water (LightMirror): a second way in, from under
+		// the mean level (not to the sea's own surface or its foam)
+		float3 toMirror = 0.0;
+		float3 mirrored = surface.sea > 0.0 || surface.seaFoam > 0.0 ? float3(0.0) : LightMirror(lightIt, light, position, surface.geometryNormal, toMirror);
+		for (uint wayIt = 0u; wayIt < 2u; wayIt++)
 		{
-			float nDotH = saturate(dot(normal, halfway));
-			lit = BaseLobe(surface, view, toLight, nDotL);
-			// KHR_materials_retroreflection (the minimal retroreflective microfacet model): the same lobe seen from the
-			// view mirrored about the normal, which peaks where the light is the viewer
-			if (surface.retroreflection > 0.0)
-				lit = lerp(lit, BaseLobe(surface, retroView, toLight, nDotL), surface.retroreflection);
-			lit *= nDotL;
-			if (sheenMax > 0.0)
+			if (wayIt == 1u)
 			{
-				float scaling = min(1.0 - sheenMax * sheenAlbedoView, 1.0 - sheenMax * SheenAlbedo(nDotL, surface.sheenRoughness));
-				lit = lit * scaling + surface.sheenColor * DistributionCharlie(nDotH, surface.sheenRoughness) *
-										  VisibilitySheen(nDotL, nDotV, surface.sheenRoughness) * nDotL;
+				attenuation = mirrored;
+				toLight = toMirror;
 			}
+			if (all(attenuation <= 0.0))
+				continue;
+
+			float3 halfway = normalize(toLight + view);
+			float vDotH = saturate(dot(view, halfway));
+			float3 lit = 0.0;
+			float nDotL = dot(normal, toLight);
+			if (nDotL > 0.0)
+			{
+				float nDotH = saturate(dot(normal, halfway));
+				lit = BaseLobe(surface, view, toLight, nDotL);
+				// KHR_materials_retroreflection (the minimal retroreflective microfacet model): the same lobe seen from the
+				// view mirrored about the normal, which peaks where the light is the viewer
+				if (surface.retroreflection > 0.0)
+					lit = lerp(lit, BaseLobe(surface, retroView, toLight, nDotL), surface.retroreflection);
+				lit *= nDotL;
+				if (sheenMax > 0.0)
+				{
+					float scaling = min(1.0 - sheenMax * sheenAlbedoView, 1.0 - sheenMax * SheenAlbedo(nDotL, surface.sheenRoughness));
+					lit = lit * scaling + surface.sheenColor * DistributionCharlie(nDotH, surface.sheenRoughness) *
+											  VisibilitySheen(nDotL, nDotV, surface.sheenRoughness) * nDotL;
+				}
+			}
+			// the sea's water: lit through the sea's surface, whichever way its facet faces
+			if (surface.sea > 0.0)
+				lit += OceanWaterLight(surface, view, toLight, light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL);
+			// and its foam, mostly so too
+			if (surface.seaFoam > 0.0)
+				lit += OceanFoamLight(surface, toLight, nDotL);
+			// KHR_materials_diffuse_transmission: lights behind the surface shine through its diffuse
+			if (surface.diffuseTransmission > 0.0 && nDotL < 0.0)
+				lit += surface.diffuseTransmission * surface.diffuseTransmissionColor / kPi * -nDotL;
+			float coatNDotL = dot(surface.clearcoatNormal, toLight);
+			if (surface.clearcoat > 0.0)
+			{
+				lit *= 1.0 - coatFresnel;
+				if (coatNDotL > 0.0)
+					lit += surface.clearcoat * coatCompensation * FresnelSchlick(float3(0.04), 1.0, vDotH) *
+						   DistributionGgx(saturate(dot(surface.clearcoatNormal, halfway)), coatAlpha) *
+						   VisibilitySmithGgxCorrelated(coatNDotL, coatNDotV, coatAlpha) * coatNDotL;
+			}
+			result += lit * light.intensity.rgb * attenuation;
 		}
-		// the sea's water: lit through the sea's surface, whichever way its facet faces
-		if (surface.sea > 0.0)
-			lit += OceanWaterLight(surface, view, toLight, light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL);
-		// and its foam, mostly so too
-		if (surface.seaFoam > 0.0)
-			lit += OceanFoamLight(surface, toLight, nDotL);
-		// KHR_materials_diffuse_transmission: lights behind the surface shine through its diffuse
-		if (surface.diffuseTransmission > 0.0 && nDotL < 0.0)
-			lit += surface.diffuseTransmission * surface.diffuseTransmissionColor / kPi * -nDotL;
-		float coatNDotL = dot(surface.clearcoatNormal, toLight);
-		if (surface.clearcoat > 0.0)
-		{
-			lit *= 1.0 - coatFresnel;
-			if (coatNDotL > 0.0)
-				lit += surface.clearcoat * coatCompensation * FresnelSchlick(float3(0.04), 1.0, vDotH) *
-					   DistributionGgx(saturate(dot(surface.clearcoatNormal, halfway)), coatAlpha) *
-					   VisibilitySmithGgxCorrelated(coatNDotL, coatNDotV, coatAlpha) * coatNDotL;
-		}
-		result += lit * light.intensity.rgb * attenuation;
 	}
 
 	return result;

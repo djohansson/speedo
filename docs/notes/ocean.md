@@ -443,6 +443,23 @@ blurred as the caustics are, as the water's forward scattering blurs them. Past 
 it, the point's own shadow; the callers don't make theirs where a level holds the point wholly (`LightWaterHeld`,
 `OceanLightHeld`, `LightAttenuationWater`).
 
+Its mirror is the light the surface reflects up, the dancing light under a pier's deck or on a hull: as many levels
+again after the under side's (`SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT`), made by the same passes in the same image, their
+slices going up from a texel over the sea level to the model's top (or `ocean::kLightHeight`, a level inside as much less
+as it is narrower), sheared along the light the mean surface reflects (`lightShear`'s zw), each about the point over the
+eye's place at its height. The grid's points are the same surface's at its own corners: at each, the light reflected by
+its normal, its share Fresnel's over the mean surface's (none where it reflects the light down into the water), and the
+ray up its way ending its beam where it meets the scene. Its beams fan out: a reflection turns one by twice its facet's
+tilt, a refraction by a quarter of it, and the more the lower the sun. Where one lands further than the grid's margin from
+its own place, or from a neighbor's along the cells' edges, its light is spread too thin to hold a pattern, and the
+vertex takes the mean at its own place: the patterns high up are the longer waves', which focus further, as they are, and
+no cell's triangle is wider than the margin, which bounds what the draw fills. Its blur is the light's disk alone: the air
+scatters nothing out of the beam. `LightMirror` takes
+it for a point over the sea level as a second light, the volume's light mirrored in the mean level, from under it: Fresnel's
+share at the mean surface times the mirror's light; where no level holds the point, the mean, times the shadow over the
+water where the mean way comes from (the scene between not known). The main shading and the traced hits add it; the sea's
+surface and its foam don't take it, and it doesn't light the air's fog.
+
 ### The seabed
 
 Where the water has a depth (the Depth setting, below; `OceanWaves`' `windSpectrum.w`), sand at the sea level less it

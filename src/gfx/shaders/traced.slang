@@ -517,6 +517,13 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 	{
 		uint lightIndex = cells ? gGiLightIndices[frameIndex][range.x + lightIt] : lightIt;
 		LightData light = gLights[lightIndex];
+		// (the light the sea's surface reflects up to the hit, over the water, see LightMirror: a second way in, from under
+		// the mean level)
+		float3 toMirror;
+		float3 mirrored = LightMirror(lightIndex, light, position, hit.normal, toMirror);
+		float mirrorNDotL = dot(normal, toMirror);
+		if (any(mirrored > 0.0) && mirrorNDotL > 0.0)
+			radiance += BaseLobe(surface, view, toMirror, mirrorNDotL) * mirrorNDotL * light.intensity.rgb * mirrored;
 		float3 toLight;
 		float falloff = LightFalloff(light, position, toLight);
 		float nDotL = dot(normal, toLight);

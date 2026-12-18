@@ -91,7 +91,7 @@ float3 LightWater(uint lightIndex, LightData light, float3 position, inout float
 		float2 across = toLight.xz / kOceanWaterIndex;
 		float bent = sqrt(max(1.0 - dot(across, across), 1e-6));
 		toLight = float3(across.x, bent, across.y);
-		return (OceanLightMean(cosine) / bent) * OceanWaterLeft(ocean, depth / bent) * OceanLightAt(ocean, lightIndex, position.xz * metersPerUnit, depth, shadow);
+		return (OceanLightMean(cosine) / bent) * OceanWaterLeft(ocean, depth / bent) * OceanLightAt(ocean, lightIndex, 0u, position.xz * metersPerUnit, depth, shadow);
 	}
 	float lightDepth = (ocean.surface.x - light.positionRange.y) * metersPerUnit;
 	if (!(depth > 0.0) && !(lightDepth > 0.0))
@@ -113,7 +113,7 @@ float LightWaterHeld(uint lightIndex, LightData light, float3 position)
 		return 0.0;
 	float metersPerUnit = gPushConstants.metersPerUnit;
 	float depth = (ocean.surface.x - position.y) * metersPerUnit;
-	return depth > 0.0 ? OceanLightHeld(ocean, lightIndex, position.xz * metersPerUnit, depth) : 0.0;
+	return depth > 0.0 ? OceanLightHeld(ocean, lightIndex, 0u, position.xz * metersPerUnit, depth) : 0.0;
 }
 
 // LightAttenuation's under the sea (LightWater's), the light's way bent there (toLight), its own shadow made only where
@@ -125,6 +125,43 @@ float3 LightAttenuationWater(uint lightIndex, LightData light, float3 position, 
 		return 0.0;
 	float3 shadow = LightWaterHeld(lightIndex, light, position) < 1.0 ? ShadowFactor(lightIndex, light, position, geometryNormal, toLight) : float3(1.0);
 	return falloff * LightWater(lightIndex, light, position, toLight, shadow);
+}
+
+// the light the sea's surface reflects up to position over its level (where the scene stands on it, OceanData::present),
+// of the Ocean Light volume's directional light (by its gLights index, lightIndex): the way it comes from (toMirror: the
+// light's mirrored in the mean level, from under it), and how much of the light's intensity: the light's falloff at the
+// point (LightFalloff), Fresnel's share at the mean surface, and the mirror's light (OceanLightAt: the waves' focusing
+// times what the scene lets through of the beam that left the surface where it did). where the mirror doesn't hold the
+// point, the mean, times the shadow over the water where the mean way comes from (what is between not known). none for
+// another light, and none to a surface facing away (geometryNormal)
+float3 LightMirror(uint lightIndex, LightData light, float3 position, float3 geometryNormal, out float3 toMirror)
+{
+	toMirror = float3(0.0, -1.0, 0.0);
+	if (Skipped(SHADER_TYPES_LAYERS_OCEAN))
+		return 0.0;
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	if (ocean.present == 0u || lightIndex != ocean.light)
+		return 0.0;
+	float metersPerUnit = gPushConstants.metersPerUnit;
+	float height = (position.y - ocean.surface.x) * metersPerUnit;
+	if (!(height > 0.0))
+		return 0.0;
+	float3 toLight;
+	float falloff = LightFalloff(light, position, toLight);
+	toMirror = float3(toLight.x, -toLight.y, toLight.z);
+	if (falloff <= 0.0 || dot(geometryNormal, toMirror) <= 0.0)
+		return 0.0;
+	float2 place = position.xz * metersPerUnit;
+	float outside = 1.0;
+	if (OceanLightHeld(ocean, lightIndex, 1u, place, height) < 1.0)
+	{
+		// (the volume is made for a light over the horizon: its height is at least ocean::kLightLeastHeight)
+		float3 sea = position + toMirror * (height / (toLight.y * metersPerUnit));
+		ShadowMapPlace mapPlace;
+		if (gPushConstants.shadows != 0u && PlaceInShadowMap(lightIndex, light, sea, float3(0.0, 1.0, 0.0), toLight, mapPlace) == kShadowMapPlaced)
+			outside = ShadowMapFilter(mapPlace.uv, mapPlace.depth);
+	}
+	return falloff * OceanFresnelIn(toLight.y) * OceanLightAt(ocean, lightIndex, 1u, place, height, float3(outside));
 }
 
 // how much of a light's intensity the clouds let through to position, toward it (toLight): the air's light's (the sky's

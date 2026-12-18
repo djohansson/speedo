@@ -717,13 +717,14 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			myOceanSprayIndices.Flush(0, sizeof(indices));
 			myOceanSprayIndices.Unmap();
 		}
-		// (its Ocean Light volume's: its levels' grids, two float4 a point, its slices' images, blurred and as drawn, its blur's
-		// buffers, a word a texel along x and a word two texels along y, and a grid's cells' indices: two triangles a cell)
+		// (its Ocean Light volume's: its levels' grids, both sides', two float4 a point, its slices' images, blurred and as
+		// drawn, its blur's buffers, a word a texel along x and a word two texels along y, and a grid's cells' indices: two
+		// triangles a cell)
 		{
 			constexpr uint32_t kGridSize = SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
 			constexpr uint64_t kTexelCount = uint64_t{SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH} * SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT;
 			static_assert(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT == 0);
-			myOceanLightGrid = myGraph.CreateBuffer({.name = "Ocean Light Grid", .size = uint64_t{kGridSize} * kGridSize * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * 2 * 4 * sizeof(float)});
+			myOceanLightGrid = myGraph.CreateBuffer({.name = "Ocean Light Grid", .size = uint64_t{kGridSize} * kGridSize * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT * 2 * 4 * sizeof(float)});
 			for (auto [image, name] : {std::pair{&myOceanLightImage, "Ocean Light"}, std::pair{&myOceanLightDrawn, "Ocean Light Drawn"}})
 				*image = myGraph.CreateImage(
 					{.name = name,
@@ -1633,9 +1634,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		});
 
 	// the ocean's Ocean Light volume (see OceanData::light), where the frame has it: its grid of the surface's points, the
-	// light refracted at each and what the scene lets through of it (ComputeOceanLightGrid: the shadow atlas, once drawn,
-	// and rays), and their cells' beams drawn into its slices (FragmentOceanLight, added), before the passes that light what
-	// is under the surface read it (LightWater)
+	// light refracted at each (and reflected, its mirror's) and what the scene lets through of it (ComputeOceanLightGrid: the
+	// shadow atlas, once drawn, and rays), and their cells' beams drawn into its slices (FragmentOceanLight, added), before
+	// the passes that light what is under the surface read it (LightWater), and what is over it (LightMirror)
 	myOceanLightGridPass = myGraph.AddPass(
 		"Ocean Light Grid",
 		[this](FrameGraph::PassBuilder& builder)
@@ -1647,7 +1648,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[kernel](FrameGraph::PassContext& context)
 		{
-			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightGridEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT);
+			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightGridEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT);
 		});
 	myOceanLightDrawPass = myGraph.AddPass(
 		"Ocean Light Draw",
@@ -6159,12 +6160,17 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 						floorDepth = seabedDepth;
 					else if (frame.model != nullptr)
 						floorDepth = std::max(seaLevel - frame.sceneBounds.GetMin().y, 0.0F) * metersPerUnit;
+					// (and how high its top is over the sea: the model's, none without one: negative)
+					float ceilingHeight = -1.0F;
+					if (frame.model != nullptr)
+						ceilingHeight = std::max(frame.sceneBounds.GetMax().y - seaLevel, 0.0F) * metersPerUnit;
 					ocean::SetLight(
 						data,
 						{.index = *frame.airLightIndex, .toLight = {toLight.x, toLight.y, toLight.z}, .radius = light.size},
 						{eye.x * metersPerUnit, eye.z * metersPerUnit},
 						(seaLevel - eye.y) * metersPerUnit,
 						floorDepth,
+						ceilingHeight,
 						frame.oceanWater);
 					// (its beams' ways traced through the model where it has the structures, within its bounds)
 					if (frame.model != nullptr && frame.model->HasBvh())
@@ -8648,7 +8654,7 @@ void Renderer::InternalDrawOceanLight(FrameGraph::PassContext& context)
 	encoder.SetScissor(Rect{.width = extent.width, .height = extent.height});
 	binding.PushConstants(cmd, std::as_bytes(std::span(&inputs.pushConstants, 1)));
 	constexpr uint32_t kIndexCount = 6 * (SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE - 1) * (SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE - 1);
-	encoder.DrawIndexed(kIndexCount, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT, 0, 0, myOceanLightRecord);
+	encoder.DrawIndexed(kIndexCount, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT, 0, 0, myOceanLightRecord);
 }
 
 void Renderer::InternalDrawFlares(FrameGraph::PassContext& context)

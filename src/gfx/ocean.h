@@ -279,9 +279,11 @@ struct WaterLight
 // the Ocean Light volume (OceanData::light): how wide its outermost level's slices are (m: its texels' spacing this over
 // SHADER_TYPES_OCEAN_LIGHT_SIZE; each level inside it a quarter as wide), how deep its last slice is at most (m, where the
 // model's floor isn't higher; a level inside as much less as it is narrower), and the least height of a light over the
-// horizon (the sine) it is made for
+// horizon (the sine) it is made for; and how high its mirror's last slice is at most (m over the sea level, where the
+// model's top isn't lower; a level inside as much less)
 constexpr float kLightWidth = 32.0F;
 constexpr float kLightDepth = 40.0F;
+constexpr float kLightHeight = 16.0F;
 constexpr float kLightLeastHeight = 0.02F;
 // the particles' light within their forward cone (shaders/ocean.h's kOceanParticleCone, 4.7 degrees), which stays in a beam
 // (OceanSeenOptics): its share of their scattering (kOceanParticleConeShare) and the mean square of its angles (rad^2),
@@ -303,6 +305,14 @@ struct VolumeLight
 // water of the given type: the light's disk, and what the particles send on within their forward cone, as many small
 // angles' scattering spreads it (its variance across the light, Fermi and Eyges': the cone's scattering times half its
 // angles' mean square times the length cubed over 3, of which the light no particle scattered has none), each
-// wavelength's by its share of the beam's luminance there
-void SetLight(OceanData& data, const VolumeLight& light, const std::array<float, 2>& eye, float eyeDepth, float floorDepth, size_t water);
+// wavelength's by its share of the beam's luminance there. and its mirror's, each level's slices from a texel over
+// the sea level up to the model's top (ceilingHeight, m over the sea level: none where negative) or kLightHeight, about
+// the point over the eye's place at its height within them, blurred by the light's disk alone
+void SetLight(OceanData& data,
+			  const VolumeLight& light,
+			  const std::array<float, 2>& eye,
+			  float eyeDepth,
+			  float floorDepth,
+			  float ceilingHeight,
+			  size_t water);
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean

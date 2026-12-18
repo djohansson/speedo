@@ -667,6 +667,30 @@ std::array<float, 3> WaterColorWith(size_t water, double backscattering)
 		color[channelIt] = static_cast<float>(std::max(reflectance[channelIt], 0.0) * std::numbers::pi / (1.0 - kWaterF0));
 	return color;
 }
+
+// a level of a side of the Ocean Light volume, its OceanData::lightLevels entry (see SetLight; levelIt 0 the finest, made
+// from the outermost in): a quarter as wide as the one around it, its last slice's depth (the mirror's height) last, the
+// one around it's, at most its width's share of most and at least two texels (written back, for the level inside); its
+// corner on its texels about the eye's place sheared (shear: m across for a meter down, or up) by the eye's depth within
+// its slices (eyeDepth, the mirror's its height)
+std::array<float, 4> LightLevel(
+	uint32_t levelIt, float most, float& last, const std::array<float, 2>& eye, float eyeDepth, const std::array<float, 2>& shear)
+{
+	constexpr auto kSize = static_cast<float>(SHADER_TYPES_OCEAN_LIGHT_SIZE);
+	constexpr float kHalfSize = kSize / 2.0F;
+	constexpr uint32_t kLevelCount = SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT;
+	constexpr float kLeastTexelCount = 2.0F;
+	float width = kLightWidth / static_cast<float>(1U << (2U * (kLevelCount - 1U - levelIt)));
+	float texel = width / kSize;
+	last = std::max(std::min(last, most * width / kLightWidth), kLeastTexelCount * texel);
+	float depth = std::clamp(eyeDepth, texel, last);
+	std::array<float, 4> level{};
+	for (size_t axisIt = 0; axisIt < 2; axisIt++)
+		level[axisIt] = (std::floor((eye[axisIt] + (shear[axisIt] * depth)) / texel) - kHalfSize) * texel;
+	level[2] = texel;
+	level[3] = last;
+	return level;
+}
 } // namespace
 
 std::array<float, 3> WaterColor(size_t water)
@@ -735,9 +759,14 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 	return levelCount;
 }
 
-void SetLight(OceanData& data, const VolumeLight& light, const std::array<float, 2>& eye, float eyeDepth, float floorDepth, size_t water)
+void SetLight(OceanData& data,
+			  const VolumeLight& light,
+			  const std::array<float, 2>& eye,
+			  float eyeDepth,
+			  float floorDepth,
+			  float ceilingHeight,
+			  size_t water)
 {
-	constexpr auto kSize = static_cast<float>(SHADER_TYPES_OCEAN_LIGHT_SIZE);
 	constexpr uint32_t kLevelCount = SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT;
 	data.light = light.index;
 	// (the shear: the light refracted at the mean surface goes across as its horizontal part over the water's index, for
@@ -762,21 +791,16 @@ void SetLight(OceanData& data, const VolumeLight& light, const std::array<float,
 		attenuations[sampleIt] = optics.absorption + optics.scattering - cones[sampleIt];
 	}
 	// (the light's disk refracted, its angles narrowed by the index: a disk's variance across, its radius squared over 4)
+	constexpr double kDiskVarianceShare = 0.25;
 	double disk = light.radius / kSeaWaterIndex;
 	// the levels from the outermost in: each a quarter as wide as the one around it, as deep at most (its beams wander
 	// across as far down as they go, within its grid's margin), its first slice a texel under the mean level
 	float bottom = floorDepth > 0.0F ? std::min(floorDepth, kLightDepth) : kLightDepth;
 	for (uint32_t levelIt = kLevelCount; levelIt-- > 0;)
 	{
-		float width = kLightWidth / static_cast<float>(1U << (2U * (kLevelCount - 1U - levelIt)));
-		float texel = width / kSize;
-		bottom = std::max(std::min(bottom, kLightDepth * width / kLightWidth), 2.0F * texel);
 		auto& level = data.lightLevels[levelIt];
-		float depth = std::clamp(eyeDepth, texel, bottom);
-		for (size_t axisIt = 0; axisIt < 2; axisIt++)
-			level[axisIt] = (std::floor((eye[axisIt] + (data.lightShear[axisIt] * depth)) / texel) - (kSize / 2.0F)) * texel;
-		level[2] = texel;
-		level[3] = bottom;
+		std::ranges::copy(LightLevel(levelIt, kLightDepth, bottom, eye, eyeDepth, {data.lightShear[0], data.lightShear[1]}), level);
+		float texel = level[2];
 		for (uint32_t sliceIt = 0; sliceIt < SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT; sliceIt++)
 		{
 			double share = static_cast<double>(sliceIt) / (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 1);
@@ -791,12 +815,35 @@ void SetLight(OceanData& data, const VolumeLight& light, const std::array<float,
 				sharp += left * core::Exp(-cones[sampleIt] * length);
 				spread += left * cones[sampleIt] * (0.5 * kParticleConeAngleSquare) * length * length * length / 3.0;
 			}
-			double sun = 0.25 * (length * disk) * (length * disk);
+			double sun = kDiskVarianceShare * (length * disk) * (length * disk);
 			double halo = beam - sharp > 1e-12 ? spread / (beam - sharp) : 0.0;
 			auto& blur = data.lightBlurs[(levelIt * SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT) + sliceIt];
 			blur[0] = static_cast<float>(std::sqrt(sun) / texel);
 			blur[1] = static_cast<float>(std::sqrt(sun + halo) / texel);
 			blur[2] = beam > 0.0 ? static_cast<float>(sharp / beam) : 1.0F;
+			blur[3] = 0.0F;
+		}
+	}
+	// the mirror's: the light the mean surface reflects goes across as the light comes, for its height up; its levels as
+	// the under side's, their slices up to the model's top, the light's disk alone blurring them (nothing scatters it)
+	float rise = std::max(light.toLight[1], kLightLeastHeight);
+	for (size_t axisIt = 0; axisIt < 2; axisIt++)
+		data.lightShear[2 + axisIt] = light.toLight[2 * axisIt] / rise;
+	float top = ceilingHeight >= 0.0F ? std::min(ceilingHeight, kLightHeight) : kLightHeight;
+	for (uint32_t levelIt = kLevelCount; levelIt-- > 0;)
+	{
+		auto& level = data.lightLevels[kLevelCount + levelIt];
+		std::ranges::copy(LightLevel(levelIt, kLightHeight, top, eye, -eyeDepth, {data.lightShear[2], data.lightShear[3]}), level);
+		float texel = level[2];
+		for (uint32_t sliceIt = 0; sliceIt < SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT; sliceIt++)
+		{
+			double share = static_cast<double>(sliceIt) / (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 1);
+			double length = (texel + ((top - texel) * share * share)) / rise;
+			double sun = kDiskVarianceShare * (length * light.radius) * (length * light.radius);
+			auto& blur = data.lightBlurs[((kLevelCount + levelIt) * SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT) + sliceIt];
+			blur[0] = static_cast<float>(std::sqrt(sun) / texel);
+			blur[1] = blur[0];
+			blur[2] = 1.0F;
 			blur[3] = 0.0F;
 		}
 	}
