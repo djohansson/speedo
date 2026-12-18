@@ -4,7 +4,7 @@
 // and so the windings and front faces (in framebuffer coordinates on both)
 #pragma once
 
-float4 ClipSpace(float4 position)
+public float4 ClipSpace(float4 position)
 {
 #if defined(SHADER_TARGET_CLIP_Y_UP)
 	return float4(position.x, -position.y, position.z, position.w);

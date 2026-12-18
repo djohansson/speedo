@@ -4,19 +4,18 @@
 // atmosphere's, the fog's and the clouds' (AirMedium, air.h), as the gpu renders them and the cpu's air (world/air.h)
 // asks it, the server's too. slang alone, the one source of both: no bindings. points in meters, the world's (+y up)
 
-import world.shaders;
 #include <world/shaders/atmosphere.h>
 #include <world/shaders/clouds.h>
 #include <world/shaders/fog.h>
 
 // the steps the fog's banks and the clouds are marched in along a segment (where there are any: the banks below three of
 // their scale heights over their floor, the clouds within their layer), each at its middle
-static const uint kAirBankStepCount = 64u;
-static const uint kAirCloudStepCount = 64u;
+public static const uint kAirBankStepCount = 64u;
+public static const uint kAirCloudStepCount = 64u;
 
 // a point's altitude (km over the planet's surface), as the sky's eye's: SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE on the
 // scene's ground (AirMedium::sky's y), none lower
-float AirAltitude(AirMedium medium, float3 meters)
+public float AirAltitude(AirMedium medium, float3 meters)
 {
 	return SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE + max(meters.y - medium.sky.y, 0.0) * 1e-3;
 }
@@ -25,7 +24,7 @@ float AirAltitude(AirMedium medium, float3 meters)
 // start over its pole) along a unit direction, a way (km): kAirCloudStepCount steps through the nearer of its
 // pieces within their layer, at their density with its detail as fine as each step resolves. shift: the start's place
 // across the ground (km, the world's x and z), which the planet's frame leaves out
-float AirCloudDepth<Images : ICloudImages>(Images images, CloudMedium medium, float3 origin, float3 direction, float way, float3 shift)
+public float AirCloudDepth<Images : ICloudImages>(Images images, CloudMedium medium, float3 origin, float3 direction, float way, float3 shift)
 {
 	if (!(medium.clouds.x > 0.0))
 		return 0.0;
@@ -63,7 +62,7 @@ float AirCloudDepth<Images : ICloudImages>(Images images, CloudMedium medium, fl
 
 // the fog's banks' optical depth along a segment (from and to, meters; their altitudes, km): kAirBankStepCount steps
 // through the piece of it below three of their scale heights over their floor
-float AirBankDepth(FogMedium medium, float3 from, float3 to, float fromAltitude, float toAltitude)
+public float AirBankDepth(FogMedium medium, float3 from, float3 to, float fromAltitude, float toAltitude)
 {
 	if (!(medium.fogBanks.x > 0.0))
 		return 0.0;
@@ -92,7 +91,7 @@ float AirBankDepth(FogMedium medium, float3 from, float3 to, float fromAltitude,
 // the transmittance (rgb) of the air from a point to another (meters, the world's): the atmosphere's along the way
 // (SkyTransmittanceAlong, in the planet's frame from the first point over its pole), the fog's layers' (FogDepthAlong;
 // where it has banks, its haze's and the banks' marched in place of their mean), and the clouds'
-float3 AirTransmittance<Images : ICloudImages>(Images images, AirMedium medium, float3 from, float3 to)
+public float3 AirTransmittance<Images : ICloudImages>(Images images, AirMedium medium, float3 from, float3 to)
 {
 	float way = length(to - from) * 1e-3;
 	if (!(way > 0.0))
@@ -116,12 +115,12 @@ float3 AirTransmittance<Images : ICloudImages>(Images images, AirMedium medium, 
 // (meters, the world's), each a direction (its rise, degrees, and its heading, degrees from +x toward +z) and a length
 // (m): up through the clouds, slanting through them every way, along the ground and rising out of the fog's banks, and
 // (the last, falling) from as far above the eye down through the clouds to it
-static const float3 kAirProbes[SHADER_TYPES_AIR_PROBE_COUNT] = {
+public static const float3 kAirProbes[SHADER_TYPES_AIR_PROBE_COUNT] = {
 	float3(90.0, 0.0, 6000.0), float3(20.0, 0.0, 20000.0), float3(10.0, 90.0, 30000.0), float3(40.0, 180.0, 8000.0),
 	float3(5.0, 270.0, 30000.0), float3(2.0, 45.0, 2000.0), float3(0.5, 135.0, 300.0), float3(-90.0, 0.0, 5000.0),
 };
 
-void AirProbe(uint index, float3 eye, out float3 from, out float3 to)
+public void AirProbe(uint index, float3 eye, out float3 from, out float3 to)
 {
 	float3 probe = kAirProbes[index];
 	float rise = probe.x * (kSkyPi / 180.0);

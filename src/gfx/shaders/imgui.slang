@@ -4,7 +4,7 @@
 module imgui;
 
 import gfx.shaders.types;
-#include <gfx/shaders/clip.h>
+import gfx.shaders.shared;
 
 [[vk::binding(0, 0)]]
 [[vk::push_constant]]

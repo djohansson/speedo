@@ -1,19 +1,19 @@
 // the ocean's look over its waves (docs/ocean-plan.md, see OceanData; the waves themselves are world/shaders/waves.h's): its
 // whitecaps and foam, the surface's clipmap and tiles, its lobe, and the water's light and its particles' scattering. pure
-// functions, included by ocean.slang (the gpu's kernels) and by the cpu's checks (src/tools/oceankernels.slang): no bindings
-
-#include <world/shaders/waves.h>
+// functions, of gfx's shared module (gfx/shaders/shared.slang), which the main layout (ocean.slang, the gpu's kernels)
+// and the cpu's checks (src/tools/oceankernels.slang) import: no bindings
+#pragma once
 
 // erfc(z) e^(z^2) for z at least 0 (Abramowitz and Stegun's 7.1.26: erfc within 1.5e-7), so that a tail times an exponential
 // can be taken as one exponential
-float OceanErfcScaled(float z)
+public float OceanErfcScaled(float z)
 {
 	float t = 1.0 / (1.0 + 0.3275911 * z);
 	return t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
 }
 
 // the standard normal distribution's cumulative at x
-float OceanNormalCdf(float x)
+public float OceanNormalCdf(float x)
 {
 	float z = abs(x) * 0.70710678;
 	float tail = 0.5 * OceanErfcScaled(z) * exp(-z * z);
@@ -21,13 +21,13 @@ float OceanNormalCdf(float x)
 }
 
 // the standard normal distribution's density at x
-float OceanNormalPdf(float x)
+public float OceanNormalPdf(float x)
 {
 	return 0.39894228 * exp(-0.5 * x * x);
 }
 
 // the standard normal distribution's quantile at p (Tukey's lambda of 0.14: within 0.05 of it from 0.1% to 99.9%)
-float OceanNormalQuantile(float p)
+public float OceanNormalQuantile(float p)
 {
 	return 4.91 * (pow(p, 0.14) - pow(1.0 - p, 0.14));
 }
@@ -40,7 +40,7 @@ float OceanNormalQuantile(float p)
 // under the threshold, and the rest a Gaussian of variance / 3 about -4/3 on either side, each tail's exponential folded into
 // its own so that nothing overflows (the area's: where X is inside, the mean of (1 + X/2)^2 less E's; in the tails, the
 // threshold less E's mean, E's tail over what it must reach being E's again)
-float2 OceanWhitecapShares(float threshold, float variance)
+public float2 OceanWhitecapShares(float threshold, float variance)
 {
 	float v = max(variance, 1e-8);
 	float s = sqrt(v);
@@ -65,7 +65,7 @@ float2 OceanWhitecapShares(float threshold, float variance)
 
 // whether a cascade breaks into foam (see SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT): one of the first so many, whose band holds
 // waves longer than the whitecap scale (OceanData::whitecapWaveNumber; as ocean::FoamCascadeCount counts them)
-bool OceanBreaks(OceanData ocean, uint cascade)
+public bool OceanBreaks(OceanData ocean, uint cascade)
 {
 	return cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT && ocean.waves.bandLow[cascade] < ocean.whitecapWaveNumber;
 }
@@ -73,7 +73,7 @@ bool OceanBreaks(OceanData ocean, uint cascade)
 // the cascade that breaks into foam whose band the whitecap scale cuts (its waves from bandLow to the scale's wave number
 // break, those on to bandHigh don't), whose whitecaps' derivatives are transformed apart (see ComputeOceanRows);
 // SHADER_TYPES_OCEAN_CASCADE_COUNT where it cuts none (the scale on a band's end, or past the cascades that break)
-uint OceanWhitecapCut(OceanData ocean)
+public uint OceanWhitecapCut(OceanData ocean)
 {
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT; cascade++)
 		if (OceanBreaks(ocean, cascade) && ocean.whitecapWaveNumber < ocean.waves.bandHigh[cascade])
@@ -88,7 +88,7 @@ uint OceanWhitecapCut(OceanData ocean)
 // surface as the waves move it, where each part of the footprint has its Jacobian's share: of that, the share whose
 // Jacobian is under the threshold. near, the surface is foam or not; far off, its coverage is the sea's. a surface folded
 // over, or nearly, is foam where any is
-float OceanWhitecaps(float threshold, float jacobian, float variance)
+public float OceanWhitecaps(float threshold, float jacobian, float variance)
 {
 	if (jacobian <= 0.05)
 		return jacobian < threshold ? 1.0 : 0.0;
@@ -97,11 +97,11 @@ float OceanWhitecaps(float threshold, float jacobian, float variance)
 }
 
 // the steps of the time a second (see SHADER_TYPES_OCEAN_TIME_STEPS), which the foam is kept by
-static const float kOceanStepsPerSecond = float(SHADER_TYPES_OCEAN_TIME_STEPS) / SHADER_TYPES_OCEAN_PERIOD;
+public static const float kOceanStepsPerSecond = float(SHADER_TYPES_OCEAN_TIME_STEPS) / SHADER_TYPES_OCEAN_PERIOD;
 
 // what is left of foam so long after its whitecap (s) that lasts so long (s, its life): from 1, faded by 1/e over its life,
 // less what is left SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS on, so that none is from then on (none where it has no life)
-float OceanFoamFade(float age, float life)
+public float OceanFoamFade(float age, float life)
 {
 	if (life <= 0.0)
 		return 0.0;
@@ -112,14 +112,14 @@ float OceanFoamFade(float age, float life)
 // how foam spreads as it ages (see OceanFoamCover, OceanPixelAt): the middle's spread over kOceanFoamSpread.x texels of its
 // cascade and the old's over kOceanFoamSpread.y (across the wind; along it kOceanFoamStreak times that), so that a whitecap's
 // foam spreads and streaks along the wind, thinner, as it goes
-static const float2 kOceanFoamSpread = float2(2.0, 6.0);
-static const float kOceanFoamStreak = 2.0;
+public static const float2 kOceanFoamSpread = float2(2.0, 6.0);
+public static const float kOceanFoamStreak = 2.0;
 // how the wind draws foam out along it (see OceanFoamDrawn, OceanPixelAt, OceanLace): not at all up to kOceanFoamDrawnWinds.x
 // (m/s at 10 m), wholly from its y (Beaufort's scale: foam blown in streaks from 7, the sea white with dense streaks at 10).
 // drawn wholly, a whitecap's young foam is streaks at once, as its aged foam, which spreads 1 + kOceanFoamDrawnSpread times as
 // far along the wind (and less across it, over the same area)
-static const float2 kOceanFoamDrawnWinds = float2(12.0, 28.0);
-static const float kOceanFoamDrawnSpread = 5.0;
+public static const float2 kOceanFoamDrawnWinds = float2(12.0, 28.0);
+public static const float kOceanFoamDrawnSpread = 5.0;
 // the lace drawn wholly (see OceanLace) is streaks: its cells 1 + kOceanStreakLonger times as long along the wind, its
 // threads 1 + kOceanStreakWider times as wide and bent kOceanStreakBend of a cell, covering up to kOceanStreakDensest of the
 // surface, along a way that meanders: moved across the wind by up to kOceanStreakMeander.z (m) times a noise of cells its x
@@ -127,25 +127,25 @@ static const float kOceanFoamDrawnSpread = 5.0;
 // patches by kOceanWindrowsShare of two noises of cells kOceanWindrows.x and y across (m), its w times that along (in the
 // foam's texture's place, so kOceanFoamStretch times that), the second's kOceanWindrows.z times as strong, and the rest
 // the foam's texture, so that the streaks come in bands, lenses along the wind, with ragged ends
-static const float kOceanStreakLonger = 20.0;
-static const float kOceanStreakWider = 1.0;
-static const float kOceanStreakBend = 0.3;
-static const float kOceanStreakDensest = 0.9;
-static const float3 kOceanStreakMeander = float3(1.1, 5.0, 0.8);
-static const float4 kOceanWindrows = float4(1.1, 0.35, 0.8, 6.0);
-static const float kOceanWindrowsShare = 0.8;
+public static const float kOceanStreakLonger = 20.0;
+public static const float kOceanStreakWider = 1.0;
+public static const float kOceanStreakBend = 0.3;
+public static const float kOceanStreakDensest = 0.9;
+public static const float3 kOceanStreakMeander = float3(1.1, 5.0, 0.8);
+public static const float4 kOceanWindrows = float4(1.1, 0.35, 0.8, 6.0);
+public static const float kOceanWindrowsShare = 0.8;
 // and the streaks change: the windrows churn at up to kOceanWindrowsSwirl (radians a second), and a streak's threads' edges
 // soften by up to kOceanStreakBlur of their half widths as its foam fades, so that it blurs as it dissolves
-static const float kOceanWindrowsSwirl = 0.35;
-static const float kOceanStreakBlur = 3.0;
+public static const float kOceanWindrowsSwirl = 0.35;
+public static const float kOceanStreakBlur = 3.0;
 // how far a whitecap's edge is blurred (see OceanPixelAt): its Jacobian taken over a footprint at least so many texels of its
 // cascade across, the share its whitecaps cover there, so that its edges are soft and their mean share kept
-static const float kOceanWhitecapBlur = 1.0;
+public static const float kOceanWhitecapBlur = 1.0;
 // how ragged foam's edges are (see OceanPixelAt): the place its whitecaps and its kept foam are looked up at moved by
 // OceanFoamNoise of cells kOceanFoamRaggedSize across (m) times kOceanFoamRagged (m; a fifth of it on average), and by
 // another of cells a third that size, a third as far, which keeps their share (the warp's mean area is the place's)
-static const float kOceanFoamRagged = 0.4;
-static const float kOceanFoamRaggedSize = 1.0;
+public static const float kOceanFoamRagged = 0.4;
+public static const float kOceanFoamRaggedSize = 1.0;
 // how the waves too short to break gather foam (see OceanPixelAt): those shorter than the whitecap scale, but the finest
 // cascade's ripples. the dense foam's share (the whitecaps' and their wakes'; not the lace's or the streaks', which a crest
 // squeezed into a bright speck that came and went with it, all over a breaker's wake) goes up where they squeeze the
@@ -157,9 +157,9 @@ static const float kOceanFoamRaggedSize = 1.0;
 // square times the variance the footprint averages away and the whole). only foam thick enough: none of it where the share
 // is under kOceanFoamGatherShares.x, all from its y (which keeps the mean as well, the move a function of the share alone), so
 // that no crest passing a breaker's thin edge makes a patch that comes and goes
-static const float kOceanFoamCrests = 4.0;
-static const float2 kOceanFoamGatherShares = float2(0.05, 0.15);
-float OceanFoamGathered(float share, float3 crests)
+public static const float kOceanFoamCrests = 4.0;
+public static const float2 kOceanFoamGatherShares = float2(0.05, 0.15);
+public float OceanFoamGathered(float share, float3 crests)
 {
 	if (share <= 0.001 || share >= 0.999)
 		return share;
@@ -173,8 +173,8 @@ float OceanFoamGathered(float share, float3 crests)
 // young's (x), the middle's (y) and the old's (z), each age's in turn as the foam ages: the young's from all of it at the
 // whitecap to none after its life, the middle's then all of it, the old's all of it after two lives more
 // (and w: its fresh foam's, the part of the young's of its first kOceanFoamFresh of a life, the wake just behind the whitecap)
-static const float kOceanFoamFresh = 0.25;
-float4 OceanFoamCover(float steps, float life)
+public static const float kOceanFoamFresh = 0.25;
+public float4 OceanFoamCover(float steps, float life)
 {
 	float age = steps / kOceanStepsPerSecond;
 	float lives = life > 0.0 ? age / life : 0.0;
@@ -186,19 +186,19 @@ float4 OceanFoamCover(float steps, float life)
 // breaking waves' length deep where the surface just ahead (downwind) isn't a whitecap yet, the crest collapsing; behind it,
 // in the rest of the whitecap and its fresh foam, the wake: kOceanFoamWake of it dense foam, breaking into clumps over the
 // bubbles, the rest lace, swirling
-static const float kOceanFoamFront = 0.1;
-static const float kOceanFoamWake = 0.7;
+public static const float kOceanFoamFront = 0.1;
+public static const float kOceanFoamWake = 0.7;
 // the foam's texture's sizes (OceanFoamDetail's, OceanLace's and its streaks') are for a sea whose whitecap scale
 // (OceanData::whitecapWaveNumber's) is this (m): a sea that breaks at a larger scale has clumps, eddies and streaks as much
 // larger (see OceanFoam)
-static const float kOceanFoamTextureScale = 8.8;
+public static const float kOceanFoamTextureScale = 8.8;
 
 // a lattice of cells at a place (in cells): two gradient noises (Perlin's, quintic) of a gradient at each corner by hash and
 // seed, 0 at the corners and within about 0.7 of it, each corner's gradients turning at up to swirl (radians a second of the
 // sea's time, OceanWaves::timeSteps and timeRest), either way by hash (Perlin and Neyret 2001's flow noise: the noise churns
 // where it is, as eddies turn the water). measured (each the same, turning or not): its sigma, its density at 0 and its
 // gradient's mean length where it is 0 (a cell)
-float2 OceanFoamNoise(float2 at, uint seed, float swirl, uint timeSteps, float timeRest)
+public float2 OceanFoamNoise(float2 at, uint seed, float swirl, uint timeSteps, float timeRest)
 {
 	float2 cell = floor(at);
 	float2 local = at - cell;
@@ -221,16 +221,16 @@ float2 OceanFoamNoise(float2 at, uint seed, float swirl, uint timeSteps, float t
 	}
 	return lerp(lerp(values[0], values[1], blend.x), lerp(values[2], values[3], blend.x), blend.y);
 }
-float2 OceanFoamNoise(float2 at, uint seed)
+public float2 OceanFoamNoise(float2 at, uint seed)
 {
 	return OceanFoamNoise(at, seed, 0.0, 0u, 0.0);
 }
-static const float kOceanNoiseSigma = 0.2157;
-static const float kOceanNoiseDensity = 1.651;
-static const float kOceanNoiseGradient = 0.920;
+public static const float kOceanNoiseSigma = 0.2157;
+public static const float kOceanNoiseDensity = 1.651;
+public static const float kOceanNoiseGradient = 0.920;
 
 // the place foam is looked up at, moved so that its edges are ragged (see kOceanFoamRagged)
-float2 OceanFoamRagged(float2 place)
+public float2 OceanFoamRagged(float2 place)
 {
 	float2 coarse = place / kOceanFoamRaggedSize;
 	return place + kOceanFoamRagged * (OceanFoamNoise(coarse, 24u) + OceanFoamNoise(3.0 * float2(0.8 * coarse.x - 0.6 * coarse.y, 0.6 * coarse.x + 0.8 * coarse.y), 25u) / 3.0);
@@ -240,8 +240,8 @@ float2 OceanFoamRagged(float2 place)
 // a noise of cells kOceanFoamRaggedTexel.y texels across times its x texels, where those cells are over three of
 // kOceanFoamRaggedSize. a coarse cascade's texels are far larger than the foam's texture, which breaks up the finer ones'
 // edges, and filtered between its texels its foam and the bubbles under it would show their straight edges and corners
-static const float2 kOceanFoamRaggedTexel = float2(1.0, 1.2);
-float2 OceanFoamRaggedTexels(float2 place, float texel, uint cascade)
+public static const float2 kOceanFoamRaggedTexel = float2(1.0, 1.2);
+public float2 OceanFoamRaggedTexels(float2 place, float texel, uint cascade)
 {
 	float cell = kOceanFoamRaggedTexel.y * texel;
 	if (cell <= 3.0 * kOceanFoamRaggedSize)
@@ -254,17 +254,17 @@ float2 OceanFoamRaggedTexels(float2 place, float texel, uint cascade)
 // turned, and kOceanFoamPersistence times as strong, down to a few centimeters: the bubbles' clumps and the holes between them.
 // foam is where the texture is under a level, softly over kOceanFoamSoftness of its sigma, so that its edges are fuzzy, and
 // its whitecaps are never quite whole (kOceanFoamDensest)
-static const uint kOceanFoamDetailOctaveCount = 5u;
-static const float kOceanFoamDetailCell = 0.6;
-static const float kOceanFoamStretch = 1.5;
-static const float kOceanFoamLacunarity = 2.13;
-static const float kOceanFoamPersistence = 0.8;
-static const float kOceanFoamSoftness = 0.5;
-static const float kOceanFoamDensest = 0.85;
+public static const uint kOceanFoamDetailOctaveCount = 5u;
+public static const float kOceanFoamDetailCell = 0.6;
+public static const float kOceanFoamStretch = 1.5;
+public static const float kOceanFoamLacunarity = 2.13;
+public static const float kOceanFoamPersistence = 0.8;
+public static const float kOceanFoamSoftness = 0.5;
+public static const float kOceanFoamDensest = 0.85;
 
 // the foam's texture at a place (m along the wind, over kOceanFoamStretch, and across it) over a footprint (m): the octaves'
 // sum, each octave's faded out as the footprint grows from a quarter of its cells to half, and the variance of what is faded
-float2 OceanFoamDetail(float2 at, float footprint)
+public float2 OceanFoamDetail(float2 at, float footprint)
 {
 	float2 cells = at / kOceanFoamDetailCell;
 	float size = kOceanFoamDetailCell;
@@ -291,12 +291,12 @@ float2 OceanFoamDetail(float2 at, float footprint)
 // that the share's mean is kept however much of the texture a pixel resolves: thick foam whole but for pinholes, thinner
 // foam breaking into clumps and wisps with soft edges, and none
 // the variance of the foam's texture (OceanFoamDetail's sum, all its octaves kept)
-float OceanFoamDetailVariance()
+public float OceanFoamDetailVariance()
 {
 	const float persistence2 = kOceanFoamPersistence * kOceanFoamPersistence;
 	return kOceanNoiseSigma * kOceanNoiseSigma * (1.0 - pow(persistence2, float(kOceanFoamDetailOctaveCount))) / (1.0 - persistence2);
 }
-float OceanFoamDissolve(float share, float2 detail)
+public float OceanFoamDissolve(float share, float2 detail)
 {
 	if (share <= 0.0)
 		return 0.0;
@@ -313,16 +313,16 @@ float OceanFoamDissolve(float share, float2 detail)
 // into pieces (in patches that cover at most kOceanLaceDensest of the surface, the threads at most kOceanLaceWidest times
 // as wide), and swirling: the bends' noise churning at up to kOceanLaceSwirl (radians a second), the threads' at half that;
 // and how much light they block, thin foam
-static const float2 kOceanLaceCells = float2(0.7, 0.25);
-static const float2 kOceanLaceWidth = float2(0.04, 0.02);
-static const float kOceanLaceBend = 0.8;
-static const float kOceanLaceBendSize = 1.0;
-static const float kOceanLaceWrinkle = 0.6;
-static const float kOceanLaceSoftness = 0.5;
-static const float kOceanLaceDensest = 0.6;
-static const float kOceanLaceWidest = 2.0;
-static const float kOceanLaceSwirl = 0.8;
-static const float kOceanLaceOpacity = 0.7;
+public static const float2 kOceanLaceCells = float2(0.7, 0.25);
+public static const float2 kOceanLaceWidth = float2(0.04, 0.02);
+public static const float kOceanLaceBend = 0.8;
+public static const float kOceanLaceBendSize = 1.0;
+public static const float kOceanLaceWrinkle = 0.6;
+public static const float kOceanLaceSoftness = 0.5;
+public static const float kOceanLaceDensest = 0.6;
+public static const float kOceanLaceWidest = 2.0;
+public static const float kOceanLaceSwirl = 0.8;
+public static const float kOceanLaceOpacity = 0.7;
 
 // the share of a place the lace covers (see OceanFoam) where aged foam covers a share of the surface about it, at a place (as
 // OceanFoamDetail's) by the foam's texture there over a footprint (m): its threads, where the texture is under the level of
@@ -332,7 +332,7 @@ static const float kOceanLaceOpacity = 0.7;
 // the wind as much as drawn is (0 none, 1 wholly: see kOceanStreakLonger), streaks gathered into windrows. its look (the
 // Ocean section's, OceanData::foamTrailBlur and foamTrailCurl): its threads' softness times look.x (0 distinct), and their
 // bends and the streaks' meander times look.y (0 straight)
-float OceanLace(float2 at, float2 detail, float share, float2 look, float footprint, float drawn, uint timeSteps, float timeRest)
+public float OceanLace(float2 at, float2 detail, float share, float2 look, float footprint, float drawn, uint timeSteps, float timeRest)
 {
 	if (share <= 0.0)
 		return 0.0;
@@ -392,7 +392,7 @@ float OceanLace(float2 at, float2 detail, float share, float2 look, float footpr
 }
 
 // how much of the foam the wind draws out along it (0: none, 1: all of it; see kOceanFoamDrawnWinds), blowing so fast (m/s)
-float OceanFoamDrawn(float windSpeed)
+public float OceanFoamDrawn(float windSpeed)
 {
 	return saturate((windSpeed - kOceanFoamDrawnWinds.x) / (kOceanFoamDrawnWinds.y - kOceanFoamDrawnWinds.x));
 }
@@ -403,7 +403,7 @@ float OceanFoamDrawn(float windSpeed)
 // a footprint (m), at the sea's time (OceanWaves::timeSteps, timeRest), its texture scale times its sizes (the whitecap scale
 // over kOceanFoamTextureScale): the dense foam's as its texture dissolves it (OceanFoamDissolve), and the lace's and the
 // streaks' threads (OceanLace, of its look), kOceanLaceOpacity of the light through them blocked
-float OceanFoam(float2 place, float2 wind, float scale, float dense, float lace, float streaks, float2 look, float footprint, uint timeSteps, float timeRest)
+public float OceanFoam(float2 place, float2 wind, float scale, float dense, float lace, float streaks, float2 look, float footprint, uint timeSteps, float timeRest)
 {
 	if (dense <= 0.0 && lace <= 0.0 && streaks <= 0.0)
 		return 0.0;
@@ -426,7 +426,7 @@ float OceanFoam(float2 place, float2 wind, float scale, float dense, float lace,
 // where the cell is odd (OceanLevelHole)
 
 // a level's first grid point (each way: in its spacing, from the world's origin), from the eye's cell at the finest spacing
-int2 OceanLevelFirst(int2 eyeCell, uint level)
+public int2 OceanLevelFirst(int2 eyeCell, uint level)
 {
 	int2 cell = eyeCell >> int(level);
 	return (cell & ~1) - int(SHADER_TYPES_OCEAN_GRID_SIZE / 2u);
@@ -434,7 +434,7 @@ int2 OceanLevelFirst(int2 eyeCell, uint level)
 
 // a ring's hole (a level past the finest), the quads the level inside it covers: its first each way (the hole is half the
 // level's quads each way)
-int2 OceanLevelHole(int2 eyeCell, uint level)
+public int2 OceanLevelHole(int2 eyeCell, uint level)
 {
 	int2 cell = eyeCell >> int(level);
 	return int(SHADER_TYPES_OCEAN_GRID_SIZE / 4u) + (cell & 1);
@@ -443,7 +443,7 @@ int2 OceanLevelHole(int2 eyeCell, uint level)
 // a level's quad (each way, from its first grid point) at an index of its draw: the finest level's whole grid, row by row;
 // a ring's quads row by row with its hole left out (the rows under it, the hole's rows' quads left and right of it, the
 // rows over it), three quarters of the grid's
-int2 OceanLevelQuad(uint quad, bool ring, int2 hole)
+public int2 OceanLevelQuad(uint quad, bool ring, int2 hole)
 {
 	const uint n = SHADER_TYPES_OCEAN_GRID_SIZE;
 	const uint half = n / 2u;
@@ -464,7 +464,7 @@ int2 OceanLevelQuad(uint quad, bool ring, int2 hole)
 // the eye (the larger of its distances along x and z, over the level's half size): from three quarters of the way out to
 // short of the level's edge, which the eye is at most two of its quads from the middle of, so that each grid point of its
 // edge is the coarser level's (with a margin of a quad) and the levels meet without cracks
-float OceanMorph(float2 place, float2 eye, float spacing)
+public float OceanMorph(float2 place, float2 eye, float spacing)
 {
 	const float half = float(SHADER_TYPES_OCEAN_GRID_SIZE / 2u);
 	float2 distance = abs(place - eye) / (half * spacing);
@@ -474,7 +474,7 @@ float OceanMorph(float2 place, float2 eye, float spacing)
 // a level's grid point (each way, in its spacing from the world's origin) moved by morph toward its place in the next coarser
 // level: its odd coordinates toward the even ones under them, the coarser grid's points, which it reaches at 1 (exactly: a
 // level's edge is its neighbor's)
-float2 OceanSnap(int2 grid, float morph)
+public float2 OceanSnap(int2 grid, float morph)
 {
 	float2 from = float2(grid);
 	return from + (float2(grid & ~1) - from) * morph;
@@ -482,14 +482,14 @@ float2 OceanSnap(int2 grid, float morph)
 
 // the corners of a quad's two triangles (each way, from its first), counter-clockwise seen from above: (0, 0), (0, 1), (1, 1)
 // and (0, 0), (1, 1), (1, 0)
-int2 OceanQuadCorner(uint corner)
+public int2 OceanQuadCorner(uint corner)
 {
 	return int2(corner == 2u || corner >= 4u ? 1 : 0, corner == 1u || corner == 2u || corner == 4u ? 1 : 0);
 }
 
 // how far the sea's mean surface is below the plane at its level (m), a horizontal distance (m) from where it touches it (the
 // world's origin): a sphere of radius radius (m; the form with no difference of large numbers)
-float OceanDrop(float distance, float radius)
+public float OceanDrop(float distance, float radius)
 {
 	float d2 = distance * distance;
 	return d2 / (radius + sqrt(max(radius * radius - d2, 0.0)));
@@ -501,7 +501,7 @@ float OceanDrop(float distance, float radius)
 // mips' and its table's), held as KHR_materials_anisotropy holds a stretched lobe: x the roughness (alpha's root)
 // across, y the strength that stretches it toward 1 along, zw the direction along (the larger variance's: a unit vector
 // along x and z, x's where the lobe is round)
-float4 OceanLobe(float3 covariance)
+public float4 OceanLobe(float3 covariance)
 {
 	float mean = 0.5 * (covariance.x + covariance.y);
 	float difference = 0.5 * (covariance.x - covariance.y);
@@ -519,7 +519,7 @@ float4 OceanLobe(float3 covariance)
 // Gaussian of a deviation sigma, each facet counted by the area it shows the eye, whose direction is steepness as far along
 // the surface's normal as along that direction (at least 0). sigma / (c + pdf(c) / cdf(c)) at c = steepness / sigma: sigma^2 /
 // steepness from high over the sea, 1.25 sigma along the horizon
-float OceanSeenSlope(float sigma, float steepness)
+public float OceanSeenSlope(float sigma, float steepness)
 {
 	float c = steepness / sigma;
 	float cdf = OceanNormalCdf(c);
@@ -530,7 +530,7 @@ float OceanSeenSlope(float sigma, float steepness)
 // along x and y): their slopes Gaussian, as the sea's are (Cox and Munk 1954) and as OceanLobe takes the alphas from
 // their covariance. GGX's of the same alphas has tails far longer: of a lobe of alpha 0.25 a fifth of its facets are
 // steeper than 0.5, under a fiftieth of Beckmann's, which is glitter wide of the sun's path that the sea doesn't send
-float OceanLobeDistribution(float2 alphas, float3 m)
+public float OceanLobeDistribution(float2 alphas, float3 m)
 {
 	if (m.z <= 0.0)
 		return 0.0;
@@ -542,7 +542,7 @@ float OceanLobeDistribution(float2 alphas, float3 m)
 // Smith's share of a direction's facets of that lobe that the others don't hide (Walter et al. 2007's: 1 over 1 plus
 // lambda, which is (erf(a) - 1) / 2 + exp(-a^2) / (2 a root pi) at a, the direction's steepness over the alpha along
 // it), from either side of the lobe's surface
-float OceanLobeSeen(float2 alphas, float3 direction)
+public float OceanLobeSeen(float2 alphas, float3 direction)
 {
 	float z = abs(direction.z);
 	if (z <= 0.0)
@@ -558,7 +558,7 @@ float OceanLobeSeen(float2 alphas, float3 direction)
 // and of the facets two directions over the lobe's surface both see, the heights they are hidden at taken as one (Heitz
 // 2014's height correlated form), which is what a reflection off a height field keeps: a facet low in a trough is hidden
 // from both at once, and the two shares' product counts it twice, a tenth too few at grazing angles over a rough sea
-float OceanLobeSeenBoth(float2 alphas, float3 first, float3 second)
+public float OceanLobeSeenBoth(float2 alphas, float3 first, float3 second)
 {
 	float2 seen = float2(OceanLobeSeen(alphas, first), OceanLobeSeen(alphas, second));
 	if (seen.x <= 0.0 || seen.y <= 0.0)
@@ -570,7 +570,7 @@ float OceanLobeSeenBoth(float2 alphas, float3 first, float3 second)
 // displacement's derivatives along x of its x and along z of its z, see OceanSurface) and the derivative along z of its x:
 // across its tangents along the undisplaced place's x and z (the displaced surface's, Lagrangian), tilted by the planet's
 // curve at place (m from the world's origin) of the given radius (m)
-float3 OceanSurfaceNormal(float4 slopes, float dxz, float2 place, float radius)
+public float3 OceanSurfaceNormal(float4 slopes, float dxz, float2 place, float radius)
 {
 	float3 alongX = float3(1.0 + slopes.z, slopes.x, dxz);
 	float3 alongZ = float3(dxz, slopes.y, 1.0 + slopes.w);
@@ -581,17 +581,17 @@ float3 OceanSurfaceNormal(float4 slopes, float dxz, float2 place, float radius)
 // what a copy's displacement (along x, up, along z) adds through its weight's gradient (along x and z) to the blend's slopes
 // (as OceanSurface's: the height's along x and z, the displacement's along x of its x and along z of its z), and in w to its
 // derivative across (the mean of the x's along z and the z's along x)
-float4 OceanTileSlopes(float3 displacement, float2 gradient, out float dxz)
+public float4 OceanTileSlopes(float3 displacement, float2 gradient, out float dxz)
 {
 	dxz = 0.5 * (displacement.x * gradient.y + displacement.z * gradient.x);
 	return float4(displacement.y * gradient, displacement.x * gradient.x, displacement.z * gradient.y);
 }
 
 // seawater's index of refraction (ocean::kSeaWaterIndex)
-static const float kOceanWaterIndex = 1.34;
+public static const float kOceanWaterIndex = 1.34;
 
 // the share of light reflected at an angle's cosine going from the air into the sea (Fresnel's, unpolarized)
-float OceanFresnelIn(float cosine)
+public float OceanFresnelIn(float cosine)
 {
 	float sine = sqrt(max(1.0 - cosine * cosine, 0.0)) / kOceanWaterIndex;
 	float cosineOut = sqrt(1.0 - sine * sine);
@@ -602,7 +602,7 @@ float OceanFresnelIn(float cosine)
 
 // pure water's phase function (per steradian) at the scattering angle's cosine: 1 + 0.9249 cos^2, a depolarization of 0.039
 // (Zhang et al. 2009, as Mobley's Ocean Optics Web Book gives it)
-float OceanPurePhase(float cosine)
+public float OceanPurePhase(float cosine)
 {
 	const float anisotropy = (1.0 - 0.039) / (1.0 + 0.039);
 	return (1.0 + anisotropy * cosine * cosine) / (4.0 * kOceanPi * (1.0 + anisotropy / 3.0));
@@ -613,7 +613,7 @@ float OceanPurePhase(float cosine)
 // Optics Web Book's eqs. 1 and 2), for the angles OceanWaterAngles takes, past 40 degrees (the light's way under the surface
 // within the critical angle of the mean surface's normal, 48 degrees, the eye's not below it): its first part is 0 over 0
 // near 10
-float OceanParticlePhase(float cosine)
+public float OceanParticlePhase(float cosine)
 {
 	const float nu = (3.0 - 3.5835) / 2.0;
 	const float deltaScale = 4.0 / (3.0 * 0.1 * 0.1);
@@ -634,9 +634,9 @@ float OceanParticlePhase(float cosine)
 // taken to go on as it went, the water as much clearer (OceanSeenOptics) and the rest of their light as much more of what
 // it scatters: over half of the scatterings are not walked, and the water's light seen from above comes out the same
 // (assettest's Monte Carlo with and without, within its noise)
-static const float kOceanParticleCone = 0.0822; // rad: the table's node 19, 4.7 degrees
-static const float kOceanParticleConeShare = 0.5455376; // the table's value there
-float OceanParticlePhaseSeen(float cosine)
+public static const float kOceanParticleCone = 0.0822; // rad: the table's node 19, 4.7 degrees
+public static const float kOceanParticleConeShare = 0.5455376; // the table's value there
+public float OceanParticlePhaseSeen(float cosine)
 {
 	if (cosine > cos(kOceanParticleCone))
 		return 0.0;
@@ -660,7 +660,7 @@ float OceanParticlePhaseSeen(float cosine)
 // kOceanParticleCone, the angles nearer taken as that (see OceanParticlePhaseSeen: it grows without bound there):
 // OceanParticlePhase's, but near 10 degrees, where its first part is 0 over 0 (delta 1), that part by its series there (to
 // the first order of 1 - delta, under 0.02 of it)
-float OceanParticlePhaseAt(float cosine)
+public float OceanParticlePhaseAt(float cosine)
 {
 	cosine = min(cosine, cos(kOceanParticleCone));
 	const float nu = (3.0 - 3.5835) / 2.0;
@@ -682,7 +682,7 @@ float OceanParticlePhaseAt(float cosine)
 // a water's optics as a path's scattering sees them (see OceanParticlePhaseSeen), of OceanData::waterOptics' (x its
 // attenuation, 1/m, y its albedo, z pure water's share of its scattering): without the light the particles send on within
 // kOceanParticleCone, which is neither scattered nor lost
-float3 OceanSeenOptics(float3 optics)
+public float3 OceanSeenOptics(float3 optics)
 {
 	float scattering = optics.x * optics.y;
 	float cone = kOceanParticleConeShare * scattering * (1.0 - optics.z);
@@ -694,7 +694,7 @@ float3 OceanSeenOptics(float3 optics)
 // forward cone stays in the beam), summed as the water's color weighs them (OceanData::waterRgb). water absorbs too
 // unevenly within a channel for a coefficient a channel (pure water three times as much at 700 nm as at 600): red
 // dimmed by one would go too fast. none under zero (the bluest waters' red far down, past sRGB's gamut)
-float3 OceanWaterLeft(OceanData ocean, float length)
+public float3 OceanWaterLeft(OceanData ocean, float length)
 {
 	float3 left = 0.0;
 	[unroll]
@@ -706,8 +706,8 @@ float3 OceanWaterLeft(OceanData ocean, float length)
 // the particles' phase function's cumulative over the angle from the way the light goes, at the angles pi (i / 64)^3 (dense
 // toward 0, where half of it lies within 4 degrees): by the trapezoids of 2 pi p sin over 8192 steps (128 a node), as
 // assettest tabulates it, which holds these to its own
-static const uint kOceanParticleNodeCount = 65u;
-static const float kOceanParticleCumulative[kOceanParticleNodeCount] = {
+public static const uint kOceanParticleNodeCount = 65u;
+public static const float kOceanParticleCumulative[kOceanParticleNodeCount] = {
 	0.0, 0.003739412, 0.01257926, 0.0255761, 0.04230551, 0.06248004, 0.08586284, 0.1122281,
 	0.1413375, 0.1729256, 0.206691, 0.2422939, 0.2793589, 0.3174822, 0.3562438, 0.3952206,
 	0.434002, 0.472204, 0.5094816, 0.5455376, 0.580129, 0.6130687, 0.6442245, 0.6735158,
@@ -723,8 +723,8 @@ static const float kOceanParticleCumulative[kOceanParticleNodeCount] = {
 // kOceanParticleCone (see OceanParticlePhaseSeen): the table's node pair the number falls between, of the table past the
 // cone, and between their angles as evenly over the directions as it lies between their values (each pair's share of the
 // light kept, spread evenly over its ring of directions: at most 8 degrees wide, where the phase function is flat)
-static const uint kOceanParticleConeNode = 19u;
-float OceanParticleCosine(float number)
+public static const uint kOceanParticleConeNode = 19u;
+public float OceanParticleCosine(float number)
 {
 	float target = lerp(kOceanParticleCumulative[kOceanParticleConeNode], 1.0, number);
 	uint low = kOceanParticleConeNode;
@@ -746,7 +746,7 @@ float OceanParticleCosine(float number)
 
 // how densely (per steradian) OceanParticleCosine draws the directions at an angle's cosine from the way the light goes:
 // none within the cone, past it the node pair's share of the light scattered there over its ring of directions
-float OceanParticleDrawn(float cosine)
+public float OceanParticleDrawn(float cosine)
 {
 	if (cosine > cos(kOceanParticleCone))
 		return 0.0;
@@ -760,7 +760,7 @@ float OceanParticleDrawn(float cosine)
 
 // the cosine of an angle pure water scatters light by (OceanPurePhase's), for a number (0 to 1) drawn evenly: its cumulative
 // over the cosine, the cosine plus a third of its anisotropy times its cube, inverted (a cubic of one real root, Cardano's)
-float OceanPureCosine(float number)
+public float OceanPureCosine(float number)
 {
 	const float anisotropy = (1.0 - 0.039) / (1.0 + 0.039);
 	float p = 3.0 / anisotropy;
@@ -772,7 +772,7 @@ float OceanPureCosine(float number)
 
 // the eye's way under the surface, toward it: the view (unit, above the facet of normal) refracted out through the facet,
 // kept from going below the mean surface (of normal up), and its cosine from up
-float3 OceanSeen(float3 normal, float3 up, float3 view, out float seenUp)
+public float3 OceanSeen(float3 normal, float3 up, float3 view, out float seenUp)
 {
 	const float eta = 1.0 / kOceanWaterIndex;
 	float nDotV = saturate(dot(normal, view));
@@ -797,7 +797,7 @@ float3 OceanSeen(float3 normal, float3 up, float3 view, out float seenUp)
 // cosines of the light's and the eye's ways under the surface from the mean surface's normal, the eye's not below it), and
 // let in by Fresnel's. a deep sea under a flat surface: assettest's Monte Carlo of it holds the clearest water and the
 // default type's, the sun 60 degrees from overhead, within 7%
-float3 OceanWaterAngles(float3 pure, float3 many, float3 normal, float3 up, float3 view, float3 toLight)
+public float3 OceanWaterAngles(float3 pure, float3 many, float3 normal, float3 up, float3 view, float3 toLight)
 {
 	const float eta = 1.0 / kOceanWaterIndex;
 	float upDotL = saturate(dot(up, toLight));
@@ -816,9 +816,9 @@ float3 OceanWaterAngles(float3 pure, float3 many, float3 normal, float3 up, floa
 
 // Gauss and Hermite's nodes and weights for a normal deviate's mean (five: a polynomial's of the ninth degree whole), which
 // OceanWaterLit takes its lobe's slopes at
-static const uint kOceanWaterLitCount = 5u;
-static const float kOceanWaterLitNodes[kOceanWaterLitCount] = {-2.8569700, -1.3556262, 0.0, 1.3556262, 2.8569700};
-static const float kOceanWaterLitWeights[kOceanWaterLitCount] = {0.0112574, 0.2220759, 0.5333333, 0.2220759, 0.0112574};
+public static const uint kOceanWaterLitCount = 5u;
+public static const float kOceanWaterLitNodes[kOceanWaterLitCount] = {-2.8569700, -1.3556262, 0.0, 1.3556262, 2.8569700};
+public static const float kOceanWaterLitWeights[kOceanWaterLitCount] = {0.0112574, 0.2220759, 0.5333333, 0.2220759, 0.0112574};
 
 // the water's light lit along toLight through a surface of waves (into: its normal as the light's reach in the water
 // smooths it, OceanSmoothAt's; deviation: the standard deviation of the shorter waves' slopes along the light's azimuth,
@@ -835,7 +835,7 @@ static const float kOceanWaterLitWeights[kOceanWaterLitCount] = {0.0112574, 0.22
 // default water it reads a tenth high where either way lies 70 degrees from the surface's normal under it, a third at
 // 80, which a flat sea's refraction never sends and a few of a lobe's facets do. with no lobe it is OceanWaterAngles'
 // times the cosine of the light's angle from the surface
-float3 OceanWaterLit(float3 pure, float3 many, float3 normal, float3 into, float3 view, float3 toLight, float deviation)
+public float3 OceanWaterLit(float3 pure, float3 many, float3 normal, float3 into, float3 view, float3 toLight, float deviation)
 {
 	const float eta = 1.0 / kOceanWaterIndex;
 	float intoDotL = dot(into, toLight);
@@ -881,8 +881,8 @@ float3 OceanWaterLit(float3 pure, float3 many, float3 normal, float3 into, float
 // one whose is all the particles' (mixed by pure water's share, OceanData::waterPure), and what a unit of the light
 // scattered many times adds (waterMany). the light is let in from every direction and seen the more the more slanted the
 // eye's way
-static const uint kOceanWaterSkyCount = 33u;
-static const float3 kOceanWaterSky[kOceanWaterSkyCount] = {
+public static const uint kOceanWaterSkyCount = 33u;
+public static const float3 kOceanWaterSky[kOceanWaterSkyCount] = {
 	float3(1.333072, 4.832955, 1.943996),
 	float3(1.284964, 4.396642, 1.872948),
 	float3(1.241424, 4.015662, 1.804512),
@@ -920,7 +920,7 @@ static const float3 kOceanWaterSky[kOceanWaterSkyCount] = {
 
 // the water's light under a sky alike in every direction at the cosine of the eye's way under the surface from the mean
 // surface's normal (OceanSeen), per channel
-float3 OceanWaterSkyAt(float3 pure, float3 many, float seenUp)
+public float3 OceanWaterSkyAt(float3 pure, float3 many, float seenUp)
 {
 	float at = saturate(seenUp) * float(kOceanWaterSkyCount - 1u);
 	uint index = min(uint(at), kOceanWaterSkyCount - 2u);
@@ -930,7 +930,7 @@ float3 OceanWaterSkyAt(float3 pure, float3 many, float seenUp)
 
 // the water's light under a sky alike in every direction, seen along view through a facet (of normal) of a mean surface (of
 // normal up), per channel: what the sky's irradiance takes for the sea's water in place of its color straight down
-float3 OceanWaterSky(float3 pure, float3 many, float3 normal, float3 up, float3 view)
+public float3 OceanWaterSky(float3 pure, float3 many, float3 normal, float3 up, float3 view)
 {
 	float seenUp;
 	OceanSeen(normal, up, view, seenUp);

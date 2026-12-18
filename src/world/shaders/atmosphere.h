@@ -6,22 +6,21 @@
 // pure functions of world/shaders/air.h's constants, slang alone, the one source of the gpu's sky and the cpu's air: no
 // bindings, no tables. distances in km, the planet's center at the origin, +y up
 
-import world.shaders;
 
-static const float kSkyPi = 3.14159265358979;
+public static const float kSkyPi = 3.14159265358979;
 
 // what the air is made of at an altitude: its scattering (air and aerosols), the air's and the aerosols' apart (for their
 // phase functions), and its extinction (both scatter, aerosols absorb a little, ozone absorbs). aerosols: how much of
 // them there is, times Hillaire's (EnvironmentData::skyAtmosphere's x: how clear the air is)
-struct SkyMedium
+public struct SkyMedium
 {
-	float3 scattering;
-	float3 extinction;
-	float3 rayleigh;
-	float mie;
+	public float3 scattering;
+	public float3 extinction;
+	public float3 rayleigh;
+	public float mie;
 };
 
-SkyMedium SkyMediumOf(float rayleighDensity, float mieDensity, float ozoneDensity)
+public SkyMedium SkyMediumOf(float rayleighDensity, float mieDensity, float ozoneDensity)
 {
 	SkyMedium medium;
 	medium.rayleigh = float3(SHADER_TYPES_ATMOSPHERE_RAYLEIGH_R, SHADER_TYPES_ATMOSPHERE_RAYLEIGH_G, SHADER_TYPES_ATMOSPHERE_RAYLEIGH_B) * rayleighDensity;
@@ -32,12 +31,12 @@ SkyMedium SkyMediumOf(float rayleighDensity, float mieDensity, float ozoneDensit
 	return medium;
 }
 
-float SkyOzoneDensity(float altitude)
+public float SkyOzoneDensity(float altitude)
 {
 	return max(0.0, 1.0 - abs(altitude - SHADER_TYPES_ATMOSPHERE_OZONE_CENTER) / SHADER_TYPES_ATMOSPHERE_OZONE_HALF_WIDTH);
 }
 
-SkyMedium SkyMediumAt(float altitude, float aerosols)
+public SkyMedium SkyMediumAt(float altitude, float aerosols)
 {
 	return SkyMediumOf(
 		exp(-altitude / SHADER_TYPES_ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT), exp(-altitude / SHADER_TYPES_ATMOSPHERE_MIE_SCALE_HEIGHT) * aerosols,
@@ -46,7 +45,7 @@ SkyMedium SkyMediumAt(float altitude, float aerosols)
 
 // an exponential layer's mean density along a straight segment between two altitudes (km): its scale height times the
 // difference of its ends' densities over the altitudes' difference (the middle's where they are the same)
-float SkyExponentialMean(float altitude0, float altitude1, float scaleHeight)
+public float SkyExponentialMean(float altitude0, float altitude1, float scaleHeight)
 {
 	float low = min(altitude0, altitude1);
 	float high = max(altitude0, altitude1);
@@ -56,7 +55,7 @@ float SkyExponentialMean(float altitude0, float altitude1, float scaleHeight)
 
 // the medium's mean along a straight segment between two altitudes (km): the exponential layers' exactly, the ozone's at
 // the middle. a step kilometres long taken at a point missed the layers it crossed (see ComputeAerialPerspective)
-SkyMedium SkyMediumAlong(float altitude0, float altitude1, float aerosols)
+public SkyMedium SkyMediumAlong(float altitude0, float altitude1, float aerosols)
 {
 	return SkyMediumOf(
 		SkyExponentialMean(altitude0, altitude1, SHADER_TYPES_ATMOSPHERE_RAYLEIGH_SCALE_HEIGHT),
@@ -66,7 +65,7 @@ SkyMedium SkyMediumAlong(float altitude0, float altitude1, float aerosols)
 
 // the distance along a ray (from origin, a unit direction) to a sphere around the planet's center: where it crosses it
 // ahead, the nearer, -1 if it doesn't
-float SkySphere(float3 origin, float3 direction, float radius)
+public float SkySphere(float3 origin, float3 direction, float radius)
 {
 	float b = dot(origin, direction);
 	float c = dot(origin, origin) - radius * radius;
@@ -82,7 +81,7 @@ float SkySphere(float3 origin, float3 direction, float radius)
 // the altitude (km) of the point a distance (km) along a ray from radius r at mu, no lower than the ground's (as the
 // transmittance table has it): the radius's difference from the ground's without subtracting the two (in floats a radius
 // over 6000 km is a quarter of a metre apart)
-float SkyAltitudeAlong(float r, float mu, float distance)
+public float SkyAltitudeAlong(float r, float mu, float distance)
 {
 	const float bottom = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
 	float there = sqrt(max(r * r + distance * distance + 2.0 * r * distance * mu, 0.0));
@@ -93,14 +92,14 @@ float SkyAltitudeAlong(float r, float mu, float distance)
 // exact for the exponential layers if its altitude were linear along it, which over the planet's curve it isn't (most
 // near the lowest point, where it is quadratic): from the ground along the horizon, the optical depth to 30 km is within
 // 2e-4 of a fine march's, to 300 km within 1.2%
-static const uint kSkyDepthPieceCount = 4u;
+public static const uint kSkyDepthPieceCount = 4u;
 
 // the transmittance from radius r at mu to the point a distance (km) along it: the air's optical depth along the way
 // (SkyMediumAlong over kSkyDepthPieceCount pieces each side of its lowest point), of the air's aerosols (SkyMediumAt's).
 // not as the table's to the top of the atmosphere from the nearer over the farther's (Bruneton 2017's GetTransmittance):
 // along the horizon both are nearly nothing, the blue's under what the table's half floats hold, and the sea under it
 // took the blue's transmittance as none, a yellow band at the horizon
-float3 SkyTransmittanceAlong(float r, float mu, float distance, float aerosols)
+public float3 SkyTransmittanceAlong(float r, float mu, float distance, float aerosols)
 {
 	float lowest = clamp(-r * mu, 0.0, distance);
 	float3 depth = 0.0;
@@ -123,24 +122,24 @@ float3 SkyTransmittanceAlong(float r, float mu, float distance, float aerosols)
 }
 
 // whether the sun is above the planet's horizon from a point
-float SkySunVisible(float3 position, float3 sunDirection)
+public float SkySunVisible(float3 position, float3 sunDirection)
 {
 	return SkySphere(position, sunDirection, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS) >= 0.0 ? 0.0 : 1.0;
 }
 
 // the phase functions: air's (Rayleigh), and the aerosols' (Cornette and Shanks, of an asymmetry g)
-float SkyRayleighPhase(float cosine)
+public float SkyRayleighPhase(float cosine)
 {
 	return 3.0 / (16.0 * kSkyPi) * (1.0 + cosine * cosine);
 }
 
-float SkyCornetteShanksPhase(float cosine, float g)
+public float SkyCornetteShanksPhase(float cosine, float g)
 {
 	float k = 3.0 / (8.0 * kSkyPi) * (1.0 - g * g) / (2.0 + g * g);
 	return k * (1.0 + cosine * cosine) / pow(max(1.0 + g * g - 2.0 * g * cosine, 1e-6), 1.5);
 }
 
-float SkyMiePhase(float cosine)
+public float SkyMiePhase(float cosine)
 {
 	return SkyCornetteShanksPhase(cosine, SHADER_TYPES_ATMOSPHERE_MIE_G);
 }

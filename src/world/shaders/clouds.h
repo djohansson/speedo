@@ -6,11 +6,10 @@
 // images' texels are made of, and its density at a point, which samples them through ICloudImages. slang alone, the one
 // source of the gpu's clouds and the cpu's air: no bindings. km, the planet's center at the origin, +y up
 
-import world.shaders;
 #include <world/shaders/noise.h>
 
 // v from [low, high] to [newLow, newHigh]
-float CloudRemap(float v, float low, float high, float newLow, float newHigh)
+public float CloudRemap(float v, float low, float high, float newLow, float newHigh)
 {
 	return newLow + (v - low) / max(high - low, 1e-6) * (newHigh - newLow);
 }
@@ -19,10 +18,10 @@ float CloudRemap(float v, float low, float high, float newLow, float newHigh)
 // spread given (its standard deviation), which its cumulative distribution (a logistic's, close to it) takes to a uniform
 // one. the weather's are kCloudCoverSpread and kCloudTypeSpread, measured over its texels: spread so, their percentiles
 // from the 1st to the 99th are within 0.024 of a uniform distribution's
-static const float kCloudCoverSpread = 0.123;
-static const float kCloudTypeSpread = 0.129;
+public static const float kCloudCoverSpread = 0.123;
+public static const float kCloudTypeSpread = 0.129;
 
-float CloudSpread(float v, float spread)
+public float CloudSpread(float v, float spread)
 {
 	return 1.0 / (1.0 + exp(-1.702 * (v - 0.5) / spread));
 }
@@ -30,12 +29,12 @@ float CloudSpread(float v, float spread)
 // the clouds' heaps over the ground (the weather's b): a heap a cell at random, of cells cells a tile each way (tiling),
 // each a paraboloid of a height (kCloudHeapLeast to 1) and a radius (kCloudHeapRadiusLeast to kCloudHeapRadiusMost of a
 // cell) at random, the larger the taller, their greatest at each point (0 to 1); the cells' hashes by seed
-static const uint kCloudHeapCellCount = 40u; // 1.5 km apart over SHADER_TYPES_CLOUD_WEATHER_TILE
-static const float kCloudHeapLeast = 0.4;
-static const float kCloudHeapRadiusLeast = 0.6;
-static const float kCloudHeapRadiusMost = 1.2;
+public static const uint kCloudHeapCellCount = 40u; // 1.5 km apart over SHADER_TYPES_CLOUD_WEATHER_TILE
+public static const float kCloudHeapLeast = 0.4;
+public static const float kCloudHeapRadiusLeast = 0.6;
+public static const float kCloudHeapRadiusMost = 1.2;
 
-float CloudHeaps(float2 uv, int cells, int seed)
+public float CloudHeaps(float2 uv, int cells, int seed)
 {
 	float2 at = uv * float(cells);
 	int2 cell = int2(floor(at));
@@ -58,14 +57,14 @@ float CloudHeaps(float2 uv, int cells, int seed)
 // coverages of 0, 0.1 ... 1, measured over the weather's texels (kCloudHeapCellCount's heaps and twice as many half as
 // high, kCloudSmallHeapShare; of the field as it is without the irregularity's push, which moves it about without
 // changing much how much of it is how high), between them linearly
-static const float kCloudSmallHeapShare = 0.6;
+public static const float kCloudSmallHeapShare = 0.6;
 // what pushes the heaps' field (see ComputeCloudNoise): a simplex noise's two octaves, kCloudPushPeriod cells a tile, by
 // kCloudPush heaps' cells at an irregularity of 1 and the noise's farthest (half)
-static const int kCloudPushPeriod = 30;
-static const float kCloudPush = 1.6;
-static const float kCloudHeapCuts[11] = {0.9882, 0.78, 0.7147, 0.6616, 0.6133, 0.5657, 0.5199, 0.4764, 0.4301, 0.3688, 0.0};
+public static const int kCloudPushPeriod = 30;
+public static const float kCloudPush = 1.6;
+public static const float kCloudHeapCuts[11] = {0.9882, 0.78, 0.7147, 0.6616, 0.6133, 0.5657, 0.5199, 0.4764, 0.4301, 0.3688, 0.0};
 
-float CloudHeapCut(float coverage)
+public float CloudHeapCut(float coverage)
 {
 	float at = saturate(coverage) * 10.0;
 	uint index = min(uint(at), 9u);
@@ -80,7 +79,7 @@ float CloudHeapCut(float coverage)
 // 3, see SimplexNoise), b the clouds' heaps (CloudHeaps), pushed by the shape's irregularity (CloudMedium::cloudShape's w),
 // and a how far their base is lifted over the layer's (0 to 1, see CloudDensity; simplex's at 12 cells a tile, three
 // octaves, spread as the type's, of as many)
-float4 CloudShapeNoise(float3 p)
+public float4 CloudShapeNoise(float3 p)
 {
 	float simplex = SimplexFbm<4>(p * 3.0, 3);
 	float worley = WorleyFbm(p * 4.0, 4);
@@ -88,12 +87,12 @@ float4 CloudShapeNoise(float3 p)
 	return float4(simplexWorley, worley, WorleyFbm(p * 8.0, 8), WorleyFbm(p * 16.0, 16));
 }
 
-float4 CloudDetailNoise(float3 p)
+public float4 CloudDetailNoise(float3 p)
 {
 	return float4(WorleyFbm(p * 4.0, 4), WorleyFbm(p * 8.0, 8), WorleyFbm(p * 16.0, 16), 1.0);
 }
 
-float4 CloudWeather(float2 uv, float irregularity)
+public float4 CloudWeather(float2 uv, float irregularity)
 {
 	float3 p = float3(uv, 0.5);
 	float cover = CloudSpread(SimplexFbm<5>(p * 6.0, 6), kCloudCoverSpread);
@@ -113,7 +112,7 @@ float4 CloudWeather(float2 uv, float irregularity)
 // the clouds' images as CloudDensity samples them at a texture coordinate, bilinearly and repeating: the weather's (2d,
 // SHADER_TYPES_CLOUD_WEATHER_SIZE texels each way), the shape's and the detail's (3d, _SHAPE_SIZE and _DETAIL_SIZE).
 // gfx's are its textures through the default sampler
-interface ICloudImages
+public interface ICloudImages
 {
 	float4 Weather(float2 uv);
 	float4 Shape(float3 uvw);
@@ -122,7 +121,7 @@ interface ICloudImages
 
 // where a ray (from origin, a unit direction) crosses a sphere around the planet's center: its two distances (the nearer
 // first), false if it doesn't
-bool CloudSphere(float3 origin, float3 direction, float radius, out float near, out float far)
+public bool CloudSphere(float3 origin, float3 direction, float radius, out float near, out float far)
 {
 	float b = dot(origin, direction);
 	float c = dot(origin, origin) - radius * radius;
@@ -142,19 +141,19 @@ bool CloudSphere(float3 origin, float3 direction, float radius, out float near, 
 // them) and height (km), their outlines' irregularity (0 to 1), how deep the billows cut a heap (the share of its
 // height), the billows' size (km: the shape's tile), how much the finer noise erodes their edges (0 to 1), and their
 // edges' softness (the density under which they fade)
-struct CloudShape
+public struct CloudShape
 {
-	float formation;
-	float heapSize;
-	float heapHeight;
-	float irregularity;
-	float billows;
-	float billowSize;
-	float detail;
-	float softness;
+	public float formation;
+	public float heapSize;
+	public float heapHeight;
+	public float irregularity;
+	public float billows;
+	public float billowSize;
+	public float detail;
+	public float softness;
 };
 
-CloudShape CloudShapeOf(CloudMedium medium)
+public CloudShape CloudShapeOf(CloudMedium medium)
 {
 	CloudShape shape;
 	shape.formation = medium.cloudShape.x;
@@ -194,30 +193,30 @@ CloudShape CloudShapeOf(CloudMedium medium)
 // toward its mean where the march's steps (reach, km) are longer than half its cells, which they would sample as noise
 // (grain over far clouds and fine shapes, each pixel's ray at its own offset): see CloudResolved. so the finest detail
 // is there as far as the clouds' quality's steps resolve it
-static const float kCloudCoverRegions = 0.5;
-static const float kCloudHeapSpacing = SHADER_TYPES_CLOUD_WEATHER_TILE / float(kCloudHeapCellCount); // km, as they are made
-static const float kCloudHeapRim = 0.2;
-static const float kCloudBaseLift = 0.15;
-static const float kCloudBaseFade = 0.12;
+public static const float kCloudCoverRegions = 0.5;
+public static const float kCloudHeapSpacing = SHADER_TYPES_CLOUD_WEATHER_TILE / float(kCloudHeapCellCount); // km, as they are made
+public static const float kCloudHeapRim = 0.2;
+public static const float kCloudBaseLift = 0.15;
+public static const float kCloudBaseFade = 0.12;
 
-static const float kCloudFinerDetail = 3.1;
+public static const float kCloudFinerDetail = 3.1;
 // (the finer's frame turned from the tile's, about an axis askew: a noise that tiles shows its period where its lattice
 // lines up with itself across sizes, and with the view; the detail's tile is 4 of its coarsest cells for the same)
-static const float3x3 kCloudFinerTurn = float3x3(0.7373, -0.5544, 0.3857, 0.6417, 0.7559, -0.1300, -0.2195, 0.3433, 0.9132);
-static const float kCloudFinerShare = 0.35;
-static const float kCloudWorleyMean = 0.48; // Worley's fractal sums', measured (0.476 to 0.494 by their cells a tile)
-static const float3 kCloudOctaves = float3(0.625, 0.25, 0.125); // the Worley sums' shares of what they make
-static const float3 kCloudShapeCells = float3(4.0, 8.0, 16.0); // the shape's g, b and a's cells a tile (their coarsest)
-static const float3 kCloudDetailCells = float3(4.0, 8.0, 16.0); // the detail's r, g and b's
+public static const float3x3 kCloudFinerTurn = float3x3(0.7373, -0.5544, 0.3857, 0.6417, 0.7559, -0.1300, -0.2195, 0.3433, 0.9132);
+public static const float kCloudFinerShare = 0.35;
+public static const float kCloudWorleyMean = 0.48; // Worley's fractal sums', measured (0.476 to 0.494 by their cells a tile)
+public static const float3 kCloudOctaves = float3(0.625, 0.25, 0.125); // the Worley sums' shares of what they make
+public static const float3 kCloudShapeCells = float3(4.0, 8.0, 16.0); // the shape's g, b and a's cells a tile (their coarsest)
+public static const float3 kCloudDetailCells = float3(4.0, 8.0, 16.0); // the detail's r, g and b's
 
 // how much of each of three noises of cells cells a tile (of tile km) steps of reach km resolve: all of it where a step is
 // half a cell or less, none where it is a cell or more
-float3 CloudResolved(float reach, float3 cells, float tile)
+public float3 CloudResolved(float reach, float3 cells, float tile)
 {
 	return saturate(2.0 - reach * cells * (2.0 / tile));
 }
 
-float CloudDensity<Images : ICloudImages>(Images images, CloudMedium medium, float3 p, float height, bool detail, float reach, float wider = 0.0)
+public float CloudDensity<Images : ICloudImages>(Images images, CloudMedium medium, float3 p, float height, bool detail, float reach, float wider = 0.0)
 {
 	CloudShape settings = CloudShapeOf(medium);
 	float3 drifted = p - medium.cloudPlace.xyz;

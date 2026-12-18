@@ -4,7 +4,7 @@
 // them: the clouds' (clouds.h). slang alone, the gpu's and the cpu's
 
 // a lattice point's three hashes, 0 to 1 (pcg3d)
-float3 NoiseHash(int3 p)
+public float3 NoiseHash(int3 p)
 {
 	uint3 v = uint3(p) * 1664525u + 1013904223u;
 	v.x += v.y * v.z;
@@ -21,23 +21,23 @@ float3 NoiseHash(int3 p)
 // remainder of a negative integer (%) isn't C's on every compiler and driver the shaders go through (Vulkan on NVIDIA
 // wrapped the simplex noise's corners below a tile's low edge elsewhere: a seam along it, a wall through the clouds at
 // the world's origin)
-int3 NoiseWrap(int3 p, int period)
+public int3 NoiseWrap(int3 p, int period)
 {
 	return p - period * int3(floor(float3(p) / float(period)));
 }
 
 // a noise over a point in cells that tiles every period cells along each axis. a fractal sum takes its type as a
 // generic argument, so that it is made specialized for it, with no dynamic dispatch
-interface ITilingNoise
+public interface ITilingNoise
 {
 	static float Sample(float3 p, int period);
 };
 
 // Worley's (cellular) noise at a point (in cells), tiling every period cells: 1 less the distance to the nearest of the
 // cells' points (one at random in each), 0 to 1, 1 at a point
-struct WorleyNoise : ITilingNoise
+public struct WorleyNoise : ITilingNoise
 {
-	static float Sample(float3 p, int period)
+	public static float Sample(float3 p, int period)
 	{
 		int3 cell = int3(floor(p));
 		float3 f = p - float3(cell);
@@ -61,11 +61,11 @@ struct WorleyNoise : ITilingNoise
 // by their place wrapped by it (in sixths of the lattice's units: 6 i - (i.x + i.y + i.z), an integer), so that the noise
 // tiles exactly (a point and it moved by the period within 1e-7). the kernels' radius squared is 0.5, within which each
 // falls to 0 inside the tetrahedra about its corner (0.6, as is common, leaves seams)
-static const float kSimplexNoiseScale = 108.0;
+public static const float kSimplexNoiseScale = 108.0;
 
-struct SimplexNoise : ITilingNoise
+public struct SimplexNoise : ITilingNoise
 {
-	static float Sample(float3 p, int period)
+	public static float Sample(float3 p, int period)
 	{
 		int3 cell = int3(floor(p + (p.x + p.y + p.z) / 3.0));
 		float3 first = p - (float3(cell) - float(cell.x + cell.y + cell.z) / 6.0);
@@ -92,7 +92,7 @@ struct SimplexNoise : ITilingNoise
 
 // the weighted sum of a noise's octaves, each twice as fine (at twice the frequency and period) as the one before, the
 // first's weight the first of the weights
-float NoiseFbm<T : ITilingNoise, let octaveCount : int>(float3 p, int period, float weights[octaveCount])
+public float NoiseFbm<T : ITilingNoise, let octaveCount : int>(float3 p, int period, float weights[octaveCount])
 {
 	float sum = 0.0;
 	for (int octaveIt = 0; octaveIt < octaveCount; octaveIt++)
@@ -105,14 +105,14 @@ float NoiseFbm<T : ITilingNoise, let octaveCount : int>(float3 p, int period, fl
 }
 
 // three octaves of Worley's, each twice as fine and half as strong (but the first, a little less than two times)
-float WorleyFbm(float3 p, int period)
+public float WorleyFbm(float3 p, int period)
 {
 	const float weights[3] = {0.625, 0.25, 0.125};
 	return NoiseFbm<WorleyNoise, 3>(p, period, weights);
 }
 
 // octaves of simplex noise, each twice as fine and half as strong, 0 to 1
-float SimplexFbm<let octaveCount : int>(float3 p, int period)
+public float SimplexFbm<let octaveCount : int>(float3 p, int period)
 {
 	float weights[octaveCount];
 	float weight = 0.5;
