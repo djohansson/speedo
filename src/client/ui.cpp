@@ -824,6 +824,20 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 		kDefaults.oceanCausticsAbove,
 		"SPEEDO_OCEAN_CAUSTICS_ABOVE",
 		[](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
+	// and how finely its Ocean Light volume is made (SPEEDO_OCEAN_LIGHT_QUALITY=low|medium|high, see
+	// gfx::ocean::kLightQualities; unset, the rendering's quality's)
+	apply(
+		settings.oceanLightQuality,
+		kDefaults.oceanLightQuality,
+		"SPEEDO_OCEAN_LIGHT_QUALITY",
+		[](const char* value) -> std::optional<uint8_t>
+		{
+			for (size_t qualityIt = 0; qualityIt < gfx::ocean::kLightQualities.size(); qualityIt++)
+				if (gfx::ocean::kLightQualities[qualityIt].name == value)
+					return static_cast<uint8_t>(qualityIt + 1);
+			std::println(stderr, "SPEEDO_OCEAN_LIGHT_QUALITY={} not understood (low, medium or high)", value);
+			return std::nullopt;
+		});
 	// and the waves' time to go to (s, the scene's: a moment reproduced; missing, the time goes on from where it is)
 	apply(
 		settings.oceanTime,
@@ -1643,6 +1657,9 @@ void WindowedApplication::InternalCopyScene()
 			text += std::format(" SPEEDO_OCEAN_WATER={}", gfx::ocean::kWaterTypes[water].name);
 		if (settings.oceanCausticsAbove.load(std::memory_order_relaxed))
 			text += " SPEEDO_OCEAN_CAUSTICS_ABOVE=1";
+		// (its quality's default is the rendering's quality's, 0 for it: written where it was set)
+		if (auto quality = settings.oceanLightQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::ocean::kLightQualities.size())
+			text += std::format(" SPEEDO_OCEAN_LIGHT_QUALITY={}", gfx::ocean::kLightQualities[quality - 1].name);
 		// (and their time, to the millisecond, always: the moment of the sea seen)
 		text += std::format(" SPEEDO_OCEAN_TIME={:.3f}", scene.GetOceanTime());
 	}
@@ -3628,6 +3645,40 @@ void WindowedApplication::PrepareDraw()
 				SetItemTooltip(
 					"The sun's light the waves reflect onto what is over the water: the light dancing under a pier's deck and on a "
 					"hull. Off by default: it costs a few milliseconds a frame (the Ocean Light passes, twice the beams).");
+				// how finely the Ocean Light volume is made (Scene::Settings::oceanLightQuality; 0 the rendering's quality's;
+				// SPEEDO_OCEAN_LIGHT_QUALITY)
+				{
+					static constexpr std::array<const char*, 3> kNames{"Low", "Medium", "High"};
+					static_assert(kNames.size() == gfx::ocean::kLightQualities.size());
+					auto setting = settings.oceanLightQuality.load(std::memory_order_relaxed);
+					auto inEffect = App().GetScene().GetOceanLightQuality();
+					auto preview = std::format("{}{}", kNames[inEffect], setting == 0 ? " (default)" : "");
+					if (BeginCombo("Caustics Quality", preview.c_str()))
+					{
+						if (Selectable("The quality's default", setting == 0))
+							settings.oceanLightQuality.store(0, std::memory_order_relaxed);
+						SetItemTooltip("What View > Quality is set to.");
+						for (size_t qualityIt = 0; qualityIt < kNames.size(); qualityIt++)
+						{
+							const auto& quality = gfx::ocean::kLightQualities[qualityIt];
+							if (Selectable(kNames[qualityIt], setting == qualityIt + 1))
+								settings.oceanLightQuality.store(static_cast<uint8_t>(qualityIt + 1), std::memory_order_relaxed);
+							SetItemTooltip(
+								"%u level%s of %u by %u texels, %u slices deep%s.",
+								quality.levelCount,
+								quality.levelCount == 1 ? "" : "s",
+								quality.size,
+								quality.size,
+								quality.sliceCount,
+								quality.rays ? ", the scene's shadows traced" : ", the shadows over the water alone");
+						}
+						EndCombo();
+					}
+					SetItemTooltip(
+						"How finely the sun's light under the water is made: the waves' caustics and the shadows in it. Finer for "
+						"sharper caustics near the eye and the shafts of shadow under a hull, and costs more (the Ocean Light passes' "
+						"time goes by the texels the beams are drawn into).");
+				}
 				// the waves' time (the scene's: going while the time advances), to scrub through while it stands still
 				{
 					double time = App().GetScene().GetOceanTime();
@@ -5569,6 +5620,7 @@ void WindowedApplication::PrepareDraw()
 						sceneSettings.giQuality.store(0, std::memory_order_relaxed);
 						sceneSettings.fogQuality.store(0, std::memory_order_relaxed);
 						sceneSettings.cloudQuality.store(0, std::memory_order_relaxed);
+						sceneSettings.oceanLightQuality.store(0, std::memory_order_relaxed);
 						SaveQuality(quality);
 					};
 					for (size_t levelIt = 0; levelIt < kLevelItems.size(); levelIt++)
@@ -5584,12 +5636,14 @@ void WindowedApplication::PrepareDraw()
 					// (a preset set on its own since: said, so that the level's check mark isn't taken for all of them)
 					bool custom = sceneSettings.upscaling.load(std::memory_order_relaxed) != gfx::Upscaling::kByQuality ||
 								  sceneSettings.giQuality.load(std::memory_order_relaxed) != 0 || sceneSettings.fogQuality.load(std::memory_order_relaxed) != 0 ||
-								  sceneSettings.cloudQuality.load(std::memory_order_relaxed) != 0;
+								  sceneSettings.cloudQuality.load(std::memory_order_relaxed) != 0 || sceneSettings.oceanLightQuality.load(std::memory_order_relaxed) != 0;
 					if (custom)
 					{
 						Separator();
 						TextDisabled("Some presets are set on their own.");
-						SetItemTooltip("Upscaling, the Global Illumination's Quality, Fog Quality or Cloud Quality: choosing a level here sets them all again.");
+						SetItemTooltip(
+							"Upscaling, the Global Illumination's Quality, Fog Quality, Cloud Quality or Caustics Quality: choosing a level "
+							"here sets them all again.");
 					}
 					ImGui::EndMenu();
 				}

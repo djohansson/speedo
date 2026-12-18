@@ -4,7 +4,9 @@
 #include <gfx/shaders/types/ocean.h>
 #include <world/ocean.h>
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -277,14 +279,53 @@ struct WaterLight
 // its z and w, are SetWaves' and stay as they are. returns how many levels the views need (the most any of them does)
 [[nodiscard]] uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeHeights, size_t water);
 // the Ocean Light volume (OceanData::light): how wide its outermost level's slices are (m: its texels' spacing this over
-// SHADER_TYPES_OCEAN_LIGHT_SIZE; each level inside it a quarter as wide), how deep its last slice is at most (m, where the
-// model's floor isn't higher; a level inside as much less as it is narrower), and the least height of a light over the
-// horizon (the sine) it is made for; and how high its mirror's last slice is at most (m over the sea level, where the
-// model's top isn't lower; a level inside as much less)
+// its quality's texels, LightQuality::size; each level inside it a quarter as wide), how deep its last slice is at most
+// (m, where the model's floor isn't higher; a level inside as much less as it is narrower), and the least height of a
+// light over the horizon (the sine) it is made for; and how high its mirror's last slice is at most (m over the sea
+// level, where the model's top isn't lower; a level inside as much less)
 constexpr float kLightWidth = 32.0F;
 constexpr float kLightDepth = 40.0F;
 constexpr float kLightHeight = 16.0F;
 constexpr float kLightLeastHeight = 0.02F;
+// the volume's quality (Scene::Settings::oceanLightQuality; Ocean > Caustics Quality, SPEEDO_OCEAN_LIGHT_QUALITY=low|medium|
+// high; by default the rendering's quality's, LightQualityOf): its levels a side, its slices' texels each way and its slices
+// a level (OceanData::lightLevelCount, lightSize, lightSliceCount; high's the most there are: shaders/types/ocean.h's
+// SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT, _SIZE, _SLICE_COUNT), and whether rays through the scene end its beams (a grid
+// point's each, see OceanData::lightCasterMin; without them the shadow views' over the water alone). its passes' time
+// goes by the beams' texels drawn, the levels' and the slices' count times the texels'; fewer slices take the least from
+// what the eye sees, a level fewer or coarser texels its finest pattern
+struct LightQuality
+{
+	std::string_view name;
+	uint32_t levelCount;
+	uint32_t size;
+	uint32_t sliceCount;
+	bool rays;
+};
+constexpr std::array<LightQuality, 3> kLightQualities{{
+	{.name = "low", .levelCount = 1, .size = 128, .sliceCount = 8, .rays = false},
+	{.name = "medium", .levelCount = SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT, .size = SHADER_TYPES_OCEAN_LIGHT_SIZE, .sliceCount = 8, .rays = true},
+	{.name = "high",
+	 .levelCount = SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT,
+	 .size = SHADER_TYPES_OCEAN_LIGHT_SIZE,
+	 .sliceCount = SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT,
+	 .rays = true},
+}};
+// (each a whole number of the image's rows of tiles a level, at least two slices, and of the blurs' thread groups across a
+// tile, two texels a thread along y: see ComputeOceanLightBlurY; a power of two texels a side: see OceanLightInterpolants)
+static_assert(std::ranges::all_of(kLightQualities, [](const LightQuality& quality) {
+	return quality.levelCount >= 1 && quality.levelCount <= SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT && quality.sliceCount >= 2 &&
+		   quality.sliceCount <= SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT && quality.sliceCount % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT == 0 &&
+		   quality.size <= SHADER_TYPES_OCEAN_LIGHT_SIZE && quality.size >= 16 && std::has_single_bit(quality.size);
+}));
+// (the beams' fragments' word: the lightLevels entries and the texels' exponent four bits each, see OceanLightInterpolants)
+static_assert(SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT <= 16 && SHADER_TYPES_OCEAN_LIGHT_SIZE < (1u << 16));
+// the quality in effect for a setting (0: the rendering's quality's, level, see quality::LevelOf; else an index of
+// kLightQualities plus one), as an index of kLightQualities
+[[nodiscard]] constexpr uint8_t LightQualityOf(uint8_t setting, uint8_t level)
+{
+	return quality::PresetOf(setting, level, kLightQualities.size());
+}
 // the particles' light within their forward cone (shaders/ocean.h's kOceanParticleCone, 4.7 degrees), which stays in a beam
 // (OceanSeenOptics): its share of their scattering (kOceanParticleConeShare) and the mean square of its angles (rad^2),
 // of their phase function (OceanParticlePhase's, integrated over the cone; assettest holds both to its table)
@@ -298,18 +339,19 @@ struct VolumeLight
 	std::array<float, 3> toLight{};
 	float radius = 0.0F;
 };
-// OceanData's Ocean Light volume for that light: each level's slices from a texel under the sea level down to a texel of the
-// outermost past the model's floor (floorDepth, m under the sea level: the floor in it, its ripples and the planet's
-// curve too) or kLightDepth (less for the narrower levels), about the point under the first view's eye (m across the sea)
-// at its depth (m under the sea level) within them, its corner on its texels (the grid's points stay where they are on
-// the sea as the eye moves); and each slice's blur (OceanData::lightBlurs) in the
-// water of the given type: the light's disk, and what the particles send on within their forward cone, as many small
-// angles' scattering spreads it (its variance across the light, Fermi and Eyges': the cone's scattering times half its
-// angles' mean square times the length cubed over 3, of which the light no particle scattered has none), each
-// wavelength's by its share of the beam's luminance there. and its mirror's, each level's slices from a texel over
+// OceanData's Ocean Light volume for that light, of a quality's sizes (one of kLightQualities): each level's slices from a
+// texel under the sea level down to a texel of the outermost past the model's floor (floorDepth, m under the sea level:
+// the floor in it, its ripples and the planet's curve too) or kLightDepth (less for the narrower levels), about the point
+// under the first view's eye (m across the sea) at its depth (m under the sea level) within them, its corner on its
+// texels (the grid's points stay where they are on the sea as the eye moves); and each slice's blur (OceanData::
+// lightBlurs) in the water of the given type: the light's disk, and what the particles send on within their forward cone,
+// as many small angles' scattering spreads it (its variance across the light, Fermi and Eyges': the cone's scattering
+// times half its angles' mean square times the length cubed over 3, of which the light no particle scattered has none),
+// each wavelength's by its share of the beam's luminance there. and its mirror's, each level's slices from a texel over
 // the sea level up to the model's top (ceilingHeight, m over the sea level: none where negative) or kLightHeight, about
 // the point over the eye's place at its height within them, blurred by the light's disk alone
 void SetLight(OceanData& data,
+			  const LightQuality& quality,
 			  const VolumeLight& light,
 			  const std::array<float, 2>& eye,
 			  float eyeDepth,

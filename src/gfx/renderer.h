@@ -333,7 +333,7 @@ public:
 	// upscaled to (the same without upscaling, see FrameInputs::upscaling; the gpu must be done with the previous ones), and
 	// points the descriptors at them: the render target's color (in every frame's slot), the transmission texture and the
 	// transparency's lists. nothing if the extents are the same, and the emitters' stride (SetEmitterStride) and the Ocean
-	// Light volume's sides (SetOceanLightSideCount) are.
+	// Light volume's sides and quality (SetOceanLightSideCount, SetOceanLightQuality) are.
 	void Resize(Device& device, Pipeline& pipeline, rhi::Extent2d extent, rhi::Extent2d outputExtent);
 	// the emissive lights' traced pixels' stride (see EmitterData::stride): what a quality's is in effect
 	// (gi::Quality::emitterStride; SPEEDO_EMITTER_STRIDE's where it is set), what the transients were last made for, and
@@ -345,6 +345,9 @@ public:
 	// Resize makes them for (its images and buffers, a side's rows each), which then (re)creates them at the same extents too
 	[[nodiscard]] uint32_t GetOceanLightSideCount() const noexcept { return myOceanLightSideCount; }
 	void SetOceanLightSideCount(uint32_t sideCount);
+	// and its quality (an index of ocean::kLightQualities: its sizes), likewise
+	[[nodiscard]] uint8_t GetOceanLightQuality() const noexcept { return myOceanLightQuality; }
+	void SetOceanLightQuality(uint8_t quality);
 
 	// puts the transients that are sampled without being written every frame in a layout their descriptors allow (call
 	// after Resize, before the next frame)
@@ -628,13 +631,15 @@ private:
 	void InternalDrawSpray(FrameGraph::PassContext& context);
 	// the Ocean Light Draw pass's: its grid's beams into its slices (see VertexOceanLight)
 	void InternalDrawOceanLight(FrameGraph::PassContext& context);
-	// the rows of the Ocean Light volume's image its sides made hold (its under side's first)
-	[[nodiscard]] uint32_t InternalOceanLightHeight() const
-	{
-		return SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT / SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT * myOceanLightSideCount;
-	}
-	// sizes its images and buffers by the sides made (see SetOceanLightSideCount)
+	// the Ocean Light volume's sizes by its quality and its sides made (as OceanLightGridSize, OceanLightImageWidth and
+	// OceanLightImageHeight have them): its grids' points each way, and its image's columns and rows
+	[[nodiscard]] uint32_t InternalOceanLightGridSize() const;
+	[[nodiscard]] uint32_t InternalOceanLightWidth() const;
+	[[nodiscard]] uint32_t InternalOceanLightHeight() const;
+	// sizes its images and buffers by them (see SetOceanLightSideCount, SetOceanLightQuality)
 	void InternalSizeOceanLight();
+	// and (re)makes its grid's cells' indices for its grid size, where they aren't for it (see Resize)
+	void InternalMakeOceanLightIndices(Device& device);
 	RenderOutput& myRenderOutput;
 	std::vector<FrameGraph::PassId> myRenderOutputPasses; // its final passes that use its image (see SetCaptureOutput)
 	RenderOutput* myCaptureOutput = nullptr; // see SetCaptureOutput
@@ -1280,6 +1285,9 @@ private:
 	// and how many of its sides are made (1: the under side alone; SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT with its mirror,
 	// OceanData::lightSideCount; see SetOceanLightSideCount): its images and buffers are theirs alone, its passes run over them
 	uint32_t myOceanLightSideCount = 1;
+	// and its quality (see SetOceanLightQuality), and the grid size its cells' indices are for (remade by Resize as it changes)
+	uint8_t myOceanLightQuality = 0;
+	uint32_t myOceanLightIndexGridSize = 0;
 	// its path traced reference (see ComputeOceanReference): its image (each pixel's paths' mean and count, kept), its pass,
 	// whether it ran last frame, the frames it has accumulated (OceanData::referenceFrameCount), and what they are of: the
 	// sea (its frame's data, but what a frame changes of it with the sea as it is) and the scene's lights

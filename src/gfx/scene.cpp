@@ -826,6 +826,11 @@ struct Scene::Impl
 	{
 		return mySettings.oceanCausticsAbove.load(std::memory_order_relaxed) ? SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT : 1U;
 	}
+	// and its quality (an index of ocean::kLightQualities)
+	[[nodiscard]] uint8_t OceanLightQualityInEffect() const noexcept
+	{
+		return ocean::LightQualityOf(mySettings.oceanLightQuality.load(std::memory_order_relaxed), QualityInEffect());
+	}
 	// a switch of it under way (draw thread): the other variant's layouts compiling (future), then compiled; and whether
 	// it waits for the model to load again with its structures, which switches the layouts with it as it installs (else
 	// Prepare switches them alone: no model, or one without structures)
@@ -3119,6 +3124,7 @@ struct Scene::Impl
 		myUpscaling = UpscalingInEffect();
 		myRenderer->SetEmitterStride(EmitterStrideInEffect());
 		myRenderer->SetOceanLightSideCount(OceanLightSideCountInEffect());
+		myRenderer->SetOceanLightQuality(OceanLightQualityInEffect());
 		myRenderer->Resize(device, pipeline, RenderExtent(), extent);
 		myTransientMemory = myRenderer->GetGraph().GetTransientMemorySize();
 		myUnaliasedTransientMemory = myRenderer->GetGraph().GetUnaliasedTransientMemorySize();
@@ -5084,7 +5090,8 @@ bool Scene::NeedsResize() const noexcept
 {
 	return IsReady() &&
 		   (myImpl->UpscalingInEffect() != myImpl->myUpscaling || myImpl->EmitterStrideInEffect() != myImpl->myRenderer->GetEmitterStride() ||
-			myImpl->OceanLightSideCountInEffect() != myImpl->myRenderer->GetOceanLightSideCount());
+			myImpl->OceanLightSideCountInEffect() != myImpl->myRenderer->GetOceanLightSideCount() ||
+			myImpl->OceanLightQualityInEffect() != myImpl->myRenderer->GetOceanLightQuality());
 }
 
 void Scene::Update(QueueRecorder& graphics, uint32_t frameIndex)
@@ -5142,6 +5149,11 @@ uint8_t Scene::GetFogQuality() const noexcept
 uint8_t Scene::GetCloudQuality() const noexcept
 {
 	return environment::CloudQualityOf(myImpl->mySettings.cloudQuality.load(std::memory_order_relaxed), GetQuality());
+}
+
+uint8_t Scene::GetOceanLightQuality() const noexcept
+{
+	return myImpl->OceanLightQualityInEffect();
 }
 
 double Scene::GetOceanTime() const noexcept

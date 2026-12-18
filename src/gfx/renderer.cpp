@@ -720,10 +720,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			myOceanSprayIndices.Unmap();
 		}
 		// (its Ocean Light volume's: its levels' grids, its slices' images, blurred and as drawn, and its blur's buffers, sized
-		// by the sides made, see InternalSizeOceanLight; and a grid's cells' indices: two triangles a cell)
+		// by its quality and the sides made, see InternalSizeOceanLight; its grid's cells' indices are made by Resize)
 		{
-			constexpr uint32_t kGridSize = SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
-			static_assert(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT == 0);
 			myOceanLightGrid = myGraph.CreateBuffer({.name = "Ocean Light Grid", .size = 1});
 			for (auto [image, name] : {std::pair{&myOceanLightImage, "Ocean Light"}, std::pair{&myOceanLightDrawn, "Ocean Light Drawn"}})
 				*image = myGraph.CreateImage({.name = name, .format = Format::kR16Sfloat, .extent = {.width = 1, .height = 1}});
@@ -732,19 +730,6 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			myOceanLightArgs = myGraph.CreateBuffer(
 				{.name = "Ocean Light Args", .size = SHADER_TYPES_OCEAN_LIGHT_ARGS_WORD_COUNT * sizeof(uint32_t)});
 			InternalSizeOceanLight();
-			constexpr std::array<uint32_t, 6> kCorners{0, 1, kGridSize, kGridSize, 1, kGridSize + 1};
-			std::vector<uint32_t> indices(kCorners.size() * (kGridSize - 1) * (kGridSize - 1));
-			for (uint32_t indexIt = 0; indexIt < indices.size(); indexIt++)
-			{
-				uint32_t cell = indexIt / kCorners.size();
-				indices[indexIt] = ((cell / (kGridSize - 1)) * kGridSize) + (cell % (kGridSize - 1)) + kCorners[indexIt % kCorners.size()];
-			}
-			myOceanLightIndices = Buffer(BufferCreateDesc{
-				device.CreateDeviceObjectCreateDesc("Ocean Light Indices"), indices.size() * sizeof(uint32_t), BufferUsage::kIndex, MemoryProperty::kHostVisible});
-			auto memory = myOceanLightIndices.Map();
-			std::memcpy(memory.data(), indices.data(), indices.size() * sizeof(uint32_t));
-			myOceanLightIndices.Flush(0, indices.size() * sizeof(uint32_t));
-			myOceanLightIndices.Unmap();
 		}
 		for (uint32_t texelsIt = 0; texelsIt < myOceanTexels.size(); texelsIt++)
 			myOceanTexels[texelsIt] = myGraph.CreateBuffer({.name = std::format("Ocean Texels {}", texelsIt), .size = kTexelCount * 4 * sizeof(uint16_t)});
@@ -1702,7 +1687,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			// (a thread two texels side by side)
-			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightBlurYEntryPoint}, SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH / 2, InternalOceanLightHeight());
+			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightBlurYEntryPoint}, InternalOceanLightWidth() / 2, InternalOceanLightHeight());
 		});
 	myOceanLightImagesPass = myGraph.AddPass(
 		"Ocean Light Images",
@@ -1716,7 +1701,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			CommandEncoder(context.cmd).CopyBufferToImage(
 				context.graph.GetBuffer(myOceanLightTexels),
 				context.graph.GetImage(myOceanLightImage),
-				Rect{.width = SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, .height = InternalOceanLightHeight()});
+				Rect{.width = InternalOceanLightWidth(), .height = InternalOceanLightHeight()});
 		});
 
 	// the caustics (see ComputeCaustics): the photons' light emptied, the photons of each shadow view drawn again whose
@@ -4572,18 +4557,65 @@ void Renderer::SetOceanLightSideCount(uint32_t sideCount)
 	InternalSizeOceanLight();
 }
 
+void Renderer::SetOceanLightQuality(uint8_t quality)
+{
+	ENSUREF(quality < ocean::kLightQualities.size(), "an Ocean Light quality of {}: less than {}", quality, ocean::kLightQualities.size());
+	myOceanLightQuality = quality;
+	InternalSizeOceanLight();
+}
+
+uint32_t Renderer::InternalOceanLightGridSize() const
+{
+	return ocean::kLightQualities[myOceanLightQuality].size + (2 * SHADER_TYPES_OCEAN_LIGHT_MARGIN);
+}
+
+uint32_t Renderer::InternalOceanLightWidth() const
+{
+	return ocean::kLightQualities[myOceanLightQuality].size * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT;
+}
+
+uint32_t Renderer::InternalOceanLightHeight() const
+{
+	const auto& quality = ocean::kLightQualities[myOceanLightQuality];
+	return quality.size * (quality.sliceCount / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT) * quality.levelCount * myOceanLightSideCount;
+}
+
 void Renderer::InternalSizeOceanLight()
 {
 	// its levels' grids, two float4 a point; its images, a side's rows each; its blur's buffers, a word a texel along x and a
 	// word two texels along y
-	constexpr uint64_t kGridSize = SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
+	uint64_t gridSize = InternalOceanLightGridSize();
 	constexpr uint64_t kPointSize = 2 * 4 * sizeof(float);
-	myGraph.SetBufferSize(myOceanLightGrid, kGridSize * kGridSize * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * myOceanLightSideCount * kPointSize);
+	uint64_t levelCount = uint64_t{ocean::kLightQualities[myOceanLightQuality].levelCount} * myOceanLightSideCount;
+	myGraph.SetBufferSize(myOceanLightGrid, gridSize * gridSize * levelCount * kPointSize);
 	for (auto image : {myOceanLightImage, myOceanLightDrawn})
-		myGraph.SetImageExtent(image, {.width = SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, .height = InternalOceanLightHeight()});
-	uint64_t texelCount = uint64_t{SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH} * InternalOceanLightHeight();
+		myGraph.SetImageExtent(image, {.width = InternalOceanLightWidth(), .height = InternalOceanLightHeight()});
+	uint64_t texelCount = uint64_t{InternalOceanLightWidth()} * InternalOceanLightHeight();
 	myGraph.SetBufferSize(myOceanLightBlur, texelCount * sizeof(uint32_t));
 	myGraph.SetBufferSize(myOceanLightTexels, texelCount * sizeof(uint16_t));
+}
+
+void Renderer::InternalMakeOceanLightIndices(Device& device)
+{
+	// a grid's cells' indices: two triangles a cell, its corners 0, 1, across and across, 1, across + 1 (see
+	// kOceanLightNeighbors), host visible and written once
+	uint32_t gridSize = InternalOceanLightGridSize();
+	if (gridSize == myOceanLightIndexGridSize)
+		return;
+	std::array<uint32_t, 6> corners{0, 1, gridSize, gridSize, 1, gridSize + 1};
+	std::vector<uint32_t> indices(corners.size() * (gridSize - 1) * (gridSize - 1));
+	for (uint32_t indexIt = 0; indexIt < indices.size(); indexIt++)
+	{
+		uint32_t cell = indexIt / corners.size();
+		indices[indexIt] = ((cell / (gridSize - 1)) * gridSize) + (cell % (gridSize - 1)) + corners[indexIt % corners.size()];
+	}
+	myOceanLightIndices = Buffer(BufferCreateDesc{
+		device.CreateDeviceObjectCreateDesc("Ocean Light Indices"), indices.size() * sizeof(uint32_t), BufferUsage::kIndex, MemoryProperty::kHostVisible});
+	auto memory = myOceanLightIndices.Map();
+	std::memcpy(memory.data(), indices.data(), indices.size() * sizeof(uint32_t));
+	myOceanLightIndices.Flush(0, indices.size() * sizeof(uint32_t));
+	myOceanLightIndices.Unmap();
+	myOceanLightIndexGridSize = gridSize;
 }
 
 void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Extent2d outputExtent)
@@ -4593,6 +4625,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 	if (!myGraph.Compile(device, extent, outputExtent))
 		return;
 
+	InternalMakeOceanLightIndices(device);
 	myOitNodeCapacity = renderer::OitNodeCapacity(extent);
 
 	// with the layouts the passes leave them in (so that later writes of the same are skipped as unchanged)
@@ -6203,16 +6236,19 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 					float ceilingHeight = -1.0F;
 					if (frame.model != nullptr)
 						ceilingHeight = std::max(frame.sceneBounds.GetMax().y - seaLevel, 0.0F) * metersPerUnit;
+					const auto& quality = ocean::kLightQualities[myOceanLightQuality];
 					ocean::SetLight(
 						data,
+						quality,
 						{.index = *frame.airLightIndex, .toLight = {toLight.x, toLight.y, toLight.z}, .radius = light.size},
 						{eye.x * metersPerUnit, eye.z * metersPerUnit},
 						(seaLevel - eye.y) * metersPerUnit,
 						floorDepth,
 						ceilingHeight,
 						frame.oceanWater);
-					// (its beams' ways traced through the model where it has the structures, within its bounds)
-					if (frame.model != nullptr && frame.model->HasBvh())
+					// (its beams' ways traced through the model where it has the structures, within its bounds, and its quality has
+					// the rays)
+					if (quality.rays && frame.model != nullptr && frame.model->HasBvh())
 					{
 						auto pad = glm::vec3(1e-3F * glm::length(frame.casterBounds.Size()));
 						auto casterMin = frame.casterBounds.GetMin() - pad;
