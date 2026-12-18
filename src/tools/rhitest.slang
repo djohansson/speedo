@@ -1,6 +1,8 @@
 // rhitest's kernel (tools/rhitest.cpp): each thread writes its index times 3 plus the push constant's offset. bound as
 // the client's layouts are: the push constants in set 0, set 1's resources a parameter block (see bindings.slang)
 
+module rhitest;
+
 struct RhiTestConstants
 {
 	uint offset;

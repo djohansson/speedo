@@ -3,6 +3,8 @@
 // image, the second into a buffer. bound as the client's layouts are: the push constants in set 0, set 1's resources a
 // parameter block (see bindings.slang)
 
+module rhitestimage;
+
 struct RhiTestImageConstants
 {
 	uint width;
