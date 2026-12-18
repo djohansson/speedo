@@ -819,6 +819,11 @@ struct Scene::Impl
 	{
 		return myRenderer->EmitterStrideOf(gi::QualityOf(mySettings.giQuality.load(std::memory_order_relaxed), QualityInEffect()).emitterStride);
 	}
+	// the Ocean Light volume's sides the settings ask for: its mirror too where the caustics above are on
+	[[nodiscard]] uint32_t OceanLightSideCountInEffect() const noexcept
+	{
+		return mySettings.oceanCausticsAbove.load(std::memory_order_relaxed) ? SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT : 1U;
+	}
 	// a switch of it under way (draw thread): the other variant's layouts compiling (future), then compiled; and whether
 	// it waits for the model to load again with its structures, which switches the layouts with it as it installs (else
 	// Prepare switches them alone: no model, or one without structures)
@@ -3111,6 +3116,7 @@ struct Scene::Impl
 		// render size (a share of the output's with temporal upscaling)
 		myUpscaling = UpscalingInEffect();
 		myRenderer->SetEmitterStride(EmitterStrideInEffect());
+		myRenderer->SetOceanLightSideCount(OceanLightSideCountInEffect());
 		myRenderer->Resize(device, pipeline, RenderExtent(), extent);
 		myTransientMemory = myRenderer->GetGraph().GetTransientMemorySize();
 		myUnaliasedTransientMemory = myRenderer->GetGraph().GetUnaliasedTransientMemorySize();
@@ -5072,7 +5078,8 @@ void Scene::EndViewCapture()
 bool Scene::NeedsResize() const noexcept
 {
 	return IsReady() &&
-		   (myImpl->UpscalingInEffect() != myImpl->myUpscaling || myImpl->EmitterStrideInEffect() != myImpl->myRenderer->GetEmitterStride());
+		   (myImpl->UpscalingInEffect() != myImpl->myUpscaling || myImpl->EmitterStrideInEffect() != myImpl->myRenderer->GetEmitterStride() ||
+			myImpl->OceanLightSideCountInEffect() != myImpl->myRenderer->GetOceanLightSideCount());
 }
 
 void Scene::Update(QueueRecorder& graphics, uint32_t frameIndex)

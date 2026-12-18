@@ -818,6 +818,12 @@ void ApplyPoseSettings(gfx::Scene::Settings& settings, Lookup&& lookup, bool res
 			std::println(stderr, "SPEEDO_OCEAN_WATER={} not understood (I, IA, IB, II, III, 1C, 7C or 9C)", value);
 			return std::nullopt;
 		});
+	// and the caustics above, the light the sea throws onto what is over it (SPEEDO_OCEAN_CAUSTICS_ABOVE=1 on)
+	apply(
+		settings.oceanCausticsAbove,
+		kDefaults.oceanCausticsAbove,
+		"SPEEDO_OCEAN_CAUSTICS_ABOVE",
+		[](const char* value) { return std::optional<bool>(std::string_view(value) == "1"); });
 	// and the waves' time to go to (s, the scene's: a moment reproduced; missing, the time goes on from where it is)
 	apply(
 		settings.oceanTime,
@@ -1635,6 +1641,8 @@ void WindowedApplication::InternalCopyScene()
 			gfx::ocean::kDefaultFoamTrailStreaks);
 		if (auto water = settings.oceanWater.load(std::memory_order_relaxed); water != gfx::ocean::kDefaultWater && water < gfx::ocean::kWaterTypes.size())
 			text += std::format(" SPEEDO_OCEAN_WATER={}", gfx::ocean::kWaterTypes[water].name);
+		if (settings.oceanCausticsAbove.load(std::memory_order_relaxed))
+			text += " SPEEDO_OCEAN_CAUSTICS_ABOVE=1";
 		// (and their time, to the millisecond, always: the moment of the sea seen)
 		text += std::format(" SPEEDO_OCEAN_TIME={:.3f}", scene.GetOceanTime());
 	}
@@ -3614,6 +3622,12 @@ void WindowedApplication::PrepareDraw()
 						"surface. The open ocean's from the clearest (I) to the most turbid (III), navy to a brighter blue; the coastal "
 						"waters' from the clearest (1C) to the most turbid (9C), teal to olive.");
 				}
+				bool causticsAbove = settings.oceanCausticsAbove.load(std::memory_order_relaxed);
+				if (SmallCheckbox("Caustics Above", &causticsAbove))
+					settings.oceanCausticsAbove.store(causticsAbove, std::memory_order_relaxed);
+				SetItemTooltip(
+					"The sun's light the waves reflect onto what is over the water: the light dancing under a pier's deck and on a "
+					"hull. Off by default: it costs a few milliseconds a frame (the Ocean Light passes, twice the beams).");
 				// the waves' time (the scene's: going while the time advances), to scrub through while it stands still
 				{
 					double time = App().GetScene().GetOceanTime();

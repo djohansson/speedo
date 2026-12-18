@@ -133,14 +133,15 @@ float3 LightAttenuationWater(uint lightIndex, LightData light, float3 position, 
 // point (LightFalloff), Fresnel's share at the mean surface, and the mirror's light (OceanLightAt: the waves' focusing
 // times what the scene lets through of the beam that left the surface where it did). where the mirror doesn't hold the
 // point, the mean, times the shadow over the water where the mean way comes from (what is between not known). none for
-// another light, and none to a surface facing away (geometryNormal)
+// another light, none to a surface facing away (geometryNormal), and none where the caustics above are off (its pipeline
+// specialized without them, SHADER_TYPES_LAYERS_OCEAN_MIRROR; the volume made without its mirror, OceanData::lightSideCount)
 float3 LightMirror(uint lightIndex, LightData light, float3 position, float3 geometryNormal, out float3 toMirror)
 {
 	toMirror = float3(0.0, -1.0, 0.0);
-	if (Skipped(SHADER_TYPES_LAYERS_OCEAN))
+	if (Skipped(SHADER_TYPES_LAYERS_OCEAN | SHADER_TYPES_LAYERS_OCEAN_MIRROR))
 		return 0.0;
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
-	if (ocean.present == 0u || lightIndex != ocean.light)
+	if (ocean.present == 0u || ocean.lightSideCount < SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT || lightIndex != ocean.light)
 		return 0.0;
 	float metersPerUnit = gPushConstants.metersPerUnit;
 	float height = (position.y - ocean.surface.x) * metersPerUnit;

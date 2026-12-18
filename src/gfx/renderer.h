@@ -332,7 +332,8 @@ public:
 	// (re)creates the transients for the extent frames are rendered at, and outputExtent, the output's, which they are
 	// upscaled to (the same without upscaling, see FrameInputs::upscaling; the gpu must be done with the previous ones), and
 	// points the descriptors at them: the render target's color (in every frame's slot), the transmission texture and the
-	// transparency's lists. nothing if the extents are the same, and the emitters' stride (SetEmitterStride).
+	// transparency's lists. nothing if the extents are the same, and the emitters' stride (SetEmitterStride) and the Ocean
+	// Light volume's sides (SetOceanLightSideCount) are.
 	void Resize(Device& device, Pipeline& pipeline, rhi::Extent2d extent, rhi::Extent2d outputExtent);
 	// the emissive lights' traced pixels' stride (see EmitterData::stride): what a quality's is in effect
 	// (gi::Quality::emitterStride; SPEEDO_EMITTER_STRIDE's where it is set), what the transients were last made for, and
@@ -340,6 +341,10 @@ public:
 	[[nodiscard]] uint32_t EmitterStrideOf(uint32_t quality) const noexcept { return myEmitterStrideAsked != 0 ? myEmitterStrideAsked : quality; }
 	[[nodiscard]] uint32_t GetEmitterStride() const noexcept { return myEmitterStride; }
 	void SetEmitterStride(uint32_t stride);
+	// the Ocean Light volume's sides (OceanData::lightSideCount): what the transients were last made for, and what the next
+	// Resize makes them for (its images and buffers, a side's rows each), which then (re)creates them at the same extents too
+	[[nodiscard]] uint32_t GetOceanLightSideCount() const noexcept { return myOceanLightSideCount; }
+	void SetOceanLightSideCount(uint32_t sideCount);
 
 	// puts the transients that are sampled without being written every frame in a layout their descriptors allow (call
 	// after Resize, before the next frame)
@@ -623,6 +628,13 @@ private:
 	void InternalDrawSpray(FrameGraph::PassContext& context);
 	// the Ocean Light Draw pass's: its grid's beams into its slices (see SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT)
 	void InternalDrawOceanLight(FrameGraph::PassContext& context);
+	// the rows of the Ocean Light volume's image its sides made hold (its under side's first)
+	[[nodiscard]] uint32_t InternalOceanLightHeight() const
+	{
+		return SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT / SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT * myOceanLightSideCount;
+	}
+	// sizes its images and buffers by the sides made (see SetOceanLightSideCount)
+	void InternalSizeOceanLight();
 	RenderOutput& myRenderOutput;
 	std::vector<FrameGraph::PassId> myRenderOutputPasses; // its final passes that use its image (see SetCaptureOutput)
 	RenderOutput* myCaptureOutput = nullptr; // see SetCaptureOutput
@@ -1263,6 +1275,9 @@ private:
 	FrameGraph::PassId myOceanLightBlurYPass;
 	FrameGraph::PassId myOceanLightImagesPass;
 	bool myOceanLightOn = false;
+	// and how many of its sides are made (1: the under side alone; SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT with its mirror,
+	// OceanData::lightSideCount; see SetOceanLightSideCount): its images and buffers are theirs alone, its passes run over them
+	uint32_t myOceanLightSideCount = 1;
 	uint32_t myOceanLightRecord = 0;
 	// its path traced reference (see ComputeOceanReference): its image (each pixel's paths' mean and count, kept), its pass,
 	// whether it ran last frame, the frames it has accumulated (OceanData::referenceFrameCount), and what they are of: the

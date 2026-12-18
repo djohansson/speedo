@@ -161,6 +161,26 @@ void FrameGraph::SetImageDownscale(ImageId image, uint32_t downscale)
 	myTransientsStale = true;
 }
 
+void FrameGraph::SetImageExtent(ImageId image, rhi::Extent2d extent)
+{
+	auto& resource = myResources.at(image.index);
+	ENSUREF(!resource.imported && resource.imageDesc.extent.width > 0 && extent.width > 0 && extent.height > 0, "{} has no extent of its own", resource.name);
+	if (resource.imageDesc.extent.width == extent.width && resource.imageDesc.extent.height == extent.height)
+		return;
+	resource.imageDesc.extent = extent;
+	myTransientsStale = true;
+}
+
+void FrameGraph::SetBufferSize(BufferId buffer, uint64_t size)
+{
+	auto& resource = myResources.at(buffer.index);
+	ENSUREF(!resource.imported && !resource.bufferDesc.sizeOf && size > 0, "{} has no size of its own", resource.name);
+	if (resource.bufferDesc.size == size)
+		return;
+	resource.bufferDesc.size = size;
+	myTransientsStale = true;
+}
+
 FrameGraph::BufferId FrameGraph::CreateBuffer(BufferDesc desc)
 {
 	ENSURE(!myCompiled);

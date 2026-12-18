@@ -193,7 +193,9 @@ SHADER_PUBLIC struct OceanData
 	// the frames the sea's path traced reference has accumulated in its image (SHADER_TYPES_DEBUG_VIEW_OCEAN_REFERENCE, see
 	// ComputeOceanReference): those it has shown in a row with the sea as it is (its settings and its time), 0 the first
 	alignas(4) UINT1(referenceFrameCount);
-	alignas(4) UINT1(padding0); // to the next 16 byte aligned field, explicit (see asset/shaders/shared.h)
+	// the Ocean Light volume's sides made, the rows its image holds (the Ocean section's Caustics Above:
+	// SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT, its mirror too, see LightMirror; else 1, its under side alone)
+	alignas(4) UINT1(lightSideCount);
 	// a texel's place is sheared along the light refracted at the mean surface: a point's is where that light down to it
 	// left the mean level (lightShear's xy how far across that light goes for a meter down); the mirror's along the light
 	// the mean surface reflects, a point's where that light up to it left the mean level (zw, for a meter up)

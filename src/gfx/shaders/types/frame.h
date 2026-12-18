@@ -188,6 +188,9 @@ SHADER_CONSTANT(SHADER_TYPES_LAYERS_CLOUDS, 2048u);
 // which the main pass's shading is specialized without where the model doesn't stand on the ocean (most scenes): never run
 // then, its code alone took Bistro's and Sponza's Main Visibility from 0.069 ms to 0.237 at 2560x1440 (the device's quality)
 SHADER_CONSTANT(SHADER_TYPES_LAYERS_OCEAN, 4096u);
+// and the sea's mirror's light (LightMirror: the caustics above, Scene::Settings::oceanCausticsAbove), which the main pass's
+// shading is specialized without where it is off (the default): its lookup and its second way into each light's lobes
+SHADER_CONSTANT(SHADER_TYPES_LAYERS_OCEAN_MIRROR, 8192u);
 
 SHADER_PUBLIC struct PushConstants
 {
