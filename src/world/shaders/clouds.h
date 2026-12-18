@@ -120,6 +120,23 @@ interface ICloudImages
 	float4 Detail(float3 uvw);
 };
 
+// where a ray (from origin, a unit direction) crosses a sphere around the planet's center: its two distances (the nearer
+// first), false if it doesn't
+bool CloudSphere(float3 origin, float3 direction, float radius, out float near, out float far)
+{
+	float b = dot(origin, direction);
+	float c = dot(origin, origin) - radius * radius;
+	float discriminant = b * b - c;
+	near = 0.0;
+	far = 0.0;
+	if (discriminant < 0.0)
+		return false;
+	float root = sqrt(discriminant);
+	near = -b - root;
+	far = -b + root;
+	return true;
+}
+
 // the clouds' shape's settings (CloudMedium::cloudShape, cloudDetail; View > Environment > Environment... >
 // Clouds > Shape): how far their formations are separate heaps rather than masses (0 to 1), the heaps' size (km between
 // them) and height (km), their outlines' irregularity (0 to 1), how deep the billows cut a heap (the share of its

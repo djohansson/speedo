@@ -281,7 +281,7 @@ target_link_libraries(
 ###############################################################################
 
 # the world (docs/ocean-plan.md, step 10): what the server and the client simulate alike, on the cpu, the same to the bit on
-# every platform: the weather, the sun and moon, the sea's waves, rigid bodies. on core and asset, compiled once (no graphics api); gfx draws
+# every platform: the weather, the sun and moon, the air, the sea's waves, rigid bodies. on core and asset, compiled once (no graphics api); gfx draws
 # it. its shared slang (src/world/shaders) is the gpu's too, which gfx's shaders include
 # the cpu's sea (world/sea.h): its kernels (world/sea.slang, the waves' functions the gpu runs) compiled to c++ by slang's
 # c++ target, then built with SLANG_LLVM, under which slang's prelude declares its math (F32_sin and the rest) rather than
@@ -308,16 +308,41 @@ add_custom_command(
 	COMMENT "Compiling the sea's kernels to c++"
 	VERBATIM
 )
-# generated: its warnings aren't ours
-set_source_files_properties(${SEA_KERNELS_CPP} PROPERTIES COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS SLANG_LLVM)
+# and the cpu's air (world/air.h): its kernels (world/air.slang: the clouds' images and the transmittance between points,
+# the gpu's functions), as the sea's
+set(AIR_KERNELS_CPP ${CMAKE_CURRENT_BINARY_DIR}/air.generated.cpp)
+add_custom_command(
+	OUTPUT ${AIR_KERNELS_CPP}
+	COMMAND
+		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/world/air.slang -DSHADERTYPES_H_GPU_TARGET=true -target cpp
+		-entry AirShape -stage compute -entry AirDetail -stage compute -entry AirWeather -stage compute
+		-entry AirTransmittances -stage compute -o ${AIR_KERNELS_CPP}
+	COMMAND ${CMAKE_COMMAND} -DFILE=${AIR_KERNELS_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/slangcpp.cmake
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+	DEPENDS
+		${SPEEDO_SOURCE_DIR}/world/air.slang
+		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
+		${SPEEDO_SOURCE_DIR}/world/shaders/air.h
+		${SPEEDO_SOURCE_DIR}/world/shaders/atmosphere.h
+		${SPEEDO_SOURCE_DIR}/world/shaders/clouds.h
+		${SPEEDO_SOURCE_DIR}/world/shaders/fog.h
+		${SPEEDO_SOURCE_DIR}/world/shaders/noise.h
+		${SPEEDO_SOURCE_DIR}/world/shaders/transmittance.h
+	COMMENT "Compiling the air's kernels to c++"
+	VERBATIM
+)
+# generated: their warnings aren't ours
+set_source_files_properties(${SEA_KERNELS_CPP} ${AIR_KERNELS_CPP} PROPERTIES COMPILE_OPTIONS "-w" COMPILE_DEFINITIONS SLANG_LLVM)
 set(WORLD_SOURCE_FILES
+	${SPEEDO_SOURCE_DIR}/world/air.cpp
 	${SPEEDO_SOURCE_DIR}/world/bodies.cpp
 	${SPEEDO_SOURCE_DIR}/world/ocean.cpp
 	${SPEEDO_SOURCE_DIR}/world/physics.cpp
 	${SPEEDO_SOURCE_DIR}/world/sea.cpp
 	${SPEEDO_SOURCE_DIR}/world/sky.cpp
 	${SPEEDO_SOURCE_DIR}/world/slangmath.cpp
-	${SEA_KERNELS_CPP})
+	${SEA_KERNELS_CPP}
+	${AIR_KERNELS_CPP})
 add_library(world STATIC ${WORLD_SOURCE_FILES})
 target_compile_features(world PUBLIC cxx_std_26)
 target_link_libraries(world PUBLIC core asset glm::glm)

@@ -1,10 +1,8 @@
 #include "sea.h"
 #include "ocean.h"
+#include "slangkernels.h"
 
 #include <core/assert.h>
-#include <core/taskexecutor.h>
-
-#include <slang-cpp-prelude.h>
 
 #include <bit>
 
@@ -40,27 +38,8 @@ struct Globals
 	RWStructuredBuffer<Float4> queries;
 };
 
-template <typename T, typename U>
-void Bind(T& buffer, std::span<U> values)
-{
-	buffer.data = reinterpret_cast<decltype(buffer.data)>(const_cast<std::remove_const_t<U>*>(values.data())); //NOLINT(cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-type-const-cast)
-	buffer.count = values.size();
-}
-
-// a kernel's groups, on the executor (each group its own copy of the globals, which the kernel may write to)
-void Dispatch(void (*kernel)(ComputeVaryingInput*, void*, void*), uint32_t groupCount, const Globals& globals, core::TaskExecutor& executor)
-{
-	executor.ForEach(
-		groupCount,
-		[kernel, &globals](size_t group)
-		{
-			ComputeVaryingInput input{};
-			input.startGroupID = {static_cast<uint32_t>(group), 0, 0};
-			input.endGroupID = {static_cast<uint32_t>(group) + 1, 1, 1};
-			auto groupGlobals = globals;
-			kernel(&input, nullptr, &groupGlobals);
-		});
-}
+using slangkernels::Bind;
+using slangkernels::Dispatch;
 
 } // namespace
 

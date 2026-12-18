@@ -1,6 +1,6 @@
 #pragma once
 
-//NOLINTBEGIN(readability-magic-numbers)
+//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
 #include "../../asset/shaders/shared.h"
 
@@ -91,8 +91,28 @@ struct CloudMedium
 	alignas(16) FLOAT4(cloudDetail);
 };
 
+// the air between two points (see transmittance.h): sky's x the atmosphere's aerosols (times Hillaire's, see
+// world::sky::SkyAerosols), y the scene's ground's height (meters, the world's y), at the sky's eye's altitude over the
+// planet's surface (SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE; nothing lower), z and w none; and its fog and clouds
+struct AirMedium
+{
+	alignas(16) FLOAT4(sky);
+	FogMedium fog;
+	CloudMedium clouds;
+};
+
+// the gpu's air checked against the cpu's (SPEEDO_AIR_DUMP, assettest --air-dump): the medium a frame of the gpu's held,
+// and per probe (see transmittance.h's AirProbe) its segment's ends (xyz, meters, the world's) and the transmittance the
+// gpu found along it (rgb), three each
+#define SHADER_TYPES_AIR_PROBE_COUNT 8u
+struct AirDump
+{
+	AirMedium medium;
+	alignas(16) FLOAT4_ARRAY(probes, SHADER_TYPES_AIR_PROBE_COUNT * 3u);
+};
+
 #ifdef __cplusplus
 }
 #endif
 
-//NOLINTEND(readability-magic-numbers)
+//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays)
