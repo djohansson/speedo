@@ -376,6 +376,9 @@ the sea (`OceanData::present`; the sea's own pixels are lit as they are above it
   Snell's law and narrowed as much, so that a level surface under the water takes what went in; the shading takes the
   bent way as the light's.
 - **A lamp's**: over the part of its straight way under the level, Fresnel's share where that crosses it.
+- **Its reflectance**: a surface there reflects by its ior over the water's (`SurroundingIor`, `DielectricFresnel0`: the
+  shading's and the traced hits', an iridescent film's outside too), so it loses its sheen: a dielectric's 4% head on
+  becomes 0.3%. The indirect lighting's albedo keeps the air's.
 - **The water by distance** (`OceanWaterLeft`): what is left of white light after a length along a beam, each of the
   type's wavelengths by its attenuation as a path sees it (`OceanSeenOptics`: the particles' forward cone stays in the
   beam), summed as the water's color weighs them. Not a coefficient a channel: water absorbs too unevenly within one
