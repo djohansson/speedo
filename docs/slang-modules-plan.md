@@ -13,7 +13,7 @@ Not for the generated code, which modules linked from source should leave as it 
 
 Each its own commit, the pictures the same before and after, shown where it can be by the generated code (the kernels' C++, the layouts' HLSL, `#line` aside), every layout compiled with and without ray queries (`shaderprecompile`), and from step 3 on compile times measured cold and warm.
 
-1. **No file in the legacy language.** A `module` declaration on every file compiled for its entry points (the ImGui and Flare layouts, world's kernels, the tools'), as `shaders.slang` and `environment.slang` have.
+1. **No file in the legacy language** (done). A `module` declaration on every file compiled for its entry points (the ImGui and Flare layouts, world's kernels, the tools'), as `shaders.slang` and `environment.slang` have.
 2. **The compile's switches in a module.** Whether the definitions a compile is given (`HARDWARE_RAY_QUERY`, `SHADER_TARGET_*`, `SHADERTYPES_H_GPU_TARGET`) reach the files a module `__include`s and the modules it imports: a two-file check. If they don't, the plan stops here, reported.
 3. **The shared headers importable.** Their constants typed constants through one macro (`public static const` in slang, `inline constexpr` in C++; none is used in an `#if`), their structs and enums public in slang through another (nothing in C++). Each library's shared headers one module's (asset's, world's, gfx's `types`), which the others import.
 4. **The parts as module files.** `shaders.slang`'s parts `implementing speedo`, pulled in by `__include`, each importing what it uses; world's and gfx's slang only headers (`atmosphere.h`, `fog.h`, `clouds.h`, `noise.h`, `transmittance.h`, `waves.h`, gfx's `sky.h`, `ocean.h`, `clip.h`) modules of their own.

@@ -4,6 +4,8 @@
 // the draw's constants are the push constants (VertexRhiTestDraw), or for an indirect draw its record in gDraws, named by
 // its first instance as the client's draws name theirs (VertexRhiTestDrawIndirect, SV_StartInstanceLocation)
 
+module rhitestdraw;
+
 struct RhiTestDrawConstants
 {
 	float4 color;

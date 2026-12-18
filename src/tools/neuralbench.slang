@@ -7,6 +7,8 @@
 // without learning (cells of running means, see NbMeanEntry). what they cost and how fast they learn, not how they look
 // in a renderer. bound as the client's layouts are: the push constants in set 0, set 1's resources a parameter block
 
+module neuralbench;
+
 #ifndef NB_LEVEL_COUNT
 #define NB_LEVEL_COUNT 8
 #endif

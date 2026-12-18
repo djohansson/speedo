@@ -3,6 +3,8 @@
 // central gSeaSizes.x texels each way of the gpu's spectra (the same waves to that many's Nyquist frequency), made as the
 // gpu makes its surface; its places are read as the gpu's surface's vertices read the cascades' images
 
+module sea;
+
 #include <world/shaders/waves.h>
 
 StructuredBuffer<OceanWaves> gSeaWaves;

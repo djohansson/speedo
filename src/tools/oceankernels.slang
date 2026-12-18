@@ -2,6 +2,8 @@
 // functions as the gpu's kernels (ocean.slang) call them, compiled by slang's c++ target, for assettest's checks against
 // references of their own
 
+module oceankernels;
+
 #include <gfx/shaders/types/ocean.h>
 #include <gfx/shaders/ocean.h>
 

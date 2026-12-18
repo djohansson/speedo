@@ -7,6 +7,8 @@
 // its solid angle) times the two surfaces' reflectances over the square of the ghost path's magnification, and a
 // sensor irradiance reads as the radiance that gives it through the pupil, 4 N^2 over pi of it
 
+module flare;
+
 #include <gfx/shaders/types/lens.h>
 #include <gfx/shaders/types/slots.h>
 #include <gfx/shaders/types/view.h>

@@ -4,6 +4,8 @@
 // as they are: the shape's and the detail's 8 bits a channel (packed, r the lowest), the weather's half floats (rounded on
 // the host, world/air.cpp); read as the gpu's sampler reads them
 
+module air;
+
 #include <world/shaders/transmittance.h>
 
 StructuredBuffer<AirMedium> gAirMedium;
