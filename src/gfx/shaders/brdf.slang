@@ -102,12 +102,12 @@ float3 Fresnel0ToIor(float3 fresnel0)
 // the spectral sensitivity of an optical path difference (nanometers), as rgb (linear rec 709)
 float3 IridescenceSensitivity(float opd, float3 shift)
 {
-	float phase = 2.0 * kPi * opd * 1.0e-9;
+	float phase = kTwoPi * opd * 1.0e-9;
 	const float3 val = float3(5.4856e-13, 4.4201e-13, 5.2481e-13);
 	const float3 pos = float3(1.6810e+06, 1.7953e+06, 2.2084e+06);
 	const float3 var = float3(4.3278e+09, 9.3046e+09, 6.6121e+09);
-	float3 xyz = val * sqrt(2.0 * kPi * var) * cos(pos * phase + shift) * exp(-(phase * phase) * var);
-	xyz.x += 9.7470e-14 * sqrt(2.0 * kPi * 4.5282e+09) * cos(2.2399e+06 * phase + shift.x) * exp(-4.5282e+09 * phase * phase);
+	float3 xyz = val * sqrt(kTwoPi * var) * cos(pos * phase + shift) * exp(-(phase * phase) * var);
+	xyz.x += 9.7470e-14 * sqrt(kTwoPi * 4.5282e+09) * cos(2.2399e+06 * phase + shift.x) * exp(-4.5282e+09 * phase * phase);
 	xyz /= 1.0685e-7;
 	return float3(
 		dot(float3(3.2404542, -1.5371385, -0.4985314), xyz),
@@ -166,7 +166,7 @@ float DistributionCharlie(float nDotH, float roughness)
 {
 	float alpha = SheenAlpha(roughness);
 	float sin2 = max(1.0 - nDotH * nDotH, 0.0);
-	return (2.0 + 1.0 / alpha) * pow(sin2, 0.5 / alpha) / (2.0 * kPi);
+	return (2.0 + 1.0 / alpha) * pow(sin2, 0.5 / alpha) / kTwoPi;
 }
 
 float SheenLambda(float cosine, float alpha)

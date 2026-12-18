@@ -932,7 +932,7 @@ float3 TracedEmitterKeptIn(GiClipView clip, bool moves, float3 position, float3 
 			break;
 		}
 	}
-	return weights > 0.0 ? light / (weights * 3.14159265) : 0.0;
+	return weights > 0.0 ? light / (weights * kPi) : 0.0;
 }
 
 // the emitters' light the voxels at a traced hit keep (gGiKept: what arrives there and the way it arrives from, taken at
@@ -999,7 +999,7 @@ float3 TracedNearLight(GiData gi, float3 position, float3 normal, float bias, fl
 	for (uint rayIt = 0; rayIt < count; rayIt++)
 	{
 		float2 u = frac(first + float(rayIt) * float2(0.7548776662, 0.5698402910));
-		float2 disk = sqrt(u.x) * float2(cos(6.28318530718 * u.y), sin(6.28318530718 * u.y));
+		float2 disk = sqrt(u.x) * float2(cos(kTwoPi * u.y), sin(kTwoPi * u.y));
 		float3 direction = normalize(disk.x * t + disk.y * b + sqrt(max(1.0 - dot(disk, disk), 0.0)) * normal);
 		float4 ray = GiNearTrace<kGiHitTraced>(gi, position, normal, direction, bias, voxel, false, GiScreenNone());
 		if (ray.a < 0.0)
@@ -1575,7 +1575,7 @@ float3 TracedVisibleNormal(float3 view, float alpha, float2 u)
 	float3 t1 = lengthSquared > 0.0 ? float3(-stretched.y, stretched.x, 0.0) * rsqrt(lengthSquared) : float3(1.0, 0.0, 0.0);
 	float3 t2 = cross(stretched, t1);
 	float r = sqrt(u.x);
-	float phi = 6.28318530718 * u.y;
+	float phi = kTwoPi * u.y;
 	float p1 = r * cos(phi);
 	float p2 = r * sin(phi);
 	float s = 0.5 * (1.0 + stretched.z);
@@ -1622,7 +1622,7 @@ float TracedGlossyDensity(float3 normal, float3 view, float alpha, float3 direct
 	float alpha2 = alpha * alpha;
 	float d = nDotH * nDotH * (alpha2 - 1.0) + 1.0;
 	float g1 = 2.0 * nDotV / (nDotV + sqrt(alpha2 + (1.0 - alpha2) * nDotV * nDotV));
-	return g1 * alpha2 / (3.14159265 * d * d) / (4.0 * nDotV);
+	return g1 * alpha2 / (kPi * d * d) / (4.0 * nDotV);
 }
 
 // the emitters' highlights in a glossy reflection (docs/research-scenes-plan.md, C1): a light sample beside its ray, an

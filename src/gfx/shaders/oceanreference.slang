@@ -287,7 +287,7 @@ float3 OceanReferenceWorld(OceanReferenceSurface surface, float3 local, float si
 float OceanReferenceDistributionDrawn(float2 alphas, float3 m)
 {
 	float d = m.x * m.x / (alphas.x * alphas.x) + m.y * m.y / (alphas.y * alphas.y) + m.z * m.z;
-	return 1.0 / (kOceanPi * alphas.x * alphas.y * d * d);
+	return 1.0 / (kPi * alphas.x * alphas.y * d * d);
 }
 
 float OceanReferenceSeenDrawn(float2 alphas, float3 direction)
@@ -317,7 +317,7 @@ float3 OceanReferenceFacet(float2 alphas, float3 direction, float2 numbers)
 	float3 first = across2 > 0.0 ? float3(-stretched.y, stretched.x, 0.0) * rsqrt(across2) : float3(1.0, 0.0, 0.0);
 	float3 second = cross(stretched, first);
 	float r = sqrt(numbers.x);
-	float angle = 2.0 * kOceanPi * numbers.y;
+	float angle = kTwoPi * numbers.y;
 	float2 disk = r * float2(cos(angle), sin(angle));
 	float share = 0.5 * (1.0 + stretched.z);
 	disk.y = (1.0 - share) * sqrt(max(1.0 - disk.x * disk.x, 0.0)) + share * disk.y;
@@ -420,7 +420,7 @@ float3 OceanReferenceSky(OceanData ocean, EnvironmentData environment, OceanRefe
 float3 OceanReferenceSkyward(inout uint state)
 {
 	float r = sqrt(CloudRandom(state));
-	float angle = 2.0 * kOceanPi * CloudRandom(state);
+	float angle = kTwoPi * CloudRandom(state);
 	return float3(r * cos(angle), sqrt(max(1.0 - r * r, 0.0)), r * sin(angle));
 }
 
@@ -429,14 +429,14 @@ float3 OceanReferenceSkyward(inout uint state)
 // up (OceanReferenceSkyward) for the rest
 float OceanReferenceBranched(float pure, float3 back, float sun, float3 way)
 {
-	return sun * OceanReferencePhase(pure, dot(back, way)) + (1.0 - sun) * max(way.y, 0.0) / kOceanPi;
+	return sun * OceanReferencePhase(pure, dot(back, way)) + (1.0 - sun) * max(way.y, 0.0) / kPi;
 }
 
 // a direction about another (unit vectors) at an angle's cosine from it, turned about it by a number (0 to 1)
 float3 OceanReferenceTurned(float3 direction, float cosine, float number)
 {
 	float sine = sqrt(max(1.0 - cosine * cosine, 0.0));
-	float angle = 2.0 * kOceanPi * number;
+	float angle = kTwoPi * number;
 	float3 side = normalize(abs(direction.y) < 0.9 ? cross(direction, float3(0.0, 1.0, 0.0)) : cross(direction, float3(1.0, 0.0, 0.0)));
 	float3 other = cross(direction, side);
 	return normalize(direction * cosine + (side * cos(angle) + other * sin(angle)) * sine);
@@ -567,11 +567,11 @@ float3 OceanReferencePath(
 			{
 				// (the foam: a Lambertian of its albedo)
 				if (sunOn && sunLocal.z > 0.0)
-					sunLight = throughput * (kOceanFoamAlbedo / kOceanPi) * sunLocal.z;
+					sunLight = throughput * (kOceanFoamAlbedo / kPi) * sunLocal.z;
 				throughput *= kOceanFoamAlbedo;
 				left *= kOceanFoamAlbedo;
 				float r = sqrt(CloudRandom(state));
-				float angle = 2.0 * kOceanPi * CloudRandom(state);
+				float angle = kTwoPi * CloudRandom(state);
 				d = OceanReferenceWorld(surface, float3(r * cos(angle), r * sin(angle), sqrt(max(1.0 - r * r, 0.0))), 1.0);
 			}
 			else
@@ -713,7 +713,7 @@ float3 OceanReferencePath(
 					if (nearShare > 0.0)
 						OceanReferenceThrough(near.alphas, nearSun, OceanReferenceLocal(near, -up, 1.0), nearDrawn);
 					OceanReferenceThrough(mean.alphas, meanSun, OceanReferenceLocal(mean, -up, 1.0), meanDrawn);
-					float drawn = nearShare * nearDrawn + meanShare * meanDrawn + kOceanReferenceWide * up.y / kOceanPi;
+					float drawn = nearShare * nearDrawn + meanShare * meanDrawn + kOceanReferenceWide * up.y / kPi;
 					float cosine = dot(d, up);
 					float phase = optics.z * OceanPurePhase(cosine) + (1.0 - optics.z) * OceanParticlePhaseSeen(cosine);
 					sunLight = throughput * (phase * exp(-optics.x * way) * through / drawn);

@@ -1175,7 +1175,7 @@ float3 CloudReferenceScatter(float3 direction, inout uint state)
 	float square = (1.0 - g * g) / (1.0 - g + 2.0 * g * u);
 	float cosine = clamp((1.0 + g * g - square * square) / (2.0 * g), -1.0, 1.0);
 	float sine = sqrt(max(1.0 - cosine * cosine, 0.0));
-	float angle = 2.0 * kPi * CloudRandom(state);
+	float angle = kTwoPi * CloudRandom(state);
 	float3 side = normalize(abs(direction.y) < 0.9 ? cross(direction, float3(0.0, 1.0, 0.0)) : cross(direction, float3(1.0, 0.0, 0.0)));
 	float3 other = cross(direction, side);
 	return normalize(direction * cosine + (side * cos(angle) + other * sin(angle)) * sine);
@@ -1616,5 +1616,5 @@ void ComputeCloudIrradiance(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_G
 		solidAngle += gCloudIrradianceChanges[texelIt].a;
 	}
 	float band = index == 0u ? 1.0 : (index < 4u ? 2.0 / 3.0 : 0.25);
-	gRWTextures[SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE][uint2(index, 0u)] = float4(sum * (2.0 * kPi / solidAngle) * band, 0.0);
+	gRWTextures[SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE][uint2(index, 0u)] = float4(sum * (kTwoPi / solidAngle) * band, 0.0);
 }

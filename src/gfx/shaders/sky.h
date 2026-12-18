@@ -109,7 +109,7 @@ public float3 SkyScatteredLight(
 		float r = length(ground);
 		float muSun = dot(ground / r, sunDirection);
 		sunLit = transmittance * SkyTransmittance(transmittanceTable, linear, r, muSun) * saturate(muSun) *
-				 (SHADER_TYPES_ATMOSPHERE_GROUND_ALBEDO / kSkyPi);
+				 (SHADER_TYPES_ATMOSPHERE_GROUND_ALBEDO / kPi);
 		light += sunLit;
 	}
 	return light;
@@ -123,7 +123,7 @@ public float2 SkyViewUvFrom(float viewZenithCos, float sunViewCos, float r)
 {
 	float horizon = sqrt(max(r * r - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS, 0.0));
 	float beta = acos(horizon / r); // from the nadir to the horizon
-	float zenithHorizon = kSkyPi - beta;
+	float zenithHorizon = kPi - beta;
 	float zenithAngle = acos(clamp(viewZenithCos, -1.0, 1.0));
 	float v = zenithAngle < zenithHorizon ? (1.0 - sqrt(max(1.0 - zenithAngle / zenithHorizon, 0.0))) * 0.5
 										  : sqrt(saturate((zenithAngle - zenithHorizon) / beta)) * 0.5 + 0.5;
@@ -143,7 +143,7 @@ public void SkyViewParametersFrom(float2 uv, float r, out float viewZenithCos, o
 	float v = saturate(SkyUnit(uv.y, float(SHADER_TYPES_SKY_VIEW_HEIGHT)));
 	float horizon = sqrt(max(r * r - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS, 0.0));
 	float beta = acos(horizon / r);
-	float zenithHorizon = kSkyPi - beta;
+	float zenithHorizon = kPi - beta;
 	if (v < 0.5)
 	{
 		float coord = 1.0 - 2.0 * v;
@@ -202,7 +202,7 @@ public float3 SkySeaRadiance(float4 sea, float3 mirrored, float cosView, float3 
 // the water's part of it, the sun's light
 public float3 SkySeaWaterLight(float4 sea, float cosView, float3 sunIrradiance, float sunHeight)
 {
-	return (1.0 - SkySeaReflectance(cosView, sea.w)) * sea.rgb / kSkyPi * sunIrradiance * saturate(sunHeight);
+	return (1.0 - SkySeaReflectance(cosView, sea.w)) * sea.rgb / kPi * sunIrradiance * saturate(sunHeight);
 }
 
 // a radiance's luminance (Rec. 709's): the environment's alpha is its part that is the sun's light on surfaces (see
@@ -216,7 +216,7 @@ public float SkyLuminance(float3 radiance)
 // over its solid angle)
 public float3 SkySunIrradiance(EnvironmentData environment)
 {
-	return environment.skySunRadiance.rgb * (2.0 * kSkyPi * (1.0 - environment.skySun.w));
+	return environment.skySunRadiance.rgb * (kTwoPi * (1.0 - environment.skySun.w));
 }
 
 // the sky's radiance in a direction (a unit vector, +y up), the sun toward sunDirection, from its view of itself, without

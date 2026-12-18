@@ -4,6 +4,8 @@
 // C++ includes the shared headers (see asset/shaders/shared.h)
 module "world/shaders";
 
+import asset.shaders;
+
 #include <world/shaders/air.h>
 #include <world/shaders/sea.h>
 #include <world/shaders/noise.h>

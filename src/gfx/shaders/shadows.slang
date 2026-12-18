@@ -181,7 +181,7 @@ float ShadowMapSoft(ShadowMapPlace place, LightData light, float3 position, floa
 	float2 high = place.view.atlasRect.xy + place.view.atlasRect.zw - texel;
 	float2 gradient = ShadowReceiverGradient(place, position, geometryNormal, texelSize);
 	float slack = abs(dot(abs(gradient), texel)) * 2.0 + 1e-5;
-	float turn = frac(52.9829189 * frac(dot(float2(gFragmentPixel), float2(0.06711056, 0.00583715)))) * 6.28318530718;
+	float turn = frac(52.9829189 * frac(dot(float2(gFragmentPixel), float2(0.06711056, 0.00583715)))) * kTwoPi;
 
 	float searchRadius = min(widest, kShadowSoftMostTexels);
 	float blockerSum = 0.0;

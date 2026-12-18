@@ -123,8 +123,8 @@ public static const float3 kAirProbes[SHADER_TYPES_AIR_PROBE_COUNT] = {
 public void AirProbe(uint index, float3 eye, out float3 from, out float3 to)
 {
 	float3 probe = kAirProbes[index];
-	float rise = probe.x * (kSkyPi / 180.0);
-	float heading = probe.y * (kSkyPi / 180.0);
+	float rise = probe.x * (kPi / 180.0);
+	float heading = probe.y * (kPi / 180.0);
 	float3 direction = float3(cos(rise) * cos(heading), sin(rise), cos(rise) * sin(heading));
 	from = eye;
 	to = eye + direction * probe.z;

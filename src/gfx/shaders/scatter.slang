@@ -151,7 +151,7 @@ float3 SubsurfaceScattering(int2 center, ViewData view, float4 centerSample, flo
 	float3 d = max(scale, kScatterMinRadius * maxScale);
 	// each of a 4x4 tile's pixels turned by its own sixteenth of a turn, in an order that spreads neighbors apart
 	static const uint kTileOrder[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-	float angle = 2.0 * kPi / 16.0 * float(kTileOrder[(uint(center.y) & 3u) * 4u + (uint(center.x) & 3u)]);
+	float angle = kTwoPi / 16.0 * float(kTileOrder[(uint(center.y) & 3u) * 4u + (uint(center.x) & 3u)]);
 	float2x2 turn = float2x2(cos(angle), -sin(angle), sin(angle), cos(angle));
 	float2 low = view.viewport.xy;
 	float2 high = view.viewport.xy + view.viewport.zw;

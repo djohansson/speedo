@@ -9,6 +9,7 @@
 
 module flare;
 
+import asset.shaders;
 import gfx.shaders.types;
 import gfx.shaders.shared;
 
@@ -35,7 +36,6 @@ ParameterBlock<FlareSet> gSetFlare;
 #define gFlareSources gSetFlare.gFlareSources
 
 static const float kFlareLeastVisible = 1e-3; // of white at the view's exposure (lens.slang's)
-static const float kPi = 3.14159265;
 // the wavelengths the channels stand for (lens::kWavelengths), mm
 static const float3 kFlareWavelengths = float3(650.0e-6, 550.0e-6, 450.0e-6);
 
@@ -83,7 +83,7 @@ float FlarePolygonDistance(float2 at, LensData lens)
 {
 	if (lens.bladeCount < 3u)
 		return length(at) - lens.stopRadius;
-	float sector = 2.0 * kPi / float(lens.bladeCount);
+	float sector = kTwoPi / float(lens.bladeCount);
 	float angle = atan2(at.y, at.x);
 	float nearest = round(angle / sector) * sector;
 	return max(dot(at, float2(cos(nearest), sin(nearest))) - lens.stopRadius, length(at) - FlareOpenRadius(lens));
@@ -141,9 +141,9 @@ float3 FlareStarburst(LensData lens, LensSource source, float2 offset, float2 mm
 	// ComputeFlareSize: a uniform disk's chord across has a deviation of half its radius), the integral across kept
 	float spread = 0.5 * source.flux.w;
 	float3 sigma = sqrt(max(width / 2.5, 0.6 * pixelMm) * max(width / 2.5, 0.6 * pixelMm) + spread * spread);
-	float3 scale = axis * width / (sigma * sqrt(2.0 * kPi));
+	float3 scale = axis * width / (sigma * sqrt(kTwoPi));
 	float3 color = 0.0;
-	float sector = 2.0 * kPi / float(lens.bladeCount);
+	float sector = kTwoPi / float(lens.bladeCount);
 	for (uint edgeIt = 0; edgeIt < lens.bladeCount; edgeIt++)
 	{
 		float2 normal = float2(cos(float(edgeIt) * sector), sin(float(edgeIt) * sector));
@@ -163,7 +163,7 @@ float3 FlareStarburst(LensData lens, LensSource source, float2 offset, float2 mm
 		float cylinderAxis = cylinderEdge * cylinderEdge * fNumber * fNumber / (kPi * kPi * kPi);
 		float3 cylinderWidth = kFlareWavelengths * lens.focalLength / cylinderEdge;
 		float3 cylinderSigma = sqrt(max(cylinderWidth / 2.5, 0.6 * pixelMm) * max(cylinderWidth / 2.5, 0.6 * pixelMm) + spread * spread);
-		float3 cylinderScale = cylinderAxis * cylinderWidth / (cylinderSigma * sqrt(2.0 * kPi)) * float3(0.55, 0.75, 1.0);
+		float3 cylinderScale = cylinderAxis * cylinderWidth / (cylinderSigma * sqrt(kTwoPi)) * float3(0.55, 0.75, 1.0);
 		float along = abs(offset.x);
 		float across = abs(offset.y);
 		float far = FlareFarField(along, float2(1.0, 0.0), mmPerPixel);
@@ -270,7 +270,7 @@ FlareVertexOutput FlareVertex(uint vertexId, uint instanceId)
 		float axis = edge * edge * fNumber * fNumber / (kPi * kPi * kPi);
 		float width = kFlareWavelengths.y * lens.focalLength / edge;
 		float sigma = max(width / 2.5, 0.6 * pixelMm);
-		float peak = FlareLuminance(source.flux.rgb) * exposure * axis * width / (sigma * sqrt(2.0 * kPi));
+		float peak = FlareLuminance(source.flux.rgb) * exposure * axis * width / (sigma * sqrt(kTwoPi));
 		float reach = sqrt(max(peak, 0.0) / kFlareLeastVisible);
 		// none where the spikes fade before their far field (the near field draws them, see FlareFarField)
 		if (reach < float(SHADER_TYPES_STAR_REACH) * min(mmPerPixel.x, mmPerPixel.y))
