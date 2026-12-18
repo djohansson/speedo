@@ -453,6 +453,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"FragmentShadowTransmittance", SLANG_STAGE_FRAGMENT}, // see kShadowTransmittanceFragmentShader
 			{"FragmentSpray", SLANG_STAGE_FRAGMENT}, // see kSprayFragmentShader
 			{"FragmentOceanLight", SLANG_STAGE_FRAGMENT}, // see kOceanLightFragmentShader
+			{"VertexOceanLight", SLANG_STAGE_VERTEX}, // see kOceanLightVertexShader
 			{"ComputeMain", SLANG_STAGE_COMPUTE},
 			{"ComputeScatter", SLANG_STAGE_COMPUTE}, // see the Scatter Blur pass
 			{"ComputeScatterDenoise", SLANG_STAGE_COMPUTE}, // see the Scatter Denoise pass
@@ -3675,12 +3676,14 @@ struct Scene::Impl
 	}
 
 	// the graphics pipelines kept in myGraphicsPipelinesPath (see Scene::KeepGraphicsPipelines): a header line, then one
-	// a line, the variant's fields as numbers (the topology, each color attachment's blend mode, the fragment shader, the
-	// depth test, the specialization), a tab and its pass's name. what doesn't read as one (a value another version's
-	// enums have) is left out: asked for ahead is only sooner, the passes ask for what they draw with anyway.
-	// (2: a list of the first kind names the generic variants the passes asked for beside their draws' own, the forward
-	// fragments' largest kernels, which no pass asks for any more unless it draws with one: not asked for ahead either)
-	static constexpr std::string_view kKeptGraphicsPipelinesHeader = "speedo graphics pipelines 2";
+	// a line, the variant's fields as numbers (the topology, each color attachment's blend mode, the vertex shader, the
+	// fragment shader, the depth test, the specialization), a tab and its pass's name. what doesn't read as one (a value
+	// another version's enums have) is left out: asked for ahead is only sooner, the passes ask for what they draw with
+	// anyway. (2: a list of the first kind names the generic variants the passes asked for beside their draws' own, the
+	// forward fragments' largest kernels, which no pass asks for any more unless it draws with one: not asked for ahead
+	// either. 3: the vertex shader too, which a list of 2 read as VertexMain's: the Ocean Light beams' fragments with
+	// VertexMain's outputs, a pipeline Metal refuses)
+	static constexpr std::string_view kKeptGraphicsPipelinesHeader = "speedo graphics pipelines 3";
 
 	[[nodiscard]] std::vector<Renderer::RequestedGraphicsPipeline> InternalReadKeptGraphicsPipelines() const
 	{
@@ -3704,7 +3707,7 @@ struct Scene::Impl
 			auto tab = line.find('\t');
 			if (tab == std::string_view::npos || tab + 1 == line.size())
 				continue;
-			std::array<uint32_t, 4 + kMaxColorAttachments> values{};
+			std::array<uint32_t, 5 + kMaxColorAttachments> values{};
 			const char* it = line.data();
 			const char* end = line.data() + tab;
 			bool parsed = true;
@@ -3719,14 +3722,15 @@ struct Scene::Impl
 			const auto blends = std::span(values).subspan(1, kMaxColorAttachments);
 			if (!parsed || values[0] > static_cast<uint32_t>(PrimitiveTopology::kPointList) ||
 				std::ranges::any_of(blends, [](uint32_t blend) { return blend > static_cast<uint32_t>(BlendMode::kMultiplyMax); }) ||
-				values[1 + kMaxColorAttachments] > UINT8_MAX || values[2 + kMaxColorAttachments] > static_cast<uint32_t>(DepthTest::kEqual) ||
-				values[3 + kMaxColorAttachments] > UINT16_MAX)
+				values[1 + kMaxColorAttachments] > UINT8_MAX || values[2 + kMaxColorAttachments] > UINT8_MAX ||
+				values[3 + kMaxColorAttachments] > static_cast<uint32_t>(DepthTest::kEqual) || values[4 + kMaxColorAttachments] > UINT16_MAX)
 				continue;
 			GraphicsPipelineVariant variant{
 				.topology = static_cast<PrimitiveTopology>(values[0]),
-				.fragmentShader = static_cast<uint8_t>(values[1 + kMaxColorAttachments]),
-				.depthTest = static_cast<DepthTest>(values[2 + kMaxColorAttachments]),
-				.specialization = static_cast<uint16_t>(values[3 + kMaxColorAttachments])};
+				.vertexShader = static_cast<uint8_t>(values[1 + kMaxColorAttachments]),
+				.fragmentShader = static_cast<uint8_t>(values[2 + kMaxColorAttachments]),
+				.depthTest = static_cast<DepthTest>(values[3 + kMaxColorAttachments]),
+				.specialization = static_cast<uint16_t>(values[4 + kMaxColorAttachments])};
 			for (size_t blendIt = 0; blendIt < kMaxColorAttachments; blendIt++)
 				variant.blend[blendIt] = static_cast<BlendMode>(blends[blendIt]);
 			pipelines.emplace_back(std::string(line.substr(tab + 1)), variant);
@@ -3749,8 +3753,8 @@ struct Scene::Impl
 			for (size_t blendIt = 0; blendIt < kMaxColorAttachments; blendIt++)
 				text += std::format("{}{}", blendIt == 0 ? " " : ",", static_cast<uint32_t>(variant.blend[blendIt]));
 			text += std::format(
-				" {} {} {}\t{}\n", static_cast<uint32_t>(variant.fragmentShader), static_cast<uint32_t>(variant.depthTest),
-				static_cast<uint32_t>(variant.specialization), pass);
+				" {} {} {} {}\t{}\n", static_cast<uint32_t>(variant.vertexShader), static_cast<uint32_t>(variant.fragmentShader),
+				static_cast<uint32_t>(variant.depthTest), static_cast<uint32_t>(variant.specialization), pass);
 		}
 		(void)core::file::Write(myGraphicsPipelinesPath, std::as_bytes(std::span(text)));
 	}

@@ -6582,15 +6582,13 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			count += lists[listIt]->items.size();
 			PlanDrawRuns(*lists[listIt], myDrawStreams[frame.frameIndex].GetMaxDrawCount());
 		}
-		// (and the ocean's two, after them, the seabed's two, its spray's, and its Ocean Light volume's)
+		// (and the ocean's two, after them, the seabed's two, and its spray's)
 		size_t listRecordCount = count;
 		size_t oceanRecordCount = 0;
 		if (myOceanLevelCount > 0)
 			oceanRecordCount = mySeabedOn ? 4 : 2;
 		count += oceanRecordCount;
 		if (myOceanSprayOn)
-			count++;
-		if (myOceanLightOn)
 			count++;
 		auto& buffer = InternalReserve(myDrawRecords, pipeline, frame.frameIndex, count);
 		std::vector<DrawRecord> records(count);
@@ -6618,14 +6616,9 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		}
 		if (myOceanSprayOn)
 		{
-			myOceanSprayRecord = static_cast<uint32_t>(count - (myOceanLightOn ? 2 : 1));
+			myOceanSprayRecord = static_cast<uint32_t>(count - 1);
 			myOceanData.sprayRecord = myOceanSprayRecord;
 			records[myOceanSprayRecord] = DrawRecord{.materialId = myOceanMaterialSlot, .jointBase = SHADER_TYPES_NOT_SKINNED, .flags = SHADER_TYPES_DRAW_FLAG_SPRAY};
-		}
-		if (myOceanLightOn)
-		{
-			myOceanLightRecord = static_cast<uint32_t>(count - 1);
-			records[myOceanLightRecord] = DrawRecord{.materialId = myOceanMaterialSlot, .jointBase = SHADER_TYPES_NOT_SKINNED, .flags = SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT};
 		}
 		{
 			auto& oceanBuffer = myOceanDataBuffers[frame.frameIndex];
@@ -8639,15 +8632,15 @@ void Renderer::InternalDrawOceanLight(FrameGraph::PassContext& context)
 {
 	ZoneScopedN("Renderer::InternalDrawOceanLight");
 
-	// the Main layout's, through its record (see OceanLightVertex): its levels' grids' cells, an instance a slice, over the whole
-	// image (each fragment keeps to its slice's tile). drawn once its pipeline exists (see InternalDrawViews), its image left
-	// cleared meanwhile, as the mean
+	// the Main layout's, by its own vertex entry point (VertexOceanLight): its levels' grids' cells, an instance a slice, over
+	// the whole image (each fragment keeps to its slice's tile). drawn once its pipeline exists (see InternalDrawViews), its
+	// image left cleared meanwhile, as the mean
 	const auto& inputs = *myFrame.inputs;
 	auto& binding = InternalBinding(context);
 	auto cmd = context.cmd;
 	binding.SetRenderTarget(*context.target);
 	binding.BindLayoutAuto(myFrame.mainLayout, PipelineBindPoint::kGraphics);
-	const GraphicsPipelineVariant variant{.blend = kOceanLightBlend, .fragmentShader = kOceanLightFragmentShader};
+	const GraphicsPipelineVariant variant{.blend = kOceanLightBlend, .vertexShader = kOceanLightVertexShader, .fragmentShader = kOceanLightFragmentShader};
 	if (auto missingCount = InternalRequestDrawListPipelines(context, binding, DrawList{}, {&variant, 1}, inputs.executor); missingCount > 0)
 	{
 		myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
@@ -8670,7 +8663,7 @@ void Renderer::InternalDrawOceanLight(FrameGraph::PassContext& context)
 	encoder.SetScissor(Rect{.width = extent.width, .height = extent.height});
 	binding.PushConstants(cmd, std::as_bytes(std::span(&inputs.pushConstants, 1)));
 	constexpr uint32_t kIndexCount = 6 * (SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE - 1) * (SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE - 1);
-	encoder.DrawIndexed(kIndexCount, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * myOceanLightSideCount, 0, 0, myOceanLightRecord);
+	encoder.DrawIndexed(kIndexCount, SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * myOceanLightSideCount, 0, 0, 0);
 }
 
 void Renderer::InternalDrawFlares(FrameGraph::PassContext& context)
