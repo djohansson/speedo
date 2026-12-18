@@ -509,8 +509,8 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	// cells rather than banding along slices, and turned every frame by the golden ratio, so that the frames' samples
 	// differ, which the history averages (the same every frame, the steps aliased against the shadows' edges in dense fog,
 	// dotted arcs across FogHall's sheets); the slices past the history take the middle
-	float noise = frac(52.9829189 * frac(dot(float2(id.xy) + float(id.z) * 17.0, float2(0.06711056, 0.00583715))));
-	float offset = frac(noise + float(data.frame % 64u) * 0.6180339887);
+	float noise = InterleavedGradientNoise(float2(id.xy) + float(id.z) * 17.0);
+	float offset = frac(noise + float(data.frame % 64u) * kInverseGoldenRatio);
 	// the scene's reach along the ray, in meters (the view's depth over the ray's share of it): past it, no shadow view
 	// nor probe holds anything
 	float3 forward = ViewRay(view, float2(0.0, 0.0));

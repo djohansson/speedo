@@ -10,13 +10,6 @@
 // of shaders.slang, included after lens.slang
 
 static const uint kDofTapCount = 48u;
-static const float kDofGoldenAngle = 2.39996323;
-
-// interleaved gradient noise (Jimenez 2014), 0 to 1 per pixel, by which the gather's spiral is turned
-float DofNoise(float2 pixel)
-{
-	return frac(52.9829189 * frac(0.06711056 * pixel.x + 0.00583715 * pixel.y));
-}
 
 // the distance along the view (mm) of what is at a depth of a view, and the radius of the circle of confusion of a point
 // that far (signed, in mm: positive beyond the focus, negative before it) for a channel whose focal length is shift from
@@ -265,7 +258,7 @@ void ComputeDofGather(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float shiftScale = 0.25 * lens.apertureDiameter / max(lens.focalLength * mmPerPixel, 1e-6);
 	float3 circleShift = float3(-lens.focusShiftRed, 0.0, -lens.focusShiftBlue) * shiftScale;
 	float3 centerCircle = abs(0.5 * center.a + circleShift);
-	float turn = DofNoise(float2(texel)) * kTwoPi;
+	float turn = InterleavedGradientNoise(float2(texel)) * kTwoPi;
 	float3 sum = center.rgb;
 	float3 weight = 1.0;
 	float front = 0.0;
@@ -274,7 +267,7 @@ void ComputeDofGather(uint3 dispatchThreadId : SV_DispatchThreadID)
 	for (uint tapIt = 0; tapIt < tapCount; tapIt++)
 	{
 		float radius = sqrt((float(tapIt) + 0.5) / float(tapCount));
-		float angle = float(tapIt) * kDofGoldenAngle + turn;
+		float angle = float(tapIt) * kGoldenAngle + turn;
 		float2 point = DofBokehPoint(lens, radius * float2(cos(angle), sin(angle)));
 		// clipped by the cat's eye
 		if (length(point - catEye * toCenter) > 1.0)
