@@ -6,7 +6,7 @@
 
 module air;
 
-#include <world/shaders/transmittance.h>
+import world.shaders;
 
 StructuredBuffer<AirMedium> gAirMedium;
 // the shape's texels (SHADER_TYPES_CLOUD_SHAPE_SIZE each way, x fastest, then y, then z) and the detail's

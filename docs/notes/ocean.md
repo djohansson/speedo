@@ -9,8 +9,9 @@ synthesis over spectra from oceanography, as Horvath ("Empirical Directional Wav
 them out. `world/ocean.h` holds the sea's state (the wind, fetch, depth, swell, choppiness and chop), the spectrum's
 parameters and statistics, and what the waves' functions take of them (`OceanWaves`: `WavesOf`, `SetTime`); `gfx/ocean.h`
 holds the look's settings beside it (`ocean::Waves::sea` is world's) and what the gpu gets (`OceanData`, whose first member
-is the `OceanWaves`). `world/shaders/waves.h` holds the waves' pure functions and `shaders/ocean.h` the look's, which both the
-gpu's kernels (`ocean.slang`) and the cpu's checks (`src/tools/oceankernels.slang`) call. world's folder holds the slang
+is the `OceanWaves`). `world/shaders/waves.h` holds the waves' pure functions and `shaders/ocean.h` the look's (in gfx's
+shared module, `gfx/shaders/shared.slang`), which both the gpu's kernels (`ocean.slang`) and the cpu's checks
+(`src/tools/oceankernels.slang`) import. world's folder holds the slang
 gpu and cpu share (`sea.h`, `waves.h`, declared with asset's `shared.h`, the macros that declare a struct's fields alike
 in C++ and slang); C++ includes them by their paths from `src` (`<world/shaders/sea.h>`) and slang imports world's module
 (`import world.shaders;`: docs/notes/layering.md, "Shaders"), and the shader watcher fingerprints both too.

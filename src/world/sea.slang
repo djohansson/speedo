@@ -5,7 +5,7 @@
 
 module sea;
 
-#include <world/shaders/waves.h>
+import world.shaders;
 
 StructuredBuffer<OceanWaves> gSeaWaves;
 // x: the cascades' texels each way (a power of 2, at most SHADER_TYPES_OCEAN_SIZE); y: how many steps a height takes

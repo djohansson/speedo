@@ -4,8 +4,9 @@
 
 module oceankernels;
 
+import world.shaders;
 import gfx.shaders.types;
-#include <gfx/shaders/ocean.h>
+import gfx.shaders.shared;
 
 StructuredBuffer<OceanData> gOcean;
 // per texel of the cascades (the cascades one after the other, SHADER_TYPES_OCEAN_SIZE each way): its mean square amplitude

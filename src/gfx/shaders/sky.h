@@ -8,24 +8,24 @@
 // is in the renderer's units (times SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE)
 #pragma once
 
-// the air's medium, its transmittance along a ray in steps and its phases are world's (the cpu's too)
-#include <world/shaders/atmosphere.h>
+// the air's medium, its transmittance along a ray in steps and its phases are world's (the cpu's too: world/shaders.slang,
+// which gfx's shared module imports)
 
 // the tables' coordinates of a unit value, so that 0 and 1 fall on their first and last texels' centers (bilinear
 // lookups never reach past them), and back
-float SkySubUv(float unit, float size)
+public float SkySubUv(float unit, float size)
 {
 	return 0.5 / size + unit * (size - 1.0) / size;
 }
 
-float SkyUnit(float uv, float size)
+public float SkyUnit(float uv, float size)
 {
 	return (uv - 0.5 / size) * size / (size - 1.0);
 }
 
 // where a ray from radius r at mu (the cosine of its angle from the vertical) is in the transmittance table (Bruneton's
 // mapping: by the distance to the top of the atmosphere along it, and the distance to the horizon), and back
-float2 SkyTransmittanceUv(float r, float mu)
+public float2 SkyTransmittanceUv(float r, float mu)
 {
 	float bottom2 = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
 	float top2 = SHADER_TYPES_ATMOSPHERE_TOP_RADIUS * SHADER_TYPES_ATMOSPHERE_TOP_RADIUS;
@@ -39,7 +39,7 @@ float2 SkyTransmittanceUv(float r, float mu)
 		SkySubUv(saturate(rho / h), float(SHADER_TYPES_SKY_TRANSMITTANCE_HEIGHT)));
 }
 
-void SkyTransmittanceParameters(float2 uv, out float r, out float mu)
+public void SkyTransmittanceParameters(float2 uv, out float r, out float mu)
 {
 	float bottom2 = SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
 	float top2 = SHADER_TYPES_ATMOSPHERE_TOP_RADIUS * SHADER_TYPES_ATMOSPHERE_TOP_RADIUS;
@@ -54,14 +54,14 @@ void SkyTransmittanceParameters(float2 uv, out float r, out float mu)
 
 // the transmittance from radius r at mu to the top of the atmosphere (through the planet where it is in the way: see
 // SkySunVisible)
-float3 SkyTransmittance(Texture2D table, SamplerState linear, float r, float mu)
+public float3 SkyTransmittance(Texture2D table, SamplerState linear, float r, float mu)
 {
 	return table.SampleLevel(linear, SkyTransmittanceUv(r, mu), 0.0).rgb;
 }
 
 // the light scattered twice or more toward a point at radius r, the sun at muSun from its vertical, per unit of
 // scattering (Hillaire's psi_ms: an isotropic phase, the second order's light over 1 less the share scattered again)
-float3 SkyMultipleScattering(Texture2D table, SamplerState linear, float r, float muSun)
+public float3 SkyMultipleScattering(Texture2D table, SamplerState linear, float r, float muSun)
 {
 	float size = float(SHADER_TYPES_SKY_MULTIPLE_SCATTERING_SIDE);
 	float altitude = saturate((r - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS) / (SHADER_TYPES_ATMOSPHERE_TOP_RADIUS - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS));
@@ -74,7 +74,7 @@ float3 SkyMultipleScattering(Texture2D table, SamplerState linear, float r, floa
 // (Lambertian, SHADER_TYPES_ATMOSPHERE_GROUND_ALBEDO). each step integrated as Hillaire's (the source constant over it,
 // the transmittance exponential), so that few steps keep the energy. aerosols: see SkyMediumAt. sunLit: the part of it
 // that is the sun's light on a surface, the ground's, through the air to the eye (see EnvironmentSky)
-float3 SkyScatteredLight(
+public float3 SkyScatteredLight(
 	Texture2D transmittanceTable, Texture2D multipleTable, SamplerState linear, float3 origin, float3 direction, float3 sunDirection, uint sampleCount,
 	float aerosols, out float3 sunLit)
 {
@@ -119,7 +119,7 @@ float3 SkyScatteredLight(
 // by the cosine of its angle from the zenith and of its azimuth from the sun's (the sky is symmetric about the sun's
 // vertical plane, so 0 to pi of it), the horizon in the middle row and the rows nearer it closer together (Hillaire's
 // mapping: the sky changes most there), and back
-float2 SkyViewUvFrom(float viewZenithCos, float sunViewCos, float r)
+public float2 SkyViewUvFrom(float viewZenithCos, float sunViewCos, float r)
 {
 	float horizon = sqrt(max(r * r - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS, 0.0));
 	float beta = acos(horizon / r); // from the nadir to the horizon
@@ -132,12 +132,12 @@ float2 SkyViewUvFrom(float viewZenithCos, float sunViewCos, float r)
 }
 
 // the same from the ground (SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE up): the environment's table, which lights the scene
-float2 SkyViewUv(float viewZenithCos, float sunViewCos)
+public float2 SkyViewUv(float viewZenithCos, float sunViewCos)
 {
 	return SkyViewUvFrom(viewZenithCos, sunViewCos, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE);
 }
 
-void SkyViewParametersFrom(float2 uv, float r, out float viewZenithCos, out float sunViewCos)
+public void SkyViewParametersFrom(float2 uv, float r, out float viewZenithCos, out float sunViewCos)
 {
 	float u = saturate(SkyUnit(uv.x, float(SHADER_TYPES_SKY_VIEW_WIDTH)));
 	float v = saturate(SkyUnit(uv.y, float(SHADER_TYPES_SKY_VIEW_HEIGHT)));
@@ -157,13 +157,13 @@ void SkyViewParametersFrom(float2 uv, float r, out float viewZenithCos, out floa
 	sunViewCos = 1.0 - 2.0 * u * u;
 }
 
-void SkyViewParameters(float2 uv, out float viewZenithCos, out float sunViewCos)
+public void SkyViewParameters(float2 uv, out float viewZenithCos, out float sunViewCos)
 {
 	SkyViewParametersFrom(uv, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE, viewZenithCos, sunViewCos);
 }
 
 // the cosine of a direction's azimuth from the sun's (the sky's views are symmetric about the sun's vertical plane)
-float SkySunViewCos(float3 direction, float3 sunDirection)
+public float SkySunViewCos(float3 direction, float3 sunDirection)
 {
 	float2 across = direction.xz;
 	float2 sunAcross = sunDirection.xz;
@@ -172,7 +172,7 @@ float SkySunViewCos(float3 direction, float3 sunDirection)
 }
 
 // whether the sky's environment has the sea under it (EnvironmentData::skySea: the water's color, none without a sea)
-bool SkySeaOn(EnvironmentData environment)
+public bool SkySeaOn(EnvironmentData environment)
 {
 	return any(environment.skySea.rgb > 0.0);
 }
@@ -182,7 +182,7 @@ bool SkySeaOn(EnvironmentData environment)
 // the facets a sea of Gaussian slopes shows (their ocean's meanFresnel), water's 0.02 at normal incidence; a mirror's
 // Schlick without slopes. the facets a grazing view sees face it, at steeper angles, and the rest are hidden: from 0.91 of
 // the sky a degree over a mirror to 0.37 over a sea of variance 0.03
-float SkySeaReflectance(float cosView, float slopeVariance)
+public float SkySeaReflectance(float cosView, float slopeVariance)
 {
 	float sigma = sqrt(max(slopeVariance, 0.0));
 	return 0.02 + 0.98 * pow(1.0 - saturate(cosView), 5.0 * exp(-2.69 * sigma)) / (1.0 + 22.7 * sigma * sqrt(sigma));
@@ -194,47 +194,47 @@ float SkySeaReflectance(float cosView, float slopeVariance)
 // surface facing it, sunHeight the sine of its height). what a ray that leaves the sea downward meets is the next wave,
 // which reflects the sky in turn or gives the water's light, not the planet's ground, sunlit land (by day brighter than the
 // sea)
-float3 SkySeaRadiance(float4 sea, float3 mirrored, float cosView, float3 sunIrradiance, float sunHeight)
+public float3 SkySeaRadiance(float4 sea, float3 mirrored, float cosView, float3 sunIrradiance, float sunHeight)
 {
 	return SkySeaReflectance(cosView, sea.w) * mirrored + SkySeaWaterLight(sea, cosView, sunIrradiance, sunHeight);
 }
 
 // the water's part of it, the sun's light
-float3 SkySeaWaterLight(float4 sea, float cosView, float3 sunIrradiance, float sunHeight)
+public float3 SkySeaWaterLight(float4 sea, float cosView, float3 sunIrradiance, float sunHeight)
 {
 	return (1.0 - SkySeaReflectance(cosView, sea.w)) * sea.rgb / kSkyPi * sunIrradiance * saturate(sunHeight);
 }
 
 // a radiance's luminance (Rec. 709's): the environment's alpha is its part that is the sun's light on surfaces (see
 // EnvironmentSky)
-float SkyLuminance(float3 radiance)
+public float SkyLuminance(float3 radiance)
 {
 	return dot(radiance, float3(0.2126, 0.7152, 0.0722));
 }
 
 // the sun's irradiance through the air on a surface facing it, from EnvironmentData::skySunRadiance (its disk's radiance
 // over its solid angle)
-float3 SkySunIrradiance(EnvironmentData environment)
+public float3 SkySunIrradiance(EnvironmentData environment)
 {
 	return environment.skySunRadiance.rgb * (2.0 * kSkyPi * (1.0 - environment.skySun.w));
 }
 
 // the sky's radiance in a direction (a unit vector, +y up), the sun toward sunDirection, from its view of itself, without
 // the sun's disk (per unit of the sun's illuminance): from the ground (the environment's table)
-float3 SkyViewRadiance(Texture2D view, SamplerState linear, float3 direction, float3 sunDirection)
+public float3 SkyViewRadiance(Texture2D view, SamplerState linear, float3 direction, float3 sunDirection)
 {
 	return SkyViewSunLit(view, linear, direction, sunDirection).rgb;
 }
 
 // the same, and in a the luminance of its part that is the sun's light on the ground (SkyScatteredLight's sunLit)
-float4 SkyViewSunLit(Texture2D view, SamplerState linear, float3 direction, float3 sunDirection)
+public float4 SkyViewSunLit(Texture2D view, SamplerState linear, float3 direction, float3 sunDirection)
 {
 	return view.SampleLevel(linear, SkyViewUv(direction.y, SkySunViewCos(direction, sunDirection)), 0.0);
 }
 
 // the same from a view at radius r, of views' tables stacked along y (slab of slabCount: the sky's views from the eyes,
 // see ComputeSkyEyeView)
-float3 SkyViewRadianceFrom(Texture2D views, SamplerState linear, float3 direction, float3 sunDirection, float r, uint slab, uint slabCount)
+public float3 SkyViewRadianceFrom(Texture2D views, SamplerState linear, float3 direction, float3 sunDirection, float r, uint slab, uint slabCount)
 {
 	float2 uv = SkyViewUvFrom(direction.y, SkySunViewCos(direction, sunDirection), r);
 	uv.y = (float(slab) + uv.y) / float(slabCount);

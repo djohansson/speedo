@@ -3,12 +3,13 @@ module speedo;
 __include interfaces;
 
 // the main layout's shaders, in parts by area, included into one translation unit: a part may use what any other
-// declares. what C++ shares, the modules of asset's, world's and gfx's shared headers, imported (shared.h for its
-// macros alone)
+// declares. what C++ shares and the functions other layouts use too, the modules of asset's, world's and gfx's, imported
+// (shared.h for its macros alone)
 
 import asset.shaders;
 import world.shaders;
 import gfx.shaders.types;
+import gfx.shaders.shared;
 
 #include <asset/shaders/shared.h>
 
@@ -21,9 +22,6 @@ import gfx.shaders.types;
 #ifndef HARDWARE_RAY_QUERY_WATCH
 #define HARDWARE_RAY_QUERY_WATCH 0
 #endif
-
-#include <gfx/shaders/clip.h>
-#include <gfx/shaders/sky.h>
 
 #include "bindings.slang"
 #include "common.slang"
@@ -44,9 +42,7 @@ import gfx.shaders.types;
 #include "composite.slang"
 #include "aerialperspective.slang"
 #include "fogvolume.slang"
-#include <world/shaders/noise.h>
 #include "clouds.slang"
-#include <gfx/shaders/ocean.h>
 #include "ocean.slang"
 #include "oceanreference.slang"
 #include "uiblur.slang"
