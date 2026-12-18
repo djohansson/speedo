@@ -49,8 +49,10 @@ void ComputeTransmissionCopy(uint3 dispatchThreadId : SV_DispatchThreadID)
 	if (OceanBeamApart() && inView && color.a > 0.0)
 	{
 		float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r;
-		float swing = OceanSwingAt(ShadowPosition(view, float2(pixel), depth));
-		color.rgb = max(color.rgb + OceanBeamLoad(uint2(pixel)) * swing, 0.0);
+		float2 away;
+		float3 beam = OceanBeamLoad(uint2(pixel), away);
+		float swing = OceanSwingAt(ShadowPosition(view, float2(pixel), depth), away);
+		color.rgb = max(color.rgb + beam * swing, 0.0);
 	}
 	AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
 	if (aerial.enabled != 0u && inView && color.a > 0.0)

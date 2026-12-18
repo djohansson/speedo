@@ -542,7 +542,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 				through = ShadowTransmittance(place, true);
 		}
 		// (under the sea: what it lets through, the light bent, see LightWater)
-		through = LightWater(lightIndex, light, position, toLight, through);
+		through = LightWater(lightIndex, light, position, hit.normal, toLight, through);
 		if (all(through <= 0.0))
 			continue;
 		nDotL = dot(normal, toLight);
@@ -1171,7 +1171,7 @@ float3 TracedLobeLights(TracedLobe at)
 				shadow = 0.0;
 		}
 		// (under the sea: what it lets through, the light bent, see LightWater)
-		float3 water = LightWater(lightIndex, light, at.position, toLight, float3(shadow));
+		float3 water = LightWater(lightIndex, light, at.position, at.geometryNormal, toLight, float3(shadow));
 		if (all(water <= 0.0))
 			continue;
 		total += any(water != 1.0) ? at.through * TracedGlossyDensity(at.normal, at.view, at.alpha, toLight) * light.intensity.rgb * falloff * water : gives;
