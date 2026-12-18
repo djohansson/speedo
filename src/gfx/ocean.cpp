@@ -795,7 +795,8 @@ void SetLight(OceanData& data,
 	double disk = light.radius / kSeaWaterIndex;
 	// the levels from the outermost in: each a quarter as wide as the one around it, as deep at most (its beams wander
 	// across as far down as they go, within its grid's margin), its first slice a texel under the mean level
-	float bottom = floorDepth > 0.0F ? std::min(floorDepth, kLightDepth) : kLightDepth;
+	constexpr float kFloorMargin = kLightWidth / static_cast<float>(SHADER_TYPES_OCEAN_LIGHT_SIZE); // (the outermost's texel)
+	float bottom = floorDepth > 0.0F ? std::min(floorDepth + kFloorMargin, kLightDepth) : kLightDepth;
 	for (uint32_t levelIt = kLevelCount; levelIt-- > 0;)
 	{
 		auto& level = data.lightLevels[levelIt];
