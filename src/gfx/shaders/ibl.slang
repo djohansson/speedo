@@ -19,18 +19,7 @@ float2 EnvironmentCoordinates(float3 d)
 // intensity
 float3 EnvironmentIrradiance(EnvironmentData environment, float3 n)
 {
-	n = EnvironmentDirection(n);
-	float basis[9] = {
-		0.282095,
-		0.488603 * n.y,
-		0.488603 * n.z,
-		0.488603 * n.x,
-		1.092548 * n.x * n.y,
-		1.092548 * n.y * n.z,
-		0.315392 * (3.0 * n.z * n.z - 1.0),
-		1.092548 * n.x * n.z,
-		0.546274 * (n.x * n.x - n.y * n.y),
-	};
+	float basis[9] = ShBasis(EnvironmentDirection(n));
 	// (and what the clouds change of it: see ComputeCloudIrradiance; none where the pipeline is specialized without them)
 	bool clouds = !Skipped(SHADER_TYPES_LAYERS_CLOUDS) && gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0;
 	float3 result = 0.0;
@@ -50,14 +39,14 @@ float3 EnvironmentMean(EnvironmentData environment)
 	float3 coefficient = environment.irradiance[0].rgb;
 	if (!Skipped(SHADER_TYPES_LAYERS_CLOUDS) && gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0)
 		coefficient += gTextures[SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE].Load(int3(0, 0, 0)).rgb;
-	return max(coefficient * 0.282095, 0.0) * gPushConstants.environmentIntensity;
+	return max(coefficient * kShL0, 0.0) * gPushConstants.environmentIntensity;
 }
 
 // the luminance of that mean's part that is the sun's light on surfaces (the environment's alpha, projected with the
 // irradiance: see EnvironmentSky)
 float EnvironmentMeanSunLit(EnvironmentData environment)
 {
-	return max(environment.irradiance[0].w * 0.282095, 0.0) * gPushConstants.environmentIntensity;
+	return max(environment.irradiance[0].w * kShL0, 0.0) * gPushConstants.environmentIntensity;
 }
 
 // the moon's disk along d (see EnvironmentData::skyMoon): a sphere lit by the sun on its phase, its normal at the disk's

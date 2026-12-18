@@ -740,8 +740,9 @@ float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray
 	// cosine weighted means, by the clear sky's coefficients, without what the clouds change of them, see
 	// ComputeCloudIrradiance; the basis at the zenith and the nadir, which the environment's turning about the vertical
 	// keeps)
-	float3 even = gEnvironment[0].irradiance[0].rgb * 0.282095 - gEnvironment[0].irradiance[6].rgb * 0.315392 - gEnvironment[0].irradiance[8].rgb * 0.546274;
-	float3 odd = gEnvironment[0].irradiance[1].rgb * 0.488603;
+	float3 even = gEnvironment[0].irradiance[0].rgb * kShL0 - gEnvironment[0].irradiance[6].rgb * kShL2Zonal -
+				  gEnvironment[0].irradiance[8].rgb * kShL2Squares;
+	float3 odd = gEnvironment[0].irradiance[1].rgb * kShL1;
 	float3 above = max(even + odd, 0.0) * gPushConstants.environmentIntensity;
 	float3 below = max(even - odd, 0.0) * gPushConstants.environmentIntensity;
 	float3 light = 0.0;
@@ -1601,18 +1602,7 @@ void ComputeCloudIrradiance(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_G
 	for (uint texelIt = 0; texelIt < size * size; texelIt++)
 	{
 		float3 n = EnvironmentDirection(normalize(CloudIrradiancePoint(uint2(texelIt % size, texelIt / size))));
-		float basis[9] = {
-			0.282095,
-			0.488603 * n.y,
-			0.488603 * n.z,
-			0.488603 * n.x,
-			1.092548 * n.x * n.y,
-			1.092548 * n.y * n.z,
-			0.315392 * (3.0 * n.z * n.z - 1.0),
-			1.092548 * n.x * n.z,
-			0.546274 * (n.x * n.x - n.y * n.y),
-		};
-		sum += gCloudIrradianceChanges[texelIt].rgb * basis[index];
+		sum += gCloudIrradianceChanges[texelIt].rgb * ShBasisAt(index, n);
 		solidAngle += gCloudIrradianceChanges[texelIt].a;
 	}
 	float band = index == 0u ? 1.0 : (index < 4u ? 2.0 / 3.0 : 0.25);

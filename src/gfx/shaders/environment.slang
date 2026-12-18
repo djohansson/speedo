@@ -384,21 +384,6 @@ void EnvironmentSheen(uint3 id : SV_DispatchThreadID)
 // the radiance of gInput (a mip of the source at most 128 wide) projected on the basis by each texel's solid angle,
 // convolved with the clamped cosine and divided by pi. a thread per coefficient, without shared memory (the tests run the
 // kernels on the cpu, where a group's threads run one after another)
-float ShBasis(uint c, float3 d)
-{
-	switch (c)
-	{
-	case 0: return 0.282095;
-	case 1: return 0.488603 * d.y;
-	case 2: return 0.488603 * d.z;
-	case 3: return 0.488603 * d.x;
-	case 4: return 1.092548 * d.x * d.y;
-	case 5: return 1.092548 * d.y * d.z;
-	case 6: return 0.315392 * (3.0 * d.z * d.z - 1.0);
-	case 7: return 1.092548 * d.x * d.z;
-	default: return 0.546274 * (d.x * d.x - d.y * d.y);
-	}
-}
 
 // the irradiance's first pass: a thread per coefficient (x) and row (y) of the source mip (gInput, at most 128 wide),
 // the row's texels projected on the coefficient's basis function by their solid angle, into gOutput (the partials: a
@@ -421,7 +406,7 @@ void EnvironmentIrradianceRows(uint3 id : SV_DispatchThreadID)
 	for (uint x = 0; x < width; x++)
 	{
 		float3 d = Direction(float2((float(x) + 0.5) / float(width), v));
-		sum += gInput.Load(int3(x, y, 0)) * (solidAngle * ShBasis(c, d));
+		sum += gInput.Load(int3(x, y, 0)) * (solidAngle * ShBasisAt(c, d));
 	}
 	gOutput[uint2(c, y)] = sum;
 }
