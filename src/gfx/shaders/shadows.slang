@@ -181,7 +181,7 @@ float ShadowMapSoft(ShadowMapPlace place, LightData light, float3 position, floa
 	float2 high = place.view.atlasRect.xy + place.view.atlasRect.zw - texel;
 	float2 gradient = ShadowReceiverGradient(place, position, geometryNormal, texelSize);
 	float slack = abs(dot(abs(gradient), texel)) * 2.0 + 1e-5;
-	float turn = frac(52.9829189 * frac(dot(float2(gFragmentPixel), float2(0.06711056, 0.00583715)))) * kTwoPi;
+	float turn = InterleavedGradientNoise(float2(gFragmentPixel)) * kTwoPi;
 
 	float searchRadius = min(widest, kShadowSoftMostTexels);
 	float blockerSum = 0.0;
@@ -189,7 +189,7 @@ float ShadowMapSoft(ShadowMapPlace place, LightData light, float3 position, floa
 	for (uint tapIt = 0; tapIt < kShadowSoftTapCount; tapIt++)
 	{
 		float radius = searchRadius * sqrt((float(tapIt) + 0.5) / float(kShadowSoftTapCount));
-		float angle = float(tapIt) * 2.39996323;
+		float angle = float(tapIt) * kGoldenAngle;
 		float2 uv = clamp(place.uv + radius * float2(cos(angle), sin(angle)) * texel, low, high);
 		float stored = atlas.Load(int3(int2(uv * atlasSize), 0)).r;
 		float plane = place.depth + dot(gradient, uv - place.uv);
@@ -213,7 +213,7 @@ float ShadowMapSoft(ShadowMapPlace place, LightData light, float3 position, floa
 	for (uint tapIt = 0; tapIt < kShadowSoftTapCount; tapIt++)
 	{
 		float radius = filterRadius * sqrt((float(tapIt) + 0.5) / float(kShadowSoftTapCount));
-		float angle = float(tapIt) * 2.39996323 + turn;
+		float angle = float(tapIt) * kGoldenAngle + turn;
 		float2 uv = clamp(place.uv + radius * float2(cos(angle), sin(angle)) * texel, low, high);
 		float2 st = uv * atlasSize - 0.5;
 		float2 base = floor(st);

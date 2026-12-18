@@ -334,7 +334,7 @@ bool GiScreenAround(GiScreen screen, float reach, out float3 light)
 	uint count = 0u;
 	for (uint tapIt = 0u; tapIt < 4u; tapIt++)
 	{
-		float angle = (float(tapIt) + frac(float(screen.turn) * 0.618034)) * (0.5 * kPi);
+		float angle = (float(tapIt) + frac(float(screen.turn) * kInverseGoldenRatio)) * (0.5 * kPi);
 		float distance = radius * sqrt((float(tapIt) + 0.5) / 4.0);
 		int2 pixel = screen.pixel + int2(round(float2(cos(angle), sin(angle)) * distance));
 		if (any(float2(pixel) < screen.view.viewport.xy) || any(float2(pixel) >= screen.view.viewport.xy + screen.view.viewport.zw))

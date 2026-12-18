@@ -2592,7 +2592,7 @@ float3 GiRayDirection(GiData gi, uint phase, uint rayIndex)
 {
 	float z = 1.0 - (float(rayIndex) + 0.5) * 2.0 / float(gi.rayCount);
 	float radius = sqrt(max(1.0 - z * z, 0.0));
-	float phi = float(rayIndex) * 2.39996323;
+	float phi = float(rayIndex) * kGoldenAngle;
 	float3 d = float3(radius * cos(phi), radius * sin(phi), z);
 	float3 u = frac(0.5 + float(phase) * float3(0.8191725, 0.6710436, 0.5497005));
 	float a = u.y * kTwoPi;
@@ -2988,7 +2988,7 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 			// a Fibonacci sphere
 			float z = 1.0 - (float(rayIt) + 0.5) * 2.0 / float(kRays);
 			float radius = sqrt(max(1.0 - z * z, 0.0));
-			float phi = float(rayIt) * 2.39996323;
+			float phi = float(rayIt) * kGoldenAngle;
 			float3 direction = float3(radius * cos(phi), radius * sin(phi), z);
 			GiRayHit hit;
 			float4 traced = GiTraceBvh<kGiHitThorough>(gi, origin, direction, far, gi.emissionReach * gi.probeOrigin.w, hit)
@@ -3344,7 +3344,7 @@ float3 GiPixelReference(float3 position, float3 normal, float3 view)
 			// cosine weighted, a Fibonacci spiral over the disk
 			float u = frac((float(rayIt) + shift) / float(kRays));
 			float r = sqrt(u);
-			float phi = float(rayIt) * 2.39996323 + turn;
+			float phi = float(rayIt) * kGoldenAngle + turn;
 			float3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(max(1.0 - u, 0.0)));
 			GiRayHit hit;
 			float4 traced = GiTraceBvh<kGiHitPlain>(gi, origin, direction, far, 0.0, hit, false) ? hit.radiance : GiMarch(gi, origin, direction, far, false);

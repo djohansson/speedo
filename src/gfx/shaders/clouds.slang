@@ -808,7 +808,7 @@ float4 CloudMarchFrom(AerialPerspectiveData data, float3 eyePosition, float3 ray
 			// (what the step scatters toward the eye: its source over its depth, the cloud's albedo 1)
 			float weight = transmittance * (1.0 - through);
 			groupWeight += weight;
-			pick = frac(pick + 0.6180339887);
+			pick = frac(pick + kInverseGoldenRatio);
 			if (pick * groupWeight < weight)
 			{
 				// (within the step by the light's share that comes from each depth, exp(-extinction x), from its near end)
@@ -980,7 +980,7 @@ void ComputeClouds(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_GroupID, u
 		return;
 	}
 	gShadingViewId = viewIndex;
-	float2 within = frac(float(data.frame / kCloudTurnCount) * float2(0.7548776662, 0.5698402910) + 0.5);
+	float2 within = frac(float(data.frame / kCloudTurnCount) * kR2 + 0.5);
 	float2 local = (float2(pixel) + within - view.viewport.xy) / view.viewport.zw;
 	// (the view's rays without the upscaler's jitter: the image is the same pixels' every frame, see ComputeCloudsResolve)
 	float3 ray = ViewRay(view, local * 2.0 - 1.0 + view.jitter.xy);
@@ -991,12 +991,12 @@ void ComputeClouds(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_GroupID, u
 	// offsets close to each other's (the frames of their turns' apart by the golden ratio's multiples): the march's
 	// slices showed as stripes 4 pixels apart up the image)
 	float2 noise = float2(
-		frac(52.9829189 * frac(dot(float2(pixel), float2(0.06711056, 0.00583715)))),
-		frac(52.9829189 * frac(dot(float2(pixel) + float2(37.0, 17.0), float2(0.06711056, 0.00583715)))));
+		InterleavedGradientNoise(float2(pixel)),
+		InterleavedGradientNoise(float2(pixel) + float2(37.0, 17.0)));
 	float turns = float((data.frame / kCloudTurnCount) % 1024u);
 	float pixelAngle = length(ViewRay(view, (local + float2(1.0 / view.viewport.z, 0.0)) * 2.0 - 1.0 + view.jitter.xy) - ray);
 	float distance;
-	rays[id.xy] = CloudMarch(data, view, ray, local, viewIndex, frac(noise + turns * float2(0.6180339887, 0.7548776662)), surface, pixelAngle, distance);
+	rays[id.xy] = CloudMarch(data, view, ray, local, viewIndex, frac(noise + turns * float2(kInverseGoldenRatio, kR2.x)), surface, pixelAngle, distance);
 	distances[id.xy] = float4(distance, 0.0, 0.0, 0.0);
 }
 
@@ -1506,7 +1506,7 @@ void ComputeCloudEnvironment(uint3 id : SV_DispatchThreadID)
 	ViewData view = gViewData[frameIndex][0];
 	gShadingViewId = 0u; // the sky from the first view's eye (see SkyGlow)
 	float3 direction = CloudEnvironmentDirection((float2(texel) + 0.5) / float(size));
-	float2 offset = float2(frac(52.9829189 * frac(dot(float2(texel), float2(0.06711056, 0.00583715)))), 0.5);
+	float2 offset = float2(InterleavedGradientNoise(float2(texel)), 0.5);
 	float distance;
 	float4 clouds = CloudMarchFrom(data, view.eyePosition.xyz, direction, offset, kCloudNothingDrawn, kCloudEnvironmentTexelAngle, kCloudEnvironmentQuality, distance);
 	if (distance > 0.0)

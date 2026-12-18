@@ -165,7 +165,7 @@ void ComputeMotionBlur(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float centerSpeed = length(centerVelocity.xy);
 	float centerDepth = centerVelocity.z;
 	float2 direction = longest / longestSpeed;
-	float jitter = DofNoise(float2(pixel) + float(lens.grainFrame % 8u)) - 0.5;
+	float jitter = InterleavedGradientNoise(float2(pixel) + float(lens.grainFrame % 8u)) - 0.5;
 	float3 sum = center.rgb;
 	float weight = 1.0;
 	for (uint sampleIt = 0; sampleIt < kMotionBlurSampleCount; sampleIt++)

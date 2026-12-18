@@ -227,7 +227,7 @@ float ShadowMapClassify(uint lightIndex, LightData light, ShadowSurface surface,
 	for (uint tapIt = 0; tapIt < 24; tapIt++)
 	{
 		float radius = 24.0 * pow((float(tapIt) + 0.5) / 24.0, 1.5);
-		float angle = float(tapIt) * 2.39996323 + turn;
+		float angle = float(tapIt) * kGoldenAngle + turn;
 		float2 uv = clamp(place.uv + radius * float2(cos(angle), sin(angle)) * texel, low, high);
 		float stored = atlas.Load(int3(int2(uv * atlasSize), 0)).r;
 		float plane = place.depth + dot(gradient, uv - place.uv);
@@ -348,7 +348,7 @@ bool ShadowTracePixel(int2 pixel, bool traceUnsure, out float4 lit, out float4 b
 			for (uint rayIt = 0u; rayIt < SHADER_TYPES_SHADOW_REFERENCE_RAY_COUNT; rayIt++)
 			{
 				float radius = sqrt((float(rayIt) + 0.5) / float(SHADER_TYPES_SHADOW_REFERENCE_RAY_COUNT));
-				float angle = float(rayIt) * 2.39996323 + turn;
+				float angle = float(rayIt) * kGoldenAngle + turn;
 				float2 point = radius * float2(cos(angle), sin(angle));
 				through += ShadowRay(light, surface, toLight, side, bias, point, moving) >= 0.0 ? 0.0 : 1.0;
 			}
@@ -458,7 +458,7 @@ float4 ShadowPenumbraHalfWidths(int2 pixel, ShadowSurface surface, ShadowTraceDa
 	for (uint tapIt = 0; tapIt < 16u; tapIt++)
 	{
 		float radius = 16.0 * sqrt((float(tapIt) + 0.5) / 16.0);
-		float angle = float(tapIt) * 2.39996323;
+		float angle = float(tapIt) * kGoldenAngle;
 		int2 at = clamp(pixel + int2(round(radius * float2(cos(angle), sin(angle)))), int2(0), extent - 1);
 		float4 blocker = blockers.Load(int3(at, 0));
 		sum += select(blocker > 0.0, blocker, float4(0.0));

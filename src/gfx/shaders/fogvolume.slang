@@ -303,7 +303,7 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 		// at random, they bunched, and every cell of the block took the same bunch, the fog's flicker in Bistro's night fog)
 		EmitterRandom pickRandom = EmitterRandomAt(uint2(group.x + group.y * 1024u, group.z * kFogBlockCandidateCount + local), data.frame + 2u);
 		uint blockHash = ShadowHash(uint2(group.x + group.y * 1024u, group.z));
-		float turn = frac(float(blockHash >> 8u) * (1.0 / 16777216.0) + float(data.frame % 4096u) * 0.618033989);
+		float turn = frac(float(blockHash >> 8u) * (1.0 / 16777216.0) + float(data.frame % 4096u) * kInverseGoldenRatio);
 		float probability;
 		uint triangle = EmitterPickAt((float(local) + turn) / float(kFogBlockCandidateCount), middle, float3(0.0), probability);
 		float2 barycentrics = EmitterBarycentrics(pickRandom);

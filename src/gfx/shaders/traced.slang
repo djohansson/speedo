@@ -997,7 +997,7 @@ float3 TracedNearLight(GiData gi, float3 position, float3 normal, float bias, fl
 	float known = 0.0;
 	for (uint rayIt = 0; rayIt < count; rayIt++)
 	{
-		float2 u = frac(first + float(rayIt) * float2(0.7548776662, 0.5698402910));
+		float2 u = frac(first + float(rayIt) * kR2);
 		float2 disk = sqrt(u.x) * float2(cos(kTwoPi * u.y), sin(kTwoPi * u.y));
 		float3 direction = normalize(disk.x * t + disk.y * b + sqrt(max(1.0 - dot(disk, disk), 0.0)) * normal);
 		float4 ray = GiNearTrace<kGiHitTraced>(gi, position, normal, direction, bias, voxel, false, GiScreenNone());
@@ -1560,9 +1560,9 @@ float2 TracedRandom(uint2 pixel, uint index)
 {
 	float2 at = float2(pixel);
 	float2 offset = float2(
-		frac(52.9829189 * frac(dot(at, float2(0.06711056, 0.00583715)))),
-		frac(52.9829189 * frac(dot(at + 17.0, float2(0.00583715, 0.06711056)))));
-	return frac(offset + float(index & 0xffffu) * float2(0.7548776662, 0.5698402910));
+		InterleavedGradientNoise(at),
+		InterleavedGradientNoise((at + 17.0).yx));
+	return frac(offset + float(index & 0xffffu) * kR2);
 }
 
 // a microfacet normal of the GGX lobe of alpha about +z, by the normals visible from view (in the same frame, z up):
