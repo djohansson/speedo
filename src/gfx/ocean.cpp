@@ -60,37 +60,6 @@ constexpr std::array<WaterSpectrum, kWaterTypes.size()> kWaterSpectra{{
 	{.absorption = {1.613, 1.242, 0.943, 0.709, 0.543, 0.43, 0.348, 0.291, 0.39, 0.436, 0.456, 0.604, 0.651},
 	 .scattering = {5.36, 4.84, 4.39, 4.01, 3.67, 3.38, 3.12, 2.89, 2.69, 2.51, 2.35, 2.2, 2.07}},
 }};
-// a spectrum at those wavelengths in linear sRGB: each sample's share of red, green and blue, the spectrum taken as linear
-// between the samples and as its ends' past them, under D65, by the CIE 1931 2-degree observer from 380 to 780 nm at 1 nm
-// (the CIE's tables) and IEC 61966-2-1's matrix, so that a flat spectrum is white (each column's sum 1)
-constexpr std::array<std::array<double, 3>, kWaterSampleCount> kSpectrumRgb{{
-	{0.004546, -0.003991, 0.028358},
-	{0.032913, -0.030954, 0.239900},
-	{0.030004, -0.040923, 0.472695},
-	{-0.060093, 0.033630, 0.300576},
-	{-0.160968, 0.167530, 0.068722},
-	{-0.199816, 0.329405, -0.018267},
-	{-0.019724, 0.340469, -0.039129},
-	{0.289896, 0.201418, -0.030638},
-	{0.492770, 0.042747, -0.015192},
-	{0.386116, -0.019849, -0.005320},
-	{0.157005, -0.014499, -0.001368},
-	{0.039264, -0.004108, -0.000282},
-	{0.008089, -0.000875, -0.000055},
-}};
-constexpr bool SpectrumWhite()
-{
-	for (size_t channelIt = 0; channelIt < 3; channelIt++)
-	{
-		double sum = 0.0;
-		for (const auto& sample : kSpectrumRgb)
-			sum += sample[channelIt];
-		if (sum < 1.0 - 1e-5 || sum > 1.0 + 1e-5)
-			return false;
-	}
-	return true;
-}
-static_assert(SpectrumWhite());
 // linear sRGB's luminance by its channels (Rec. 709's)
 constexpr std::array<double, 3> kLuminance{0.2126, 0.7152, 0.0722};
 // the scattering of pure water (1/m) at 400 nm and its power of the wavelength (Haltrin 1999, the model under Solonenko and
@@ -644,6 +613,22 @@ double WaterReflectance(const WaterOptics& optics)
 	// down from under it is in the fit)
 	constexpr double kReflected = (kSeaWaterIndex - 1.0) * (kSeaWaterIndex - 1.0) / ((kSeaWaterIndex + 1.0) * (kSeaWaterIndex + 1.0));
 	return WaterLightOf(optics).under * (1.0 - kReflected) * (1.0 - kReflected) / (kSeaWaterIndex * kSeaWaterIndex);
+}
+
+double DiffuseDepthScale(size_t water)
+{
+	double longest = 0.0;
+	for (size_t sampleIt = 0; sampleIt < kWaterSampleCount; sampleIt++)
+	{
+		auto optics = WaterOpticsAt(water, sampleIt);
+		longest = std::max(longest, 1.0 / (optics.absorption + optics.backscattering));
+	}
+	return kDiffuseReach * longest;
+}
+
+double DiffuseUp(size_t direction)
+{
+	return core::Cos(std::numbers::pi * static_cast<double>(direction) / static_cast<double>(kDiffuseDirectionCount - 1));
 }
 
 namespace

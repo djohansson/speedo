@@ -241,6 +241,37 @@ constexpr double kBubbleBackscattering = 0.05;
 [[nodiscard]] std::array<float, 3> BubbleWaterColor(size_t water);
 // the water types' optics are sampled every 25 nm from 400 nm, kWaterSampleCount wavelengths
 constexpr size_t kWaterSampleCount = 13;
+// a spectrum at those wavelengths in linear sRGB: each sample's share of red, green and blue, the spectrum taken as linear
+// between the samples and as its ends' past them, under D65, by the CIE 1931 2-degree observer from 380 to 780 nm at 1 nm
+// (the CIE's tables) and IEC 61966-2-1's matrix, so that a flat spectrum is white (each column's sum 1)
+constexpr std::array<std::array<double, 3>, kWaterSampleCount> kSpectrumRgb{{
+	{0.004546, -0.003991, 0.028358},
+	{0.032913, -0.030954, 0.239900},
+	{0.030004, -0.040923, 0.472695},
+	{-0.060093, 0.033630, 0.300576},
+	{-0.160968, 0.167530, 0.068722},
+	{-0.199816, 0.329405, -0.018267},
+	{-0.019724, 0.340469, -0.039129},
+	{0.289896, 0.201418, -0.030638},
+	{0.492770, 0.042747, -0.015192},
+	{0.386116, -0.019849, -0.005320},
+	{0.157005, -0.014499, -0.001368},
+	{0.039264, -0.004108, -0.000282},
+	{0.008089, -0.000875, -0.000055},
+}};
+[[nodiscard]] constexpr bool SpectrumWhite()
+{
+	for (size_t channelIt = 0; channelIt < 3; channelIt++)
+	{
+		double sum = 0.0;
+		for (const auto& sample : kSpectrumRgb)
+			sum += sample[channelIt];
+		if (sum < 1.0 - 1e-5 || sum > 1.0 + 1e-5)
+			return false;
+	}
+	return true;
+}
+static_assert(SpectrumWhite());
 // a water type's optics at a wavelength (1/m): its absorption, its scattering and pure water's part of it, and its
 // backscattering (as WaterColor takes them)
 struct WaterOptics
@@ -269,6 +300,39 @@ struct WaterLight
 // the remote sensing reflectance (1/sr) of a deep sea of those optics under a flat surface, the sun overhead seen straight
 // down (WaterColor's at one wavelength): WaterLightOf's under, out through the surface
 [[nodiscard]] double WaterReflectance(const WaterOptics& optics);
+// the diffuse light under a deep sea of each water type (oceandiffuse.h's tables, made by assettest --water-tables from its
+// Monte Carlo of the light under a flat surface, watercarlo.h; its check holds them to a fresh run), per unit of the
+// irradiance on the sea above, of white light (linear sRGB as WaterColor's, no channel under 0), from two sources apart
+// (kDiffuseSourceCount): the sun overhead less its direct beam's first scattering (the shafts', made where the beam is: what
+// is left is its light scattered more than once), and a sky alike in every direction. the particles' light within their
+// forward cone goes on as it went (kParticleConeShare: the direct beam keeps it). by depth (kDiffuseDepthCount, DiffuseDepth's:
+// dense near the surface) and the eye's way (kDiffuseDirectionCount, from straight up to straight down evenly by angle,
+// DiffuseUp's), rgb each:
+// - kDiffuseScattered: what a point scatters toward the eye (per m per sr), what the water's cells take
+// - kDiffuseSeen: the light along the eye's way (per sr), to the surface where it looks up (not what the surface reflects
+//   back down from under it, which goes by the way mirrored at the surface's depth) and endlessly otherwise: what a ray under
+//   the water that meets nothing sees
+constexpr size_t kDiffuseSourceCount = 2;
+constexpr size_t kDiffuseDepthCount = 24;
+constexpr size_t kDiffuseDirectionCount = 13;
+constexpr size_t kDiffuseTableCount = kDiffuseSourceCount * kDiffuseDepthCount * kDiffuseDirectionCount * 3;
+// how deep a type's tables reach: this many of the longest of its wavelengths' lengths 1 / (absorption + backscattering)
+constexpr double kDiffuseReach = 10.0;
+// a type's (an index of kWaterTypes) deepest depth (m)
+[[nodiscard]] double DiffuseDepthScale(size_t water);
+// a depth's (an index under kDiffuseDepthCount) depth (m): the deepest's times the cube of its share of the way there
+[[nodiscard]] constexpr double DiffuseDepth(double scale, size_t depth)
+{
+	double share = static_cast<double>(depth) / static_cast<double>(kDiffuseDepthCount - 1);
+	return scale * share * share * share;
+}
+// a direction's (an index under kDiffuseDirectionCount) cosine of the eye's way from straight up
+[[nodiscard]] double DiffuseUp(size_t direction);
+// where a source's, depth's and direction's rgb starts in a type's table
+[[nodiscard]] constexpr size_t DiffuseIndex(size_t source, size_t depth, size_t direction)
+{
+	return ((((source * kDiffuseDepthCount) + depth) * kDiffuseDirectionCount) + direction) * 3;
+}
 // OceanData's surface: its sea level (world space, the scene's units), the planet's radius, each view's finest spacing by its
 // eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's), the water's color
 // (WaterColor's for its type, and BubbleWaterColor's) and its light by angle (waterPure and waterMany: WaterLightOf's
