@@ -2217,8 +2217,8 @@ void ComputeOceanLightBlurY(uint3 threadId: SV_DispatchThreadID)
 
 // how much a level of the volume holds a point (level: of either side, see SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT; place: m
 // across the sea; depth: m under the mean level, the mirror's height over it): 1 within it, fading to 0 over its outer
-// texels and, but for its side's outermost level, over its last slices' span (the level around it takes over there), 0
-// past it; and where it is in a slice's tile (texels)
+// texels and, where the level around it goes deeper, over its last slices' span (that level takes over there; where both
+// end on the floor, as deep, the finer one holds it), 0 past it; and where it is in a slice's tile (texels)
 float OceanLightLevelHeld(OceanData ocean, uint level, float2 place, float depth, out float2 at)
 {
 	float size = float(SHADER_TYPES_OCEAN_LIGHT_SIZE);
@@ -2228,7 +2228,7 @@ float OceanLightLevelHeld(OceanData ocean, uint level, float2 place, float depth
 	if (!(depth < shape.w))
 		return 0.0;
 	float held = saturate(min(min(at.x, at.y), size - max(at.x, at.y)) / kOceanLightFade);
-	if (level % SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT + 1u < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT)
+	if (level % SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT + 1u < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT && shape.w < ocean.lightLevels[level + 1u].w)
 	{
 		float last = OceanLightDepth(shape, float(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 2u));
 		held *= saturate((shape.w - depth) / (shape.w - last));

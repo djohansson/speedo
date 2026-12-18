@@ -298,10 +298,11 @@ struct VolumeLight
 	std::array<float, 3> toLight{};
 	float radius = 0.0F;
 };
-// OceanData's Ocean Light volume for that light: each level's slices from a texel under the sea level down to the model's
-// floor (floorDepth, m under the sea level) or kLightDepth (less for the narrower levels), about the point under the
-// first view's eye (m across the sea) at its depth (m under the sea level) within them, its corner on its texels (the
-// grid's points stay where they are on the sea as the eye moves); and each slice's blur (OceanData::lightBlurs) in the
+// OceanData's Ocean Light volume for that light: each level's slices from a texel under the sea level down to a texel of the
+// outermost past the model's floor (floorDepth, m under the sea level: the floor in it, its ripples and the planet's
+// curve too) or kLightDepth (less for the narrower levels), about the point under the first view's eye (m across the sea)
+// at its depth (m under the sea level) within them, its corner on its texels (the grid's points stay where they are on
+// the sea as the eye moves); and each slice's blur (OceanData::lightBlurs) in the
 // water of the given type: the light's disk, and what the particles send on within their forward cone, as many small
 // angles' scattering spreads it (its variance across the light, Fermi and Eyges': the cone's scattering times half its
 // angles' mean square times the length cubed over 3, of which the light no particle scattered has none), each

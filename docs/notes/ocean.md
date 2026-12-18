@@ -395,7 +395,7 @@ The direct beam under the surface as a share of its mean: levels about the first
 `SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT`), each a quarter as wide as the one around it (the outermost `ocean::kLightWidth`),
 its texels as much finer, of horizontal slices from a texel under the sea level down to its bottom, closer together near
 the surface (by the square of their index); every level's slices side by side in one image, a level's rows under the
-one's inside it. The outermost goes down to the seabed where there is one (below), else to the model's lowest point (or `ocean::kLightDepth`); one inside as deep as its width's
+one's inside it. The outermost goes down a texel past the seabed where there is one (below), else past the model's lowest point (or to `ocean::kLightDepth`), so that it holds the floor, its ripples and the planet's curve; one inside as deep as its width's
 share of that, and no deeper than the one around it: a beam wanders across as far as it goes down, and its grid's margin
 is a level's texels. A slice's texels are sheared along the light refracted at the mean surface: a point's place is where
 that light down to it left the mean level, so a flat sea's beams stay in their column and the slices between are blended
@@ -442,7 +442,7 @@ Made each frame from the sea's state alone, without history, as the sea is:
 
 `LightWater` reads each level that holds the point (`OceanLightAt`) at its sheared place, between the two slices about
 its depth, from 1 at the mean level to the first, a level over the one around it: a level fades over its outer texels
-and, but for the outermost, over its last slices' span, into the one around it, whose reading is skipped where the one
+and, where the one around it goes deeper, over its last slices' span into it (where both end on the floor the finer holds it), whose reading is skipped where the one
 inside holds the point wholly. Where the volume holds the point its light takes the place of the point's own shadow,
 which goes by the light's way in the air, unbent: the shadows under the water are the beams', bent at the surface and
 blurred as the caustics are, as the water's forward scattering blurs them. Past the outermost's last slice and outside
