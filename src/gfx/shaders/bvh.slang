@@ -3,7 +3,11 @@
 // (CWBVH_COMPRESSED_TRIS, which tiny_bvh.h always defines: Baldwin and Weber's transform), what doesn't move; and its
 // binary one in Aila and Laine's layout (BVH_GPU, kernels/traverse_bvh2.cl), what moves, refit each frame (encoding a
 // CWBVH again took BrainStem 3 ms a frame, the binary layout's copy a tenth of that). the indirect lighting's rays use
-// them (see GiData::trace). a part of shaders.slang, which includes it after types/'s headers
+// them (see GiData::trace). a module of its own, which the main layout and the tools' BVH kernels import
+// (`import gfx.shaders.bvh;`)
+module "gfx/shaders/bvh";
+
+import gfx.shaders.types;
 
 // the node groups still to visit (a node's children each): a wide tree's depth stays far below it; and the nodes still to
 // visit of a binary tree (tinybvh's kernel's)
@@ -23,32 +27,32 @@
 // triangle (barycentrics: the weights of its second and third corners), its index among the triangles built (~0 if
 // none), its SHADER_TYPES_BVH_TRIANGLE_FLAG_* bits and first index (see gfx/bvh.h), its unit normal toward the side the ray came from,
 // and whether that is its front (counterclockwise) side
-struct BvhHit
+public struct BvhHit
 {
-	float t;
-	float2 barycentrics;
-	uint primitive;
-	uint flags;
-	uint firstIndex;
-	float3 normal;
-	bool frontFace;
-	bool capped; // stopped at BVH_MAX_STEP_COUNT: the nearest of what it met by then
-	bool moves; // of what moves (BvhTraceInstances: the moving structure's, or the moving BVH's), as the frame placed it
+	public float t;
+	public float2 barycentrics;
+	public uint primitive;
+	public uint flags;
+	public uint firstIndex;
+	public float3 normal;
+	public bool frontFace;
+	public bool capped; // stopped at BVH_MAX_STEP_COUNT: the nearest of what it met by then
+	public bool moves; // of what moves (BvhTraceInstances: the moving structure's, or the moving BVH's), as the frame placed it
 	// of a hit on what doesn't move (a ray query's, or the static BVH's, see BvhFinish), the gModelInstances one its
 	// vertices are placed by; ~0 for what moves (its corners are the frame's, see BvhRayQueryCorners) and where a BVH's
 	// triangle names none
-	uint modelInstance;
+	public uint modelInstance;
 	// and the one its vertices' normals are placed by: modelInstance, or with ray queries what moves rigidly's (following
 	// a node); ~0 where skinned or morphed (its triangle's own normal) and for the moving BVH's hits
-	uint normalInstance;
+	public uint normalInstance;
 };
 
-bool BvhHitSomething(BvhHit hit)
+public bool BvhHitSomething(BvhHit hit)
 {
 	return hit.primitive != ~0u;
 }
 
-BvhHit BvhNothing(float tmax)
+public BvhHit BvhNothing(float tmax)
 {
 	BvhHit hit;
 	hit.t = tmax;
@@ -67,15 +71,15 @@ BvhHit BvhNothing(float tmax)
 
 // whether a ray passes a triangle it hit (an alpha masked one, where its texture is cut out): asked of each hit nearer
 // than the nearest so far (for any hit, until it accepts one)
-interface IBvhFilter
+public interface IBvhFilter
 {
 	bool Accept(uint flags, uint firstIndex, float2 barycentrics);
 }
 
 // every triangle stops a ray
-struct BvhOpaque : IBvhFilter
+public struct BvhOpaque : IBvhFilter
 {
-	bool Accept(uint flags, uint firstIndex, float2 barycentrics)
+	public bool Accept(uint flags, uint firstIndex, float2 barycentrics)
 	{
 		return true;
 	}
@@ -158,7 +162,7 @@ uint BvhChildHits(
 // shadow ray, which needs no nearest), of those filter accepts, in a CWBVH's nodes (SHADER_TYPES_BVH_NODE_FLOAT4_COUNT float4 each)
 // and triangles (SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT each; see gfx/bvh.h). barycentrics: the weights of its second and third
 // corners
-BvhHit BvhTraverse<Filter : IBvhFilter>(
+public BvhHit BvhTraverse<Filter : IBvhFilter>(
 	StructuredBuffer<float4> nodes,
 	StructuredBuffer<float4> triangles,
 	float3 origin,
@@ -281,7 +285,7 @@ BvhHit BvhTraverse<Filter : IBvhFilter>(
 // the w's: a leaf's with bit 31, its triangle count in bits 24 to 30 and its first triangle below), triangles of
 // SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT (the first corner and the two edges from it, Moller and Trumbore's test; w: the index among
 // the triangles built, the flags and the first index, see gfx/bvh.h)
-BvhHit BvhTraverse2<Filter : IBvhFilter>(
+public BvhHit BvhTraverse2<Filter : IBvhFilter>(
 	StructuredBuffer<float4> nodes, StructuredBuffer<float4> triangles, float3 origin, float3 direction, float tmax, bool anyHit, Filter filter)
 {
 	BvhHit hit = BvhNothing(tmax);

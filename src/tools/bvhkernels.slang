@@ -3,7 +3,7 @@
 module bvhkernels;
 
 import gfx.shaders.types;
-#include <gfx/shaders/bvh.slang>
+import gfx.shaders.bvh;
 
 StructuredBuffer<float4> gNodes;
 StructuredBuffer<float4> gTriangles;

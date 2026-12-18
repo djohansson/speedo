@@ -10,6 +10,7 @@ import asset.shaders;
 import world.shaders;
 import gfx.shaders.types;
 import gfx.shaders.shared;
+import gfx.shaders.bvh;
 
 #include <asset/shaders/shared.h>
 
@@ -47,7 +48,6 @@ import gfx.shaders.shared;
 #include "oceanreference.slang"
 #include "uiblur.slang"
 #include "cull.slang"
-#include "bvh.slang"
 #include "bvhtrace.slang"
 #include "gi.slang"
 #include "tracedshadows.slang"
