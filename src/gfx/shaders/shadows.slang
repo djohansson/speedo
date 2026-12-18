@@ -1,5 +1,9 @@
 // the punctual lights' shadows from the atlas, or the traced ones (see tracedshadows.slang): ShadowFactor. a part of
-// shaders.slang, which includes it after types/'s headers and sky.h
+// shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the fragment being shaded's pixel, and whether it takes the traced shadows, the indirect lighting's near field and the
 // emitters' light there (the main pass's opaque fragments, at the depth the pre-pass drew: PushConstants::prepassImages),

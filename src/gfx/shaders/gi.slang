@@ -1,5 +1,8 @@
-// indirect lighting: world space irradiance probes over a voxel radiance volume (see GiData). a part of shaders.slang,
-// which includes it after types/'s headers and sky.h
+// indirect lighting: world space irradiance probes over a voxel radiance volume (see GiData). a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // a kernel's thread, of its rows of SHADER_TYPES_GI_ROW (see Renderer's giKernel)
 uint3 GiThread(uint3 dispatchId)
@@ -3637,9 +3640,6 @@ void GiCachePackFaces(float3 faces[SHADER_TYPES_GI_IRRADIANCE_COUNT], out uint p
 		packed[wordIt] = dither == 0u ? GiPackHalf2(float2(halves[wordIt * 2u], halves[wordIt * 2u + 1u]))
 									  : GiHalfDithered(halves[wordIt * 2u], dither + wordIt * 2u) | (GiHalfDithered(halves[wordIt * 2u + 1u], dither + wordIt * 2u + 1u) << 16);
 }
-
-// the world cache (docs/world-cache-plan.md), beside the clipmap's light: its samples are the surface cache's rays'
-#include "giworld.slang"
 
 GiCacheEntry GiCacheLoad(uint index)
 {

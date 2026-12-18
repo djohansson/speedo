@@ -5,8 +5,11 @@
 // by the sun or the moon through the cloud toward it and the atmosphere (the light scattered more than once as
 // Wrenninge's octaves, Hillaire 2016's, and diffused) and by the sky around, the air in front of them from the aerial
 // perspective's volume, kept over frames at every pixel; the composite lays them over the backdrop. their density, its
-// shape and what their images are made of are world's (world/shaders/clouds.h). a part of shaders.slang, which includes
-// it after fogvolume.slang
+// shape and what their images are made of are world's (world/shaders/clouds.h). a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the clouds' noises (gCloudNoiseImages) and their weather (SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE), made together: a thread
 // per texel, z the shape's slices, then the detail's, then the weather's one, each texel world's (CloudShapeNoise,

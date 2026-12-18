@@ -1,4 +1,8 @@
-// constants and view helpers shared by the rest. a part of shaders.slang, which includes it after types/'s headers and sky.h
+// constants and view helpers shared by the rest. a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the view a pixel of the render target is in, if any, and its index
 bool ViewAt(int2 pixel, out ViewData view, out uint index)

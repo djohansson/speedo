@@ -1,6 +1,5 @@
 // the sea's path traced reference (SHADER_TYPES_DEBUG_VIEW_OCEAN_REFERENCE; docs/ocean-plan.md, "A reference"): what the
-// sea's light should come to, to fit the shading's against at the same pose. a part of shaders.slang, which includes it
-// after ocean.slang.
+// sea's light should come to, to fit the shading's against at the same pose. a part of shaders.slang.
 //
 // a path a sea pixel a frame, from the eye (a large frame's pixels in turn: kOceanReferencePathCount), each pixel's mean
 // kept while the view and the sea hold still. a path starts on the surface as the pixel resolves it (the shading's own
@@ -40,6 +39,10 @@
 // sea's slopes are Gaussian (Cox and Munk 1954), and the alphas are theirs (OceanLobe). GGX's tails are far longer (of
 // a lobe of alpha 0.25, a fifth of GGX's facets are steeper than 0.5, under a fiftieth of Beckmann's): light the sea
 // doesn't send, glitter wide of the sun's path and across from it, and water lit through steep facets toward a low sun
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the most vertices a path has with its branches (a turbid water's scatter many times; one that has more is ended, its
 // light so far kept), and the most steps a ray takes to the surface, then to within a part of its last step of it (one

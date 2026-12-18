@@ -2,7 +2,11 @@
 // see LightData::size) through the model's BVHs, where the shadow atlas isn't sure (the Shadow Classify and Shadow Trace
 // passes, ComputeShadowClassify and ComputeShadowTrace), its visibility filtered over the pixels around by its
 // penumbra's width (Shadow Denoise, ComputeShadowDenoiseX and Y): what the main pass's opaque fragments take in place of
-// the shadow atlas (ShadowFactor). a part of shaders.slang, which includes it after gi.slang
+// the shadow atlas (ShadowFactor). a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // a pixel's surface as the pre-pass drew it: where it is, its geometry normal (toward the side seen), whether it takes
 // light from behind (see PrepassOutput), and how wide a pixel is there

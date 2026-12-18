@@ -1,6 +1,10 @@
 // the gpu's culling of the frame's draws (the Cull passes): a thread per draw and view that draws it (see CullCandidate),
 // and the depth pyramid occlusion is tested against (the Depth Pyramid pass)
 
+implementing speedo;
+
+#include "bindings.h"
+
 // a depth pyramid's (CullView::pyramid) level's size, and texel
 uint2 PyramidSize(uint pyramid, uint level)
 {

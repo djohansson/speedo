@@ -7,8 +7,12 @@
 // at every level, so that a coarse level's mean is the same samples' over a wider footprint and the levels agree; many
 // rays add to a cell at once, so a frame's samples go into sums (fixed point, 32 bit atomic adds, rounded at random)
 // in a slot the cell takes for the frame, which ComputeGiWorldFold folds into the cell's running mean once the frame's
-// rays are done. included by gi.slang after the surface cache's packing (GiCachePackFaces, GiHalfDithered), before
-// what reads it (GiIrradiance's debug view)
+// rays are done. a part of shaders.slang, beside gi.slang, whose surface cache's packing it uses (GiCachePackFaces,
+// GiHalfDithered) and which reads it (GiIrradiance's debug view)
+
+implementing speedo;
+
+#include "bindings.h"
 
 // a cell's words (SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT): its key (0: empty), the frame it was last added to (GiData::worldFrame), the
 // samples its mean is of, the samples its filtered light stands for (see ComputeGiWorldFilter), its faces as halves (9

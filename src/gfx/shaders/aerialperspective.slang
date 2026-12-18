@@ -2,7 +2,11 @@
 // what it sees, and what it lets through of that, as Hillaire 2020's aerial perspective volume (the sky's own tables and
 // medium, see sky.h, so that what is drawn fades into the sky as the sky's horizon has it), lit by the sky's sun through its
 // shadow views (light shafts): ComputeAerialPerspective makes it, AerialPerspectiveApply applies it. a part of
-// shaders.slang, which includes it after types/'s headers and sky.h
+// shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the slice (fractional, 0 at the eye) of a distance from it in meters, and back: SHADER_TYPES_AERIAL_PERSPECTIVE_NEAR at
 // slice 1, then a constant factor farther each slice, to _FAR at the last (past it, the last)

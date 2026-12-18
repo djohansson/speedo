@@ -8,8 +8,11 @@
 // transmission texture's mips) by kTracedRoughnessEnd. the visibility buffer's glossy: a ray a pixel of the GGX lobe
 // (TracedGlossyDirection), up to kTracedGlossyRoughnessEnd, which its shading records and the Reflection Trace pass
 // traces (ComputeReflectionTrace, with the clearcoat's), filtered over the surface and over frames by the Reflection
-// passes (ComputeReflectionX, Y and Temporal), which add it to the main color. a part of shaders.slang, which includes it
-// after types/'s headers and sky.h
+// passes (ComputeReflectionX, Y and Temporal), which add it to the main color. a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the roughness up to which a reflection (or a transmission's blur, see TransmittedLight) is all traced, and from which
 // none of it is: a ray along the dominant direction is a mirror's reflection, too sharp for a glossy surface

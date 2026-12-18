@@ -1,4 +1,8 @@
-// the vertex stage: morph targets, skinning, the vertex interfaces, and VertexZPrepass and VertexMain. a part of shaders.slang, which includes it after types/'s headers and sky.h
+// the vertex stage: morph targets, skinning, the vertex interfaces, and VertexZPrepass and VertexMain. a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // a vertex moved by its submesh's morph targets: each target's deltas (see MorphDelta) times the target's weight
 void Morph(DrawRecord draw, uint vertexId, uint frameIndex, inout float3 position, inout float3 normal, inout float3 tangent)

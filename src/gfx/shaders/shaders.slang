@@ -1,10 +1,8 @@
 module speedo;
 
-__include interfaces;
-
-// the main layout's shaders, in parts by area, included into one translation unit: a part may use what any other
-// declares. what C++ shares and the functions other layouts use too, the modules of asset's, world's and gfx's, imported
-// (shared.h for its macros alone)
+// the main layout's shaders, in parts by area, each a file of this module (`implementing speedo`): a part may use what
+// any other declares, and what the modules imported here make public (asset's, world's and gfx's: what C++ shares and the
+// functions other layouts use too). macros don't cross a module's files: a part includes those it uses (bindings.h)
 
 import asset.shaders;
 import world.shaders;
@@ -12,49 +10,40 @@ import gfx.shaders.types;
 import gfx.shaders.shared;
 import gfx.shaders.bvh;
 
-#include <asset/shaders/shared.h>
+__include interfaces;
 
-// whether the shaders' rays query the device's structures rather than traverse gfx's BVHs (gfx::Scene compiles them with
-// it where DeviceLimits::rayQuery): how a ray is traced, in bvhtrace.slang, never whether a feature is there; and the ray
-// queries' watch, a diagnostic (SPEEDO_RAY_QUERY_WATCH=1, see gfx/rayquerywatch.h and SHADER_TYPES_RAY_QUERY_WATCH_*)
-#ifndef HARDWARE_RAY_QUERY
-#define HARDWARE_RAY_QUERY 0
-#endif
-#ifndef HARDWARE_RAY_QUERY_WATCH
-#define HARDWARE_RAY_QUERY_WATCH 0
-#endif
-
-#include "bindings.slang"
-#include "common.slang"
-#include "debug.slang"
-#include "packing.slang"
-#include "vertex.slang"
-#include "texturing.slang"
-#include "ibl.slang"
-#include "brdf.slang"
-#include "shading.slang"
-#include "shadows.slang"
-#include "lights.slang"
-#include "transmission.slang"
-#include "caustics.slang"
-#include "scatter.slang"
-#include "fragment.slang"
-#include "tonemap.slang"
-#include "composite.slang"
-#include "aerialperspective.slang"
-#include "fogvolume.slang"
-#include "clouds.slang"
-#include "ocean.slang"
-#include "oceanreference.slang"
-#include "uiblur.slang"
-#include "cull.slang"
-#include "bvhtrace.slang"
-#include "gi.slang"
-#include "tracedshadows.slang"
-#include "traced.slang"
-#include "ginear.slang"
-#include "emitters.slang"
-#include "upscale.slang"
-#include "lens.slang"
-#include "dof.slang"
-#include "motionblur.slang"
+__include bindings;
+__include common;
+__include debug;
+__include packing;
+__include vertex;
+__include texturing;
+__include ibl;
+__include brdf;
+__include shading;
+__include shadows;
+__include lights;
+__include transmission;
+__include caustics;
+__include scatter;
+__include fragment;
+__include tonemap;
+__include composite;
+__include aerialperspective;
+__include fogvolume;
+__include clouds;
+__include ocean;
+__include oceanreference;
+__include uiblur;
+__include cull;
+__include bvhtrace;
+__include gi;
+__include giworld;
+__include tracedshadows;
+__include traced;
+__include ginear;
+__include emitters;
+__include upscale;
+__include lens;
+__include dof;
+__include motionblur;

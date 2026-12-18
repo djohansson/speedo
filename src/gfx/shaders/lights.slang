@@ -1,4 +1,9 @@
-// which lights reach a point (its cluster's, see SHADER_TYPES_CLUSTER_COUNT) and how much of each: LightAttenuation. a part of shaders.slang, which includes it after types/'s headers and sky.h
+// which lights reach a point (its cluster's, see SHADER_TYPES_CLUSTER_COUNT) and how much of each: LightAttenuation. a
+// part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the direction from position towards a light (toLight), and how much of its intensity reaches there: by distance (inverse
 // square, windowed to 0 at the range, KHR_lights_punctual's recommendation), a spot light's cone, and its shadows

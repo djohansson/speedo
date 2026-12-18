@@ -3,8 +3,7 @@
 // ComputeUpscalePrepareInputs (ffx_fsr3upscaler_prepare_inputs.h), ComputeUpscaleShadingChangePyramid and
 // ComputeUpscaleShadingChange (shading_change_pyramid.h and shading_change.h), ComputeUpscalePrepareReactivity
 // (prepare_reactivity.h), ComputeUpscaleLumaInstability (luma_instability.h) and ComputeUpscaleAccumulate (accumulate.h
-// with reproject.h and upsample.h), and ComputeSharpen its RCAS. a part of shaders.slang, which includes it after
-// types/'s headers and sky.h
+// with reproject.h and upsample.h), and ComputeSharpen its RCAS. a part of shaders.slang
 //
 // FSR is AMD's, under the MIT license:
 //
@@ -38,6 +37,10 @@
 // (FSR's single pass downsampler makes six). the reconstructed previous depth is a buffer of float bits (an atomic
 // maximum), cleared before the frame's inputs are prepared. what the first frame after a reset reads of the last frame
 // (the luma, the accumulation, the luma history) counts as none.
+
+implementing speedo;
+
+#include "bindings.h"
 
 static const float kUpscaleFp16Min = 6.10e-05;
 static const float kUpscaleFp16Max = 65504.0;
