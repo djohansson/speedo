@@ -1898,6 +1898,57 @@ float3 OceanSurfaceAt(OceanData ocean, float2 place, float spacing, out float3 n
 	return displacement;
 }
 
+// the thread groups' width each way of the volume's grid and blurs (their numthreads'), for their indirect dispatches
+static const uint kOceanLightGroupWidth = 8u;
+
+// whether the air lets a beam to speak of through to the sea about the eye, and so what the volume's passes do this frame
+// (gOceanLightArgs, see SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID): the light through the fog near the ground and the clouds
+// (LightFog, LightClouds) at kOceanLightTestSize points each way over its coarsest level, at the sea level (the clouds'
+// shadow is kilometres across, these points tens of meters apart). where no point has kOceanLightLeastAir of it (an
+// overcast sky, thick fog), the grid, the beams and Blur X have none of their work (no thread groups, no instances) and
+// Blur Y writes the mean: what so little light lights under the water takes no pattern from the waves
+static const float kOceanLightLeastAir = 0.01;
+static const uint kOceanLightTestSize = 16u; // (its numthreads' each way, a thread a point)
+groupshared uint gsOceanLightLit;
+[shader("compute")]
+[numthreads(16, 16, 1)]
+void ComputeOceanLightTest(uint3 threadId: SV_DispatchThreadID, uint threadIndex: SV_GroupIndex)
+{
+	if (threadIndex == 0u)
+		gsOceanLightLit = 0u;
+	GroupMemoryBarrierWithGroupSync();
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	LightData light = gLights[ocean.light];
+	float3 toLight = -light.direction.xyz;
+	float4 shape = ocean.lightLevels[SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT - 1u];
+	float spacing = float(SHADER_TYPES_OCEAN_LIGHT_SIZE) * shape.z / float(kOceanLightTestSize);
+	float2 place = shape.xy + (float2(threadId.xy) + 0.5) * spacing;
+	float3 position = float3(place.x, 0.0, place.y) / gPushConstants.metersPerUnit;
+	position.y = ocean.surface.x;
+	if (LightFog(light, position, toLight) * LightClouds(light, position, toLight) >= kOceanLightLeastAir)
+		InterlockedOr(gsOceanLightLit, 1u);
+	GroupMemoryBarrierWithGroupSync();
+	if (threadIndex != 0u)
+		return;
+	uint lit = gsOceanLightLit;
+	uint sideCount = ocean.lightSideCount;
+	uint grid = SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
+	uint levelCount = SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * sideCount;
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID] = lit * ((grid + kOceanLightGroupWidth - 1u) / kOceanLightGroupWidth);
+	uint groupsDown = (grid * levelCount + kOceanLightGroupWidth - 1u) / kOceanLightGroupWidth; // (the levels' grids along y)
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID + 1u] = lit * groupsDown;
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID + 2u] = 1u;
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR] = lit * (SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH / kOceanLightGroupWidth);
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR + 1u] = lit * (OceanLightImageHeight(sideCount) / kOceanLightGroupWidth);
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR + 2u] = 1u;
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW] = 6u * (grid - 1u) * (grid - 1u); // (two triangles a cell)
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 1u] = lit * SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT * levelCount;
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 2u] = 0u;
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 3u] = 0u;
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 4u] = 0u;
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_LIT] = lit;
+}
+
 // the volume's grids (see gOceanLightGrid): a thread a point, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE each way from
 // SHADER_TYPES_OCEAN_LIGHT_MARGIN texels outside a level's slices' corner, the levels' grids one after the other along y,
 // each at its level's spacing (the cascades at the mips whose texels are as wide). a point's beam's share: what goes in
@@ -2130,7 +2181,8 @@ void ComputeOceanLightBlurX(uint3 threadId: SV_DispatchThreadID)
 }
 
 // and along y, a thread two texels side by side (gOceanLightTexels' word): both Gaussians' sums, the beam the sharp part's
-// by its share and the halo's by the rest
+// by its share and the halo's by the rest. the mean where the air lets no beam through (ComputeOceanLightTest), the
+// other passes' work none
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ComputeOceanLightBlurY(uint3 threadId: SV_DispatchThreadID)
@@ -2138,6 +2190,11 @@ void ComputeOceanLightBlurY(uint3 threadId: SV_DispatchThreadID)
 	uint2 texel = uint2(2u * threadId.x, threadId.y);
 	if (texel.x >= SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH || texel.y >= OceanLightImageHeight(gOceanData[gPushConstants.frameIndex][0].lightSideCount))
 		return;
+	if (gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_LIT] == 0u)
+	{
+		gOceanLightTexels[(texel.y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x) / 2u] = f32tof16(1.0) | (f32tof16(1.0) << 16u);
+		return;
+	}
 	uint2 tile = texel / SHADER_TYPES_OCEAN_LIGHT_SIZE;
 	float4 blur = gOceanData[gPushConstants.frameIndex][0].lightBlurs[tile.y * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT + tile.x];
 	float2 spreads = -0.5 / max(blur.xy * blur.xy, 1e-6);

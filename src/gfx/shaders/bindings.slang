@@ -337,6 +337,8 @@ struct ModelInstancesSet
 	// half floats a word (the left's in the low bits), which the renderer copies into the image LightWater reads
 	RWStructuredBuffer<uint> gOceanLightBlur;
 	RWStructuredBuffer<uint> gOceanLightTexels;
+	// and what its passes do this frame, as ComputeOceanLightTest leaves it (see SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID)
+	RWStructuredBuffer<uint> gOceanLightArgs;
 #if HARDWARE_RAY_QUERY
 	// where the device's ray queries trace instead (see gfx/accelerationstructures.h), its top level structure per frame index:
 	// what doesn't move (gBvhTriangles' triangles) and what moves (gBvhMovingTriangles[frame]'s), see BvhTraceScene. last, as

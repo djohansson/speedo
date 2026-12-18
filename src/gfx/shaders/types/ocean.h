@@ -82,6 +82,15 @@ SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_LEVEL_HEIGHT,
 	(SHADER_TYPES_OCEAN_LIGHT_SIZE * (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT)));
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT,
 	(SHADER_TYPES_OCEAN_LIGHT_LEVEL_HEIGHT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT));
+// what its test (ComputeOceanLightTest) leaves for its passes in gOceanLightArgs, by the words they start at: the grid's
+// and Blur X's thread groups (indirect dispatches' three words), the beams' draw (an indexed indirect draw's five), and
+// whether the air lets enough of the light through to the sea about the eye for a beam to speak of (1, else 0: the
+// passes have none of the work then, and Blur Y writes the mean)
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID, 0u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR, 3u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW, 6u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_LIT, 11u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_WORD_COUNT, 12u);
 // the ocean's surface (docs/ocean-plan.md, step 2; see OceanPlaceVertex): a clipmap about each view's eye, levels of quads
 // SHADER_TYPES_OCEAN_GRID_SIZE each way, each level twice as coarse as the one inside it, whose middle it leaves out; its two
 // draws' vertex counts: the finest level whole, and each coarser level's ring (three quarters of its quads)
