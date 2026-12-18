@@ -303,6 +303,12 @@ float3 TransmittedLight(
 		FogToSkyFrom(aerial, ray, position, roughness, fogLight, fogTransmittance);
 		environment = environment * fogTransmittance + fogLight;
 	}
+	// (under the sea, the water's in the sky's place: EnvironmentUnderWater)
+	{
+		float3 water;
+		if (EnvironmentUnderWater(gEnvironment[0], position, ray, water))
+			environment = water;
+	}
 	seen += (1.0 - behind.a) * environment;
 	// attenuated through the volume: the untraced by its thickness (KHR_materials_volume's stand in for the path's length,
 	// as a rasterizer takes it); the traced along its path inside (see GlassPathStep's alongPath), as a ray tracer takes it

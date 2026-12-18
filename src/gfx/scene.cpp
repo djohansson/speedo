@@ -20,6 +20,7 @@
 #include <gfx/graphicsqueue.h>
 #include <gfx/asset.h>
 #include <gfx/model.h>
+#include <gfx/ocean.h>
 #include <gfx/rayquerywatch.h>
 #include <gfx/renderer.h>
 #include <gfx/renderoutput.h>
@@ -562,6 +563,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeOceanLightBlurY", SLANG_STAGE_COMPUTE},
 			{"ComputeAirProbes", SLANG_STAGE_COMPUTE}, // see the Air Probes pass (SPEEDO_AIR_DUMP)
 			{"ComputeUpscaleCaustics", SLANG_STAGE_COMPUTE}, // see the Upscale Caustics pass
+			{"ComputeOceanEnvironment", SLANG_STAGE_COMPUTE}, // see the Ocean Environment pass
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,
@@ -722,6 +724,9 @@ struct Scene::Impl
 	// SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE)
 	std::shared_ptr<Image> myEnvironmentBrdf;
 	std::shared_ptr<ImageView> myEnvironmentBrdfView;
+	// the diffuse light under the sea's tables (ocean::DiffuseImage: SHADER_TYPES_OCEAN_DIFFUSE_TEXTURE)
+	std::shared_ptr<Image> myOceanDiffuse;
+	std::shared_ptr<ImageView> myOceanDiffuseView;
 	// the environment (see InstallEnvironment): gEnvironment's buffer, and the prefiltered panorama in
 	// SHADER_TYPES_ENVIRONMENT_TEXTURE (and for sheen, SHADER_TYPES_ENVIRONMENT_SHEEN_TEXTURE), null until one is
 	// installed. its name, for the menu
@@ -3224,6 +3229,23 @@ struct Scene::Impl
 				*myEnvironmentBrdf,
 				myEnvironmentBrdf->GetDesc().format,
 				ImageAspect::kColor});
+		// the diffuse light under the sea's tables, uploaded below (as floats, loaded: they span ten orders of magnitude)
+		myOceanDiffuse = std::make_shared<Image>(
+			ImageCreateDesc{
+				device.CreateDeviceObjectCreateDesc("Ocean Diffuse"),
+				{.width = static_cast<uint32_t>(ocean::kDiffuseDirectionCount), .height = static_cast<uint32_t>(ocean::kDiffuseRowCount)},
+				Format::kR32G32B32A32Sfloat,
+				ImageTiling::kOptimal,
+				ImageUsage::kSampled | ImageUsage::kTransferDestination,
+				MemoryProperty::kDeviceLocal,
+				ImageAspect::kColor,
+				ImageLayout::kUndefined});
+		myOceanDiffuseView = std::make_shared<ImageView>(
+			ImageViewCreateDesc{
+				device.CreateDeviceObjectCreateDesc("Ocean Diffuse View"),
+				*myOceanDiffuse,
+				myOceanDiffuse->GetDesc().format,
+				ImageAspect::kColor});
 
 		constexpr float kDefaultSamplerMaxAnisotropy = 16.0F;
 		// the default, and the clamping one (SHADER_TYPES_CLAMP_SAMPLER)
@@ -3268,6 +3290,21 @@ struct Scene::Impl
 				CommandEncoder(cmd).CopyBufferToImage(*staging, *myEnvironmentBrdf, Rect{.width = kEnvironmentBrdfSize, .height = kEnvironmentBrdfSize});
 				myEnvironmentBrdf->Transition(cmd, ImageLayout::kShaderReadOnly);
 				// (the staging buffer kept until the submission is done)
+				timelineCallbacks.emplace_back(core::CreateTask([staging = std::move(staging)] {}).handle);
+			}
+			{
+				auto texels = ocean::DiffuseImage();
+				auto staging = std::make_shared<Buffer>(Buffer::CreateStaging(
+					device.CreateDeviceObjectCreateDesc("Ocean Diffuse Staging"), texels.size() * sizeof(texels[0])));
+				auto bytes = staging->Map();
+				std::memcpy(bytes.data(), texels.data(), texels.size() * sizeof(texels[0]));
+				staging->Unmap();
+				myOceanDiffuse->Transition(cmd, ImageLayout::kTransferDestination);
+				CommandEncoder(cmd).CopyBufferToImage(
+					*staging,
+					*myOceanDiffuse,
+					Rect{.width = static_cast<uint32_t>(ocean::kDiffuseDirectionCount), .height = static_cast<uint32_t>(ocean::kDiffuseRowCount)});
+				myOceanDiffuse->Transition(cmd, ImageLayout::kShaderReadOnly);
 				timelineCallbacks.emplace_back(core::CreateTask([staging = std::move(staging)] {}).handle);
 			}
 
@@ -4394,6 +4431,11 @@ struct Scene::Impl
 			ImageBinding{.sampler = {}, .imageView = *myEnvironmentBrdfView, .layout = ImageLayout::kShaderReadOnly},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
 			SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE);
+		pipeline.SetDescriptorData(
+			mainLayout, "gTextures",
+			ImageBinding{.sampler = {}, .imageView = *myOceanDiffuseView, .layout = ImageLayout::kShaderReadOnly},
+			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES,
+			SHADER_TYPES_OCEAN_DIFFUSE_TEXTURE);
 
 		pipeline.SetDescriptorData(
 			mainLayout, "gTextureViews",

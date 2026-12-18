@@ -278,6 +278,11 @@ float3 ReflectionPredicted(
 	float3 fogTransmittance;
 	FogToSkyFrom(aerial, direction, position, roughness, fogLight, fogTransmittance);
 	predicted = predicted * fogTransmittance + fogLight;
+	{
+		float3 water;
+		if (EnvironmentUnderWater(environment, position, direction, water))
+			predicted = water;
+	}
 	if (indirect.x >= 0.0)
 		predicted = lerp(predicted * seen, lerp(indirect, GiEvaluate(gi, direction), giTrust), smoothstep(0.2, 0.9, roughness));
 	return predicted;
@@ -338,6 +343,12 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		float3 fogTransmittance;
 		FogToSkyFrom(aerial, reflected, position, roughness, fogLight, fogTransmittance);
 		environmentRadiance = environmentRadiance * fogTransmittance + fogLight;
+	}
+	// (under the sea, the water's environment in the sky's place: EnvironmentUnderWater)
+	{
+		float3 water;
+		if (EnvironmentUnderWater(environment, position, reflected, water))
+			environmentRadiance = water;
 	}
 	// KHR_materials_diffuse_transmission: that much of the diffuse is lit from the back instead, tinted by the
 	// transmission color alone (the spec's diffuse_btdf(diffuseTransmissionColor): not the base color)
