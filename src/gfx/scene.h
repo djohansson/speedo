@@ -413,6 +413,10 @@ public:
 		// and its water's type (an index of ocean::kWaterTypes: the Ocean section's Water, SPEEDO_OCEAN_WATER), whose light it
 		// gives back (ocean::WaterColor)
 		std::atomic<uint8_t> oceanWater = ocean::kDefaultWater;
+		// whether the sea throws the light it reflects onto what is over it (the Ocean section's Caustics Above,
+		// SPEEDO_OCEAN_CAUSTICS_ABOVE=1 on; off by default: the Ocean Light volume's mirror, see LightMirror): a change remakes
+		// the volume's images and buffers for its sides before the next frame (see NeedsResize)
+		std::atomic<bool> oceanCausticsAbove = false;
 		// a time for the waves to go to (s, the scene's), which the next frame takes (SPEEDO_OCEAN_TIME, the Ocean section's
 		// Time: a moment of the sea reproduced, see Scene::GetOceanTime); NaN none
 		std::atomic<double> oceanTime = std::numeric_limits<double>::quiet_NaN();

@@ -443,9 +443,9 @@ blurred as the caustics are, as the water's forward scattering blurs them. Past 
 it, the point's own shadow; the callers don't make theirs where a level holds the point wholly (`LightWaterHeld`,
 `OceanLightHeld`, `LightAttenuationWater`).
 
-Its mirror is the light the surface reflects up, the dancing light under a pier's deck or on a hull: as many levels
-again after the under side's (`SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT`), made by the same passes in the same image, their
-slices going up from a texel over the sea level to the model's top (or `ocean::kLightHeight`, a level inside as much less
+Its mirror (the Caustics Above setting, below: off by default) is the light the surface reflects up, the dancing light
+under a pier's deck or on a hull: as many levels again after the under side's (`SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT`),
+made by the same passes in the same image, their slices going up from a texel over the sea level to the model's top (or `ocean::kLightHeight`, a level inside as much less
 as it is narrower), sheared along the light the mean surface reflects (`lightShear`'s zw), each about the point over the
 eye's place at its height. The grid's points are the same surface's at its own corners: at each, the light reflected by
 its normal, its share Fresnel's over the mean surface's (none where it reflects the light down into the water), and the
@@ -506,6 +506,11 @@ fog's banks (`Scene::Settings::windSpeed` and `windDirection`, `SPEEDO_WIND`): o
 - **Water**: the water's type (`ocean::kWaterTypes`, Jerlov's), whose light the sea gives back (above). Their coastal 3C
   and 5C are left out: Solonenko and Mobley's red rows for them repeat their ultraviolet's, and the absorption there is
   lost.
+- **Caustics Above**: the Ocean Light volume's mirror (above), off by default. Its sides (`OceanData::lightSideCount`) size the
+  volume's images and buffers, a side's rows each, so a change remakes them before the next frame as the emitters' stride
+  does (`Scene::NeedsResize`, `Renderer::SetOceanLightSideCount`): off, the passes go over the under side alone (the grid,
+  the beams' render area, the blur and the copy), and the main pass's shading is specialized without the mirror's light
+  (`SHADER_TYPES_LAYERS_OCEAN_MIRROR`), so nothing of it is paid for.
 
 ## Checks
 

@@ -186,6 +186,10 @@ public:
 	// transients for it at the same extents too: a setting of how coarsely an image samples the frame, changed while
 	// the graph runs
 	void SetImageDownscale(ImageId image, uint32_t downscale);
+	// and a transient image's own extent (ImageDesc::extent), or a buffer's own size (BufferDesc::size), so too: for what a
+	// setting sizes (the Ocean Light volume's sides)
+	void SetImageExtent(ImageId image, rhi::Extent2d extent);
+	void SetBufferSize(BufferId buffer, uint64_t size);
 	// images and buffers made elsewhere, bound before each Execute (see Bind): their contents persist, and they are
 	// outputs (passes writing them are never culled)
 	[[nodiscard]] ImageId ImportImage(std::string name, rhi::ImageAspect aspect = rhi::ImageAspect::kColor);

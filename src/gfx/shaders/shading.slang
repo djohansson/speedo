@@ -617,10 +617,11 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		float3 attenuation = surface.sea > 0.0 || surface.seaFoam > 0.0 ? LightAttenuation(lightIt, light, position, surface.geometryNormal, toLight)
 																		  : LightAttenuationWater(lightIt, light, position, surface.geometryNormal, toLight);
 		// and the light the sea's surface reflects up to the point, over the water (LightMirror): a second way in, from under
-		// the mean level (not to the sea's own surface or its foam)
+		// the mean level (not to the sea's own surface or its foam; none where the pipeline is specialized without it)
 		float3 toMirror = 0.0;
 		float3 mirrored = surface.sea > 0.0 || surface.seaFoam > 0.0 ? float3(0.0) : LightMirror(lightIt, light, position, surface.geometryNormal, toMirror);
-		for (uint wayIt = 0u; wayIt < 2u; wayIt++)
+		uint wayCount = Skipped(SHADER_TYPES_LAYERS_OCEAN | SHADER_TYPES_LAYERS_OCEAN_MIRROR) ? 1u : 2u;
+		for (uint wayIt = 0u; wayIt < wayCount; wayIt++)
 		{
 			if (wayIt == 1u)
 			{
