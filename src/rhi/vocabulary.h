@@ -236,24 +236,25 @@ enum class BlendMode : uint8_t
 // the color attachments a graphics pipeline's blend modes cover (see GraphicsPipelineVariant)
 constexpr size_t kMaxColorAttachments = 4;
 
-// what a graphics pipeline is created for, beyond its layout and render target (see Pipeline::BindPipelineAuto): its
-// topology, a blend mode per color attachment of the render target (it writes depth only if one of them is kOpaque:
-// the others test depth but don't write it; without color attachments, if the first is), and which of the layout's fragment entry points it runs (by their order
-// in it), for layouts with several
 // how a pipeline tests depth, which is reversed (1 at the near plane, 0 at the far, as the projections make it: float depth
 // keeps its precision with the distance then): kNearer passes nearer fragments (greater) and writes theirs where a blend
 // mode is kOpaque (see GraphicsPipelineVariant); kEqual passes those at the depth a pre-pass wrote, without writing
 // (greater or equal, which tolerates a pipeline computing a position a hair nearer), so each pixel is shaded once
-enum class DepthTest : uint16_t
+enum class DepthTest : uint8_t
 {
 	kNearer,
 	kEqual,
 };
 
+// what a graphics pipeline is created for, beyond its layout and render target (see Pipeline::BindPipelineAuto): its
+// topology, a blend mode per color attachment of the render target (it writes depth only if one of them is kOpaque:
+// the others test depth but don't write it; without color attachments, if the first is), and which of the layout's
+// vertex and fragment entry points it runs (each by its order among the layout's of its stage), for layouts with several
 struct GraphicsPipelineVariant
 {
 	PrimitiveTopology topology = PrimitiveTopology::kTriangleList;
 	std::array<BlendMode, kMaxColorAttachments> blend{};
+	uint8_t vertexShader = 0;
 	uint8_t fragmentShader = 0;
 	DepthTest depthTest = DepthTest::kNearer;
 	// the value of the shaders' specialization constant 0 (what it means is the shaders' business; 0 by default)

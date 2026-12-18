@@ -414,7 +414,7 @@ Made each frame from the sea's state alone, without history, as the sea is:
   before it meets the model, a ray through the scene's structures (`BvhTraceScene`, either path) where that way passes
   the model's bounds (`OceanData::lightCasterMin`, `lightCasterMax`). The clouds' shadow is the lit point's own
   (`LightFalloff`): kilometres across, it hardly moves over the few metres a beam goes aside.
-- **Ocean Light Draw** (`OceanLightVertex`, `FragmentOceanLight`): each grid cell's two triangles drawn into every slice
+- **Ocean Light Draw** (`VertexOceanLight`, `FragmentOceanLight`): each grid cell's two triangles drawn into every slice
   of its level, an instance a level's slice, where their beams land, added. A fragment's light is the share times the
   level area of the surface it came from over the area it covers there, the texel's: the place's derivatives across the
   texel are the triangle's, its places and where they land both linear in it (Wallace's caustics). Where the beams

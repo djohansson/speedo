@@ -328,9 +328,11 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateGraphicsPipeline(
 	VkGraphicsPipelineCreateInfo pipelineInfo{.sType=VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
 	pipelineInfo.pNext = graphicsState.dynamicRendering.has_value() ? &graphicsState.dynamicRendering.value() : nullptr;
 	pipelineInfo.flags = 0;
-	// the layout's stages, with only the variant's fragment stage of them
+	// the layout's stages, with only the variant's vertex and fragment stages of them
 	std::vector<PipelineShaderStageCreateInfo<kVk>> stages;
+	uint32_t vertexIt = 0;
 	uint32_t fragmentIt = 0;
+	bool vertex = false;
 	bool fragment = false;
 	// the variant's specialization constant 0, for every stage (one without it ignores it)
 	uint32_t specializationValue = variant.specialization;
@@ -339,6 +341,12 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateGraphicsPipeline(
 		.mapEntryCount = 1, .pMapEntries = &specializationEntry, .dataSize = sizeof(specializationValue), .pData = &specializationValue};
 	for (const auto& stage : graphicsState.shaderStages)
 	{
+		if (stage.stage == VK_SHADER_STAGE_VERTEX_BIT)
+		{
+			if (vertexIt++ != variant.vertexShader)
+				continue;
+			vertex = true;
+		}
 		if (stage.stage == VK_SHADER_STAGE_FRAGMENT_BIT)
 		{
 			if (fragmentIt++ != variant.fragmentShader)
@@ -348,6 +356,7 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateGraphicsPipeline(
 		stages.push_back(stage);
 		stages.back().pSpecializationInfo = &specialization;
 	}
+	ENSUREF(vertex, "the layout has no vertex entry point {}", variant.vertexShader);
 	ENSUREF(fragment || fragmentIt == 0, "the layout has no fragment entry point {}", variant.fragmentShader);
 	pipelineInfo.stageCount = static_cast<uint32_t>(stages.size());
 	pipelineInfo.pStages = stages.data();

@@ -146,18 +146,19 @@ PipelineHandle<kMetal> Pipeline<kMetal>::InternalCreateGraphicsPipeline(
 	ENSUREF(state.rendering, "{}: a graphics pipeline without a render target (Pipeline::SetRenderTarget)", snapshot.name);
 	const auto& rendering = *state.rendering;
 
-	// the layout's vertex stage, and the variant's fragment stage of its fragment stages
+	// the variant's vertex stage of the layout's vertex stages, and its fragment stage of its fragment stages
 	const PipelineShaderStageCreateInfo<kMetal>* vertex = nullptr;
 	const PipelineShaderStageCreateInfo<kMetal>* fragment = nullptr;
+	uint32_t vertexIt = 0;
 	uint32_t fragmentIt = 0;
 	for (const auto& stage : state.shaderStages)
 	{
-		if (stage.stage == ShaderStage::kVertex)
+		if (stage.stage == ShaderStage::kVertex && vertexIt++ == variant.vertexShader)
 			vertex = &stage;
 		else if (stage.stage == ShaderStage::kFragment && fragmentIt++ == variant.fragmentShader)
 			fragment = &stage;
 	}
-	ENSUREF(vertex != nullptr, "{}: the layout has no vertex entry point", snapshot.name);
+	ENSUREF(vertex != nullptr, "{}: the layout has no vertex entry point {}", snapshot.name, variant.vertexShader);
 	ENSUREF(fragment != nullptr || fragmentIt == 0, "{}: the layout has no fragment entry point {}", snapshot.name, variant.fragmentShader);
 
 	auto creationStart = std::chrono::steady_clock::now();

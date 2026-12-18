@@ -64,7 +64,7 @@ SHADER_CONSTANT(SHADER_TYPES_OCEAN_SPRAY_DRAW_SIZE, 5u);
 // each four times as far across as the one inside it (see ocean::kLightWidth), each of SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT
 // horizontal slices of SHADER_TYPES_OCEAN_LIGHT_SIZE texels each way, side by side in its image,
 // SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT a row, a level's rows under the finer one's; drawn from a grid of the surface's points
-// a level at its texels' spacing (see ComputeOceanLightGrid, OceanLightVertex), SHADER_TYPES_OCEAN_LIGHT_MARGIN of them past
+// a level at its texels' spacing (see ComputeOceanLightGrid, VertexOceanLight), SHADER_TYPES_OCEAN_LIGHT_MARGIN of them past
 // a slice's edges on each side (for the beams that land inside it from outside). and its mirror image over the water, of
 // as many levels after them (SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT: the under side's, then the mirror's): the beam the
 // surface reflects, as a share of its mean, each level's slices going up from a texel over the mean level (see

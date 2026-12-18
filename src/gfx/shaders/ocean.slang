@@ -1826,7 +1826,7 @@ OceanSprayOutput FragmentSpray(VertexOutput input)
 // the Ocean Light volume (see OceanData::light; docs/notes/ocean.md, "Under the surface"): the waves' focusing of a
 // directional light's beam under the surface, as a share of its mean (LightWater's). made each frame from the sea's state
 // alone: a grid of the surface's points at its texels' spacing (ComputeOceanLightGrid), the light refracted at each by its
-// normal with Fresnel's share, and each grid cell's beam drawn into every slice where it lands (OceanLightVertex), its light
+// normal with Fresnel's share, and each grid cell's beam drawn into every slice where it lands (VertexOceanLight), its light
 // spread over the area it covers there (FragmentOceanLight): where the beams converge they brighten, and where they fold
 // over each other they add, the bright lines. each beam dimmed by what the scene lets through of it, its shadows. read by
 // LightWater (OceanLightAt). and its mirror image over the water (SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT), its levels after
@@ -1996,21 +1996,42 @@ float2 OceanLightLanded(OceanData ocean, bool mirror, float4 grid, float4 light,
 	return down > 0.0 ? grid.xz + light.xy * (down / max(rise, 1e-3)) + shear * depth : grid.xz;
 }
 
-// a vertex of the volume's beams (see SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT): its grid point's beam where it lands in the
-// instance's slice (the level's slices one after the other, the levels' too), at its sheared place (OceanData::lightShear)
-// in the slice's tile of the image (hPos: clip space, not a view's); the vertex is a point of the instance's level's grid.
-// texCoord01's xy the point's place (m, from the corner: the cell's level area, see FragmentOceanLight), the
-// color's x its share times what the scene lets through: the shadow over the water, and none past where its way met the
-// scene (the cells across that edge fade over the cell). where the slice is above the surface there (a trough's air, which
-// LightWater takes for the water's, as it does all under the mean level) the mean: it lands at its own place, its share
-// whole. the instance (visibilityInstance) the slice, for the fragments to keep to its tile. the mirror's as much, its
-// beams going up to its slices over the surface (where a slice is under the surface there, a crest's water, the mean).
-// its beams fan out: a reflection turns one by twice its facet's tilt, a refraction by a quarter of it. where one lands
-// further than the grid's margin from its own place, or from a neighbor's (along the cells' edges), its light is spread too
-// thin to hold a pattern: the mean, at its own place. so no cell's triangle is wider than the margin, which bounds what the
-// draw fills (unbounded, the triangles of the beams a low sun's reflection sends far across filled for over 10 ms)
-VertexOutput OceanLightVertex(DrawRecord draw, uint drawRecord, uint vertexId, uint instance, uint frameIndex)
+// a vertex of the volume's beams as the Ocean Light Draw pass gives it: a point of its level's grid (the renderer's grid
+// indices'), and its instance, a slice (the level's slices one after the other, the levels' too)
+struct OceanLightInputStream : IInputStream
 {
+	uint vertexId : SV_VertexID;
+	uint instanceId : SV_InstanceID;
+};
+
+// and what it gives its fragments (each field with a semantic: Metal links the stages by their names, see VertexOutput):
+// where it lands (hPos, clip space, not a view's); its point's place (m, from the level's corner: the cell's level area, see
+// FragmentOceanLight); its share times what the scene lets through; and its instance, for the fragments to keep to its tile
+struct OceanLightInterpolants : IInterpolants
+{
+	float4 hPos : SV_Position;
+	float2 place : OCEAN_LIGHT_PLACE;
+	float light : OCEAN_LIGHT;
+	nointerpolation uint instance : OCEAN_LIGHT_INSTANCE;
+};
+
+// a vertex of the volume's beams (the main layout's second vertex entry point, all its fragments need and no more: the
+// beams are millions of vertices a frame): its grid point's beam where it lands in the instance's slice, at its sheared
+// place (OceanData::lightShear) in the slice's tile of the image. its light its share times what the scene lets through:
+// the shadow over the water, and none past where its way met the scene (the cells across that edge fade over the cell).
+// where the slice is above the surface there (a trough's air, which LightWater takes for the water's, as it does all
+// under the mean level) the mean: it lands at its own place, its share whole. the mirror's as much, its beams going up to
+// its slices over the surface (where a slice is under the surface there, a crest's water, the mean). its beams fan out:
+// a reflection turns one by twice its facet's tilt, a refraction by a quarter of it. where one lands further than the
+// grid's margin from its own place, or from a neighbor's (along the cells' edges), its light is spread too thin to hold a
+// pattern: the mean, at its own place. so no cell's triangle is wider than the margin, which bounds what the draw fills
+// (unbounded, the triangles of the beams a low sun's reflection sends far across filled for over 10 ms)
+[shader("vertex")]
+OceanLightInterpolants VertexOceanLight(OceanLightInputStream input)
+{
+	uint frameIndex = gPushConstants.frameIndex;
+	uint vertexId = input.vertexId;
+	uint instance = input.instanceId;
 	OceanData ocean = gOceanData[frameIndex][0];
 	uint level = instance / SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT;
 	uint slice = instance % SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT;
@@ -2054,14 +2075,11 @@ VertexOutput OceanLightVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 	float2 pixel = float2(tile * SHADER_TYPES_OCEAN_LIGHT_SIZE) + landed / shape.z;
 	float2 clip = pixel * (2.0 / float2(SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, OceanLightImageHeight(ocean.lightSideCount))) - 1.0;
 
-	VertexOutput output = (VertexOutput)0;
+	OceanLightInterpolants output;
 	output.hPos = ClipSpace(float4(clip, 0.0, 1.0));
-	output.vertex.texCoord01 = float4(grid.xz, 0.0, 0.0);
-	output.vertex.color = float4(share * through, 0.0, 0.0, 0.0);
-	output.modelScale = 1.0;
-	output.materialId = draw.materialId;
-	output.drawRecord = drawRecord;
-	output.visibilityInstance = instance;
+	output.place = grid.xz;
+	output.light = share * through;
+	output.instance = instance;
 	return output;
 }
 
@@ -2069,17 +2087,17 @@ VertexOutput OceanLightVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 // came from over the area it covers (the texel's: the place's derivatives across the texel are the triangle's, its places
 // and where they land both linear in it). within its slice's tile alone
 [shader("fragment")]
-float4 FragmentOceanLight(VertexOutput input) : SV_Target0
+float4 FragmentOceanLight(OceanLightInterpolants input) : SV_Target0
 {
-	float2 dx = ddx(input.vertex.texCoord01.xy);
-	float2 dy = ddy(input.vertex.texCoord01.xy);
+	float2 dx = ddx(input.place);
+	float2 dy = ddy(input.place);
 	float area = abs(dx.x * dy.y - dx.y * dy.x);
-	uint instance = input.visibilityInstance;
+	uint instance = input.instance;
 	uint2 tile = uint2(instance % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT, instance / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT);
 	if (any(uint2(input.hPos.xy) / SHADER_TYPES_OCEAN_LIGHT_SIZE != tile))
 		discard;
 	float texel = gOceanData[gPushConstants.frameIndex][0].lightLevels[instance / SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT].z;
-	return float4(input.vertex.color.x * area / (texel * texel), 0.0, 0.0, 0.0);
+	return float4(input.light * area / (texel * texel), 0.0, 0.0, 0.0);
 }
 
 // the volume's blur (see OceanData::lightBlurs), separable: along x, a thread a texel of the drawn slices (the image's

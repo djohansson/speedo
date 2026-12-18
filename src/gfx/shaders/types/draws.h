@@ -47,9 +47,6 @@ SHADER_CONSTANT(SHADER_TYPES_DRAW_FLAG_OCEAN, 4u);
 // SHADER_TYPES_OCEAN_SPRAY_INSTANCE_SPRITES an instance, its vertices from the index buffer's values (the renderer's spray
 // indices: four vertices a quad), drawn by the Ocean Spray Draw pass alone
 SHADER_CONSTANT(SHADER_TYPES_DRAW_FLAG_SPRAY, 8u);
-// the Ocean Light volume's beams (see OceanLightVertex): a vertex a point of its grid (gOceanLightGrid), from the renderer's
-// grid indices, an instance a slice, drawn by the Ocean Light Draw pass alone
-SHADER_CONSTANT(SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT, 16u);
 // the seabed (see SeabedPlaceVertex): the ocean's surface's clipmap laid flat at its depth, its draws as the surface's
 SHADER_CONSTANT(SHADER_TYPES_DRAW_FLAG_SEABED, 32u);
 // the visibility buffer's shading's tiles, of this many pixels a side (its kernels' thread groups): one with a pixel of a

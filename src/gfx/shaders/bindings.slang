@@ -329,7 +329,7 @@ struct ModelInstancesSet
 	RWStructuredBuffer<uint> gOceanSprayCounts;
 	RWStructuredBuffer<uint> gOceanSprayDraw;
 	// the Ocean Light volume's grid of the surface's points as ComputeOceanLightGrid leaves it for its draw (see
-	// OceanLightVertex), two a point: where the point is (m: across from the volume's corner, and its height over the mean
+	// VertexOceanLight), two a point: where the point is (m: across from the volume's corner, and its height over the mean
 	// level) and its beam's share of the light (w), and the direction the light goes on in, refracted (xyz)
 	RWStructuredBuffer<float4> gOceanLightGrid;
 	// its blur's (see ComputeOceanLightBlurX, ComputeOceanLightBlurY): the drawn slices blurred along x, a texel's two

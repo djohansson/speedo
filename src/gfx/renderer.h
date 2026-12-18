@@ -626,7 +626,7 @@ private:
 	void InternalDrawFlares(FrameGraph::PassContext& context);
 	// the Ocean Spray Draw pass's: its bursts' sprites in each view (see SHADER_TYPES_DRAW_FLAG_SPRAY)
 	void InternalDrawSpray(FrameGraph::PassContext& context);
-	// the Ocean Light Draw pass's: its grid's beams into its slices (see SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT)
+	// the Ocean Light Draw pass's: its grid's beams into its slices (see VertexOceanLight)
 	void InternalDrawOceanLight(FrameGraph::PassContext& context);
 	// the rows of the Ocean Light volume's image its sides made hold (its under side's first)
 	[[nodiscard]] uint32_t InternalOceanLightHeight() const
@@ -1261,8 +1261,8 @@ private:
 	// its Ocean Light volume (see OceanData::light): its grid of the surface's points (gOceanLightGrid), its slices' image
 	// blurred and as drawn (SHADER_TYPES_OCEAN_LIGHT_TEXTURE and the next), and its blur's buffers (gOceanLightBlur,
 	// gOceanLightTexels), transient; the indices of its grid's cells' triangles, host visible, written here; its passes;
-	// whether the frame has it (the sea simulated, and a directional light over the horizon to hold the beam of: the air's),
-	// and its draw's record (see SHADER_TYPES_DRAW_FLAG_OCEAN_LIGHT), after the spray's
+	// and whether the frame has it (the sea simulated, and a directional light over the horizon to hold the beam of: the
+	// air's)
 	FrameGraph::BufferId myOceanLightGrid;
 	FrameGraph::ImageId myOceanLightImage;
 	FrameGraph::ImageId myOceanLightDrawn;
@@ -1278,7 +1278,6 @@ private:
 	// and how many of its sides are made (1: the under side alone; SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT with its mirror,
 	// OceanData::lightSideCount; see SetOceanLightSideCount): its images and buffers are theirs alone, its passes run over them
 	uint32_t myOceanLightSideCount = 1;
-	uint32_t myOceanLightRecord = 0;
 	// its path traced reference (see ComputeOceanReference): its image (each pixel's paths' mean and count, kept), its pass,
 	// whether it ran last frame, the frames it has accumulated (OceanData::referenceFrameCount), and what they are of: the
 	// sea (its frame's data, but what a frame changes of it with the sea as it is) and the scene's lights
