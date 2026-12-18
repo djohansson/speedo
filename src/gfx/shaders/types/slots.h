@@ -332,6 +332,17 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// the Ocean Light volume's slices side by side (see OceanData::light; R16F): blurred (see OceanData::lightBlurs), which
 	// LightWater reads, and as drawn (FragmentOceanLight), which the blur reads
 	SHADER_TYPES_SLOTS(SHADER_TYPES_OCEAN_LIGHT_TEXTURE, 2u),
+	// the diffuse light under the sea's tables, every water type's (ocean::kDiffuseScattered and kDiffuseSeen, see
+	// OceanDiffuseSeen; RGBA32F, loaded, a unused): SHADER_TYPES_OCEAN_DIFFUSE_DIRECTION_COUNT texels a row, the eye's ways;
+	// a row each depth (SHADER_TYPES_OCEAN_DIFFUSE_DEPTH_COUNT) of each source (SHADER_TYPES_OCEAN_DIFFUSE_SOURCE_COUNT: the
+	// sun's, the sky's) of each table (what a point scatters, the light along the way) of each type (from
+	// OceanData::diffuseRow)
+	SHADER_TYPES_OCEAN_DIFFUSE_TEXTURE,
+	// the water's environment at each of those tables' depths (see ComputeOceanEnvironment, OceanEnvironmentAt; RGBA16F,
+	// sampled filtered: SHADER_TYPES_OCEAN_ENVIRONMENT_WIDTH by SHADER_TYPES_OCEAN_ENVIRONMENT_HEIGHT texels a slice, the
+	// slices stacked along y), made each frame the scene stands on the sea; in the first row's alpha each view's eye's depth
+	// under the waves (OceanEyeDepth)
+	SHADER_TYPES_OCEAN_ENVIRONMENT_TEXTURE,
 	// the slots before the models' textures (see the scene's kModelTextureFirstSlot)
 	SHADER_TYPES_FIXED_TEXTURE_COUNT
 };
@@ -428,6 +439,7 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT),
 	SHADER_TYPES_CLOUD_ENVIRONMENT_RW_TEXTURE, // (its first level)
 	SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE,
+	SHADER_TYPES_OCEAN_ENVIRONMENT_RW_TEXTURE,
 	SHADER_TYPES_FIXED_RW_TEXTURE_COUNT
 };
 

@@ -1,4 +1,5 @@
 #include "ocean.h"
+#include "oceandiffuse.h"
 
 #include <gfx/shaders/types/view.h>
 #include <world/shaders/air.h>
@@ -631,6 +632,32 @@ double DiffuseUp(size_t direction)
 	return core::Cos(std::numbers::pi * static_cast<double>(direction) / static_cast<double>(kDiffuseDirectionCount - 1));
 }
 
+static_assert(kDiffuseSourceCount == SHADER_TYPES_OCEAN_DIFFUSE_SOURCE_COUNT);
+static_assert(kDiffuseDepthCount == SHADER_TYPES_OCEAN_DIFFUSE_DEPTH_COUNT);
+static_assert(kDiffuseDirectionCount == SHADER_TYPES_OCEAN_DIFFUSE_DIRECTION_COUNT);
+
+std::vector<std::array<float, 4>> DiffuseImage()
+{
+	std::vector<std::array<float, 4>> texels(kDiffuseRowCount * kDiffuseDirectionCount);
+	for (size_t waterIt = 0; waterIt < kWaterTypes.size(); waterIt++)
+	{
+		const std::array<const std::array<float, kDiffuseTableCount>*, 2> tables{&kDiffuseScattered[waterIt], &kDiffuseSeen[waterIt]};
+		for (size_t tableIt = 0; tableIt < tables.size(); tableIt++)
+			for (size_t sourceIt = 0; sourceIt < kDiffuseSourceCount; sourceIt++)
+				for (size_t depthIt = 0; depthIt < kDiffuseDepthCount; depthIt++)
+				{
+					size_t row = DiffuseRow(waterIt) + (((tableIt * kDiffuseSourceCount) + sourceIt) * kDiffuseDepthCount) + depthIt;
+					for (size_t directionIt = 0; directionIt < kDiffuseDirectionCount; directionIt++)
+					{
+						size_t index = DiffuseIndex(sourceIt, depthIt, directionIt);
+						const auto& table = *tables[tableIt];
+						texels[(row * kDiffuseDirectionCount) + directionIt] = {table[index], table[index + 1], table[index + 2], 0.0F};
+					}
+				}
+	}
+	return texels;
+}
+
 namespace
 {
 // the water's color with this backscattering added (1/m, the same at every wavelength; see WaterColor)
@@ -743,7 +770,8 @@ uint32_t SetSurface(OceanData& data, float seaLevel, std::span<const float> eyeH
 		data.waterPure[channelIt] = under[channelIt] > 0.0 ? static_cast<float>(pure[channelIt] / under[channelIt]) : 0.0F;
 		data.waterMany[channelIt] = under[channelIt] > 0.0 ? static_cast<float>(many[channelIt] / under[channelIt]) : 0.0F;
 	}
-	data.waterPure[3] = 0.0F;
+	data.waterPure[3] = static_cast<float>(DiffuseDepthScale(water));
+	data.diffuseRow = DiffuseRow(water);
 	data.waterMany[3] = 0.0F;
 	return levelCount;
 }

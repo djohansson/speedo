@@ -2727,7 +2727,7 @@ void ComputeGiTrace(uint3 dispatchId: SV_DispatchThreadID)
 		traced = GiMarch(walk, origin, direction, far, true, gi.emissionReach * gi.probeOrigin.w);
 		depth = GiOccluderHit(walk, origin, direction, reach, false, backface) / gi.probeOrigin.w;
 	}
-	float3 radiance = traced.rgb + traced.a * EnvironmentRadianceSeenFrom(gEnvironment[0], direction, origin.y);
+	float3 radiance = traced.rgb + traced.a * EnvironmentRadianceSeenAt(gEnvironment[0], direction, origin);
 	// a ray that isn't finite (a NaN anywhere poisons every probe it reaches, and through the bounce every voxel, for good:
 	// lerp(NaN, x, 1) is NaN) holds nothing
 	if (any(isnan(radiance)) || any(isinf(radiance)) || isnan(depth) || isinf(depth))
@@ -2997,7 +2997,7 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 			float4 traced = GiTraceBvh<kGiHitThorough>(gi, origin, direction, far, gi.emissionReach * gi.probeOrigin.w, hit)
 								? hit.radiance
 								: GiMarch(gi, origin, direction, far, false, gi.emissionReach * gi.probeOrigin.w);
-			float3 radiance = traced.rgb + traced.a * EnvironmentRadianceSeenFrom(environment, direction, origin.y);
+			float3 radiance = traced.rgb + traced.a * EnvironmentRadianceSeenAt(environment, direction, origin);
 			GiIrradianceBasis(direction, basis);
 			for (uint shIt = 0; shIt < SHADER_TYPES_GI_IRRADIANCE_COUNT; shIt++)
 				sh[shIt] += radiance * basis[shIt] * (4.0 / float(kRays));
@@ -3351,7 +3351,7 @@ float3 GiPixelReference(float3 position, float3 normal, float3 view)
 			float3 direction = normalize(tangent * (r * cos(phi)) + bitangent * (r * sin(phi)) + normal * sqrt(max(1.0 - u, 0.0)));
 			GiRayHit hit;
 			float4 traced = GiTraceBvh<kGiHitPlain>(gi, origin, direction, far, 0.0, hit, false) ? hit.radiance : GiMarch(gi, origin, direction, far, false);
-			sum += traced.rgb + traced.a * EnvironmentRadianceSeenFrom(environment, direction, origin.y);
+			sum += traced.rgb + traced.a * EnvironmentRadianceSeenAt(environment, direction, origin);
 		}
 		rayFirst = rayEnd;
 	}
@@ -4236,7 +4236,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 			bool bvh = GiTraceBvh<kGiHitThorough | kGiHitEmittersSampled>(walk, from, direction, far, gi.volumeOrigin.w, hit, true, lit);
 			if (dumped && rayIt < 8u)
 			{
-				float3 shown = bvh ? hit.radiance.rgb + hit.radiance.a * EnvironmentRadianceSeenFrom(gEnvironment[0], direction, from.y) : 0.0;
+				float3 shown = bvh ? hit.radiance.rgb + hit.radiance.a * EnvironmentRadianceSeenAt(gEnvironment[0], direction, from) : 0.0;
 				float values[6] = {direction.x, direction.y, direction.z, bvh && hit.radiance.a == 0.0 ? hit.distance : -1.0, Luminance(shown), bvh && hit.backface ? 1.0 : 0.0};
 				for (uint valueIt = 0; valueIt < 6; valueIt++)
 					gGiStatistics[gPushConstants.frameIndex][dumpFirst + 30 + rayIt * 6 + valueIt] = asuint(values[valueIt]);
@@ -4266,7 +4266,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 			}
 			else
 				traced = GiMarch(walk, from, direction, far, true, gi.volumeOrigin.w);
-			float3 radiance = traced.rgb + traced.a * EnvironmentRadianceSeenFrom(gEnvironment[0], direction, from.y);
+			float3 radiance = traced.rgb + traced.a * EnvironmentRadianceSeenAt(gEnvironment[0], direction, from);
 			if (any(isnan(radiance)) || any(isinf(radiance)))
 				continue;
 			// (and the world cache's, where it is on, from the point the ray starts at, see GiWorldAdd)

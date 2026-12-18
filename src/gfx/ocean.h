@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 // the ocean's waves (docs/ocean-plan.md; the gpu's simulation is world/shaders/waves.h's and ocean.slang's): their settings
 // (the sea's state is world's, world/ocean.h), and what the gpu is given of them (OceanData). cpu only
@@ -332,6 +333,15 @@ constexpr double kDiffuseReach = 10.0;
 [[nodiscard]] constexpr size_t DiffuseIndex(size_t source, size_t depth, size_t direction)
 {
 	return ((((source * kDiffuseDepthCount) + depth) * kDiffuseDirectionCount) + direction) * 3;
+}
+// the image of every type's tables (SHADER_TYPES_OCEAN_DIFFUSE_TEXTURE's, kDiffuseRowCount rows of kDiffuseDirectionCount
+// rgba texels, a 0: a row each depth of each source of each table, kDiffuseScattered's then kDiffuseSeen's, of each
+// type), and a type's first row in it (OceanData::diffuseRow)
+constexpr size_t kDiffuseRowCount = kWaterTypes.size() * 2 * kDiffuseSourceCount * kDiffuseDepthCount;
+[[nodiscard]] std::vector<std::array<float, 4>> DiffuseImage();
+[[nodiscard]] constexpr uint32_t DiffuseRow(size_t water)
+{
+	return static_cast<uint32_t>(water * 2 * kDiffuseSourceCount * kDiffuseDepthCount);
 }
 // OceanData's surface: its sea level (world space, the scene's units), the planet's radius, each view's finest spacing by its
 // eye's height over the sea (m; the first SHADER_TYPES_SPLIT_VIEW_COUNT, the rest the first's), the water's color

@@ -338,6 +338,220 @@ float3 EnvironmentRadianceSeenFrom(EnvironmentData environment, float3 r, float 
 	return EnvironmentRadianceWithoutLights(environment, r) * fogTransmittance + fogLight;
 }
 
+// the diffuse light under the sea from its tables (SHADER_TYPES_OCEAN_DIFFUSE_TEXTURE, the water type's from
+// OceanData::diffuseRow), per unit of the irradiance on the sea: a table's (0 what a point scatters toward the eye, per m per
+// sr; 1 the light along the eye's way, per sr) of a source (0 the sun overhead less its direct beam's first scattering, 1 an
+// even sky) at a depth (m: between the table's depths, dense near the surface, log-linear; none deeper than the deepest's,
+// OceanData::waterPure's a) and the cosine of the eye's way from straight up (between its directions, 15 degrees apart,
+// linear)
+float3 OceanDiffuseSeen(OceanData ocean, uint table, uint source, float depth, float up)
+{
+	const uint depthCount = SHADER_TYPES_OCEAN_DIFFUSE_DEPTH_COUNT;
+	const uint directionCount = SHADER_TYPES_OCEAN_DIFFUSE_DIRECTION_COUNT;
+	float scale = ocean.waterPure.w;
+	float share = saturate(max(depth, 0.0) / scale);
+	uint near = min(uint(float(depthCount - 1u) * pow(share, 1.0 / 3.0)), depthCount - 2u);
+	float nearDepth = scale * pow(float(near) / float(depthCount - 1u), 3.0);
+	float farDepth = scale * pow(float(near + 1u) / float(depthCount - 1u), 3.0);
+	float along = saturate((share * scale - nearDepth) / (farDepth - nearDepth));
+	float way = acos(clamp(up, -1.0, 1.0)) / kPi * float(directionCount - 1u);
+	uint first = min(uint(way), directionCount - 2u);
+	float across = saturate(way - float(first));
+	uint row = ocean.diffuseRow + (table * SHADER_TYPES_OCEAN_DIFFUSE_SOURCE_COUNT + source) * depthCount + near;
+	Texture2D tables = gTextures[SHADER_TYPES_OCEAN_DIFFUSE_TEXTURE];
+	float3 nearLight = lerp(tables.Load(int3(first, row, 0)).rgb, tables.Load(int3(first + 1u, row, 0)).rgb, across);
+	float3 farLight = lerp(tables.Load(int3(first, row + 1u, 0)).rgb, tables.Load(int3(first + 1u, row + 1u, 0)).rgb, across);
+	return exp(lerp(log(max(nearLight, 1e-30)), log(max(farLight, 1e-30)), along));
+}
+
+// what a directional light's beam under the sea scatters once toward an eye along an endless way from depth (m) in direction
+// (a unit vector, the eye's), or to the surface where it looks up, per unit of the light's intensity: its beam bent in through
+// the mean surface (toLight, the way to it bent, and through, what is let in over the beam's area at the surface,
+// LightWater's), each of the water type's wavelengths dimmed by the water over its way down and over the eye's way
+// (OceanSeenOptics': the particles' forward cone stays in the beam), scattered by the two phase functions at the angle,
+// summed as the water's color weighs them (OceanData::waterRgb). in closed form: along the eye's way the beam's light
+// falls by exp(-c depth / bent), the eye's by exp(-c t)
+float3 OceanBeamSeen(OceanData ocean, float3 toLight, float through, float depth, float3 direction)
+{
+	float cosine = dot(toLight, direction);
+	float pure = OceanPurePhase(cosine);
+	float particles = OceanParticlePhaseSeen(cosine);
+	float bent = toLight.y;
+	// (looking up the way ends at the surface, after reach; the light falls along it by c (1 - up / bent))
+	float up = direction.y;
+	float reach = up > 0.0 ? depth / up : 0.0;
+	float3 light = 0.0;
+	[unroll]
+	for (uint it = 0u; it < SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT; it++)
+	{
+		float3 optics = OceanSeenOptics(ocean.waterOptics[it].xyz);
+		float scattering = optics.x * optics.y * (optics.z * pure + (1.0 - optics.z) * particles);
+		float down = optics.x * depth / bent;
+		float rate = optics.x * (1.0 - up / bent);
+		float sum;
+		if (up > 0.0)
+		{
+			float gap = rate * reach;
+			sum = abs(gap) < 1e-3 ? exp(-down) * reach * (1.0 - 0.5 * gap) : (exp(-down) - exp(-optics.x * reach)) / rate;
+		}
+		else
+			sum = exp(-down) / rate;
+		light += ocean.waterRgb[it].rgb * (scattering * sum);
+	}
+	return max(light * through, 0.0);
+}
+
+// the light under the sea along an eye's way from depth (m) in direction (a unit vector) where the way meets nothing, per
+// unit of the light's (the air's light, AerialPerspectiveData::airLight, a directional light over the horizon) intensity and
+// of the sky's: the diffuse light's (OceanDiffuseSeen's, the sun's by the light's irradiance on the sea and what Fresnel's
+// lets in over what it lets in overhead, the sky's by its irradiance) and the light's beam's scattered once (OceanBeamSeen)
+float3 OceanWaterLight(OceanData ocean, EnvironmentData environment, float depth, float3 direction)
+{
+	float3 light = OceanDiffuseSeen(ocean, 1u, 1u, depth, direction.y) * (kPi * EnvironmentIrradiance(environment, float3(0.0, 1.0, 0.0)));
+	uint airLight = gAerialPerspectiveData[gPushConstants.frameIndex][0].airLight;
+	if (airLight == SHADER_TYPES_NO_SHADOW)
+		return light;
+	LightData sun = gLights[airLight];
+	float3 toLight = -sun.direction.xyz;
+	if (sun.type != SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL || !(toLight.y > 0.0))
+		return light;
+	float cosine = toLight.y;
+	light += OceanDiffuseSeen(ocean, 1u, 0u, depth, direction.y) * (sun.intensity.rgb * cosine * (1.0 - OceanFresnelIn(cosine)) / (1.0 - OceanFresnelIn(1.0)));
+	float2 across = toLight.xz / kOceanWaterIndex;
+	float bent = sqrt(max(1.0 - dot(across, across), 1e-6));
+	return light + sun.intensity.rgb * OceanBeamSeen(ocean, float3(across.x, bent, across.y), OceanLightMean(cosine) / bent, depth, direction);
+}
+
+// the water's environment: what a way under the sea from depth (m) in direction (a unit vector) sees where it meets
+// nothing, in the sky's place (where the scene stands on the sea, OceanData::present). the water's light along it
+// (OceanWaterLight), and where it looks up what the surface sends down at its end, dimmed by the water over the way
+// (OceanWaterLeft): the mean surface's, through the slopes' spread (the angle of OceanData::slopeVariance's deviation either
+// side, the window's edge as soft), the sky in Snell's window by what Fresnel's lets out (its radiance n squared over the
+// air's: the window's solid angle is as much smaller), with what the surface reflects back down, the water's light mirrored
+// (all of it past the critical angle, 48 degrees from straight up). the sky without the lights' disks, through the fog over
+// the sea's level (EnvironmentRadianceSeenFrom's): the lights' light comes apart, through the surface (LightWater). made
+// into an image each frame (ComputeOceanEnvironment), which the rest look up (OceanEnvironmentAt)
+float3 OceanWaterEnvironment(OceanData ocean, EnvironmentData environment, float depth, float3 direction)
+{
+	float3 light = OceanWaterLight(ocean, environment, depth, direction);
+	float up = direction.y;
+	if (!(up > 0.0))
+		return light;
+	// (Fresnel's from the water into the air at the way's angle, as much as it is from the air at the bent way's: the
+	// mean of the way's and of the way tilted by the slopes' deviation either side)
+	float spread = sqrt(2.0 * ocean.slopeVariance);
+	float angle = acos(saturate(up));
+	float letOut = 0.0;
+	[unroll]
+	for (int side = -1; side <= 1; side++)
+	{
+		float sine = sin(clamp(angle + float(side) * spread, 0.0, 0.5 * kPi)) * kOceanWaterIndex;
+		letOut += sine < 1.0 ? (1.0 - OceanFresnelIn(sqrt(1.0 - sine * sine))) / 3.0 : 0.0;
+	}
+	float3 mirrored = float3(direction.x, -up, direction.z);
+	float3 surface = (1.0 - letOut) * OceanWaterLight(ocean, environment, 0.0, mirrored);
+	if (letOut > 0.0)
+	{
+		float2 bentAcross = direction.xz * kOceanWaterIndex;
+		float3 refracted = float3(bentAcross.x, sqrt(max(1.0 - dot(bentAcross, bentAcross), 0.0)), bentAcross.y);
+		surface += letOut * kOceanWaterIndex * kOceanWaterIndex * EnvironmentRadianceSeenFrom(environment, refracted, ocean.surface.x);
+	}
+	return light + surface * OceanWaterLeft(ocean, depth / up);
+}
+
+// the water's environment's image (SHADER_TYPES_OCEAN_ENVIRONMENT_RW_TEXTURE, the Ocean Environment pass, each frame the
+// scene stands on the sea): OceanWaterEnvironment's at each depth of the diffuse light's tables (a slice each, see
+// OceanDiffuseSeen), in the direction of each texel's middle (x around straight up from +x toward +z, y down from
+// straight up)
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeOceanEnvironment(uint3 id : SV_DispatchThreadID)
+{
+	const uint width = SHADER_TYPES_OCEAN_ENVIRONMENT_WIDTH;
+	const uint height = SHADER_TYPES_OCEAN_ENVIRONMENT_HEIGHT;
+	if (id.x >= width || id.y >= height * SHADER_TYPES_OCEAN_DIFFUSE_DEPTH_COUNT)
+		return;
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	uint slice = id.y / height;
+	float depth = ocean.waterPure.w * pow(float(slice) / float(SHADER_TYPES_OCEAN_DIFFUSE_DEPTH_COUNT - 1u), 3.0);
+	float around = (float(id.x) + 0.5) / float(width) * kTwoPi;
+	float down = (float(id.y - slice * height) + 0.5) / float(height) * kPi;
+	float3 direction = float3(sin(down) * cos(around), cos(down), sin(down) * sin(around));
+	float3 light = OceanWaterEnvironment(ocean, gEnvironment[0], depth, direction);
+	// (and in the first row's alpha each view's eye's depth under the waves, OceanEyeDepth's)
+	float eye = id.y == 0u && id.x < gPushConstants.viewCount ? OceanDepthAt(ocean, gViewData[gPushConstants.frameIndex][id.x].eyePosition.xyz, true) : 0.0;
+	gRWTextures[SHADER_TYPES_OCEAN_ENVIRONMENT_RW_TEXTURE][id.xy] = float4(light, eye);
+}
+
+// how far a view's eye (an index under PushConstants::viewCount) is under the sea's surface, the waves' over it (m; over it,
+// negative: OceanDepthAt's), as the Ocean Environment pass found it once for the frame (ComputeOceanEnvironment)
+float OceanEyeDepth(uint view)
+{
+	return gTextures[SHADER_TYPES_OCEAN_ENVIRONMENT_TEXTURE].Load(int3(view, 0, 0)).a;
+}
+
+// the water's environment from depth (m) in direction (a unit vector), from its image (ComputeOceanEnvironment's):
+// filtered within the slices either side of the depth, between them log-linearly by depth (the light falls about
+// exponentially), the deepest's past it
+float3 OceanEnvironmentAt(OceanData ocean, float depth, float3 direction)
+{
+	const uint depthCount = SHADER_TYPES_OCEAN_DIFFUSE_DEPTH_COUNT;
+	const float height = float(SHADER_TYPES_OCEAN_ENVIRONMENT_HEIGHT);
+	float scale = ocean.waterPure.w;
+	float share = saturate(max(depth, 0.0) / scale);
+	uint near = min(uint(float(depthCount - 1u) * pow(share, 1.0 / 3.0)), depthCount - 2u);
+	float nearDepth = scale * pow(float(near) / float(depthCount - 1u), 3.0);
+	float farDepth = scale * pow(float(near + 1u) / float(depthCount - 1u), 3.0);
+	float along = saturate((share * scale - nearDepth) / (farDepth - nearDepth));
+	float u = frac(atan2(direction.z, direction.x) / kTwoPi);
+	// (within its slice, half a texel from its edges)
+	float v = clamp(acos(clamp(direction.y, -1.0, 1.0)) / kPi * height, 0.5, height - 0.5);
+	float atlasHeight = height * float(depthCount);
+	Texture2D image = gTextures[SHADER_TYPES_OCEAN_ENVIRONMENT_TEXTURE];
+	SamplerState wrap = gSamplers[SHADER_TYPES_DEFAULT_SAMPLER];
+	float3 nearLight = image.SampleLevel(wrap, float2(u, (float(near) * height + v) / atlasHeight), 0.0).rgb;
+	float3 farLight = image.SampleLevel(wrap, float2(u, (float(near + 1u) * height + v) / atlasHeight), 0.0).rgb;
+	return exp(lerp(log(max(nearLight, 1e-20)), log(max(farLight, 1e-20)), along));
+}
+
+// whether origin is under the sea's surface (where the scene stands on the sea), and if so the water's environment along r
+// from there (OceanEnvironmentAt's): for the reflections and the traced rays that meet nothing, whose sky this takes the
+// place of. under the waves where origin is the point the main pass shades
+// (LightWaterDepth's); elsewhere (the passes that haven't the waves' images) under the mean level, and a way up only past
+// the waves' reach under it (OceanData::seaHeight): the sea's own pixels and its reflections' rays start on its surface,
+// in a trough under the mean level, and see the sky
+bool EnvironmentUnderWater(EnvironmentData environment, float3 origin, float3 r, out float3 radiance)
+{
+	radiance = 0.0;
+	if (Skipped(SHADER_TYPES_LAYERS_OCEAN))
+		return false;
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	if (ocean.present == 0u)
+		return false;
+	float depth = LightWaterDepth(ocean, origin);
+	if (!(gLightWaterKnown && all(origin == gLightWaterAt)) && r.y >= 0.0 && depth <= ocean.seaHeight)
+		return false;
+	if (!(depth > 0.0))
+		return false;
+	radiance = OceanEnvironmentAt(ocean, depth, r);
+	return true;
+}
+
+// the light a way from origin in direction (a unit vector) that meets nothing sees, for the indirect lighting's rays (the
+// lights apart): under the sea's mean level where the scene stands on it the water's environment (OceanEnvironmentAt),
+// else the sky through the fog (EnvironmentRadianceSeenFrom)
+float3 EnvironmentRadianceSeenAt(EnvironmentData environment, float3 r, float3 origin)
+{
+	if (!Skipped(SHADER_TYPES_LAYERS_OCEAN))
+	{
+		OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+		float depth = (ocean.surface.x - origin.y) * gPushConstants.metersPerUnit;
+		if (ocean.present != 0u && depth > 0.0)
+			return OceanEnvironmentAt(ocean, depth, r);
+	}
+	return EnvironmentRadianceSeenFrom(environment, r, origin.y);
+}
+
 // the radiance the sheen (KHR_materials_sheen's Charlie lobe) reflects along r for a sheen roughness, scaled by the
 // intensity: its directional albedo times this is the environment's sheen
 float3 EnvironmentSheenRadiance(EnvironmentData environment, float3 r, float roughness)

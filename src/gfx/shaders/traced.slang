@@ -1512,6 +1512,10 @@ float3 TracedShade(
 	if (!BvhHitSomething(hit))
 	{
 		t = kTracedMissDistance;
+		// (under the sea, the water's environment: EnvironmentUnderWater)
+		float3 water;
+		if (EnvironmentUnderWater(gEnvironment[0], origin, direction, water))
+			return water;
 		// through the fog near the ground toward the sky along the ray (FogToSkyFrom), as the shading's environment is
 		float3 fogLight;
 		float3 fogTransmittance;

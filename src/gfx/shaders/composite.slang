@@ -66,6 +66,9 @@ void ComputeMain(
 		// (the sun's and the moon's disks apart where there are clouds, and the pixel's ray: see BackdropRadiance)
 		float3 disks = 0.0;
 		float3 diskRay = 0.0;
+		// (from an eye under the sea's surface, the waves' over it, where the scene stands on the sea: the water's
+		// environment, without the air's shadows, fog and clouds over it)
+		bool underWater = false;
 		if (color.a == 0.0 && gPushConstants.environmentBackdrop != 0u && !data)
 		{
 			for (uint viewIt = 0; viewIt < gPushConstants.viewCount; viewIt++)
@@ -77,6 +80,17 @@ void ComputeMain(
 				float2 ndc = local * 2.0 - 1.0;
 				float3 ray = ViewRay(view, ndc);
 				gShadingViewId = viewIt; // the sky from this view's eye (see SkyRadiance)
+				if (!Skipped(SHADER_TYPES_LAYERS_OCEAN) && gOceanData[frameIndex][0].present != 0u)
+				{
+					OceanData ocean = gOceanData[frameIndex][0];
+					float eyeDepth = OceanEyeDepth(viewIt);
+					underWater = eyeDepth > 0.0;
+					if (underWater)
+					{
+						color.rgb = OceanEnvironmentAt(ocean, eyeDepth, ray);
+						break;
+					}
+				}
 				if (gAerialPerspectiveData[frameIndex][0].clouds.x > 0.0)
 				{
 					color.rgb = BackdropRadiance(gEnvironment[0], ray, disks);
@@ -123,7 +137,7 @@ void ComputeMain(
 			// through of the beam not known apart from their light, which a sea a cloud's layer away hardly shows)
 			color.rgb = CloudsOverSurface(aerial, pixelView, pixelViewIndex, xy, depth, color.rgb);
 		}
-		else if (aerialOn && gPushConstants.environmentBackdrop != 0u)
+		else if (aerialOn && gPushConstants.environmentBackdrop != 0u && !underWater)
 		{
 			// the backdrop's air under the shadows, their shafts in the sky (what they take of its light along the pixel's
 			// ray, see ComputeAerialPerspective), then the fog near the ground over it, per pixel's ray (the near volume's,
@@ -144,7 +158,7 @@ void ComputeMain(
 		}
 		// and the clouds over the backdrop (see ComputeCloudsResolve), after its fog: they have the air in front of them
 		// already (see CloudMarch), and take the fog in front of them here (CloudsOver)
-		if (color.a == 0.0 && inView && gPushConstants.environmentBackdrop != 0u && !data && !voxelWorld)
+		if (color.a == 0.0 && inView && gPushConstants.environmentBackdrop != 0u && !data && !voxelWorld && !underWater)
 			color.rgb = CloudsOver(aerial, pixelView, xy, color.rgb, fogLight, fogTransmittance);
 		// (and the disks through the clouds, where the pixel is on one)
 		if (any(disks > 0.0) && !voxelWorld)

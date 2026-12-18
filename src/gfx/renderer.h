@@ -1453,6 +1453,11 @@ private:
 	std::array<float, SHADER_TYPES_SPLIT_VIEW_COUNT> mySkyEyeViewAltitudes{-1.0F, -1.0F, -1.0F, -1.0F};
 	glm::vec3 mySkyEyeViewSun{0.0F};
 	float mySkyEyeViewAerosols = -1.0F;
+	// the water's environment at the diffuse light's tables' depths (gTextures' SHADER_TYPES_OCEAN_ENVIRONMENT_TEXTURE, see
+	// ComputeOceanEnvironment), made each frame the scene stands on the sea, which what meets nothing under it looks up
+	AerialPerspectiveVolume myOceanEnvironmentImage;
+	FrameGraph::ImageId myOceanEnvironment{};
+	FrameGraph::PassId myOceanEnvironmentPass;
 	Buffer myEmitterReservoirBuffer;
 	FrameGraph::BufferId myEmitterReservoirs;
 	FrameGraph::ImageId myEmitterRaw;

@@ -33,6 +33,16 @@ SHADER_CONSTANT(SHADER_TYPES_OCEAN_FOAM_STEP_COUNT, 8u);
 // the wavelengths the water's optics are given at (see OceanData::waterOptics): every 25 nm from 400 nm, as its types' spectra
 // are (ocean::kWaterSampleCount)
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT, 13u);
+// the diffuse light under the sea's tables (ocean::kDiffuseScattered, kDiffuseSeen; SHADER_TYPES_OCEAN_DIFFUSE_TEXTURE):
+// by its two sources, its depths and the eye's ways (ocean::kDiffuseSourceCount, kDiffuseDepthCount, kDiffuseDirectionCount)
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_DIFFUSE_SOURCE_COUNT, 2u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_DIFFUSE_DEPTH_COUNT, 24u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_DIFFUSE_DIRECTION_COUNT, 13u);
+// the water's environment's image (SHADER_TYPES_OCEAN_ENVIRONMENT_TEXTURE, see ComputeOceanEnvironment): its texels across
+// the directions about a point (by their angle around straight up, from +x toward +z) and up and down them (by their angle
+// from straight up), a slice of them a depth of the diffuse light's tables' (SHADER_TYPES_OCEAN_DIFFUSE_DEPTH_COUNT)
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_ENVIRONMENT_WIDTH, 128u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_ENVIRONMENT_HEIGHT, 64u);
 // the spray (see ComputeOceanSpray, docs/ocean-plan.md): drops thrown up where whitecaps break, particles in slots of grids
 // about the first view's eye, SHADER_TYPES_OCEAN_SPRAY_LEVEL_COUNT levels of SHADER_TYPES_OCEAN_SPRAY_CELLS cells each way,
 // each twice as coarse as the one inside it, a slot a cell, its burst begun as a whitecap's front passes it and living
@@ -112,9 +122,10 @@ SHADER_PUBLIC struct OceanData
 	alignas(16) FLOAT4(finestSpacings);
 	alignas(16) FLOAT4(water);
 	// the water's light by the sun's and the eye's angles (see OceanWaterAngles), per channel as the water's color takes the
-	// wavelengths (rgb; 0 where that is none), a unused: pure water's share of its light straight down with the sun overhead
-	// (the rest the particles'), and the light scattered many times that a view across the light's way sees besides, over
-	// that light (ocean::WaterLightOf)
+	// wavelengths (rgb; 0 where that is none): pure water's share of its light straight down with the sun overhead (the rest
+	// the particles'), and the light scattered many times that a view across the light's way sees besides, over that light
+	// (ocean::WaterLightOf); waterPure's a the diffuse light's tables' depth scale (m, ocean::DiffuseDepthScale: their
+	// deepest depth, see OceanDiffuseSeen), waterMany's a unused
 	alignas(16) FLOAT4(waterPure);
 	alignas(16) FLOAT4(waterMany);
 	// how far the waves' time went since the last frame (s; 0 where it stands still)
@@ -204,7 +215,8 @@ SHADER_PUBLIC struct OceanData
 	alignas(4) UINT1(lightLevelCount);
 	alignas(4) UINT1(lightSize);
 	alignas(4) UINT1(lightSliceCount);
-	alignas(4) UINT1(padding0);
+	// the water type's first row in the diffuse light's tables' image (SHADER_TYPES_OCEAN_DIFFUSE_TEXTURE)
+	alignas(4) UINT1(diffuseRow);
 	// a texel's place is sheared along the light refracted at the mean surface: a point's is where that light down to it
 	// left the mean level (lightShear's xy how far across that light goes for a meter down); the mirror's along the light
 	// the mean surface reflects, a point's where that light up to it left the mean level (zw, for a meter up)

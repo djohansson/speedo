@@ -515,7 +515,7 @@ float4 GiNearTrace<let kTests : int>(
 	if (hit.capped)
 		return float4(0.0, 0.0, 0.0, 0.0); // in something its traversal couldn't get through
 	if (gather)
-		return float4(EnvironmentRadianceSeenFrom(gEnvironment[0], direction, origin.y), 1.0);
+		return float4(EnvironmentRadianceSeenAt(gEnvironment[0], direction, origin), 1.0);
 	// nothing near: the light the volume holds along the ray where it ends (the irradiance over pi of a surface facing
 	// back along it, see GiEvaluate), the environment's outside every clip
 	GiSample end = GiSampleAt(origin + direction * reach, direction, float3(0.0), GiSeenNone());
@@ -1206,7 +1206,7 @@ float4 GiNearPath(int2 pixel)
 				// (the environment through the fog near the ground toward the sky, as a traced reflection's miss takes it;
 				// none for a capped ray, which was in something its traversal couldn't get through)
 				if (!hit.capped)
-					path += throughput * EnvironmentRadianceSeenFrom(environment, direction, origin.y);
+					path += throughput * EnvironmentRadianceSeenAt(environment, direction, origin);
 				break;
 			}
 			float3 at = origin + direction * hit.t;
