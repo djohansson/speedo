@@ -151,6 +151,20 @@ void CommandEncoder<kVk>::CopyBufferToImage(const Buffer<kVk>& buffer, const Ima
 }
 
 template <>
+void CommandEncoder<kVk>::CopyImage(const Image<kVk>& source, const Image<kVk>& destination, const Rect& region) const
+{
+	ENSURE(source.GetDesc().format == destination.GetDesc().format);
+	constexpr VkImageSubresourceLayers kFirstLevel{.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = 0, .baseArrayLayer = 0, .layerCount = 1};
+	VkImageCopy copy{
+		.srcSubresource = kFirstLevel,
+		.srcOffset = {.x = region.x, .y = region.y, .z = 0},
+		.dstSubresource = kFirstLevel,
+		.dstOffset = {.x = region.x, .y = region.y, .z = 0},
+		.extent = {.width = region.width, .height = region.height, .depth = 1}};
+	vkCmdCopyImage(myCmd, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, destination, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+}
+
+template <>
 void CommandEncoder<kVk>::CopyBuffer(const Buffer<kVk>& source, const Buffer<kVk>& destination, uint64_t size, uint64_t offset) const
 {
 	VkBufferCopy region{.srcOffset = offset, .dstOffset = offset, .size = size};
