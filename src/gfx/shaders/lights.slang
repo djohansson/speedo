@@ -74,8 +74,13 @@ float SurroundingIor(float3 position)
 // gLights index, lightIndex) where the volume holds the point: there the volume's light takes its place, the waves'
 // focusing times what the scene lets through of the beam that came in where it did (OceanLightAt, of which the rest is
 // the mean), and between them at the volume's edges (see LightWaterHeld, which says where the caller needn't make its own)
-float3 LightWater(uint lightIndex, LightData light, float3 position, inout float3 toLight, float3 shadow)
+// and the part of it the volume's own light scales (unfocused: the light is the rest plus unfocused times the volume's
+// OceanLightFocusing), and how far that is from its mean over the waves' time (swing, OceanLightFocusing's; none of
+// either where the volume's light isn't the point's)
+float3 LightWater(uint lightIndex, LightData light, float3 position, inout float3 toLight, float3 shadow, out float3 unfocused, out float swing)
 {
+	unfocused = 0.0;
+	swing = 0.0;
 	if (Skipped(SHADER_TYPES_LAYERS_OCEAN))
 		return shadow;
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
@@ -91,7 +96,13 @@ float3 LightWater(uint lightIndex, LightData light, float3 position, inout float
 		float2 across = toLight.xz / kOceanWaterIndex;
 		float bent = sqrt(max(1.0 - dot(across, across), 1e-6));
 		toLight = float3(across.x, bent, across.y);
-		return (OceanLightMean(cosine) / bent) * OceanWaterLeft(ocean, depth / bent) * OceanLightAt(ocean, lightIndex, 0u, position.xz * metersPerUnit, depth, shadow);
+		float3 through = (OceanLightMean(cosine) / bent) * OceanWaterLeft(ocean, depth / bent);
+		if (lightIndex != ocean.light)
+			return through * shadow;
+		float rest;
+		float focusing = OceanLightFocusing(ocean, lightIndex, 0u, position.xz * metersPerUnit, depth, rest, swing);
+		unfocused = through;
+		return through * (focusing + (shadow - 1.0) * rest);
 	}
 	float lightDepth = (ocean.surface.x - light.positionRange.y) * metersPerUnit;
 	if (!(depth > 0.0) && !(lightDepth > 0.0))
@@ -100,6 +111,13 @@ float3 LightWater(uint lightIndex, LightData light, float3 position, inout float
 	float under = depth > 0.0 && lightDepth > 0.0 ? 1.0 : max(depth, lightDepth) / max(abs(depth - lightDepth), 1e-6);
 	float3 left = OceanWaterLeft(ocean, meters * under);
 	return (depth > 0.0 && lightDepth > 0.0 ? left : (1.0 - OceanFresnelIn(abs(toLight.y))) * left) * shadow;
+}
+
+float3 LightWater(uint lightIndex, LightData light, float3 position, inout float3 toLight, float3 shadow)
+{
+	float3 unfocused;
+	float swing;
+	return LightWater(lightIndex, light, position, toLight, shadow, unfocused, swing);
 }
 
 // how much the Ocean Light volume's light takes the place of a point's own shadow of a light (see LightWater): 1 where
@@ -117,14 +135,25 @@ float LightWaterHeld(uint lightIndex, LightData light, float3 position)
 }
 
 // LightAttenuation's under the sea (LightWater's), the light's way bent there (toLight), its own shadow made only where
-// the Ocean Light volume doesn't take its place
-float3 LightAttenuationWater(uint lightIndex, LightData light, float3 position, float3 geometryNormal, out float3 toLight)
+// the Ocean Light volume doesn't take its place; and the part of it the volume's own light scales (as LightWater's)
+float3 LightAttenuationWater(uint lightIndex, LightData light, float3 position, float3 geometryNormal, out float3 toLight, out float3 unfocused, out float swing)
 {
+	unfocused = 0.0;
+	swing = 0.0;
 	float falloff = LightFalloff(light, position, toLight);
 	if (falloff <= 0.0)
 		return 0.0;
 	float3 shadow = LightWaterHeld(lightIndex, light, position) < 1.0 ? ShadowFactor(lightIndex, light, position, geometryNormal, toLight) : float3(1.0);
-	return falloff * LightWater(lightIndex, light, position, toLight, shadow);
+	float3 attenuation = LightWater(lightIndex, light, position, toLight, shadow, unfocused, swing);
+	unfocused *= falloff;
+	return falloff * attenuation;
+}
+
+float3 LightAttenuationWater(uint lightIndex, LightData light, float3 position, float3 geometryNormal, out float3 toLight)
+{
+	float3 unfocused;
+	float swing;
+	return LightAttenuationWater(lightIndex, light, position, geometryNormal, toLight, unfocused, swing);
 }
 
 // the light the sea's surface reflects up to position over its level (where the scene stands on it, OceanData::present),
@@ -134,10 +163,13 @@ float3 LightAttenuationWater(uint lightIndex, LightData light, float3 position, 
 // times what the scene lets through of the beam that left the surface where it did). where the mirror doesn't hold the
 // point, the mean, times the shadow over the water where the mean way comes from (what is between not known). none for
 // another light, none to a surface facing away (geometryNormal), and none where the caustics above are off (its pipeline
-// specialized without them, SHADER_TYPES_LAYERS_OCEAN_MIRROR; the volume made without its mirror, OceanData::lightSideCount)
-float3 LightMirror(uint lightIndex, LightData light, float3 position, float3 geometryNormal, out float3 toMirror)
+// specialized without them, SHADER_TYPES_LAYERS_OCEAN_MIRROR; the volume made without its mirror, OceanData::lightSideCount).
+// and the part of it the mirror's own light scales (as LightWater's)
+float3 LightMirror(uint lightIndex, LightData light, float3 position, float3 geometryNormal, out float3 toMirror, out float3 unfocused, out float swing)
 {
 	toMirror = float3(0.0, -1.0, 0.0);
+	unfocused = 0.0;
+	swing = 0.0;
 	if (Skipped(SHADER_TYPES_LAYERS_OCEAN | SHADER_TYPES_LAYERS_OCEAN_MIRROR))
 		return 0.0;
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
@@ -162,7 +194,17 @@ float3 LightMirror(uint lightIndex, LightData light, float3 position, float3 geo
 		if (gPushConstants.shadows != 0u && PlaceInShadowMap(lightIndex, light, sea, float3(0.0, 1.0, 0.0), toLight, mapPlace) == kShadowMapPlaced)
 			outside = ShadowMapFilter(mapPlace.uv, mapPlace.depth);
 	}
-	return falloff * OceanFresnelIn(toLight.y) * OceanLightAt(ocean, lightIndex, 1u, place, height, float3(outside));
+	float rest;
+	float focusing = OceanLightFocusing(ocean, lightIndex, 1u, place, height, rest, swing);
+	unfocused = falloff * OceanFresnelIn(toLight.y);
+	return unfocused * (focusing + (outside - 1.0) * rest);
+}
+
+float3 LightMirror(uint lightIndex, LightData light, float3 position, float3 geometryNormal, out float3 toMirror)
+{
+	float3 unfocused;
+	float swing;
+	return LightMirror(lightIndex, light, position, geometryNormal, toMirror, unfocused, swing);
 }
 
 // how much of a light's intensity the clouds let through to position, toward it (toLight): the air's light's (the sky's

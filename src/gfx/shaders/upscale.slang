@@ -1278,6 +1278,62 @@ void ComputeUpscaleAccumulate(uint3 dispatchThreadId : SV_DispatchThreadID)
 	gRWTextures[SHADER_TYPES_UPSCALE_NEW_LOCKS_RW_TEXTURE].Store(uint2(outputPixel), float4(0.0, 0.0, 0.0, 0.0));
 }
 
+// the reconstruction with the caustics put back (the Upscale Caustics pass, where the main pass kept them apart, see
+// OceanBeamApart): times 1 plus the beam's share times the swing, the share of the render pixel about the
+// output pixel (the 2x2 whose samples are nearest it, UpscaleInitParams' renderUvJittered) whose composite is most like
+// the reconstruction there, the swing the Ocean Light volume's at the point the output pixel shows, at that pixel's
+// depth (OceanSwingAt). (by the nearest sample alone, an output pixel beside a silhouette took the share of the
+// surface in front over the brighter air behind: a bright speck along a pillar's edge under the water)
+[shader("compute")]
+[numthreads(16, 16, 1)]
+void ComputeUpscaleCaustics(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	int2 outputPixel = int2(dispatchThreadId.xy);
+	if (any(outputPixel >= UpscaleDisplaySize()))
+		return;
+	float4 color = gTextures[SHADER_TYPES_UPSCALE_COLOR_TEXTURE + UpscaleParity()].Load(int3(outputPixel, 0));
+	float2 outputUv = (float2(outputPixel) + 0.5) / float2(UpscaleDisplaySize());
+	int2 renderSize = UpscaleRenderSize();
+	ViewData view;
+	if (UpscaleViewAtUv(outputUv, view))
+	{
+		// (where the jittered view projection has the output pixel's center)
+		float2 at = outputUv * float2(renderSize) + UpscaleJitter(view);
+		int2 first = int2(floor(at - 0.5));
+		float luma = Luminance(color.rgb);
+		int2 renderPixel = clamp(int2(at), int2(0), renderSize - 1);
+		float closest = kUpscaleFp32Max;
+		[unroll]
+		for (int it = 0; it < 4; it++)
+		{
+			int2 pixel = clamp(first + int2(it & 1, it >> 1), int2(0), renderSize - 1);
+			float composited = Luminance(gTextures[SHADER_TYPES_COMPOSITE_TEXTURE].Load(int3(pixel, 0)).rgb);
+			float apart = abs(composited - luma) / max(max(composited, luma), 1e-6);
+			if (apart < closest)
+			{
+				closest = apart;
+				renderPixel = pixel;
+			}
+		}
+		float3 share = OceanBeamLoad(uint2(renderPixel));
+		if (any(share > 0.0))
+		{
+			float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(renderPixel, 0)).r;
+			float2 ndc = (at - view.viewport.xy) / view.viewport.zw * 2.0 - 1.0;
+			float4 world = mul(view.inverseViewProjection, float4(ndc, depth, 1.0));
+			color.rgb *= max(1.0 + share * OceanSwingAt(world.xyz / world.w), 0.0);
+		}
+	}
+	gRWTextures[SHADER_TYPES_UPSCALE_CAUSTICS_RW_TEXTURE].Store(uint2(outputPixel), color);
+}
+
+// the reconstruction the passes after take (the gTextures slot): with the caustics put back where they were kept apart
+// (ComputeUpscaleCaustics), else the history (the parity's)
+uint UpscaleFrameTexture()
+{
+	return OceanBeamApart() ? SHADER_TYPES_UPSCALE_CAUSTICS_TEXTURE : SHADER_TYPES_UPSCALE_COLOR_TEXTURE + UpscaleParity();
+}
+
 // the accumulation sharpened into the output (the Sharpen pass): Lottes' robust contrast adaptive sharpening (FSR's
 // RCAS), on the tonemapped light: each pixel moved away from its 4 neighbours by the most that takes no channel past 0
 // or 1 (of what they span), at most a fifth of its difference from their mean, less by kSharpenStops. the accumulation's
@@ -1359,7 +1415,7 @@ void ComputeSharpen(uint3 dispatchThreadId : SV_DispatchThreadID)
 	// parity's), or composited at it without temporal upscaling
 	bool lensed = (gPushConstants.lens & SHADER_TYPES_LENS_ACTIVE) != 0u;
 	bool upscaled = (gPushConstants.upscale & SHADER_TYPES_UPSCALE_SHARPEN) != 0u;
-	Texture2D resolved = gTextures[lensed ? SHADER_TYPES_LENSED_TEXTURE : upscaled ? SHADER_TYPES_UPSCALE_COLOR_TEXTURE + UpscaleParity() : SHADER_TYPES_COMPOSITE_TEXTURE];
+	Texture2D resolved = gTextures[lensed ? SHADER_TYPES_LENSED_TEXTURE : upscaled ? UpscaleFrameTexture() : SHADER_TYPES_COMPOSITE_TEXTURE];
 	bool data = DebugViewIsData(gPushConstants.debugView);
 	int2 last = int2(size) - 1;
 	ViewData view;

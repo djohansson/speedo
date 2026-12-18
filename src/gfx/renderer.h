@@ -572,6 +572,12 @@ private:
 	std::array<FrameGraph::ImageId, 2> myUpscaleLumaHistory{};
 	std::array<FrameGraph::ImageId, 2> myUpscaleColor{};
 	FrameGraph::ImageId myUpscaleNewLocks;
+	// the caustics apart from the upscaler's history (see OceanBeamApart): the light the waves' focusing scales per render
+	// pixel, then its share of the composite (gOceanBeam); and the reconstruction with them put back, which the passes
+	// after take (SHADER_TYPES_UPSCALE_CAUSTICS_TEXTURE), and its pass
+	FrameGraph::BufferId myOceanBeam;
+	FrameGraph::ImageId myUpscaleCaustics;
+	FrameGraph::PassId myUpscaleCausticsPass;
 	// the lens pass's image (see LensData): the frame at the output's size as the lens makes it, which the final pass
 	// takes where the lens is on; imported, made with the upscaler's images (myLensedImage)
 	FrameGraph::ImageId myLensed;
@@ -1265,9 +1271,11 @@ private:
 	uint32_t myOceanSprayRecord = 0;
 	// its Ocean Light volume (see OceanData::light): its grid of the surface's points (gOceanLightGrid), its slices' image
 	// blurred and as drawn (SHADER_TYPES_OCEAN_LIGHT_TEXTURE and the next), its blur's buffers (gOceanLightBlur,
-	// gOceanLightTexels) and what its passes do this frame (gOceanLightArgs, see ComputeOceanLightTest), transient; the
-	// indices of its grid's cells' triangles, host visible, written here; its passes; and whether the frame has it (the sea
-	// simulated, and a directional light over the horizon to hold the beam of: the air's)
+	// gOceanLightTexels) and what its passes do this frame (gOceanLightArgs, see ComputeOceanLightTest), transient but the
+	// image, which keeps its light's mean over the waves' time from frame to frame (see OceanLightMeansAfter); the indices
+	// of its grid's cells' triangles, host visible, written here; its passes; whether the frame has it (the sea simulated,
+	// and a directional light over the horizon to hold the beam of: the air's); and its levels as the last frame made them
+	// (OceanData::lightLevelsBefore: none where it made none, or the image was made again since)
 	FrameGraph::BufferId myOceanLightGrid;
 	FrameGraph::ImageId myOceanLightImage;
 	FrameGraph::ImageId myOceanLightDrawn;
@@ -1282,6 +1290,7 @@ private:
 	FrameGraph::PassId myOceanLightBlurYPass;
 	FrameGraph::PassId myOceanLightImagesPass;
 	bool myOceanLightOn = false;
+	std::array<std::array<float, 4>, size_t{SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT} * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT> myOceanLightLevelsBefore{};
 	// and how many of its sides are made (1: the under side alone; SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT with its mirror,
 	// OceanData::lightSideCount; see SetOceanLightSideCount): its images and buffers are theirs alone, its passes run over them
 	uint32_t myOceanLightSideCount = 1;

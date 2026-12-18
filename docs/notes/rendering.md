@@ -174,6 +174,7 @@ The Upscale passes, in order (compute, `upscale.slang`; the history images are t
 - **Upscale Prepare Reactivity** (`ComputeUpscalePrepareReactivity`) per render pixel: the dilated reactive masks (reactiveness, disocclusion, shading change, accumulation) and a new lock where a sample lands for a thin feature.
 - **Upscale Luma Instability** (`ComputeUpscaleLumaInstability`) flags a luma that flickers: unlike last frame's but like one of the three before, by a history of four unexposed lumas, where the pixel has accumulated.
 - **Upscale Accumulate** (`ComputeUpscaleAccumulate`, FSR's Accumulate) per output pixel: history sampled where the point was (Lanczos 2), the lock updated, this frame's samples upsampled, history rectified and this frame blended in, into the history image (rgb before exposure, alpha the lock) that Sharpen maps into the output.
+- **Upscale Caustics** (`ComputeUpscaleCaustics`, ours) per output pixel, where the frame kept the sea's caustics apart from the history: the history times what the waves' focusing adds there over its mean over the waves' time, into an image the passes after take in its place (`UpscaleFrameTexture`). It holds no history of its own, so another upscaler's reconstruction takes it as well. docs/notes/ocean.md, "The Ocean Light volume".
 
 ## The physical camera
 

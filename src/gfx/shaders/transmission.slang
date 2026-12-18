@@ -42,6 +42,16 @@ void ComputeTransmissionCopy(uint3 dispatchThreadId : SV_DispatchThreadID)
 	ViewData view;
 	uint viewId;
 	bool inView = ViewAt(pixel, view, viewId);
+	// (where the main pass kept the caustics apart from temporal upscaling's history, the opaque scene with them, for what
+	// the glass and the sea's surface show of it: the beam the main pass kept, by the swing at its point, the shading's
+	// own, see OceanBeamApart. without them the sea's surface seen from under it showed what stood over a trough at the
+	// focusing's mean over the waves' time)
+	if (OceanBeamApart() && inView && color.a > 0.0)
+	{
+		float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r;
+		float swing = OceanSwingAt(ShadowPosition(view, float2(pixel), depth));
+		color.rgb = max(color.rgb + OceanBeamLoad(uint2(pixel)) * swing, 0.0);
+	}
 	AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
 	if (aerial.enabled != 0u && inView && color.a > 0.0)
 	{

@@ -333,5 +333,8 @@ SHADER_CONSTANT(SHADER_TYPES_UPSCALE_HISTORY, 2u);
 SHADER_CONSTANT(SHADER_TYPES_UPSCALE_PARITY, 4u);
 // and the final pass sharpens (RCAS: the frame was reconstructed), which a frame composited for the lens alone isn't
 SHADER_CONSTANT(SHADER_TYPES_UPSCALE_SHARPEN, 8u);
+// and what the waves' focusing adds to the light is apart from its history: the main pass takes it out, the Upscale
+// Caustics pass puts it back into the reconstruction (see OceanBeamApart)
+SHADER_CONSTANT(SHADER_TYPES_UPSCALE_CAUSTICS, 16u);
 
 //NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)
