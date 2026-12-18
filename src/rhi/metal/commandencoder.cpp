@@ -258,6 +258,16 @@ void CommandEncoder<kMetal>::CopyBufferToImage(const Buffer<kMetal>& buffer, con
 }
 
 template <>
+void CommandEncoder<kMetal>::CopyImage(const Image<kMetal>& source, const Image<kMetal>& destination, const Rect& region) const
+{
+	ZoneScopedN("CommandEncoder::CopyImage");
+
+	ENSURE(source.GetDesc().format == destination.GetDesc().format);
+	const MTL::Origin origin(region.x, region.y, 0);
+	myCmd->ComputeEncoder()->copyFromTexture(source, 0, 0, origin, MTL::Size(region.width, region.height, 1), destination, 0, 0, origin);
+}
+
+template <>
 void CommandEncoder<kMetal>::UpdateBuffer(const Buffer<kMetal>& buffer, uint64_t offset, std::span<const std::byte> data) const
 {
 	ZoneScopedN("CommandEncoder::UpdateBuffer");

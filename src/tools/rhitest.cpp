@@ -284,7 +284,9 @@ bool RunImages(const char* backend, const std::filesystem::path& shaderDir, rhi:
 	auto samplers = TestSampler(device);
 	auto sampled = TestBuffer(device, "RhiTest Sampled", BufferUsage::kStorage);
 	auto readback = TestBuffer(device, "RhiTest Readback", BufferUsage::kTransferDestination);
+	auto copyReadback = TestBuffer(device, "RhiTest Copy Readback", BufferUsage::kTransferDestination);
 	Image<G> target(imageDesc("RhiTest Target", ImageUsage::kStorage | ImageUsage::kTransferSource));
+	Image<G> copy(imageDesc("RhiTest Copy", ImageUsage::kTransferDestination | ImageUsage::kTransferSource));
 	ImageView<G> targetView(ImageViewCreateDesc<G>{
 		device.CreateDeviceObjectCreateDesc("RhiTest Target View"), target, Format::kR32G32B32A32Sfloat, ImageAspect::kColor});
 	std::optional<Image<G>> source;
@@ -320,6 +322,11 @@ bool RunImages(const char* backend, const std::filesystem::path& shaderDir, rhi:
 			encoder.DispatchThreads(binding.GetComputeLaunchParameters(kKernel), kImageSize, kImageSize);
 			target.Transition(cmd, ImageLayout::kTransferSource);
 			encoder.CopyImageToBuffer(target, readback);
+			// (and copied into another image, read back from there: CommandEncoder::CopyImage)
+			copy.Transition(cmd, ImageLayout::kTransferDestination);
+			encoder.CopyImage(target, copy, Rect{.width = kImageSize, .height = kImageSize});
+			copy.Transition(cmd, ImageLayout::kTransferSource);
+			encoder.CopyImageToBuffer(copy, copyReadback);
 			encoder.Barrier(
 				PipelineStage::kComputeShader | PipelineStage::kTransfer,
 				Access::kShaderWrite | Access::kTransferWrite,
@@ -327,9 +334,11 @@ bool RunImages(const char* backend, const std::filesystem::path& shaderDir, rhi:
 				Access::kHostRead);
 		});
 
-	bool stored = CheckTexels(backend, "storage image", readback, texels, [](const Texel& t) { return Texel{t[3] * 2.0F, t[2] * 2.0F, t[1] * 2.0F, t[0] * 2.0F}; });
+	auto reversedDoubled = [](const Texel& t) { return Texel{t[3] * 2.0F, t[2] * 2.0F, t[1] * 2.0F, t[0] * 2.0F}; };
+	bool stored = CheckTexels(backend, "storage image", readback, texels, reversedDoubled);
+	bool copied = CheckTexels(backend, "image copied to an image", copyReadback, texels, reversedDoubled);
 	bool sampledRight = CheckTexels(backend, "sampled image", sampled, texels, [](const Texel& t) { return t; });
-	return stored && sampledRight;
+	return stored && copied && sampledRight;
 }
 
 // an image in the general layout handed between the compute and graphics queues (CommandEncoder::ReleaseOwnership and

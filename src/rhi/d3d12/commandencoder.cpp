@@ -283,6 +283,22 @@ void CommandEncoder<kD3D12>::CopyBufferToImage(const Buffer<kD3D12>& buffer, con
 }
 
 template <>
+void CommandEncoder<kD3D12>::CopyImage(const Image<kD3D12>& source, const Image<kD3D12>& destination, const Rect& region) const
+{
+	ZoneScopedN("CommandEncoder::CopyImage");
+
+	ENSURE(source.GetDesc().format == destination.GetDesc().format);
+	ImageHandle<kD3D12> from = source;
+	ImageHandle<kD3D12> to = destination;
+	const D3D12_TEXTURE_COPY_LOCATION sourceLocation{.pResource = from->resource, .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, .SubresourceIndex = 0};
+	const D3D12_TEXTURE_COPY_LOCATION destinationLocation{.pResource = to->resource, .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, .SubresourceIndex = 0};
+	const auto x = static_cast<UINT>(region.x);
+	const auto y = static_cast<UINT>(region.y);
+	const D3D12_BOX box{.left = x, .top = y, .front = 0, .right = x + region.width, .bottom = y + region.height, .back = 1};
+	myCmd->list->CopyTextureRegion(&destinationLocation, x, y, 0, &sourceLocation, &box);
+}
+
+template <>
 void CommandEncoder<kD3D12>::UpdateBuffer(const Buffer<kD3D12>& buffer, uint64_t offset, std::span<const std::byte> data) const
 {
 	ZoneScopedN("CommandEncoder::UpdateBuffer");

@@ -76,6 +76,9 @@ public:
 	// tightly packed rows of buffer (with BufferUsage::kTransferSource) from its start into region of a color image's first
 	// mip level, in kTransferDestination. outside of render passes
 	void CopyBufferToImage(const Buffer<G>& buffer, const Image<G>& image, const Rect& region) const;
+	// region of a color image's first mip level, in kTransferSource, to the same place in another's of the same format, in
+	// kTransferDestination. outside of render passes
+	void CopyImage(const Image<G>& source, const Image<G>& destination, const Rect& region) const;
 	// makes the memory accesses (srcAccess) of the commands before, in srcStages, visible to the accesses (dstAccess) of
 	// the commands after, in dstStages, which wait for them
 	void Barrier(PipelineStage srcStages, Access srcAccess, PipelineStage dstStages, Access dstAccess) const;
