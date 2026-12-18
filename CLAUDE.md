@@ -4,14 +4,15 @@ You are part of the group of agents and individuals that author, maintain and ve
 
 The rules most tasks need below. Their details, and each subsystem's notes, are under docs/notes (index at the end): read the note for the area you change first, and keep it current: concise, how it works and why where that helps; no dates, poses, measurements or histories (those go in commit messages).
 
-## Layering: core ← platform ← rhi ← gfx ← client
+## Layering: core ← platform ← rhi ← gfx ← client, with asset ← world under gfx
 
 - `core`: application, tasks and executor, files, containers, math, assertions. No graphics.
-- `world`, on core and asset: what the server and the client simulate alike (the weather, the sun and moon, the sea's waves, rigid bodies: Jolt behind `world/physics.cpp`), cpu only, compiled once; gfx draws it. Its slang (`src/world/shaders`) is the gpu's too, included by gfx's shaders. Never includes platform, rhi or gfx.
+- `world`, on core and asset: what the server and the client simulate alike (the weather, the sun and moon, the air: the atmosphere's, the fog's and the clouds' media and what a point sees through them, the sea's waves, rigid bodies: Jolt behind `world/physics.cpp`), cpu only, compiled once; gfx draws it. Its slang (`src/world/shaders`: `air.h`, `atmosphere.h`, `fog.h`, `clouds.h`, `noise.h`, `transmittance.h`, `sea.h`, `waves.h`) is the gpu's too, included by gfx's shaders; the cpu runs it as slang's c++ target compiles it (`world/sea.slang`, `world/air.slang`: kernels on the executor, core's math). Never includes platform, rhi or gfx.
 - `asset`, on core: the importers and what they make: the models' (glTF, OBJ: meshes, materials, nodes, animations, lights, cameras), the images' (decoded, mipmapped, block compressed) and the environment's panorama, which the server reads as the client does; cpu only, compiled once, with its own vocabulary (`asset/vocabulary.h`). Its slang (`src/asset/shaders`: the field macros, the vertices) is the gpu's too, included by world's and gfx's. gfx draws what it imports (its names in gfx and the conversion to rhi's: `gfx/asset.h`), uploading the images and prefiltering the panorama. Never includes platform, rhi or gfx.
 - `platform`: windows (glfw only in `platform/glfw.cpp`), imgui's context, presentation. Knows nothing of graphics; nothing above it includes glfw.
 - `rhi`: the abstraction over Vulkan, Metal and D3D12, templated on `GraphicsApi`, with its own vocabulary (`rhi/vocabulary.h`; convert at the backend boundary). Never includes gfx, imgui or slang.
-- `gfx`: scene, cameras and views, renderer, frame graph, Slang shaders (`gfx/shaders`, sharing the headers of `gfx/shaders/types` with C++). No backend calls or types (aliases in `gfx/gpu.h`).
+- `gfx`: scene, cameras and views, renderer, frame graph, Slang shaders (`gfx/shaders`, sharing the headers of `gfx/shaders/types` with C++, by topic). No backend calls or types (aliases in `gfx/gpu.h`).
+- Headers C++ and slang share (`gfx/shaders/types`, `world/shaders`, `asset/shaders`) are included by their paths from `src` in both (`#include <world/shaders/air.h>`; `gfx::ShaderLoader::IncludePaths`, CMake's slangc `-I`); a layout's `.slang` parts beside it.
 - `client`: the application (frame loop `windowedapplication.cpp`, ui `ui.cpp`, loads `loading.cpp`).
 - gfx and client compile once per graphics api, each in its own inline namespace: open `namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE` (or `client::inline ...`), never a plain `namespace gfx`; a header-only library's implementation goes in `gfx/libraries.cpp` (the importers' in `asset/libraries.cpp`). Details: docs/notes/layering.md.
 
