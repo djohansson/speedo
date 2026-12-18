@@ -215,7 +215,8 @@ void EnvironmentSkyView(uint3 id : SV_DispatchThreadID)
 	float3 origin = float3(0.0, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS + SHADER_TYPES_ATMOSPHERE_EYE_ALTITUDE, 0.0);
 	float3 sunLit;
 	float3 light = SkyScatteredLight(gSkyTransmittance, gSkyMultipleScattering, gSampler, origin, direction, sunDirection, 32, gEnvironment[0].skyAtmosphere.x, sunLit);
-	gOutput[id.xy] = float4(light, SkyLuminance(sunLit)) * illuminance;
+	// its alpha the luminance of its part that is the sun's light on surfaces (see EnvironmentSky)
+	gOutput[id.xy] = float4(light, Luminance(sunLit)) * illuminance;
 }
 
 // the sky without its sun (a directional light, see gfx::environment::SunIrradiance): the source's level 0, from its view
@@ -247,7 +248,7 @@ void EnvironmentSky(uint3 id : SV_DispatchThreadID)
 			float3 sunIrradiance = SkySunIrradiance(environment);
 			radiance = SkySeaRadiance(environment.skySea, radiance, -direction.y, sunIrradiance, environment.skySun.y);
 			sunLit = SkySeaReflectance(-direction.y, environment.skySea.w) * sunLit +
-					 SkyLuminance(SkySeaWaterLight(environment.skySea, -direction.y, sunIrradiance, environment.skySun.y));
+					 Luminance(SkySeaWaterLight(environment.skySea, -direction.y, sunIrradiance, environment.skySun.y));
 		}
 		gOutput[id.xy] = float4(radiance, sunLit);
 	}

@@ -312,6 +312,7 @@ set(SPEEDO_GFX_SHADER_TYPES_MODULE
 set(SPEEDO_GFX_SHADERS_SHARED_MODULE
 	${SPEEDO_SOURCE_DIR}/gfx/shaders/shared.slang
 	${SPEEDO_SOURCE_DIR}/gfx/shaders/clip.h
+	${SPEEDO_SOURCE_DIR}/gfx/shaders/color.h
 	${SPEEDO_SOURCE_DIR}/gfx/shaders/sky.h
 	${SPEEDO_SOURCE_DIR}/gfx/shaders/ocean.h
 	${SPEEDO_GFX_SHADER_TYPES_MODULE})

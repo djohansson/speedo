@@ -289,7 +289,7 @@ void SharpReflections(Surface surface, float3 view, out float3 base, out float b
 	float coatStrength;
 	coat = ClearcoatReflected(surface, view, coatStrength);
 	bool traced = TracedReflectionsOn() && !TracedGlossyHere() && (gPushConstants.traced & SHADER_TYPES_TRACED_FRAGMENT_REFLECTIONS) != 0u;
-	baseShare = traced ? TracedShare(surface.roughness, dot(EnvironmentSpecular(surface, view), float3(0.2126, 0.7152, 0.0722)) * surface.occlusion) : 0.0;
+	baseShare = traced ? TracedShare(surface.roughness, Luminance(EnvironmentSpecular(surface, view)) * surface.occlusion) : 0.0;
 	coatShare = traced && surface.clearcoat > 0.0 ? TracedShare(surface.clearcoatRoughness, coatStrength) : 0.0;
 }
 
@@ -407,8 +407,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	float rough = 0.0;
 	if (indirect.x >= 0.0)
 	{
-		float3 luminance = float3(0.2126, 0.7152, 0.0722);
-		seen = saturate(dot(indirect, luminance) / max(dot(EnvironmentIrradiance(environment, normal), luminance), 1e-4));
+		seen = saturate(Luminance(indirect) / max(Luminance(EnvironmentIrradiance(environment, normal)), 1e-4));
 		rough = smoothstep(0.2, 0.9, roughness);
 		// the lookup's faces as far as it is trusted, the near field's diffuse light beyond
 		environmentRadiance = lerp(environmentRadiance * seen, lerp(indirect, GiEvaluate(gi, reflected), giTrust), rough);
@@ -430,7 +429,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	float coatGlossyShare = 0.0;
 	if (TracedReflectionsOn())
 	{
-		float strength = dot(environmentSpecular, float3(0.2126, 0.7152, 0.0722)) * surface.occlusion;
+		float strength = Luminance(environmentSpecular) * surface.occlusion;
 		if (TracedGlossyHere())
 		{
 			bool shown = debugView == SHADER_TYPES_DEBUG_VIEW_NONE || debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT || debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR ||
@@ -595,11 +594,11 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 			LightData light = gLights[lightIt];
 			float3 toLight;
 			float weight = LightFalloff(light, position, toLight) * saturate(dot(normal, toLight)) *
-						   dot(light.intensity.rgb, float3(0.2126, 0.7152, 0.0722));
+						   Luminance(light.intensity.rgb);
 			if (weight <= 0.0)
 				continue;
 			unshadowed += weight;
-			reaching += weight * dot(ShadowFactor(lightIt, light, position, surface.geometryNormal, toLight), float3(0.2126, 0.7152, 0.0722));
+			reaching += weight * Luminance(ShadowFactor(lightIt, light, position, surface.geometryNormal, toLight));
 		}
 		// no light faces the point: a dark blue, apart from shadowed black
 		return unshadowed > 0.0 ? pow(reaching / unshadowed, 2.2) : float3(0.0, 0.0, 0.05);

@@ -75,10 +75,9 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	// instead of it (the water's share of it lit by the angles, see Surface::sea)
 	if (MaterialOcean(material))
 		color.rgb = lerp(color.rgb, gOceanData[gPushConstants.frameIndex][0].bubbleWater.rgb * material.color.rgb, oceanBubbles);
-	const float3 kLuminance = float3(0.2126, 0.7152, 0.0722);
 	float3 waterColor = color.rgb;
 	color.rgb = lerp(color.rgb, kOceanFoamAlbedo, oceanFoam);
-	float sea = MaterialOcean(material) ? (1.0 - oceanFoam) * dot(waterColor, kLuminance) / max(dot(color.rgb, kLuminance), 1e-8) : 0.0;
+	float sea = MaterialOcean(material) ? (1.0 - oceanFoam) * Luminance(waterColor) / max(Luminance(color.rgb), 1e-8) : 0.0;
 	if (material.checker != 0.0)
 		color.rgb *= GroundPattern(v.texCoord01.xy, material.checker, material.groundPattern);
 

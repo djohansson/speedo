@@ -39,11 +39,6 @@ static const float kFlareLeastVisible = 1e-3; // of white at the view's exposure
 // the wavelengths the channels stand for (lens::kWavelengths), mm
 static const float3 kFlareWavelengths = float3(650.0e-6, 550.0e-6, 450.0e-6);
 
-float FlareLuminance(float3 color)
-{
-	return dot(color, float3(0.2126, 0.7152, 0.0722));
-}
-
 // the sensor's millimeters per output pixel of a view (LensSensorMmPerPixel in lens.slang)
 float2 FlareSensorMmPerPixel(LensData lens, float4 viewport)
 {
@@ -253,7 +248,7 @@ FlareVertexOutput FlareVertex(uint vertexId, uint instanceId)
 		[unroll]
 		for (uint channel = 0; channel < 3; channel++)
 			gain = max(gain, ghost.reflectance[channel] / max(ghost.sensor[channel].x * ghost.sensor[channel].x, 1e-6));
-		if (FlareLuminance(source.flux.rgb) * exposure * gain * FlareIrradianceToRadiance(lens) < kFlareLeastVisible)
+		if (Luminance(source.flux.rgb) * exposure * gain * FlareIrradianceToRadiance(lens) < kFlareLeastVisible)
 			return output;
 	}
 	else
@@ -270,7 +265,7 @@ FlareVertexOutput FlareVertex(uint vertexId, uint instanceId)
 		float axis = edge * edge * fNumber * fNumber / (kPi * kPi * kPi);
 		float width = kFlareWavelengths.y * lens.focalLength / edge;
 		float sigma = max(width / 2.5, 0.6 * pixelMm);
-		float peak = FlareLuminance(source.flux.rgb) * exposure * axis * width / (sigma * sqrt(kTwoPi));
+		float peak = Luminance(source.flux.rgb) * exposure * axis * width / (sigma * sqrt(kTwoPi));
 		float reach = sqrt(max(peak, 0.0) / kFlareLeastVisible);
 		// none where the spikes fade before their far field (the near field draws them, see FlareFarField)
 		if (reach < float(SHADER_TYPES_STAR_REACH) * min(mmPerPixel.x, mmPerPixel.y))
