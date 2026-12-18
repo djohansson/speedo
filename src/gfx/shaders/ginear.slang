@@ -770,7 +770,7 @@ float GiNearRestirTarget(GiNearReservoir reservoir, float3 position, float3 norm
 			return 0.0;
 		geometry = facing / squared;
 	}
-	return EmitterLuminance(reservoir.radiance) * max(dot(normal, direction), 0.0) / kPi;
+	return Luminance(reservoir.radiance) * max(dot(normal, direction), 0.0) / kPi;
 }
 
 // its weight per solid angle at a point it has geometry at (the reconnection's jacobian: by area at the sample), false
@@ -1574,7 +1574,7 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		float farTent = float(farReach + 1) - abs(float(offset));
 		if (kept)
 		{
-			float4 plain = rows ? guideRows.Load(int3(at, 0)) : float4(EmitterLuminance(value.rgb), value.a, EmitterLuminance(far.rgb), far.a);
+			float4 plain = rows ? guideRows.Load(int3(at, 0)) : float4(Luminance(value.rgb), value.a, Luminance(far.rgb), far.a);
 			if (near)
 			{
 				float w = surface * nearTent;
@@ -2402,7 +2402,7 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 				sum += value;
 				sumWeights += 1.0;
 				sumHeld += seen.frames;
-				sumThere += EmitterLuminance(there.rgb);
+				sumThere += Luminance(there.rgb);
 			}
 			if (sumWeights > 1e-3)
 			{
@@ -2414,7 +2414,7 @@ void ComputeGiNearTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 				// corridor, the user's report; held only as far as it agreed with the pixel's own light this frame, the frame's
 				// noise decided where, and the strips stood apart in blocks)
 				kept = sum / sumWeights;
-				kept.rgb *= GiNearEdgeChange(EmitterLuminance(now.rgb), sumThere / sumWeights, view.exposure);
+				kept.rgb *= GiNearEdgeChange(Luminance(now.rgb), sumThere / sumWeights, view.exposure);
 				prior = kGiNearEdgeHeldShare * (sumWeights / float(kGiNearEdgeTapCount)) * sumHeld / sumWeights;
 				prior = min(prior, GiNearEdgeHeldCount(length(inward), float(GiNearReach(gi, view))));
 				fresh = false;

@@ -573,7 +573,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 		}
 		// (where the path takes no light samples of its own, PathSamples: the hit's highlights, a point resampled from
 		// candidates down the light tree, EmitterCandidates, and its shadow ray, EmitterShade, by the specular lobe)
-		if (!PathSamples() && dot(specularShare, float3(0.2126, 0.7152, 0.0722)) >= kTracedEmitterSpecularLeast)
+		if (!PathSamples() && Luminance(specularShare) >= kTracedEmitterSpecularLeast)
 		{
 			EmitterRandom random = EmitterRandomAt(gFragmentPixel ^ uint2(0x2545u, 0xf491u), gEmitterData[frameIndex][0].frame);
 			float nearest = max(coneWidth, push);
@@ -700,8 +700,7 @@ void TracedIndirect(
 	// for that one's 2.08. the Reflection Trace pass's hits)
 	if (TracedIndirectSeen(position, normal, indirect))
 	{
-		float3 luminance = float3(0.2126, 0.7152, 0.0722);
-		float seen = saturate(dot(indirect, luminance) / max(dot(EnvironmentIrradiance(environment, normal), luminance), 1e-4));
+		float seen = saturate(Luminance(indirect) / max(Luminance(EnvironmentIrradiance(environment, normal)), 1e-4));
 		specularRadiance = lerp(specularRadiance * seen, indirect, smoothstep(0.2, 0.9, roughness));
 		if (TracedGlossyHere())
 			return;
@@ -1153,7 +1152,7 @@ float3 TracedLobeLights(TracedLobe at)
 		if (falloff <= 0.0 || dot(at.geometryNormal, toLight) <= 0.0)
 			continue;
 		float3 gives = at.through * TracedGlossyDensity(at.normal, at.view, at.alpha, toLight) * light.intensity.rgb * falloff;
-		if (!(dot(gives, float3(0.2126, 0.7152, 0.0722)) >= least))
+		if (!(Luminance(gives) >= least))
 			continue;
 		// (its own shadow, where the Ocean Light volume's doesn't take its place under the sea, see LightWater)
 		float shadow = 1.0;
@@ -1395,7 +1394,7 @@ float3 TracedPath(
 					light += path.throughput * radiance;
 					gTracedHitEmission *= path.throughput;
 					// (what it met's own lobe, the last: see TracedHitRadiance's request)
-					if (PathSamples() && requests[1].wanted && dot(requests[1].specular, float3(0.2126, 0.7152, 0.0722)) >= kTracedEmitterSpecularLeast)
+					if (PathSamples() && requests[1].wanted && Luminance(requests[1].specular) >= kTracedEmitterSpecularLeast)
 					{
 						TracedLobe last;
 						last.position = requests[1].position;
@@ -1667,7 +1666,7 @@ float3 TracedGlossyEmitters(
 			emitted = abs(emitted);
 		float lobe = dot(geometryNormal, toPoint) > 0.0 ? TracedGlossyDensity(normal, view, alpha, toPoint) : 0.0;
 		float gives = lobe * max(emitted, 0.0) / max(distance2, nearest2);
-		float target = EmitterLuminance(point.emission) * gives;
+		float target = Luminance(point.emission) * gives;
 		// its density per area: the triangle's probability, uniformly over it
 		if (reservoir.Add(triangle, barycentrics, target, target * point.area / max(probability, 1e-30), random))
 		{
@@ -1687,7 +1686,7 @@ float3 TracedGlossyEmitters(
 		estimate *= light / (light + chosenLobe);
 	}
 	// Russian roulette on the shadow ray, by what the pixel would take of the estimate
-	float takes = EmitterLuminance(take * estimate);
+	float takes = Luminance(take * estimate);
 	if (takes < least)
 	{
 		float chance = takes / least;
@@ -1878,7 +1877,7 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 			float4 sample = float4(expected, 0.0);
 			if (valid)
 			{
-				float luminance = dot(weight.rgb * radiance / predicted, float3(0.2126, 0.7152, 0.0722));
+				float luminance = Luminance(weight.rgb * radiance / predicted);
 				float most = kReflectionMostWhite / max(view.exposure, 1e-6);
 				if (luminance > most)
 					radiance *= most / luminance;

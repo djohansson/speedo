@@ -23,11 +23,6 @@ static const float kFlareTrackRamp = 0.15;
 // moves with the frames' jitter, and a streak a pixel wide with it)
 static const float kFlareTrackDeadZone = 1.5;
 
-float LensLuminance(float3 color)
-{
-	return dot(color, float3(0.2126, 0.7152, 0.0722));
-}
-
 // the sensor's millimeters per output pixel of a view, each way: the sensor's half diagonal is the view's corner from
 // its center, and an anamorphic lens's image is squeezed across onto the sensor, the view showing it unsqueezed, so a
 // pixel across is a squeeze less on the sensor (see Views::SetLens; FlareSensorMmPerPixel in flare.slang is the same)
@@ -323,7 +318,7 @@ void ComputeFlareSources(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float4 viewport = LensOutputViewport(view, outputSize);
 	float exposure = view.exposure;
 	float3 here = max(bloom[texel].rgb, 0.0);
-	float luminance = LensLuminance(here) * exposure;
+	float luminance = Luminance(here) * exposure;
 	if (luminance < kFlareSourceLeastLuminance)
 		return;
 	float3 fluxSum = 0.0;
@@ -335,7 +330,7 @@ void ComputeFlareSources(uint3 dispatchThreadId : SV_DispatchThreadID)
 		{
 			int2 at = clamp(int2(texel) + int2(x, y), int2(0, 0), int2(size) - 1);
 			float3 color = max(bloom[uint2(at)].rgb, 0.0);
-			float there = LensLuminance(color) * exposure;
+			float there = Luminance(color) * exposure;
 			bool before = at.y < int(texel.y) || (at.y == int(texel.y) && at.x < int(texel.x));
 			if (any(at != int2(texel)) && (there > luminance || (there == luminance && before)))
 				return;
@@ -363,7 +358,7 @@ void ComputeFlareSources(uint3 dispatchThreadId : SV_DispatchThreadID)
 	// worth drawing: its brightest ghost, or its starburst where its far field begins (the near field is every pixel's,
 	// see ComputeStarburst: half the reach, in half texels of two pixels each), above kFlareLeastVisible at the exposure
 	float farField = float(SHADER_TYPES_STAR_REACH) * min(mmPerPixel.x, mmPerPixel.y);
-	float light = LensLuminance(flux) * exposure;
+	float light = Luminance(flux) * exposure;
 	if (light * max(lens.ghostGain, lens.starGain / (farField * farField)) < kFlareLeastVisible)
 		return;
 	// and bright enough to be among the brightest the sources keep (half the least of a full list's, last frame, see
@@ -482,7 +477,7 @@ void ComputeFlareTrack(uint3 dispatchThreadId : SV_DispatchThreadID)
 			if (taken[candidateIt])
 				continue;
 			LensSource candidate = gLensSources[candidateFirst + candidateIt];
-			float light = LensLuminance(candidate.flux.rgb) * candidate.position.z;
+			float light = Luminance(candidate.flux.rgb) * candidate.position.z;
 			if (brightest == SHADER_TYPES_LENS_CANDIDATE_COUNT || light > brightestLight)
 			{
 				brightest = candidateIt;
@@ -505,7 +500,7 @@ void ComputeFlareTrack(uint3 dispatchThreadId : SV_DispatchThreadID)
 		for (uint sourceIt = 0; sourceIt < count; sourceIt++)
 		{
 			LensSource source = gLensSources[currentFirst + sourceIt];
-			least = min(least, LensLuminance(source.flux.rgb) * source.position.z);
+			least = min(least, Luminance(source.flux.rgb) * source.position.z);
 		}
 	}
 	gLensSourceCount[3] = asuint(least);
@@ -545,7 +540,7 @@ void ComputeFlareSize(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV
 		{
 			int2 at = first + int2(groupThreadId.xy * kCell + uint2(x, y));
 			bool inside = all(at >= int2(source.viewport.xy)) && all(at < int2(source.viewport.xy + source.viewport.zw)) && all(at < int2(outputSize));
-			float value = inside ? LensLuminance(max(lensed.Load(int3(at, 0)).rgb, 0.0)) : 0.0;
+			float value = inside ? Luminance(max(lensed.Load(int3(at, 0)).rgb, 0.0)) : 0.0;
 			values[y * kCell + x] = value;
 			brightest = max(brightest, value);
 		}

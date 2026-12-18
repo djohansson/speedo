@@ -1265,7 +1265,7 @@ float3 GiHitIrradiance(GiData gi, float3 position, float3 normal, float random, 
 		if (attenuation * nDotL <= 0.0)
 			continue;
 		float3 unshadowed = light.intensity.rgb * attenuation * LightFog(light, position, toLight) * LightClouds(light, position, toLight) * nDotL;
-		float weight = dot(unshadowed, float3(0.2126, 0.7152, 0.0722));
+		float weight = Luminance(unshadowed);
 		if (weight <= 0.0)
 			continue;
 		// one of them, each by its weight's share: the random number is used again, stretched over the side it fell on
@@ -3054,7 +3054,6 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 	// is a change of the light (one switched or moved, the sun turned), blended in a quarter at a time rather than a
 	// thirtieth; the usual difference is averaged over its frames (it grows through a change, so that ends the fast
 	// blending on its own). only once it has settled (16 frames): until then the age blends fast anyway
-	const float3 kLuminance = float3(0.2126, 0.7152, 0.0722);
 	float3 heldMean = 0.0;
 	float3 frameMean = 0.0;
 	for (uint faceIt = 0; faceIt < SHADER_TYPES_GI_IRRADIANCE_COUNT; faceIt++)
@@ -3062,8 +3061,8 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 		heldMean += held[faceIt];
 		frameMean += sh[faceIt];
 	}
-	float heldLuminance = dot(heldMean, kLuminance) / float(SHADER_TYPES_GI_IRRADIANCE_COUNT);
-	float difference = abs(dot(frameMean, kLuminance) / float(SHADER_TYPES_GI_IRRADIANCE_COUNT) - heldLuminance);
+	float heldLuminance = Luminance(heldMean) / float(SHADER_TYPES_GI_IRRADIANCE_COUNT);
+	float difference = abs(Luminance(frameMean) / float(SHADER_TYPES_GI_IRRADIANCE_COUNT) - heldLuminance);
 	bool changed = gi.adapt != 0u && shifted && age >= 16.0 && difference > max(4.0 * noise, 0.5 * heldLuminance);
 	if (changed)
 		alpha = max(alpha, 0.25);
@@ -3165,8 +3164,8 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 			gGiStatistics[gPushConstants.frameIndex][dumpFirst + 16 + kTexelCount + 32 + valueIt] = asuint(walk[valueIt]);
 		// and the light it holds: the irradiance over pi along +-x, +-y, +-z (its faces), and the frame's rays' mean
 		for (uint axisIt = 0; axisIt < 6; axisIt++)
-			gGiStatistics[gPushConstants.frameIndex][dumpFirst + 16 + kTexelCount + 36 + axisIt] = asuint(dot(max(gGiIrradiance[first + axisIt].rgb, 0.0), kLuminance));
-		gGiStatistics[gPushConstants.frameIndex][dumpFirst + 16 + kTexelCount + 42] = asuint(dot(frameMean, kLuminance) / float(SHADER_TYPES_GI_IRRADIANCE_COUNT));
+			gGiStatistics[gPushConstants.frameIndex][dumpFirst + 16 + kTexelCount + 36 + axisIt] = asuint(Luminance(max(gGiIrradiance[first + axisIt].rgb, 0.0)));
+		gGiStatistics[gPushConstants.frameIndex][dumpFirst + 16 + kTexelCount + 42] = asuint(Luminance(frameMean) / float(SHADER_TYPES_GI_IRRADIANCE_COUNT));
 		// and the volumes at its voxel, as the last frame's resolve left them (volume 0: red along +x, -x, +y, -y; volume
 		// 4: blue along +z and -z, and the weight in w)
 		{
@@ -3218,13 +3217,13 @@ void ComputeGiProbeUpdate(uint3 groupId: SV_GroupID, uint texelIndex: SV_GroupIn
 				around[2] = voxelNormal.y;
 				around[3] = voxelNormal.z;
 				for (uint faceIt = 0; faceIt < 4u; faceIt++)
-					around[4 + faceIt] = dot(float3(red[faceIt], green[faceIt], blue[faceIt]), kLuminance) * scale;
-				around[8] = dot(float3(along.x, along.z, last.x), kLuminance) * scale;
-				around[9] = dot(float3(along.y, along.w, last.y), kLuminance) * scale;
+					around[4 + faceIt] = Luminance(float3(red[faceIt], green[faceIt], blue[faceIt])) * scale;
+				around[8] = Luminance(float3(along.x, along.z, last.x)) * scale;
+				around[9] = Luminance(float3(along.y, along.w, last.y)) * scale;
 				around[10] = last.z * scale;
 				around[11] = last.w;
 				float4 lit = GiRadianceAt(gi, at);
-				around[12] = dot(lit.rgb, kLuminance);
+				around[12] = Luminance(lit.rgb);
 				around[13] = lit.a;
 			}
 			for (uint valueIt = 0; valueIt < SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT; valueIt++)
@@ -3539,7 +3538,6 @@ static const uint kGiCacheReadFrameCount = 2u;
 // where with the whole window back at once (1024) the darkened samples weighed on for seconds, a trail behind what
 // moved (the user's report, 2026-11-18)
 static const uint kGiCacheMovedFrameCount = 32u;
-static const float3 kGiCacheLuminance = float3(0.2126, 0.7152, 0.0722);
 
 GiCacheEntry GiCacheEmpty()
 {
@@ -3826,7 +3824,7 @@ float GiCacheLight(float3 faces[SHADER_TYPES_GI_IRRADIANCE_COUNT], float3 normal
 	float3 x = normal.x >= 0.0 ? faces[0] : faces[1];
 	float3 y = normal.y >= 0.0 ? faces[2] : faces[3];
 	float3 z = normal.z >= 0.0 ? faces[4] : faces[5];
-	return dot(max(w.x * x + w.y * y + w.z * z, 0.0), kGiCacheLuminance);
+	return Luminance(max(w.x * x + w.y * y + w.z * z, 0.0));
 }
 
 // the share of a voxel's cache rays over the hemisphere its open side faces (see GiCacheDirection)
@@ -4207,10 +4205,10 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 					float3 light = EmitterLightSamples(gi, origin, surfaceNormal, moving, uint2(GiVoxelIndex(at, size), gi.clip), entry.sequence + gi.frameStamp * 0x9E3779B9u, 1u, kGiCacheEmitterCandidateCount, way);
 					entry.emitterCount = min(entry.emitterCount + 1u, max(cap, 2u));
 					float share = 1.0 / float(entry.emitterCount);
-					float3 sum = entry.emitterToward * dot(entry.emitterLight, kGiCacheLuminance);
-					sum += (way * dot(light, kGiCacheLuminance) - sum) * share;
+					float3 sum = entry.emitterToward * Luminance(entry.emitterLight);
+					sum += (way * Luminance(light) - sum) * share;
 					entry.emitterLight += (light - entry.emitterLight) * share;
-					entry.emitterToward = sum / max(dot(entry.emitterLight, kGiCacheLuminance), 1e-30);
+					entry.emitterToward = sum / max(Luminance(entry.emitterLight), 1e-30);
 					emitterSampled = true;
 				}
 			}
@@ -4239,7 +4237,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 			if (dumped && rayIt < 8u)
 			{
 				float3 shown = bvh ? hit.radiance.rgb + hit.radiance.a * EnvironmentRadianceSeenFrom(gEnvironment[0], direction, from.y) : 0.0;
-				float values[6] = {direction.x, direction.y, direction.z, bvh && hit.radiance.a == 0.0 ? hit.distance : -1.0, dot(shown, kGiCacheLuminance), bvh && hit.backface ? 1.0 : 0.0};
+				float values[6] = {direction.x, direction.y, direction.z, bvh && hit.radiance.a == 0.0 ? hit.distance : -1.0, Luminance(shown), bvh && hit.backface ? 1.0 : 0.0};
 				for (uint valueIt = 0; valueIt < 6; valueIt++)
 					gGiStatistics[gPushConstants.frameIndex][dumpFirst + 30 + rayIt * 6 + valueIt] = asuint(values[valueIt]);
 			}
@@ -4283,7 +4281,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 			float weight = 1.0 / float(entry.count);
 			for (uint faceIt = 0; faceIt < SHADER_TYPES_GI_IRRADIANCE_COUNT; faceIt++)
 				entry.faces[faceIt] += (radiance * basis[faceIt] * (4.0 * estimate) - entry.faces[faceIt]) * weight;
-			float light = GiCacheSample(dot(radiance, kGiCacheLuminance), direction, entry.normal) * estimate;
+			float light = GiCacheSample(Luminance(radiance), direction, entry.normal) * estimate;
 			entry.moment += (light * light - entry.moment) * weight;
 			// and the fast mean, of the last cacheFastCount samples (an eighth of them where the block isn't read, which
 			// traces a ray in 8 frames: as many frames' worth), the whole mean's while it holds no more
@@ -4344,7 +4342,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 		uint otherFacings = GiVoxelOtherFacings(own, normal);
 		float ownPlane = (own.normal & kGiVoxelNormalDrawn) != 0u ? GiVoxelPlane(own.normal) : -0.5;
 		float3 light = entry.emitterLight;
-		float3 way = entry.emitterToward * dot(light, kGiCacheLuminance);
+		float3 way = entry.emitterToward * Luminance(light);
 		float3 othersLight = 0.0;
 		float3 othersWay = 0.0;
 		float others = 0.0;
@@ -4365,7 +4363,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 			float agreement = GiCacheAgreement(GiVoxelNormal(beside.normal), normal);
 			float3 theirLight = GiKeptLight(theirs);
 			othersLight += agreement * theirLight;
-			othersWay += agreement * GiKeptToward(theirs) * dot(theirLight, kGiCacheLuminance);
+			othersWay += agreement * GiKeptToward(theirs) * Luminance(theirLight);
 			others += agreement;
 		}
 		if (others > 0.0)
@@ -4374,7 +4372,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 			light = lerp(light, othersLight / others, share);
 			way = lerp(way, othersWay / others, share);
 		}
-		gGiKept[voxelIndex] = insideEntry ? GiPackKeptInside(open) : GiPackKept(light, way / max(dot(light, kGiCacheLuminance), 1e-30), open);
+		gGiKept[voxelIndex] = insideEntry ? GiPackKeptInside(open) : GiPackKept(light, way / max(Luminance(light), 1e-30), open);
 	}
 	if (dumped)
 	{
@@ -4384,8 +4382,8 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 		float values[30] = {
 			float(entry.count), float(entry.inside) / float(kGiCacheInsideScale), 0.0, 0.0, 0.0,
 			voxelCenter.x, voxelCenter.y, voxelCenter.z, normal.x, normal.y, normal.z,
-			dot(entry.faces[0], kGiCacheLuminance), dot(entry.faces[1], kGiCacheLuminance), dot(entry.faces[2], kGiCacheLuminance),
-			dot(entry.faces[3], kGiCacheLuminance), dot(entry.faces[4], kGiCacheLuminance), dot(entry.faces[5], kGiCacheLuminance),
+			Luminance(entry.faces[0]), Luminance(entry.faces[1]), Luminance(entry.faces[2]),
+			Luminance(entry.faces[3]), Luminance(entry.faces[4]), Luminance(entry.faces[5]),
 			GiCacheValid(entry) ? 1.0 : 0.0, surface ? 1.0 : 0.0, fresh ? 1.0 : 0.0, active ? 1.0 : 0.0, 0.0,
 			voxelNormal.x, voxelNormal.y, voxelNormal.z, float(voxel.emissionB >> 16), float(voxel.albedo >> 24), float(rayCount),
 			(voxel.emissionB & kGiVoxelDoubleSided) != 0u ? 1.0 : 0.0, float(gi.clip)};
@@ -4873,8 +4871,8 @@ void ComputeGiCacheFilter(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIn
 			float sum = 0.0;
 			for (uint faceIt = 0; faceIt < SHADER_TYPES_GI_IRRADIANCE_COUNT; faceIt++)
 			{
-				float own = dot(filtered[faceIt], kGiCacheLuminance);
-				float others = dot(other.faces[faceIt], kGiCacheLuminance);
+				float own = Luminance(filtered[faceIt]);
+				float others = Luminance(other.faces[faceIt]);
 				difference += abs(own - others);
 				sum += own + others;
 			}
@@ -4899,8 +4897,8 @@ void ComputeGiCacheFilter(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIn
 		float sum = 0.0;
 		for (uint faceIt = 0; faceIt < SHADER_TYPES_GI_IRRADIANCE_COUNT; faceIt++)
 		{
-			float own = dot(filtered[faceIt], kGiCacheLuminance);
-			float others = dot(other.faces[faceIt], kGiCacheLuminance);
+			float own = Luminance(filtered[faceIt]);
+			float others = Luminance(other.faces[faceIt]);
 			difference += abs(own - others);
 			sum += own + others;
 		}

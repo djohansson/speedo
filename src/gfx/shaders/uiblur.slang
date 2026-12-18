@@ -121,7 +121,7 @@ void ComputeUiBlurY(uint3 dispatchThreadId : SV_DispatchThreadID)
 
 	float3 color = UiBlur(rows, (float2(pixel) + 0.5) / float2(size), float2(0.0, 1.0 / float(size.y)));
 	// macOS's vibrancy: the colors behind come through a little stronger
-	float luminance = dot(color, float3(0.2126, 0.7152, 0.0722));
+	float luminance = Luminance(color);
 	color = saturate(lerp(float3(luminance), color, 1.3));
 	// the panel's antialiased edge over the unblurred output
 	float3 under = gTextures[SHADER_TYPES_UI_BLUR_SOURCE_TEXTURE].Load(int3(pixel, 0)).rgb;

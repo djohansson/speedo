@@ -246,11 +246,6 @@ float3 UpscaleRgbToYCoCg(float3 rgb)
 	return float3(0.25 * rgb.r + 0.5 * rgb.g + 0.25 * rgb.b, 0.5 * rgb.r - 0.5 * rgb.b, -0.25 * rgb.r + 0.5 * rgb.g - 0.25 * rgb.b);
 }
 
-float UpscaleRgbToLuma(float3 rgb)
-{
-	return dot(rgb, float3(0.2126, 0.7152, 0.0722));
-}
-
 float3 UpscaleTonemap(float3 rgb)
 {
 	return rgb / (max(max(0.0, rgb.r), max(rgb.g, rgb.b)) + 1.0);
@@ -419,7 +414,7 @@ void ComputeUpscalePrepareInputs(uint3 dispatchThreadId : SV_DispatchThreadID)
 	gRWTextures[SHADER_TYPES_UPSCALE_DILATED_DEPTH_RW_TEXTURE].Store(uint2(pixel), float4(nearestDepth, 0.0, 0.0, 0.0));
 	float farthestDepthInMeters = min(UpscaleViewDepth(view, farthestDepth), kUpscaleFp16Max);
 	gRWTextures[SHADER_TYPES_UPSCALE_FARTHEST_DEPTH_RW_TEXTURE].Store(uint2(pixel), float4(farthestDepthInMeters, 0.0, 0.0, 0.0));
-	float luma = UpscaleRgbToLuma(max(UpscaleInputColor(pixel), 0.0));
+	float luma = Luminance(max(UpscaleInputColor(pixel), 0.0));
 	gRWTextures[SHADER_TYPES_UPSCALE_LUMA_RW_TEXTURE + UpscaleParity()].Store(uint2(pixel), float4(luma, 0.0, 0.0, 0.0));
 }
 
@@ -624,16 +619,15 @@ void ComputeUpscaleShadingChange(uint3 dispatchThreadId : SV_DispatchThreadID)
 		float facing = dot(surface.normal, aerial.sun.xyz);
 		if (abs(now - last) > kUpscaleRelightLeast && facing > 0.0)
 		{
-			const float3 kLuminance = float3(0.2126, 0.7152, 0.0722);
 			LightData light = gLights[aerial.airLight];
-			float sun = dot(light.intensity.rgb, kLuminance) * facing / kPi *
+			float sun = Luminance(light.intensity.rgb) * facing / kPi *
 						AerialPerspectiveShadow(aerial.airLight, surface.position + surface.normal * (2.0 * surface.metersPerPixel));
 			// (the light around it the indirect lighting's probes' where they hold the point, a little off the surface,
 			// AerialPerspectiveAmbient: among buildings the open sky's irradiance was several times what a wall gets, and
 			// the history took half the sun's change)
-			float around = max(dot(EnvironmentIrradiance(gEnvironment[0], surface.normal), kLuminance), 0.0);
+			float around = max(Luminance(EnvironmentIrradiance(gEnvironment[0], surface.normal)), 0.0);
 			float4 probes = AerialPerspectiveAmbient(surface.position + surface.normal * (0.1 / aerial.metersPerUnit));
-			around = lerp(around, max(dot(probes.rgb, kLuminance), 0.0), saturate(probes.a));
+			around = lerp(around, max(Luminance(probes.rgb), 0.0), saturate(probes.a));
 			relight = log2((sun * now + around + kUpscaleEpsilon) / (sun * last + around + kUpscaleEpsilon));
 		}
 	}

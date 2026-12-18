@@ -302,7 +302,7 @@ void GiWorldAdd(float3 position, float3 normal, float3 direction, float3 radianc
 	uint square = 0u;
 	{
 		uint face = min(bucket, SHADER_TYPES_GI_IRRADIANCE_COUNT - 1u);
-		float light = dot(float3(values[face * 3u], values[face * 3u + 1u], values[face * 3u + 2u]), kGiCacheLuminance);
+		float light = Luminance(float3(values[face * 3u], values[face * 3u + 1u], values[face * 3u + 2u]));
 		float scaled = min(light * light / kGiWorldSquareScale, kGiWorldSampleMax);
 		float whole = floor(scaled);
 		float threshold = float(GiWorldMix(random ^ 0x51ed270bu) & 0xFFFFFFu) / 16777216.0;
@@ -501,7 +501,7 @@ float GiWorldVariance(uint cell, uint face)
 	uint second = gGiWorld[GiWorldCellWord(cell, kGiWorldFaces + half / 2u + 1u)];
 	float3 color = (half & 1u) == 0u ? float3(f16tof32(first & 0xFFFFu), f16tof32(first >> 16), f16tof32(second & 0xFFFFu))
 									 : float3(f16tof32(first >> 16), f16tof32(second & 0xFFFFu), f16tof32(second >> 16));
-	float light = dot(color, kGiCacheLuminance);
+	float light = Luminance(color);
 	float moment = asfloat(gGiWorld[GiWorldCellWord(cell, kGiWorldMoment)]);
 	return isnan(moment) || isinf(moment) ? 0.0 : max(moment - light * light, 0.0);
 }
@@ -549,7 +549,7 @@ void ComputeGiWorldFilter(uint3 dispatchId: SV_DispatchThreadID)
 		GiWorldLoadFaces(cell, own, from);
 		float ownCount = float(gGiWorld[GiWorldCellWord(cell, fromCount)]);
 		uint face = min(bucket, SHADER_TYPES_GI_IRRADIANCE_COUNT - 1u);
-		float ownLight = dot(own[face], kGiCacheLuminance);
+		float ownLight = Luminance(own[face]);
 		float ownVariance = GiWorldVariance(cell, face) / max(ownCount, 1.0);
 		float3 sum[SHADER_TYPES_GI_IRRADIANCE_COUNT];
 		for (uint faceIt = 0; faceIt < SHADER_TYPES_GI_IRRADIANCE_COUNT; faceIt++)
@@ -573,7 +573,7 @@ void ComputeGiWorldFilter(uint3 dispatchId: SV_DispatchThreadID)
 						continue;
 					float3 faces[SHADER_TYPES_GI_IRRADIANCE_COUNT];
 					GiWorldLoadFaces(tap, faces, from);
-					float light = dot(faces[face], kGiCacheLuminance);
+					float light = Luminance(faces[face]);
 					float variance = (self ? GiWorldVariance(cell, face) : GiWorldVariance(tap, face)) / count;
 					float kernel = (x == 0 ? 1.0 : 0.5) * (y == 0 ? 1.0 : 0.5) * (z == 0 ? 1.0 : 0.5);
 					float weight = kernel * min(count / float(kGiWorldShownSampleCount), 1.0) *

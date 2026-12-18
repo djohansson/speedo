@@ -37,18 +37,13 @@ bool EmitterCausticsTraced()
 	return gEmitterData[gPushConstants.frameIndex][0].causticPhotonCount > 0u;
 }
 
-float EmitterLuminance(float3 color)
-{
-	return dot(color, float3(0.2126, 0.7152, 0.0722));
-}
-
 // a frame's light against what a pixel's history holds (see kFireflyRise): at most kFireflyRise times its luminance,
 // or it and kFireflyFloor of the frame's white more (the white the pixel's view's exposure makes) where that is more
 float3 HistoryFireflyClamp(float3 sample, float3 kept, float exposure)
 {
-	float keptLuminance = EmitterLuminance(kept);
+	float keptLuminance = Luminance(kept);
 	float bound = max(kFireflyRise * keptLuminance, keptLuminance + kFireflyFloor / max(exposure, 1e-6));
-	float luminance = EmitterLuminance(sample);
+	float luminance = Luminance(sample);
 	return luminance > bound ? sample * (bound / luminance) : sample;
 }
 
@@ -243,7 +238,7 @@ float EmitterTarget(float3 position, float3 normal, EmitterPoint point, float ne
 {
 	float3 toPoint;
 	float distance;
-	return EmitterLuminance(point.emission) * EmitterGeometry(position, normal, point, nearest2, toPoint, distance);
+	return Luminance(point.emission) * EmitterGeometry(position, normal, point, nearest2, toPoint, distance);
 }
 
 
@@ -630,12 +625,12 @@ float3 EmitterLightSamples(GiData gi, float3 position, float3 normal, bool movin
 		float facing = sided ? max(dot(normal, toPoint), 1e-3) : 1.0;
 		float3 sample = point.emission * (geometry / facing * reservoir.weight * GiVisibility(gi, position, toPoint, reach, moving));
 		light += sample;
-		toward += toPoint * EmitterLuminance(sample);
+		toward += toPoint * Luminance(sample);
 	}
 	if (count == 0u)
 		return 0.0;
 	light /= float(count);
-	toward /= max(EmitterLuminance(light) * float(count), 1e-30);
+	toward /= max(Luminance(light) * float(count), 1e-30);
 	return light;
 }
 
@@ -993,7 +988,7 @@ void ComputeEmitterShade(uint3 dispatchThreadId : SV_DispatchThreadID)
 		if (candidate.triangle == ~0u)
 			continue;
 		EmitterPoint point = EmitterPointAt(candidate.triangle, candidate.barycentrics);
-		float luminance = EmitterLuminance(point.emission);
+		float luminance = Luminance(point.emission);
 		float chance = 0.0;
 		float own = 0.0;
 		float here = 0.0;

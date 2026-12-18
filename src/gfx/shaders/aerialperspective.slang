@@ -308,7 +308,7 @@ float3 FogAround(EnvironmentData environment, float3 direction, float forwardSha
 // the share of a radiance that is the sun's light on surfaces, from that part's luminance (the environment's alpha)
 float FogSunLitShare(float3 radiance, float sunLit)
 {
-	return saturate(sunLit / max(SkyLuminance(radiance), 1e-12));
+	return saturate(sunLit / max(Luminance(radiance), 1e-12));
 }
 
 // the light around the fog with the clouds' shadow over the point, shade (CloudShadowAt), on the ground about it
@@ -392,7 +392,7 @@ float3 FogLightsAt(AerialPerspectiveData data, float3 point, float3 ray, float n
 			continue;
 		}
 		// (its weight: its target, the luminance, over its density, 1 over the cluster's count)
-		float target = dot(unshadowed, float3(0.2126, 0.7152, 0.0722));
+		float target = Luminance(unshadowed);
 		float weight = target * float(lightCount);
 		total += weight;
 		if (weight > 0.0 && random.Next() * total < weight)
@@ -432,7 +432,7 @@ float3 FogEmittersAt(AerialPerspectiveData data, float3 point, float3 ray, float
 		if (!(geometry > 0.0))
 			continue;
 		float3 unshadowed = emitter.emission * (geometry * reservoir.weight * share * SkyCornetteShanksPhase(dot(ray, toPoint), data.fogScattering.w));
-		float chance = FogEmitterChance(EmitterLuminance(unshadowed) * shown, roulette);
+		float chance = FogEmitterChance(Luminance(unshadowed) * shown, roulette);
 		if ((chance >= 1.0 || random.Next() < chance) && ShadowOccluder(point, toPoint, span * 0.999, moving) < 0.0)
 			emittersLight += unshadowed / chance;
 	}
@@ -621,7 +621,7 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			if (chance >= 1.0 || float(draw >> 8u) * (1.0 / 16777216.0) < chance)
 			{
 				// (what a unit of the points' light shows as: the fog's scattering over the slice, through the air before it)
-				float shown = EmitterLuminance(fogAlbedo) * density * kFogEmitterDenseExtinction * (sliceLength * 1e-3) * EmitterLuminance(transmittance) *
+				float shown = Luminance(fogAlbedo) * density * kFogEmitterDenseExtinction * (sliceLength * 1e-3) * Luminance(transmittance) *
 							  view.exposure / max(chance, 1e-6);
 				emittersLight = FogEmittersAt(data, point, middleRay, nearest * nearest, sampleCount, emittersMoving, shown, emitterRoulette, lightRandom) /
 								max(chance, 1e-6);
@@ -691,8 +691,8 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 			// (what reaches the eye of a unit source over the step, as the light's)
 			float3 reaching = transmittance * sliceTransmittance * (1.0 - through) / max(extinction, 1e-9);
 			airTaken += reaching * (openLight - sunLight) * (medium.rayleigh * rayleighPhase + medium.mie * miePhase) * data.sun.w;
-			fogShaded += EmitterLuminance(reaching * sunLight) * fogExtinction;
-			fogOpen += EmitterLuminance(reaching * openLight) * fogExtinction;
+			fogShaded += Luminance(reaching * sunLight) * fogExtinction;
+			fogOpen += Luminance(reaching * openLight) * fogExtinction;
 			sliceTransmittance *= through;
 		}
 		if (held)
@@ -779,7 +779,7 @@ void ComputeSkyEyeView(uint3 id : SV_DispatchThreadID)
 		gTextures[SHADER_TYPES_SKY_TRANSMITTANCE_TEXTURE], gTextures[SHADER_TYPES_SKY_MULTIPLE_SCATTERING_TEXTURE], gSamplers[SHADER_TYPES_CLAMP_SAMPLER],
 		float3(0.0, r, 0.0), direction, sunDirection, 32, gEnvironment[0].skyAtmosphere.x, sunLit);
 	gRWTextures[SHADER_TYPES_SKY_EYE_VIEW_RW_TEXTURE][uint2(id.x, id.z * SHADER_TYPES_SKY_VIEW_HEIGHT + id.y)] =
-		float4(light, SkyLuminance(sunLit)) * SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE;
+		float4(light, Luminance(sunLit)) * SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE;
 }
 
 // how a view's ray at ndc rises: its direction's y (ViewRay's) times a positive factor, which keeps its sign: the two

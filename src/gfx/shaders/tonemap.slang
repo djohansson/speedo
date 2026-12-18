@@ -85,7 +85,7 @@ float3 Tonemap(float3 color)
 	case SHADER_TYPES_TONEMAPPER_AGX: return TonemapAgx(color);
 	case SHADER_TYPES_TONEMAPPER_REINHARD:
 	{
-		float luminance = dot(color, float3(0.2126, 0.7152, 0.0722));
+		float luminance = Luminance(color);
 		return color / (1.0 + luminance);
 	}
 	case SHADER_TYPES_TONEMAPPER_LINEAR: return color;

@@ -205,13 +205,6 @@ public float3 SkySeaWaterLight(float4 sea, float cosView, float3 sunIrradiance, 
 	return (1.0 - SkySeaReflectance(cosView, sea.w)) * sea.rgb / kPi * sunIrradiance * saturate(sunHeight);
 }
 
-// a radiance's luminance (Rec. 709's): the environment's alpha is its part that is the sun's light on surfaces (see
-// EnvironmentSky)
-public float SkyLuminance(float3 radiance)
-{
-	return dot(radiance, float3(0.2126, 0.7152, 0.0722));
-}
-
 // the sun's irradiance through the air on a surface facing it, from EnvironmentData::skySunRadiance (its disk's radiance
 // over its solid angle)
 public float3 SkySunIrradiance(EnvironmentData environment)

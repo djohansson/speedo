@@ -209,7 +209,7 @@ void ComputeMain(
 		}
 
 		// auto exposure counts the scene's luminance, before exposure
-		float luminance = dot(max(color.rgb, 0.0), float3(0.2126, 0.7152, 0.0722));
+		float luminance = Luminance(max(color.rgb, 0.0));
 		float position = (log2(max(luminance, 1e-8)) - SHADER_TYPES_EXPOSURE_LOG2_MIN) /
 						 (SHADER_TYPES_EXPOSURE_LOG2_MAX - SHADER_TYPES_EXPOSURE_LOG2_MIN);
 		uint bin = uint(clamp(position * float(SHADER_TYPES_EXPOSURE_BINS), 0.0, float(SHADER_TYPES_EXPOSURE_BINS - 1)));
