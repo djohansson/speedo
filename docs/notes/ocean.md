@@ -404,6 +404,12 @@ pattern doesn't swim.
 
 Made each frame from the sea's state alone, without history, as the sea is:
 
+- **Ocean Light Test** (`ComputeOceanLightTest`): whether the air lets a beam to speak of through to the sea about the
+  eye: the light through the fog near the ground and the clouds (`LightFog`, `LightClouds`) at 16 points each way over
+  the outermost level, at the sea level. Where none has 1% of it (an overcast sky, thick fog), what so little light lights
+  under the water takes no pattern from the waves: the passes after have no work, by the indirect arguments it leaves
+  (`gOceanLightArgs`: no thread groups for the grid and Blur X, no instances for the beams), and Blur Y writes the mean.
+  The test is on the gpu, where the clouds' shadow is, so nothing waits on a readback.
 - **Ocean Light Grid** (`ComputeOceanLightGrid`): a grid a level of the surface's points at its texels' spacing, a margin
   past the slices for the beams that land inside from outside, each displaced by the cascades at the mips whose texels
   are that spacing (the waves the grid can't hold averaged out, as the surface's levels do). At each, the light refracted

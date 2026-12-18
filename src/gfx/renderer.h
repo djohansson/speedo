@@ -1259,16 +1259,18 @@ private:
 	bool myOceanSprayOn = false;
 	uint32_t myOceanSprayRecord = 0;
 	// its Ocean Light volume (see OceanData::light): its grid of the surface's points (gOceanLightGrid), its slices' image
-	// blurred and as drawn (SHADER_TYPES_OCEAN_LIGHT_TEXTURE and the next), and its blur's buffers (gOceanLightBlur,
-	// gOceanLightTexels), transient; the indices of its grid's cells' triangles, host visible, written here; its passes;
-	// and whether the frame has it (the sea simulated, and a directional light over the horizon to hold the beam of: the
-	// air's)
+	// blurred and as drawn (SHADER_TYPES_OCEAN_LIGHT_TEXTURE and the next), its blur's buffers (gOceanLightBlur,
+	// gOceanLightTexels) and what its passes do this frame (gOceanLightArgs, see ComputeOceanLightTest), transient; the
+	// indices of its grid's cells' triangles, host visible, written here; its passes; and whether the frame has it (the sea
+	// simulated, and a directional light over the horizon to hold the beam of: the air's)
 	FrameGraph::BufferId myOceanLightGrid;
 	FrameGraph::ImageId myOceanLightImage;
 	FrameGraph::ImageId myOceanLightDrawn;
 	FrameGraph::BufferId myOceanLightBlur;
 	FrameGraph::BufferId myOceanLightTexels;
+	FrameGraph::BufferId myOceanLightArgs;
 	Buffer myOceanLightIndices;
+	FrameGraph::PassId myOceanLightTestPass;
 	FrameGraph::PassId myOceanLightGridPass;
 	FrameGraph::PassId myOceanLightDrawPass;
 	FrameGraph::PassId myOceanLightBlurXPass;

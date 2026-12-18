@@ -132,6 +132,7 @@
 #define gOceanLightGrid gSetModelInstances.gOceanLightGrid
 #define gOceanLightBlur gSetModelInstances.gOceanLightBlur
 #define gOceanLightTexels gSetModelInstances.gOceanLightTexels
+#define gOceanLightArgs gSetModelInstances.gOceanLightArgs
 #if HARDWARE_RAY_QUERY
 #define gBvhScene gSetModelInstances.gBvhScene
 #if HARDWARE_RAY_QUERY_WATCH
