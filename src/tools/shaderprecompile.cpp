@@ -74,7 +74,7 @@ int main(int argc, char** argv)
 			auto name = gfx::ShaderLoader::PrecompiledPath(layout.file, layout.config).filename();
 			if (std::ranges::contains(written, name))
 				continue;
-			auto shaderSet = gfx::ShaderLoader::Compile(layout.file, layout.config, {shaderPath}, cachePath, std::nullopt);
+			auto shaderSet = gfx::ShaderLoader::Compile(layout.file, layout.config, gfx::ShaderLoader::IncludePaths(shaderPath), cachePath, std::nullopt);
 			gfx::ShaderLoader::SavePrecompiled(outPath / name, shaderSet);
 			written.push_back(name);
 			std::println(

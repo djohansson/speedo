@@ -509,7 +509,7 @@ std::vector<EnvironmentOutput> RunEnvironment(const std::filesystem::path& shade
 	config.format = kFormat<G>;
 	auto layout = pipeline.CreateLayout(
 		"RhiTestEnvironment",
-		gfx::ShaderLoader::Compile(gfxShaderDir / "environment.slang", config, {gfxShaderDir}, ShaderCachePath(), std::nullopt),
+		gfx::ShaderLoader::Compile(gfxShaderDir / "environment.slang", config, gfx::ShaderLoader::IncludePaths(gfxShaderDir), ShaderCachePath(), std::nullopt),
 		std::array{kSet});
 
 	SamplerVector<G> sampler(SamplerVectorCreateDesc<G>{

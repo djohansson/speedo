@@ -287,15 +287,16 @@ target_link_libraries(
 # c++ target, then built with SLANG_LLVM, under which slang's prelude declares its math (F32_sin and the rest) rather than
 # calling the platform's libm, and world defines it with core's (world/slangmath.cpp), so that it is the same to the bit on
 # every platform. the kernels' sources by their paths from the build directory, where slangc runs and the compiler after
-# it, so that the generated sources' #line directives hold no absolute path (nor their prelude's include, see
-# scripts/cmake/slangcpp.cmake): FASTBuild's cache keys are then the same wherever the checkout is, and a debugger still
-# finds the slang sources (assettest's kernels too)
+# it, as is the sources' root they include the shared headers from (-I: <world/shaders/waves.h>, as the client's shaders
+# do, see gfx::ShaderLoader::IncludePaths), so that the generated sources' #line directives hold no absolute path (nor
+# their prelude's include, see scripts/cmake/slangcpp.cmake): FASTBuild's cache keys are then the same wherever the
+# checkout is, and a debugger still finds the slang sources (assettest's kernels too)
 file(RELATIVE_PATH SPEEDO_SOURCE_DIR_RELATIVE "${CMAKE_CURRENT_BINARY_DIR}" "${SPEEDO_SOURCE_DIR}")
 set(SEA_KERNELS_CPP ${CMAKE_CURRENT_BINARY_DIR}/sea.generated.cpp)
 add_custom_command(
 	OUTPUT ${SEA_KERNELS_CPP}
 	COMMAND
-		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/world/sea.slang -DSHADERTYPES_H_GPU_TARGET=true -target cpp
+		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/world/sea.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE} -DSHADERTYPES_H_GPU_TARGET=true -target cpp
 		-entry SeaSpectrum -stage compute -entry SeaRows -stage compute -entry SeaColumns -stage compute
 		-entry SeaDisplacements -stage compute -entry SeaHeights -stage compute -o ${SEA_KERNELS_CPP}
 	COMMAND ${CMAKE_COMMAND} -DFILE=${SEA_KERNELS_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/slangcpp.cmake
@@ -314,7 +315,7 @@ set(AIR_KERNELS_CPP ${CMAKE_CURRENT_BINARY_DIR}/air.generated.cpp)
 add_custom_command(
 	OUTPUT ${AIR_KERNELS_CPP}
 	COMMAND
-		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/world/air.slang -DSHADERTYPES_H_GPU_TARGET=true -target cpp
+		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/world/air.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE} -DSHADERTYPES_H_GPU_TARGET=true -target cpp
 		-entry AirShape -stage compute -entry AirDetail -stage compute -entry AirWeather -stage compute
 		-entry AirTransmittances -stage compute -o ${AIR_KERNELS_CPP}
 	COMMAND ${CMAKE_COMMAND} -DFILE=${AIR_KERNELS_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/slangcpp.cmake
@@ -862,7 +863,7 @@ endforeach()
 add_custom_command(
 	OUTPUT ${ENVIRONMENT_KERNELS_CPP}
 	COMMAND
-		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/gfx/shaders/environment.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE}/gfx/shaders
+		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/gfx/shaders/environment.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE}
 		-DSHADERTYPES_H_GPU_TARGET=true -target cpp ${ENVIRONMENT_KERNELS_ENTRY_POINTS} -o ${ENVIRONMENT_KERNELS_CPP}
 	COMMAND ${CMAKE_COMMAND} -DFILE=${ENVIRONMENT_KERNELS_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/slangcpp.cmake
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
@@ -884,7 +885,7 @@ set(BVH_KERNELS_CPP ${CMAKE_CURRENT_BINARY_DIR}/bvhkernels.generated.cpp)
 add_custom_command(
 	OUTPUT ${BVH_KERNELS_CPP}
 	COMMAND
-		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/tools/bvhkernels.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE}/gfx/shaders
+		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/tools/bvhkernels.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE}
 		-DSHADERTYPES_H_GPU_TARGET=true -target cpp -entry BvhTrace -stage compute -entry BvhTrace2 -stage compute
 		-o ${BVH_KERNELS_CPP}
 	COMMAND ${CMAKE_COMMAND} -DFILE=${BVH_KERNELS_CPP} -P ${CMAKE_CURRENT_SOURCE_DIR}/scripts/cmake/slangcpp.cmake
@@ -905,7 +906,7 @@ set(OCEAN_KERNELS_CPP ${CMAKE_CURRENT_BINARY_DIR}/oceankernels.generated.cpp)
 add_custom_command(
 	OUTPUT ${OCEAN_KERNELS_CPP}
 	COMMAND
-		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/tools/oceankernels.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE}/gfx/shaders
+		${SLANGC_EXECUTABLE} ${SPEEDO_SOURCE_DIR_RELATIVE}/tools/oceankernels.slang -I ${SPEEDO_SOURCE_DIR_RELATIVE}
 		-DSHADERTYPES_H_GPU_TARGET=true -target cpp -entry OceanAmplitudes -stage compute -entry OceanTransformRows -stage compute
 		-entry OceanSurfaceCheck -stage compute -entry OceanClipmapCheck -stage compute -entry OceanWaterCheck -stage compute
 		-entry OceanSkyCheck -stage compute -entry OceanTilesCheck -stage compute -entry OceanScatterCheck -stage compute

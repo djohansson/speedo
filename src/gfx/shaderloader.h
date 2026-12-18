@@ -86,6 +86,10 @@ public:
 	[[nodiscard]] static std::filesystem::path PrecompiledPath(const std::filesystem::path& file, const SlangConfiguration& config);
 	// where a profile keeps its compiled entry points (see Compile's cachePath): its shader-cache
 	[[nodiscard]] static std::filesystem::path CachePathIn(const std::filesystem::path& profilePath);
+	// the include paths of gfx's shaders in shaderPath (a checkout's src/gfx/shaders): it, and the sources' root two above
+	// it (src), from which the shaders include the headers they share by their paths (<world/shaders/air.h>,
+	// <gfx/shaders/types/sky.h>)
+	[[nodiscard]] static std::vector<std::filesystem::path> IncludePaths(const std::filesystem::path& shaderPath);
 	// compiles file through the shader compiler library (a hard failure if it isn't there, or the compile fails), with the
 	// include paths, where the compiled entry points are kept between compiles (cachePath: the profile's, see
 	// CachePathIn; SPEEDO_SHADER_CACHE names another, which several profiles may share) and where slang dumps its

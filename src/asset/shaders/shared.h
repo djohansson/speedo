@@ -2,7 +2,8 @@
 
 // what C++ and Slang share (world's sea.h and air.h, asset's vertex.h, gfx's shaders/types): the macros that declare a
 // struct's fields alike in both. the lowest library's with slang (asset's), which world's and gfx's shaders include by its
-// path from theirs (no include path of its own: slang finds an include beside the file that includes it first)
+// path from the sources' root (src, an include path of C++'s and of every slang compile: gfx::ShaderLoader::IncludePaths,
+// CMake's slangc commands)
 
 #ifdef __cplusplus
 #if !defined(SHADERTYPES_H_GPU_TARGET)

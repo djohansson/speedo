@@ -646,6 +646,11 @@ std::filesystem::path ShaderLoader::CachePathIn(const std::filesystem::path& pro
 	return profilePath / "shader-cache";
 }
 
+std::vector<std::filesystem::path> ShaderLoader::IncludePaths(const std::filesystem::path& shaderPath)
+{
+	return {shaderPath, (shaderPath / ".." / "..").lexically_normal()};
+}
+
 rhi::ShaderSet ShaderLoader::Compile(
 	const std::filesystem::path& file,
 	const SlangConfiguration& config,

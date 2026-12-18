@@ -2,7 +2,7 @@
 // whitecaps and foam, the surface's clipmap and tiles, its lobe, and the water's light and its particles' scattering. pure
 // functions, included by ocean.slang (the gpu's kernels) and by the cpu's checks (src/tools/oceankernels.slang): no bindings
 
-#include "../../world/shaders/waves.h"
+#include <world/shaders/waves.h>
 
 // erfc(z) e^(z^2) for z at least 0 (Abramowitz and Stegun's 7.1.26: erfc within 1.5e-7), so that a tail times an exponential
 // can be taken as one exponential

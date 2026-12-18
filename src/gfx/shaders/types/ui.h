@@ -4,7 +4,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "../../../asset/shaders/shared.h"
+#include <asset/shaders/shared.h>
 
 // the ui's frosted panels' blur (see SHADER_TYPES_UI_BLUR_SOURCE_TEXTURE), a gaussian of this radius in pixels
 #define SHADER_TYPES_UI_BLUR_RADIUS 24u

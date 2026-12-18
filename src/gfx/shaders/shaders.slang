@@ -5,20 +5,20 @@ __include types;
 // the main layout's shaders, in parts by area, included into one translation unit (so the declarations of types/ and
 // asset's vertices exist once): a part may use what any other declares
 
-#include "../../asset/shaders/vertex.h"
-#include "types/slots.h"
-#include "types/frame.h"
-#include "types/view.h"
-#include "types/materials.h"
-#include "types/draws.h"
-#include "types/lights.h"
-#include "types/sky.h"
-#include "types/ocean.h"
-#include "types/lens.h"
-#include "types/gi.h"
-#include "types/ui.h"
-#include "clip.h"
-#include "sky.h"
+#include <asset/shaders/vertex.h>
+#include <gfx/shaders/types/slots.h>
+#include <gfx/shaders/types/frame.h>
+#include <gfx/shaders/types/view.h>
+#include <gfx/shaders/types/materials.h>
+#include <gfx/shaders/types/draws.h>
+#include <gfx/shaders/types/lights.h>
+#include <gfx/shaders/types/sky.h>
+#include <gfx/shaders/types/ocean.h>
+#include <gfx/shaders/types/lens.h>
+#include <gfx/shaders/types/gi.h>
+#include <gfx/shaders/types/ui.h>
+#include <gfx/shaders/clip.h>
+#include <gfx/shaders/sky.h>
 
 #include "bindings.slang"
 #include "common.slang"
@@ -39,9 +39,9 @@ __include types;
 #include "composite.slang"
 #include "aerialperspective.slang"
 #include "fogvolume.slang"
-#include "../../world/shaders/noise.h"
+#include <world/shaders/noise.h>
 #include "clouds.slang"
-#include "ocean.h"
+#include <gfx/shaders/ocean.h>
 #include "ocean.slang"
 #include "oceanreference.slang"
 #include "uiblur.slang"

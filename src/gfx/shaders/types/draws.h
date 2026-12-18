@@ -4,7 +4,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "../../../asset/shaders/shared.h"
+#include <asset/shaders/shared.h>
 
 // (the vertices, VertexP3fN3fTa4fT014fC4f, SkinVertex and MorphDelta, are asset's: asset/shaders/vertex.h)
 

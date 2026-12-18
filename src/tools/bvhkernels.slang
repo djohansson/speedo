@@ -1,7 +1,7 @@
 // bvh.slang's traversal on the cpu, as slang's c++ target compiles it (see src/tools/bvhkernelsbridge.h): a thread per ray
 
-#include "types/gi.h"
-#include "bvh.slang"
+#include <gfx/shaders/types/gi.h>
+#include <gfx/shaders/bvh.slang>
 
 StructuredBuffer<float4> gNodes;
 StructuredBuffer<float4> gTriangles;

@@ -4,7 +4,7 @@
 // shadow views (light shafts): ComputeAerialPerspective makes it, AerialPerspectiveApply applies it. a part of
 // shaders.slang, which includes it after types/'s headers and sky.h
 
-#include "../../world/shaders/fog.h"
+#include <world/shaders/fog.h>
 
 // the slice (fractional, 0 at the eye) of a distance from it in meters, and back: SHADER_TYPES_AERIAL_PERSPECTIVE_NEAR at
 // slice 1, then a constant factor farther each slice, to _FAR at the last (past it, the last)

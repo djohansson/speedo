@@ -9,7 +9,7 @@
 #pragma once
 
 // the air's medium, its transmittance along a ray in steps and its phases are world's (the cpu's too)
-#include "../../world/shaders/atmosphere.h"
+#include <world/shaders/atmosphere.h>
 
 // the tables' coordinates of a unit value, so that 0 and 1 fall on their first and last texels' centers (bilinear
 // lookups never reach past them), and back

@@ -3495,7 +3495,7 @@ struct Scene::Impl
 			{
 				ZoneScopedN("Scene::ShaderCompiles");
 				const auto& compiles = *myShaderCompiles;
-				ShaderLoader loader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
+				ShaderLoader loader(ShaderLoader::IncludePaths(compiles.includePath), std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
 				auto all = compiles.All();
 				for (size_t compileIt = 0; compileIt < all.size(); compileIt++)
 				{
@@ -3730,8 +3730,8 @@ struct Scene::Impl
 
 	// the shaders' sources' fingerprint: each file of the shader directory and its folders (types/), and of world's and
 	// asset's shared ones beside it in a checkout (src/world/shaders and src/asset/shaders, which they include by their
-	// paths from theirs), its path, time and size hashed (an install's precompiled sets there are files too, which never
-	// change; it has neither folder)
+	// paths from src, see ShaderLoader::IncludePaths), its path, time and size hashed (an install's precompiled sets there
+	// are files too, which never change; it has neither folder)
 	[[nodiscard]] uint64_t ShaderFingerprint() const
 	{
 		uint64_t fingerprint = 0;
@@ -3795,7 +3795,7 @@ struct Scene::Impl
 			{
 				ZoneScopedN("Scene::ShaderReload");
 				const auto& compiles = *myShaderCompiles;
-				ShaderLoader loader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
+				ShaderLoader loader(ShaderLoader::IncludePaths(compiles.includePath), std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
 				for (auto [name, compile] : std::array{
 						 std::pair{"VertexZPrepass", &compiles.zPrepass},
 						 std::pair{"Main", &compiles.main},
@@ -3974,7 +3974,7 @@ struct Scene::Impl
 				{
 					ZoneScopedN("Scene::RayQuerySwitch");
 					const auto& compiles = *sw.compiles;
-					ShaderLoader loader({std::filesystem::path(compiles.includePath)}, std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
+					ShaderLoader loader(ShaderLoader::IncludePaths(compiles.includePath), std::filesystem::path(compiles.cachePath), std::filesystem::path(compiles.intermediatePath));
 					for (auto [name, compile] : kRayQueryLayouts)
 						sw.layouts.emplace_back(name, loader.TryLoad((compiles.*compile).file, (compiles.*compile).config));
 				});

@@ -6,8 +6,8 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "ocean.h"
-#include "sky.h"
+#include <gfx/shaders/types/ocean.h>
+#include <gfx/shaders/types/sky.h>
 
 #define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL 0
 #define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS 1

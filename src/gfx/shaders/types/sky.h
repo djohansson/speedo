@@ -6,7 +6,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "../../../world/shaders/air.h"
+#include <world/shaders/air.h>
 
 // the levels of the clouds' shadow's map about the eye (see SHADER_TYPES_CLOUD_SHADOW_TEXTURE), each a slot
 #define SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT 4u
