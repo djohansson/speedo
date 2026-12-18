@@ -210,8 +210,8 @@ struct FrameInputs
 	bool sky = false;
 	float skyAerosols = 1.0F;
 	// the ocean: whether the scene stands on it (a model on it or none: simulated and drawn then, at sceneFloor), its
-	// material's place in gMaterialData (the scene's own), and its waves (see OceanData, gfx/ocean.h): their settings, and
-	// their time (s, the scene's) and how far it went since the last frame; and
+	// material's place in gMaterialData (the scene's own; the seabed's the next), and its waves (see OceanData,
+	// gfx/ocean.h): their settings, and their time (s, the scene's) and how far it went since the last frame; and
 	// the water's type (an index of ocean::kWaterTypes); and the Jacobian under which its surface is a whitecap (see
 	// ocean::WhitecapThreshold), how long each foam band's foam lasts (ocean::FoamLife), how fast its breaking waves go
 	// (ocean::BreakingSpeed), the variance of the divergence of its waves too short to break (ocean::ShorterDivergence)
@@ -1274,11 +1274,14 @@ private:
 	OceanData myOceanReferenceSea{};
 	std::vector<LightData> myOceanReferenceLights;
 	OceanData myOceanData{};
-	// its surface's levels the frame draws (see ocean::SetSurface; 0: none), the material it is drawn with, and its two draws'
-	// records (the finest level's, the rings': see SHADER_TYPES_DRAW_FLAG_OCEAN), after the draw lists' in gDrawRecords
+	// its surface's levels the frame draws (see ocean::SetSurface; 0: none), the material it is drawn with, whether the
+	// seabed is drawn too (the water's depth set, see SeabedPlaceVertex: its material the next), and their draws' records
+	// (the surface's finest level's and rings', SHADER_TYPES_DRAW_FLAG_OCEAN, then the seabed's,
+	// SHADER_TYPES_DRAW_FLAG_SEABED), after the draw lists' in gDrawRecords
 	uint32_t myOceanLevelCount = 0;
 	uint32_t myOceanMaterialSlot = 0;
-	std::array<uint32_t, 2> myOceanRecords{};
+	bool mySeabedOn = false;
+	std::array<uint32_t, 4> myOceanRecords{};
 	uint32_t myOceanParity = 0;
 	bool myOceanHistory = false;
 	struct AerialPerspectiveVolume

@@ -67,6 +67,10 @@ SHADER_CONSTANT(SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER_TEXTURE, 2147483648u);
 SHADER_CONSTANT(SHADER_TYPES_MATERIAL_FLAGS_EXTENDED,
 	(SHADER_TYPES_MATERIAL_FLAG_CLEARCOAT | SHADER_TYPES_MATERIAL_FLAG_SHEEN | SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION | SHADER_TYPES_MATERIAL_FLAG_ANISOTROPY | SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE |
 	 SHADER_TYPES_MATERIAL_FLAG_DIFFUSE_TRANSMISSION | SHADER_TYPES_MATERIAL_FLAG_RETROREFLECTION | SHADER_TYPES_MATERIAL_FLAG_VOLUME_SCATTER));
+// MaterialData::ocean: the scene's own surfaces of the ocean (gfx's sea material and the seabed's, see Scene), none (0) a
+// model's
+SHADER_CONSTANT(SHADER_TYPES_MATERIAL_OCEAN_SEA, 1u);
+SHADER_CONSTANT(SHADER_TYPES_MATERIAL_OCEAN_SEABED, 2u);
 
 SHADER_PUBLIC struct MaterialData
 {
@@ -128,8 +132,9 @@ SHADER_PUBLIC struct MaterialData
 	// the ground plane's pattern (see gfx::model's AddGround): the base color times 1 + checker on its light parts and
 	// 1 - checker on its dark ones, box filtered over the pixel (see GroundPattern). 0: none
 	alignas(4) FLOAT1(checker);
-	// 1: the ocean's surface (see OceanPixelAt): its normal and roughness per pixel from the cascades at its texcoords, its
-	// undisplaced place (m across the sea), as its footprint there filters them
+	// SHADER_TYPES_MATERIAL_OCEAN_SEA: the ocean's surface (see OceanPixelAt): its normal and roughness per pixel from the
+	// cascades at its texcoords, its undisplaced place (m across the sea), as its footprint there filters them;
+	// SHADER_TYPES_MATERIAL_OCEAN_SEABED: the seabed (see SeabedNormal): its ripples per pixel at its texcoords, its place
 	alignas(4) UINT1(ocean);
 	// which pattern checker draws (gfx::GroundPattern): 0 squares of a meter, 1 a zigzag's bands
 	alignas(4) UINT1(groundPattern);

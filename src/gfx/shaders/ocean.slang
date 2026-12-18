@@ -329,6 +329,102 @@ void ComputeOceanFoamColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_Group
 	}
 }
 
+// a vertex of the surface's clipmap in a view (see OceanPlaceVertex): its undisplaced place (m across the sea), its level's
+// (the record's first and the instance) quad and corner (OceanLevelQuad), moved toward the next coarser level near the
+// level's edge (OceanSnap); and that level's spacing (m) and how far the vertex went toward the coarser grid (morph, 0 to 1)
+float2 OceanGridPlace(
+	OceanData ocean, DrawRecord draw, uint vertexId, uint instance, uint viewId, uint frameIndex, out float spacing, out float morph)
+{
+	uint level = draw.firstIndex + instance;
+	float finest = ocean.finestSpacings[min(viewId, SHADER_TYPES_SPLIT_VIEW_COUNT - 1u)];
+	spacing = finest * exp2(float(level));
+	float2 eye = gViewData[frameIndex][viewId].eyePosition.xz * gPushConstants.metersPerUnit;
+	int2 eyeCell = int2(floor(eye / finest));
+	int2 hole = level > 0u ? OceanLevelHole(eyeCell, level) : int2(0);
+	int2 grid = OceanLevelFirst(eyeCell, level) + OceanLevelQuad(vertexId / 6u, level > 0u, hole) + OceanQuadCorner(vertexId % 6u);
+	morph = OceanMorph(float2(grid) * spacing, eye, spacing);
+	return OceanSnap(grid, morph) * spacing;
+}
+
+// the seabed (docs/ocean-plan.md, step 4): sand at the sea level less the water's depth (the Depth setting, OceanWaves'
+// windSpectrum's w; 0: none, the sea bottomless), drawn by the scene as the sea is, on its clipmap laid flat
+// (SHADER_TYPES_DRAW_FLAG_SEABED), curved onto the planet as it is; its ripples per pixel (SeabedNormal)
+float SeabedDepth(OceanData ocean)
+{
+	return ocean.waves.windSpectrum.w;
+}
+
+// the seabed at a vertex of one of its draws, as OceanPlaceVertex places the sea's: texCoord01's xy its place (m across the
+// sea); it stays where it is (no motion of its own)
+VertexOutput SeabedPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, uint instance, uint viewId, uint frameIndex)
+{
+	OceanData ocean = gOceanData[frameIndex][0];
+	float spacing;
+	float morph;
+	float2 place = OceanGridPlace(ocean, draw, vertexId, instance, viewId, frameIndex, spacing, morph);
+	float radius = ocean.surface.y;
+	float3 position = float3(place.x, -OceanDrop(length(place), radius) - SeabedDepth(ocean), place.y) / gPushConstants.metersPerUnit;
+	position.y += ocean.surface.x;
+
+	VertexOutput output = (VertexOutput)0;
+	output.vertex.position = position;
+	output.vertex.normal = OceanSurfaceNormal(float4(0.0), 0.0, place, radius);
+	output.vertex.tangent = float4(1.0, 0.0, 0.0, 1.0);
+	output.vertex.texCoord01 = float4(place, 0.0, 0.0);
+	output.vertex.color = 1.0;
+	output.modelScale = 1.0;
+	output.materialId = draw.materialId;
+	output.drawRecord = drawRecord;
+	output.visibilityInstance = instance << draw.primitiveBits;
+	output.previousPosition = position;
+	return output;
+}
+
+// the seabed's ripples (what the waves over it leave in the sand: crests across the way the longest waves go, the swell's
+// where there is one, else the wind sea's, kSeabedRippleLength apart, kSeabedRippleHeight high, bent by a noise as wide as
+// a few of them) at a pixel (place: m across the sea): its normal, tilted by their slopes, the ripples fading out where the
+// pixel's footprint (its texcoords' derivatives, as SampleView's mips take them) is wider than half their length
+static const float kSeabedRippleLength = 0.1;
+static const float kSeabedRippleHeight = 0.012;
+static const float kSeabedRippleBendCell = 0.3;
+static const float kSeabedRippleBend = 2.0;
+float3 SeabedNormal(float2 place)
+{
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	float2 across = ocean.waves.swell.z > 0.0 ? ocean.waves.swell.xy : ocean.waves.wind.xy;
+	float4 d = FirstTexCoordDerivatives(place);
+	float scale = exp2(gViewData[gPushConstants.frameIndex][gShadingViewId].textureLodBias);
+	float footprint = max(length(d.xy), length(d.zw)) * scale;
+	float fade = saturate(1.0 - footprint * (2.0 / kSeabedRippleLength));
+	float2 slopes = 0.0;
+	if (fade > 0.0)
+	{
+		float2 bendGradient;
+		float bend = kSeabedRippleBend * SeabedValueNoise(place / kSeabedRippleBendCell, bendGradient);
+		float k = 2.0 * kPi / kSeabedRippleLength;
+		float phase = k * dot(place, across) + bend;
+		// (the height 0.5 h sin(phase): its gradient by the phase's)
+		slopes = (0.5 * kSeabedRippleHeight * cos(phase) * fade) * (k * across + (kSeabedRippleBend / kSeabedRippleBendCell) * bendGradient);
+	}
+	return OceanSurfaceNormal(float4(slopes, 0.0, 0.0), 0.0, place, ocean.surface.y);
+}
+
+// a value noise over a point in cells, -1 to 1, smooth (quintic) between the lattice's hashes, and its gradient (in cells)
+float SeabedValueNoise(float2 p, out float2 gradient)
+{
+	int2 cell = int2(floor(p));
+	float2 f = p - float2(cell);
+	float2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	float2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+	float a = NoiseHash(int3(cell, 0)).x;
+	float b = NoiseHash(int3(cell + int2(1, 0), 0)).x;
+	float c = NoiseHash(int3(cell + int2(0, 1), 0)).x;
+	float e = NoiseHash(int3(cell + int2(1, 1), 0)).x;
+	float value = a + (b - a) * u.x + (c - a) * u.y + (a - b - c + e) * u.x * u.y;
+	gradient = 2.0 * du * float2(b - a + (a - b - c + e) * u.y, c - a + (a - b - c + e) * u.x);
+	return 2.0 * value - 1.0;
+}
+
 // the sea's surface at a vertex of one of its draws (see SHADER_TYPES_DRAW_FLAG_OCEAN) in a view, as the vertex stage places it
 // and the visibility buffer's shading places its pixel's triangle's corners (see PlaceVertex): its level's (the record's first
 // and the instance) quad and corner (OceanLevelQuad), moved toward the next coarser level near the level's edge (OceanSnap),
@@ -340,17 +436,13 @@ void ComputeOceanFoamColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_Group
 // displacement at the same place, where the passes ran then), its motion
 VertexOutput OceanPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, uint instance, uint viewId, uint frameIndex, bool vertexStage)
 {
+	if ((draw.flags & SHADER_TYPES_DRAW_FLAG_SEABED) != 0u)
+		return SeabedPlaceVertex(draw, drawRecord, vertexId, instance, viewId, frameIndex);
 	OceanData ocean = gOceanData[frameIndex][0];
 	float metersPerUnit = gPushConstants.metersPerUnit;
-	uint level = draw.firstIndex + instance;
-	float finest = ocean.finestSpacings[min(viewId, SHADER_TYPES_SPLIT_VIEW_COUNT - 1u)];
-	float spacing = finest * exp2(float(level));
-	float2 eye = gViewData[frameIndex][viewId].eyePosition.xz * metersPerUnit;
-	int2 eyeCell = int2(floor(eye / finest));
-	int2 hole = level > 0u ? OceanLevelHole(eyeCell, level) : int2(0);
-	int2 grid = OceanLevelFirst(eyeCell, level) + OceanLevelQuad(vertexId / 6u, level > 0u, hole) + OceanQuadCorner(vertexId % 6u);
-	float morph = OceanMorph(float2(grid) * spacing, eye, spacing);
-	float2 place = OceanSnap(grid, morph) * spacing;
+	float spacing;
+	float morph;
+	float2 place = OceanGridPlace(ocean, draw, vertexId, instance, viewId, frameIndex, spacing, morph);
 
 	SamplerState wrap = gSamplers[SHADER_TYPES_DEFAULT_SAMPLER];
 	uint current = SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + ocean.parity * SHADER_TYPES_OCEAN_CASCADE_COUNT;
