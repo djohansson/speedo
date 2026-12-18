@@ -15,6 +15,7 @@
 #include "environmentkernels.h"
 #include "bvhkernelsbridge.h"
 #include "oceankernelsbridge.h"
+#include "watercarlo.h"
 #include <gfx/ocean.h>
 #include <gfx/bvh.h>
 #include <asset/environment.h>
@@ -1780,102 +1781,39 @@ Report CheckOcean(core::TaskExecutor& executor)
 			report.Fail("the open ocean's water's color (IB) is {:.5f} {:.5f} {:.5f}, not 0 0.00523 0.02108", color[0], color[1], color[2]);
 	}
 
-	// the water's light against a Monte Carlo of it (step 3's reference): a deep sea under a flat surface, the sun overhead,
-	// its remote sensing reflectance seen straight down. photons enter through the surface (Fresnel's, seawater's index), take
-	// exponential steps of the water's attenuation, are weighted by its albedo at each scattering, scatter by pure water's
-	// phase function (1 + 0.9249 cos^2: a depolarization of 0.039, Zhang et al. 2009, as the Ocean Optics Web Book gives it)
-	// or the particles' (Fournier and Forand's of n 1.10 and mu 3.5835, whose backscattering share is Petzold's average
-	// particle's 0.0183, as the book gives them), and reflect back down from under the surface (Fresnel's, all of it past the
-	// critical angle). each scattering adds what it sends straight up to the radiance under the surface (the local
-	// estimate), which goes out through it. the particles' phase function is tabulated (its cumulative over the angle, to
-	// sample it): it must integrate to 1 and its backscattering share be 0.0183, within 1% and 2%. WaterReflectance, fitted
-	// to this over the types' wavelengths, against it where pure water's backscattering leads (I at 450 nm), where the
-	// particles' does (III at 550 nm) and the open ocean's blue (IB at 450 nm), within 4%
+	// the water's light against a Monte Carlo of it (step 3's reference, watercarlo.h): a deep sea under a flat surface, the
+	// sun overhead, its remote sensing reflectance seen straight down. each scattering adds what it sends straight up to the
+	// radiance under the surface (the local estimate), which goes out through it. the particles' phase function is
+	// tabulated (its cumulative over the angle, to sample it): it must integrate to 1 and its backscattering share be
+	// 0.0183, within 1% and 2%. WaterReflectance, fitted to this over the types' wavelengths, against it where pure water's
+	// backscattering leads (I at 450 nm), where the particles' does (III at 550 nm) and the open ocean's blue (IB at 450
+	// nm), within 4%
 	{
-		constexpr double kIndex = gfx::ocean::kSeaWaterIndex;
-		constexpr double kWaterAnisotropy = (1.0 - 0.039) / (1.0 + 0.039);
-		constexpr double kParticleIndex = 1.10;
-		constexpr double kParticleSlope = 3.5835;
-		constexpr double kPi = std::numbers::pi;
-		auto log = [](double value) { return core::Log2(value) * std::numbers::ln2; };
-		// (unpolarized, from a medium of index from into one of index to, at an angle's cosine: 1 past the critical angle)
-		auto fresnel = [](double cosine, double from, double to)
-		{
-			double sine = from / to * std::sqrt(std::max(1.0 - (cosine * cosine), 0.0));
-			if (sine >= 1.0)
-				return 1.0;
-			double cosineOut = std::sqrt(1.0 - (sine * sine));
-			double s = ((from * cosine) - (to * cosineOut)) / ((from * cosine) + (to * cosineOut));
-			double p = ((from * cosineOut) - (to * cosine)) / ((from * cosineOut) + (to * cosine));
-			return 0.5 * ((s * s) + (p * p));
-		};
-		auto waterPhase = [](double cosine) { return (1.0 + (kWaterAnisotropy * cosine * cosine)) / (4.0 * kPi * (1.0 + (kWaterAnisotropy / 3.0))); };
-		// Fournier and Forand's per steradian at an angle (rad), as Fournier and Jonasz 1999 write it (the book's eqs. 1 and 2);
-		// at delta 1, where its first part is 0 over 0, the mean of either side
-		auto particlePhase = [](double angle)
-		{
-			constexpr double kNu = (3.0 - kParticleSlope) / 2.0;
-			constexpr double kDeltaScale = 4.0 / (3.0 * (kParticleIndex - 1.0) * (kParticleIndex - 1.0));
-			auto at = [](double psi)
-			{
-				double halfSine = core::Sin(0.5 * psi);
-				double sine2 = halfSine * halfSine;
-				double delta = kDeltaScale * sine2;
-				double deltaNu = core::Pow(delta, kNu);
-				double first = ((kNu * (1.0 - delta)) - (1.0 - deltaNu) + (((delta * (1.0 - deltaNu)) - (kNu * (1.0 - delta))) / sine2)) /
-							   (4.0 * kPi * (1.0 - delta) * (1.0 - delta) * deltaNu);
-				double back = core::Pow(kDeltaScale, kNu);
-				double cosine = core::Cos(psi);
-				return first + ((1.0 - back) / (16.0 * kPi * (kDeltaScale - 1.0) * back) * ((3.0 * cosine * cosine) - 1.0));
-			};
-			double delta = kDeltaScale * core::Sin(0.5 * angle) * core::Sin(0.5 * angle);
-			if (std::abs(1.0 - delta) > 1e-5)
-				return at(angle);
-			return 0.5 * (at(angle * (1.0 - 1e-4)) + at(angle * (1.0 + 1e-4)));
-		};
-		// (the table: angles pi t^3 over kTableCount steps of t, dense toward 0, where the phase function grows as about
-		// angle^-1.42; its values there, and its cumulative by the trapezoids of 2 pi p sin)
-		constexpr size_t kTableCount = 8192;
-		std::vector<double> angles(kTableCount + 1);
-		std::vector<double> phases(kTableCount + 1);
-		std::vector<double> cumulative(kTableCount + 1);
-		for (size_t index = 1; index <= kTableCount; index++)
-		{
-			double t = static_cast<double>(index) / kTableCount;
-			angles[index] = kPi * t * t * t;
-			phases[index] = particlePhase(angles[index]);
-			double previous = index == 1 ? 0.0 : 2.0 * kPi * phases[index - 1] * core::Sin(angles[index - 1]);
-			cumulative[index] = cumulative[index - 1] + (0.5 * (previous + (2.0 * kPi * phases[index] * core::Sin(angles[index]))) * (angles[index] - angles[index - 1]));
-		}
-		phases[0] = phases[1];
-		double total = cumulative[kTableCount];
+		using watercarlo::kIndex;
+		using watercarlo::kPi;
+		using watercarlo::kWaterAnisotropy;
+		constexpr double kParticleIndex = watercarlo::kParticleIndex;
+		constexpr double kParticleSlope = watercarlo::kParticleSlope;
+		constexpr size_t kTableCount = watercarlo::ParticleTable::kTableCount;
+		auto fresnel = watercarlo::Fresnel;
+		auto waterPhase = watercarlo::WaterPhase;
+		const watercarlo::ParticleTable table;
+		const auto& angles = table.angles;
+		const auto& phases = table.phases;
+		const auto& cumulative = table.cumulative;
+		double total = table.total;
 		size_t right = static_cast<size_t>(std::lround(core::Cbrt(0.5) * kTableCount));
 		double backShare = (total - cumulative[right]) / total;
 		report.Info("Fournier and Forand's phase function (n {}, mu {}): integral {:.5f}, backscattering share {:.5f}", kParticleIndex, kParticleSlope, total, backShare);
 		if (std::abs(total - 1.0) > 0.01 || std::abs((backShare / 0.0183) - 1.0) > 0.02)
 			report.Fail("Fournier and Forand's phase function integrates to {:.5f} with a backscattering share of {:.5f}, not 1 and 0.0183", total, backShare);
-		auto particleAt = [&](double angle)
-		{
-			double t = core::Cbrt(std::clamp(angle, 0.0, kPi) / kPi) * kTableCount;
-			size_t index = std::min(static_cast<size_t>(t), kTableCount - 1);
-			double share = t - static_cast<double>(index);
-			return (phases[index] + ((phases[index + 1] - phases[index]) * share)) / total;
-		};
+		auto particleAt = [&table](double angle) { return table.At(angle); };
 		// (its local estimate: within 5 degrees of the way it goes, where it grows without bound and the estimate's variance with
 		// it, its mean over that cone, which the light coming up, smooth over so few degrees, sees alike)
 		size_t coneIndex = static_cast<size_t>(std::lround(core::Cbrt(5.0 / 180.0) * kTableCount));
 		double coneAngle = angles[coneIndex];
 		double coneMean = cumulative[coneIndex] / (total * 2.0 * kPi * (1.0 - core::Cos(coneAngle)));
 		auto particleSeen = [&](double angle) { return angle < coneAngle ? coneMean : particleAt(angle); };
-		auto sampleParticle = [&](double uniform)
-		{
-			double target = uniform * total;
-			size_t index = static_cast<size_t>(std::upper_bound(cumulative.begin(), cumulative.end(), target) - cumulative.begin());
-			index = std::clamp<size_t>(index, 1, kTableCount);
-			double width = cumulative[index] - cumulative[index - 1];
-			double share = width > 0.0 ? (target - cumulative[index - 1]) / width : 0.0;
-			return angles[index - 1] + ((angles[index] - angles[index - 1]) * share);
-		};
 
 		// what the reference's paths scatter by (shaders/ocean.h's, on the cpu) against this table. the shader's table of the
 		// particles' cumulative, at the angles pi (i / 64)^3, and its cone, a node's angle and the table's value there, within
@@ -2001,11 +1939,7 @@ Report CheckOcean(core::TaskExecutor& executor)
 		constexpr size_t kChunkPhotonCount = size_t{1} << 14U;
 		auto carlo = [&](const gfx::ocean::WaterOptics& optics, double sunZenith, std::span<const glm::dvec3> views, bool coneOut = false)
 		{
-			double coneShare = coneOut ? coneOutShare : 0.0;
-			double scattering = optics.scattering - (coneShare * (optics.scattering - optics.pureScattering));
-			double attenuation = optics.absorption + scattering;
-			double albedo = scattering / attenuation;
-			double pureShare = optics.pureScattering / scattering;
+			auto medium = watercarlo::MediumOf(optics, coneOut ? coneOutShare : 0.0);
 			double sunCosine = core::Cos(sunZenith);
 			double sunSine = core::Sin(sunZenith) / kIndex;
 			std::vector<double> sums(kChunkCount * views.size());
@@ -2013,70 +1947,25 @@ Report CheckOcean(core::TaskExecutor& executor)
 				kChunkCount,
 				[&](uint32_t chunk)
 				{
-					// (xorshift64*, seeded by the chunk)
-					uint64_t state = 0x9E3779B97F4A7C15ULL * (static_cast<uint64_t>(chunk) + 1U);
-					auto uniform = [&state]
-					{
-						state ^= state >> 12U;
-						state ^= state << 25U;
-						state ^= state >> 27U;
-						return (static_cast<double>((state * 2685821657736338717ULL) >> 11U) + 0.5) / 9007199254740992.0;
-					};
+					watercarlo::Random random(chunk);
 					std::span<double> sum(sums.data() + (chunk * views.size()), views.size());
-					for (size_t photonIt = 0; photonIt < kChunkPhotonCount; photonIt++)
+					auto enter = [&](watercarlo::Random&)
+					{ return watercarlo::Entry{.direction = {sunSine, 0.0, std::sqrt(1.0 - (sunSine * sunSine))}, .weight = 1.0 - fresnel(sunCosine, 1.0, kIndex)}; };
+					// (what each scattering sends toward each view, to the surface: the local estimate)
+					auto score = [&](double depth, const glm::dvec3& direction, double weight, uint32_t)
 					{
-						glm::dvec3 direction(sunSine, 0.0, std::sqrt(1.0 - (sunSine * sunSine)));
-						double depth = 0.0;
-						double weight = 1.0 - fresnel(sunCosine, 1.0, kIndex);
-						for (;;)
+						for (size_t viewIt = 0; viewIt < views.size(); viewIt++)
 						{
-							double next = depth - (log(uniform()) / attenuation * direction.z);
-							if (next < 0.0)
-							{
-								// (up through the surface: what it reflects goes on down, the rest of the step mirrored)
-								weight *= fresnel(-direction.z, kIndex, 1.0);
-								direction.z = -direction.z;
-								depth = -next;
-								continue;
-							}
-							depth = next;
-							weight *= albedo;
-							// (what this scattering sends toward each view, to the surface: the local estimate)
-							for (size_t viewIt = 0; viewIt < views.size(); viewIt++)
-							{
-								double toward = glm::dot(direction, views[viewIt]);
-								double mu = -views[viewIt].z;
-								double angle = 2.0 * core::Asin(std::min(0.5 * std::sqrt(std::max(2.0 * (1.0 - toward), 0.0)), 1.0));
-								double particle = particleSeen(angle);
-								if (coneOut)
-									particle = angle < angles[coneOutIndex] ? 0.0 : particleAt(angle) / (1.0 - coneShare);
-								sum[viewIt] += weight * ((pureShare * waterPhase(toward)) + ((1.0 - pureShare) * particle)) * core::Exp(-attenuation * depth / mu) / mu;
-							}
-							// (the scattering: pure water's, by rejection, or the particles', by the table, about the way it went)
-							double cosine = 0.0;
-							if (uniform() < pureShare)
-							{
-								do
-									cosine = (2.0 * uniform()) - 1.0;
-								while (uniform() * (1.0 + kWaterAnisotropy) > 1.0 + (kWaterAnisotropy * cosine * cosine));
-							}
-							else
-								cosine = core::Cos(sampleParticle(coneShare + (uniform() * (1.0 - coneShare))));
-							double sine = std::sqrt(std::max(1.0 - (cosine * cosine), 0.0));
-							double turn = 2.0 * kPi * uniform();
-							glm::dvec3 across = std::abs(direction.z) < 0.9 ? glm::dvec3(0.0, 0.0, 1.0) : glm::dvec3(1.0, 0.0, 0.0);
-							glm::dvec3 tangent = glm::normalize(glm::cross(direction, across));
-							glm::dvec3 bitangent = glm::cross(direction, tangent);
-							direction = glm::normalize((direction * cosine) + (tangent * (sine * core::Cos(turn))) + (bitangent * (sine * core::Sin(turn))));
-							// (Russian roulette under a thousandth)
-							if (weight < 1e-3)
-							{
-								if (uniform() >= 0.1)
-									break;
-								weight *= 10.0;
-							}
+							double toward = glm::dot(direction, views[viewIt]);
+							double mu = -views[viewIt].z;
+							double angle = 2.0 * core::Asin(std::min(0.5 * std::sqrt(std::max(2.0 * (1.0 - toward), 0.0)), 1.0));
+							double particle = particleSeen(angle);
+							if (coneOut)
+								particle = angle < angles[coneOutIndex] ? 0.0 : particleAt(angle) / (1.0 - medium.coneShare);
+							sum[viewIt] += weight * ((medium.pureShare * waterPhase(toward)) + ((1.0 - medium.pureShare) * particle)) * core::Exp(-medium.attenuation * depth / mu) / mu;
 						}
-					}
+					};
+					watercarlo::Walk(medium, table, random, kChunkPhotonCount, enter, score);
 					for (double& viewSum : sum)
 						viewSum /= static_cast<double>(kChunkPhotonCount);
 				});
