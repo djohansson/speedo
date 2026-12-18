@@ -1,5 +1,6 @@
 // imports models and images the way the client does (asset::mesh::Import, asset::image::Import) and checks the results.
-// usage: assettest [--models-only | --images-only] <file, directory or zip archive>...; assettest --ocean-dump <file>
+// usage: assettest [--models-only | --images-only] <file, directory or zip archive>...; assettest --ocean-dump <file>;
+// assettest --air-dump <file>
 // directories (and zip archives, extracted to a temporary directory) are searched recursively for models (.obj, .gltf, .glb) and images. the textures that models' materials name are
 // checked too. prints one line per asset (PASS, WARN or FAIL, with details) and a summary, and exits with 1 if any
 // asset failed.
@@ -18,6 +19,7 @@
 #include <asset/gltfimport.h>
 #include <asset/meshimport.h>
 #include <asset/sceneanimation.h>
+#include <world/air.h>
 #include <world/bodies.h>
 #include <world/physics.h>
 #include <world/sea.h>
@@ -2868,6 +2870,86 @@ Report CheckOceanDump(const std::filesystem::path& path, core::TaskExecutor& exe
 	return report;
 }
 
+// world's air on the cpu (world/air.h): the client's default sky, fog and clouds, but the clouds covering half the sky
+// (their images made for them, timed); straight up from the ground through the clouds, the air's, the fog's and the
+// clouds' transmittance between nothing and all, less than without the clouds (the same medium, them off), and all of
+// it along no way
+Report CheckAir(core::TaskExecutor& executor)
+{
+	Report report;
+	namespace environment = gfx::environment;
+	AirMedium medium{};
+	auto set = [](float* field, glm::vec4 value) { std::copy_n(glm::value_ptr(value), 4, field); };
+	set(medium.sky, glm::vec4(environment::SkyAerosols(environment::kSkyDefaultVisibility), 0.0F, 0.0F, 0.0F));
+	set(medium.fog.fog, glm::vec4(3.912F / environment::kFogDefaultVisibility, environment::kFogDefaultHeight * 1e-3F, 0.0F, 1.0F));
+	set(medium.fog.fogBanks, glm::vec4(0.0F, 1.0F, 0.0F, 1.0F));
+	set(medium.clouds.clouds, glm::vec4(0.5F, environment::kCloudDefaultBase, environment::kCloudDefaultThickness, 3.912F / (environment::kCloudDefaultVisibility * 1e-3F)));
+	set(medium.clouds.cloudShape, glm::vec4(environment::kCloudDefaultFormation, environment::kCloudDefaultHeapSize, environment::kCloudDefaultHeapHeight, environment::kCloudDefaultIrregularity));
+	set(medium.clouds.cloudDetail, glm::vec4(environment::kCloudDefaultBillows, environment::kCloudDefaultBillowSize, environment::kCloudDefaultDetail, environment::kCloudDefaultSoftness));
+	auto start = std::chrono::steady_clock::now();
+	world::air::Air air(medium, executor);
+	report.Info("its clouds' images made in {:.2f} s", std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+	std::array segments{
+		world::air::Air::Segment{.from = glm::vec3(0.0F), .to = glm::vec3(0.0F, 6000.0F, 0.0F)},
+		world::air::Air::Segment{.from = glm::vec3(0.0F), .to = glm::vec3(0.0F)}};
+	auto cloudy = air.TransmittancesAlong(segments, executor);
+	medium.clouds.clouds[0] = 0.0F;
+	air.SetMedium(medium, executor);
+	auto clear = air.TransmittancesAlong(segments, executor);
+	for (glm::length_t channelIt = 0; channelIt < 3; channelIt++)
+	{
+		if (!(cloudy[0][channelIt] >= 0.0F && cloudy[0][channelIt] < clear[0][channelIt] && clear[0][channelIt] <= 1.0F))
+			report.Fail("up through the clouds, channel {}: {} let through, not between nothing and the clear sky's {}", channelIt, cloudy[0][channelIt], clear[0][channelIt]);
+		if (cloudy[1][channelIt] != 1.0F)
+			report.Fail("along no way, channel {}: {} let through, not all", channelIt, cloudy[1][channelIt]);
+	}
+	report.Info("up through the clouds {:.4f} let through (green), {:.4f} without them", cloudy[0].y, clear[0].y);
+	return report;
+}
+
+// world's air against the gpu's (--air-dump <file>, a client's SPEEDO_AIR_DUMP: its last frame's medium and the
+// transmittance it found along world's probes, see world/shaders/transmittance.h's AirProbe): world's air of that medium
+// along the same segments, each probe's against the gpu's. its images hold what the gpu's do and are read as it reads
+// them, but for the gpu's filter's fixed point weights and its relaxed math: past a tenth of all let through, it is the
+// dump, or the images, that is wrong
+Report CheckAirDump(const std::filesystem::path& path, core::TaskExecutor& executor)
+{
+	Report report;
+	auto file = core::file::Map(path);
+	if (!file)
+	{
+		report.Fail("couldn't map it: {}", file.error().message());
+		return report;
+	}
+	if (file->size() != sizeof(AirDump))
+	{
+		report.Fail("its size ({} bytes) isn't a dump's ({})", file->size(), sizeof(AirDump));
+		return report;
+	}
+	AirDump dump;
+	std::memcpy(&dump, file->data(), sizeof(dump));
+	world::air::Air air(dump.medium, executor);
+	std::vector<world::air::Air::Segment> segments(SHADER_TYPES_AIR_PROBE_COUNT);
+	for (size_t probeIt = 0; probeIt < SHADER_TYPES_AIR_PROBE_COUNT; probeIt++)
+		segments[probeIt] = {.from = glm::make_vec3(dump.probes[probeIt * 3]), .to = glm::make_vec3(dump.probes[(probeIt * 3) + 1])};
+	auto cpu = air.TransmittancesAlong(segments, executor);
+	double most = 0.0;
+	for (size_t probeIt = 0; probeIt < SHADER_TYPES_AIR_PROBE_COUNT; probeIt++)
+	{
+		auto gpu = glm::make_vec3(dump.probes[(probeIt * 3) + 2]);
+		auto offs = glm::abs(glm::dvec3(gpu) - glm::dvec3(cpu[probeIt]));
+		double off = std::max({offs.x, offs.y, offs.z});
+		most = std::max(most, off);
+		report.Info(
+			"probe {} ({:.0f} m): the gpu's {:.5f} {:.5f} {:.5f}, world's {:.5f} {:.5f} {:.5f}, off by {:.2e}", probeIt,
+			glm::distance(segments[probeIt].from, segments[probeIt].to), gpu.x, gpu.y, gpu.z, cpu[probeIt].x, cpu[probeIt].y, cpu[probeIt].z, off);
+		if (!(off <= 0.1))
+			report.Fail("probe {}: the gpu's transmittance is off world's by {:.3f}, more than a tenth", probeIt, off);
+	}
+	report.Info("off by {:.2e} at most; the clouds cover {:.2f}, the fog's banks {}", most, dump.medium.clouds.clouds[0], dump.medium.fog.fogBanks[0] > 0.0F ? "on" : "off");
+	return report;
+}
+
 // world's rigid bodies alone (world/physics.h, Jolt): a box of half the water's density, let go partly under still water,
 // floating half under (its middle at the water's level) once it has settled; a ball dropped onto a box standing on a
 // floor, resting on it; and that drop run again, the same to the bit (and its fingerprint, which every platform's is to match);
@@ -3482,6 +3564,15 @@ int main(int argc, char* argv[])
 			models = false;
 			continue;
 		}
+		// (that check alone, see CheckAirDump)
+		if (arg == "--air-dump" && argIt + 1 < argc)
+		{
+			std::filesystem::path path(argv[++argIt]); //NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+			auto start = std::chrono::steady_clock::now();
+			auto report = CheckAirDump(path, executor);
+			Print(path, report, std::chrono::steady_clock::now() - start);
+			return report.result == Result::kFail ? 1 : 0;
+		}
 		// (that check alone, see CheckOceanDump)
 		if (arg == "--ocean-dump" && argIt + 1 < argc)
 		{
@@ -3664,6 +3755,10 @@ int main(int argc, char* argv[])
 		auto oceanReport = CheckOcean(executor);
 		Print("ocean", oceanReport, std::chrono::steady_clock::now() - start);
 		Count(environmentResults, oceanReport.result)++;
+		start = std::chrono::steady_clock::now();
+		auto airReport = CheckAir(executor);
+		Print("air", airReport, std::chrono::steady_clock::now() - start);
+		Count(environmentResults, airReport.result)++;
 		start = std::chrono::steady_clock::now();
 		auto physicsReport = CheckPhysics(executor);
 		Print("physics", physicsReport, std::chrono::steady_clock::now() - start);

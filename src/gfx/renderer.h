@@ -1335,6 +1335,13 @@ private:
 	FrameGraph::PassId myCloudNoisePass;
 	FrameGraph::PassId myCloudsPass;
 	FrameGraph::PassId myCloudsResolvePass;
+	// SPEEDO_AIR_DUMP=<path>: the gpu's air at world's probes, per frame index (gAirDump, see ComputeAirProbes), made by the
+	// Air Probes pass every frame (where the clouds' images are made, or there are no clouds), the last frame's written at
+	// exit, which assettest compares world's air with (--air-dump); and that frame's index
+	std::string myAirDumpPath;
+	std::vector<Buffer> myAirDumpBuffers;
+	FrameGraph::PassId myAirProbesPass;
+	std::optional<uint32_t> myAirDumpFrameIndex;
 	// the clouds' path traced reference (see ComputeCloudReference): its pass, whether it ran last frame, and the frames
 	// it has accumulated (AerialPerspectiveData::cloudReferenceFrameCount)
 	FrameGraph::PassId myCloudReferencePass;

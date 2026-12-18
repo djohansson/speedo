@@ -253,8 +253,9 @@ constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // was 53, the lens's, once entry points were added before it, 79, the Glass History's, once that was, and 92 while the
 // GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92, 93 until the Cloud Volume's
 // took it, 94 until the ocean's took 94 to 96, 97 until its foam's took 97 and 98, 99 until its spray's took 99 and 100,
-// 101 until its reference's took it, and 102 until the Ocean Light volume's took 102 to 104)
-constexpr uint8_t kRayQueryReplayEntryPoint = 105;
+// 101 until its reference's took it, 102 until the Ocean Light volume's took 102 to 104, and 105 until the Air
+// Probes' took it)
+constexpr uint8_t kRayQueryReplayEntryPoint = 106;
 // the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
 // view shows
 constexpr uint8_t kGiNearReferenceEntryPoint = 90;
@@ -283,6 +284,8 @@ constexpr uint8_t kOceanLightGridEntryPoint = 102;
 // and its blur (see ComputeOceanLightBlurX, ComputeOceanLightBlurY)
 constexpr uint8_t kOceanLightBlurXEntryPoint = 103;
 constexpr uint8_t kOceanLightBlurYEntryPoint = 104;
+// diagnostic: the gpu's air at world's probes (see ComputeAirProbes, SPEEDO_AIR_DUMP)
+constexpr uint8_t kAirProbesEntryPoint = 105;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -751,6 +754,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				 .extent = {.width = SHADER_TYPES_OCEAN_SIZE, .height = SHADER_TYPES_OCEAN_SIZE},
 				 .mipChain = true,
 				 .persistent = true});
+		// (the gpu's air at world's probes for the host, SPEEDO_AIR_DUMP's: see myAirDumpBuffers)
+		if (const char* dump = std::getenv("SPEEDO_AIR_DUMP"); dump != nullptr && *dump != '\0')
+			myAirDumpPath = dump;
 		// (its displacements' texels for the host, SPEEDO_OCEAN_DUMP's)
 		if (const char* dump = std::getenv("SPEEDO_OCEAN_DUMP"); dump != nullptr && *dump != '\0')
 		{
@@ -994,6 +1000,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			(SHADER_TYPES_GI_STATISTIC_COUNT + SHADER_TYPES_GI_CLIP_COUNT * SHADER_TYPES_GI_DUMP_FLOAT_COUNT) * sizeof(uint32_t),
 			BufferUsage::kStorage,
 			MemoryProperty::kHostVisible});
+		myAirDumpBuffers.emplace_back(BufferCreateDesc{
+			device.CreateDeviceObjectCreateDesc(std::format("Air Dump {}", frameIt)), sizeof(AirDump), BufferUsage::kStorage, MemoryProperty::kHostVisible});
 		myDrawStreams.emplace_back(device);
 		// the statistics are read before a frame writes them, the first time each slot comes round: emptied (lavapipe's
 		// memory held its allocator's bytes, which read as 538976288 capped rays)
@@ -1997,6 +2005,21 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT * 4 * myCloudShadowBand,
 					SHADER_TYPES_CLOUD_SHADOW_SIZE);
 		});
+	// diagnostic: the gpu's air at world's probes from the first view's eye (SPEEDO_AIR_DUMP, see ComputeAirProbes), every
+	// frame it is set (where the clouds' images are made, or there are no clouds), into the frame index's gAirDump, which
+	// the host writes at exit
+	myAirProbesPass = myGraph.AddPass(
+		"Air Probes",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto noise : myCloudNoise)
+				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			// (what it writes is the host's, outside the graph)
+			builder.SideEffects();
+		},
+		[kernel](FrameGraph::PassContext& context)
+		{ kernel(context, ComputePipelineVariant{.entryPoint = kAirProbesEntryPoint}, SHADER_TYPES_AIR_PROBE_COUNT, 1); });
 	// and their volume about the eye (see ComputeCloudVolume), all of it in the frames that make it again (see Record),
 	// before the passes that light them (Cloud Environment, Clouds)
 	myCloudVolumePass = myGraph.AddPass(
@@ -4397,6 +4420,21 @@ Renderer::~Renderer()
 		if (!core::file::Write(myOceanDumpPath, file))
 			std::println(stderr, "SPEEDO_OCEAN_DUMP: couldn't write {}", myOceanDumpPath);
 	}
+	// the last frame's air at world's probes (SPEEDO_AIR_DUMP; the gpu idle by now)
+	if (myAirDumpFrameIndex)
+	{
+		auto& dump = myAirDumpBuffers[*myAirDumpFrameIndex];
+		auto memory = dump.Map();
+		dump.Invalidate(0, sizeof(AirDump));
+		std::vector<std::byte> file(memory.begin(), memory.begin() + sizeof(AirDump));
+		dump.Unmap();
+		if (!core::file::Write(myAirDumpPath, file))
+			std::println(stderr, "SPEEDO_AIR_DUMP: couldn't write {}", myAirDumpPath);
+	}
+	else if (!myAirDumpPath.empty())
+	{
+		std::println(stderr, "SPEEDO_AIR_DUMP: no frame made its probes");
+	}
 }
 
 LightCapture Renderer::GetLightCapture() const
@@ -4901,6 +4939,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 				 std::pair{"gCullJobs", &myCullJobBuffers},
 				 std::pair{"gCullStatistics", &myCullStatisticsBuffers},
 				 std::pair{"gGiStatistics", &myGiStatisticsBuffers},
+				 std::pair{"gAirDump", &myAirDumpBuffers},
 				 std::pair{"gGi", &myGiDataBuffers},
 				 std::pair{"gGiJobs", &myGiJobs.buffers},
 				 std::pair{"gGiLightCells", &myGiLightCells.buffers},
@@ -5854,6 +5893,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myGraph.SetEnabled(myCloudsPass, clouds && !cloudReference);
 		myGraph.SetEnabled(myCloudsResolvePass, clouds && !cloudReference);
 		myGraph.SetEnabled(myCloudReferencePass, cloudReference);
+		// (the gpu's air at world's probes, SPEEDO_AIR_DUMP's: where the clouds' images are made, or the clouds are off and
+		// it reads none)
+		bool airProbes = !myAirDumpPath.empty() && (myCloudNoiseMade || !clouds);
+		myGraph.SetEnabled(myAirProbesPass, airProbes);
+		if (airProbes)
+			myAirDumpFrameIndex = frame.frameIndex;
 		// (their image's history where the passes ran last frame, the graph kept it, and their settings are as they were
 		// then: a still view's pixels keep theirs as it is (see ComputeCloudsResolve), so a change starts the image over)
 		std::array<float, 16> cloudSettings{};

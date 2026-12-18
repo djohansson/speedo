@@ -291,6 +291,8 @@ struct ModelInstancesSet
 	RWStructuredBuffer<uint> gGiFlags;
 	// what the probes' update counts (SHADER_TYPES_GI_STATISTIC_*), host visible, per frame index
 	RWStructuredBuffer<uint> gGiStatistics[SHADER_TYPES_FRAME_COUNT];
+	// the gpu's air at world's probes (SPEEDO_AIR_DUMP, see ComputeAirProbes), host visible, per frame index
+	RWStructuredBuffer<AirDump> gAirDump[SHADER_TYPES_FRAME_COUNT];
 	// the BVH of what of the model moves (see gfx::bvh::Moving), per frame index: its nodes and triangles (GiData::bvhMoving)
 	StructuredBuffer<float4> gBvhMovingNodes[SHADER_TYPES_FRAME_COUNT];
 	StructuredBuffer<float4> gBvhMovingTriangles[SHADER_TYPES_FRAME_COUNT];
@@ -420,6 +422,7 @@ ParameterBlock<ModelInstancesSet> gSetModelInstances;
 #define gGiStaticVoxels gSetModelInstances.gGiStaticVoxels
 #define gGiFlags gSetModelInstances.gGiFlags
 #define gGiStatistics gSetModelInstances.gGiStatistics
+#define gAirDump gSetModelInstances.gAirDump
 #define gBvhMovingNodes gSetModelInstances.gBvhMovingNodes
 #define gBvhMovingTriangles gSetModelInstances.gBvhMovingTriangles
 #define gGiVisibility gSetModelInstances.gGiVisibility

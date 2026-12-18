@@ -8,7 +8,7 @@
 // shape and what their images are made of are world's (world/shaders/clouds.h). a part of shaders.slang, which includes
 // it after fogvolume.slang
 
-#include "../../world/shaders/clouds.h"
+#include "../../world/shaders/transmittance.h"
 
 // the clouds' noises (gCloudNoiseImages) and their weather (SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE), made together: a thread
 // per texel, z the shape's slices, then the detail's, then the weather's one, each texel world's (CloudShapeNoise,
@@ -79,21 +79,38 @@ float CloudDensity(AerialPerspectiveData data, float3 p, float height, bool deta
 	return CloudDensity(images, CloudMediumOf(data), p, height, detail, reach, wider);
 }
 
-// where a ray (from origin, a unit direction) crosses a sphere around the planet's center: its two distances (the nearer
-// first), false if it doesn't
-bool CloudSphere(float3 origin, float3 direction, float radius, out float near, out float far)
+// world's air of the frame's data: the atmosphere's aerosols, the scene's ground (meters), its fog and its clouds
+AirMedium AirMediumOf(AerialPerspectiveData data)
 {
-	float b = dot(origin, direction);
-	float c = dot(origin, origin) - radius * radius;
-	float discriminant = b * b - c;
-	near = 0.0;
-	far = 0.0;
-	if (discriminant < 0.0)
-		return false;
-	float root = sqrt(discriminant);
-	near = -b - root;
-	far = -b + root;
-	return true;
+	AirMedium medium;
+	medium.sky = float4(gEnvironment[0].skyAtmosphere.x, data.groundHeight * data.metersPerUnit, 0.0, 0.0);
+	medium.fog = FogMediumOf(data);
+	medium.clouds = CloudMediumOf(data);
+	return medium;
+}
+
+// the gpu's air at world's probes from the first view's eye (SPEEDO_AIR_DUMP: see world/shaders/transmittance.h's AirProbe,
+// assettest --air-dump), a thread each, the first the medium too: the same function the cpu's air runs, over the gpu's
+// images
+[shader("compute")]
+[numthreads(8, 1, 1)]
+void ComputeAirProbes(uint3 id : SV_DispatchThreadID)
+{
+	if (id.x >= SHADER_TYPES_AIR_PROBE_COUNT)
+		return;
+	uint frameIndex = gPushConstants.frameIndex;
+	AerialPerspectiveData data = gAerialPerspectiveData[frameIndex][0];
+	AirMedium medium = AirMediumOf(data);
+	float3 eye = gViewData[frameIndex][0].eyePosition.xyz * data.metersPerUnit;
+	float3 from;
+	float3 to;
+	AirProbe(id.x, eye, from, to);
+	CloudImages images;
+	if (id.x == 0u)
+		gAirDump[frameIndex][0].medium = medium;
+	gAirDump[frameIndex][0].probes[id.x * 3u] = float4(from, 0.0);
+	gAirDump[frameIndex][0].probes[id.x * 3u + 1u] = float4(to, 0.0);
+	gAirDump[frameIndex][0].probes[id.x * 3u + 2u] = float4(AirTransmittance(images, medium, from, to), 0.0);
 }
 
 // the clouds' phase: a strong forward lobe and a weak back one (water droplets' Mie, as two Henyey-Greenstein lobes), its
