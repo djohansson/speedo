@@ -198,6 +198,8 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SHEEN_ROUGHNESS_TEXTURE) != 0u)
 			surface.sheenRoughness *= SampleView(material.sheenRoughnessView, v.texCoord01).r;
 	}
+	// (the ior of what surrounds it: the water's under the sea, which its reflectance and its film's go by)
+	float outsideIor = SurroundingIor(v.position);
 	if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_SPECULAR_GLOSSINESS) != 0u)
 	{
 		// the specular color is f0, and the diffuse keeps what it leaves (as every material's, SurfaceUnderSpecular: by the
@@ -209,9 +211,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	}
 	else
 	{
-		float ior = material.specularColor.a;
-		float reflectance = (ior - 1.0) / (ior + 1.0);
-		float3 dielectricF0 = min(reflectance * reflectance * specularColor.rgb, 1.0) * specular;
+		float3 dielectricF0 = DielectricFresnel0(material.specularColor.a, outsideIor, specularColor.rgb, specular);
 		surface.f0 = lerp(dielectricF0, color.rgb, metallic);
 		surface.f90 = lerp(specular, 1.0, metallic);
 		surface.diffuseColor = lerp(color.rgb, float3(0.0), metallic);
@@ -307,7 +307,7 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		if ((material.flags & SHADER_TYPES_MATERIAL_FLAG_IRIDESCENCE_THICKNESS_TEXTURE) != 0u)
 			thickness = lerp(material.iridescence.z, material.iridescence.w, SampleView(material.iridescenceThicknessView, v.texCoord01).r);
 		surface.iridescenceFresnel =
-			IridescenceFresnel(1.0, material.iridescence.y, max(dot(normal, view), 1e-4), thickness, surface.f0);
+			IridescenceFresnel(outsideIor, material.iridescence.y, max(dot(normal, view), 1e-4), thickness, surface.f0);
 	}
 
 	// KHR_materials_diffuse_transmission

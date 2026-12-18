@@ -54,6 +54,16 @@ float LightFog(LightData light, float3 position, float3 toLight)
 	return exp(-FogDepthAlong(data, altitude, AerialPerspectiveAltitude(data, light.positionRange.y), km));
 }
 
+// the ior of what surrounds position: the sea's water under its level, where the scene stands on it (a surface there
+// reflects by its own over the water's, so it loses its sheen: a dielectric's 4% head on becomes 0.3%), else the air's
+float SurroundingIor(float3 position)
+{
+	if (Skipped(SHADER_TYPES_LAYERS_OCEAN))
+		return 1.0;
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	return ocean.present != 0u && ocean.surface.x > position.y ? kOceanWaterIndex : 1.0;
+}
+
 // how much of a light's intensity the sea lets through to position under its level (where the scene stands on it,
 // OceanData::present), and the way it comes from there (toLight, bent where the light came in through the surface): a
 // directional light's (the sky's) in through the mean surface, Fresnel's share of it, bent by Snell's law and narrowed

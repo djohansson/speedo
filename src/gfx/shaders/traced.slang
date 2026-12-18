@@ -487,9 +487,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 			roughness *= sample.r;
 			metallic *= sample.g;
 		}
-		float ior = material.specularColor.a;
-		float reflectance = (ior - 1.0) / (ior + 1.0);
-		float3 dielectricF0 = min(reflectance * reflectance * specularColor.rgb, 1.0) * material.specular;
+		float3 dielectricF0 = DielectricFresnel0(material.specularColor.a, SurroundingIor(position), specularColor.rgb, material.specular);
 		surface.f0 = lerp(dielectricF0, color.rgb, metallic);
 		surface.f90 = lerp(material.specular, 1.0, metallic);
 		surface.diffuseColor = lerp(color.rgb, float3(0.0), metallic);

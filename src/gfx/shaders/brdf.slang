@@ -97,6 +97,13 @@ float3 IorToFresnel0(float3 transmittedIor, float incidentIor)
 	return r * r;
 }
 
+// a dielectric's reflectance head on (f0) by its ior over what surrounds it (outsideIor: the air's 1, or the sea's water
+// under its level, see SurroundingIor), as KHR_materials_specular's color and strength take it
+float3 DielectricFresnel0(float ior, float outsideIor, float3 specularColor, float specular)
+{
+	return min(IorToFresnel0(ior, outsideIor) * specularColor, 1.0) * specular;
+}
+
 float3 Fresnel0ToIor(float3 fresnel0)
 {
 	float3 root = sqrt(fresnel0);
