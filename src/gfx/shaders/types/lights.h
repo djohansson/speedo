@@ -3,23 +3,23 @@
 // the lights: punctual lights (LightData), their shadows (the atlas's views, ShadowData, and the traced ones,
 // ShadowTraceData) and caustics, the emissive surfaces as lights (EmitterData) and clustered lighting (ClusterView)
 
-//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)
 
 #include <asset/shaders/shared.h>
 
 // how many lights gLights holds: a model's, then the environment's dominant lights (ThousandsOfLights.gltf has 4000)
-#define SHADER_TYPES_LIGHT_COUNT 4096u
+SHADER_CONSTANT(SHADER_TYPES_LIGHT_COUNT, 4096u);
 
 // shadows: each shadowed light's views into the shadow atlas (one depth texture, SHADER_TYPES_SHADOW_ATLAS_TEXTURE), per
 // frame: gShadowViews[frame], from the light's first, gLightShadows[frame][light] (SHADER_TYPES_NO_SHADOW for a light
 // without). a directional light has SHADER_TYPES_SHADOW_CASCADE_COUNT views (cascades, nearest first), a point light 6
 // (the cube's faces: +x, -x, +y, -y, +z, -z), a spot light 1
-#define SHADER_TYPES_SHADOW_VIEW_COUNT 256u
-#define SHADER_TYPES_SHADOW_CASCADE_COUNT 4u
-#define SHADER_TYPES_NO_SHADOW 0xffffffffu
+SHADER_CONSTANT(SHADER_TYPES_SHADOW_VIEW_COUNT, 256u);
+SHADER_CONSTANT(SHADER_TYPES_SHADOW_CASCADE_COUNT, 4u);
+SHADER_CONSTANT(SHADER_TYPES_NO_SHADOW, 0xffffffffu);
 // what the transmissive surfaces let through of the lights (SHADER_TYPES_SHADOW_TRANSMITTANCE_TEXTURE), where
 // PushConstants::shadows has it
-#define SHADER_TYPES_SHADOWS_TRANSMITTANCE 2u
+SHADER_CONSTANT(SHADER_TYPES_SHADOWS_TRANSMITTANCE, 2u);
 // caustics (where the device's ray queries trace, see ComputeCaustics): the transmittance's rgb is instead the light the
 // photons refracted through the transmissive surfaces brought to each texel's nearest opaque surface, relative to what the
 // light gives a surface unshadowed (alpha the nearest layer's depth as before), which the points behind a layer take in
@@ -27,29 +27,29 @@
 // SHADER_TYPES_SHADOWS_CAUSTICS. a photon per SHADER_TYPES_CAUSTIC_PHOTONS_PER_AXIS squared of a texel of the
 // transmittance, through at most SHADER_TYPES_CAUSTIC_SURFACE_COUNT surfaces, added up in gCausticPhotons (a uint per
 // channel and texel of the transmittance, in 1 / SHADER_TYPES_CAUSTIC_FIXED_POINT_SCALE)
-#define SHADER_TYPES_SHADOWS_CAUSTICS 4u
-#define SHADER_TYPES_CAUSTIC_PHOTONS_PER_AXIS 4u
-#define SHADER_TYPES_CAUSTIC_SURFACE_COUNT 8u
+SHADER_CONSTANT(SHADER_TYPES_SHADOWS_CAUSTICS, 4u);
+SHADER_CONSTANT(SHADER_TYPES_CAUSTIC_PHOTONS_PER_AXIS, 4u);
+SHADER_CONSTANT(SHADER_TYPES_CAUSTIC_SURFACE_COUNT, 8u);
 // and the most transmissive surfaces a path crosses where the setting asks for more than the default's
 // SHADER_TYPES_CAUSTIC_SURFACE_COUNT (Scene::Settings::glassSurfaceCount, 1 to this: SHADER_TYPES_TRACED_GLASS_SURFACE_SHIFT's 4 bits),
 // for glass the default's paths leave before what it shows: glass-of-water's water, ice and bubbles in its glass
-#define SHADER_TYPES_GLASS_SURFACE_MOST 15u
-#define SHADER_TYPES_CAUSTIC_FIXED_POINT_SCALE 4096.0
+SHADER_CONSTANT(SHADER_TYPES_GLASS_SURFACE_MOST, 15u);
+SHADER_CONSTANT(SHADER_TYPES_CAUSTIC_FIXED_POINT_SCALE, 4096.0);
 // the lights whose shadows are traced through the model's BVHs rather than looked up in the atlas, at most this many a
 // frame (the directional lights first, then the point and spot lights brightest at the camera): each a channel of the
 // traced shadows' images (see SHADER_TYPES_SHADOW_RAW_TEXTURE)
-#define SHADER_TYPES_SHADOW_TRACE_SLOT_COUNT 4u
+SHADER_CONSTANT(SHADER_TYPES_SHADOW_TRACE_SLOT_COUNT, 4u);
 // the threads the Shadow Trace pass takes the listed pixels in turn with (see gShadowTraceList)
-#define SHADER_TYPES_SHADOW_TRACE_THREAD_COUNT 65536u
+SHADER_CONSTANT(SHADER_TYPES_SHADOW_TRACE_THREAD_COUNT, 65536u);
 // the rays a pixel of the traced shadows' reference (SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_REFERENCE) takes over its light's disk
-#define SHADER_TYPES_SHADOW_REFERENCE_RAY_COUNT 256u
+SHADER_CONSTANT(SHADER_TYPES_SHADOW_REFERENCE_RAY_COUNT, 256u);
 
-#define SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL 0u
-#define SHADER_TYPES_LIGHT_TYPE_POINT 1u
-#define SHADER_TYPES_LIGHT_TYPE_SPOT 2u
+SHADER_CONSTANT(SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL, 0u);
+SHADER_CONSTANT(SHADER_TYPES_LIGHT_TYPE_POINT, 1u);
+SHADER_CONSTANT(SHADER_TYPES_LIGHT_TYPE_SPOT, 2u);
 
 // a punctual light (gltf KHR_lights_punctual), in world space. gLights holds PushConstants::lightCount of them.
-struct LightData
+SHADER_PUBLIC struct LightData
 {
 	alignas(16) FLOAT4(positionRange); // xyz: where it is (point, spot). w: its range, 0 for none (inverse square falloff)
 	alignas(16) FLOAT4(direction); // xyz: where it shines (directional, spot), unit length
@@ -67,7 +67,7 @@ struct LightData
 // the frame's traced shadows (gShadowTrace[frame]): the light (gLights) each slot traces, SHADER_TYPES_NO_SHADOW for none;
 // whether the moving BVH is traced too (gBvhMovingNodes, see gfx::bvh::Moving); and whether the shadow atlas decides
 // the pixels it is sure of (see ShadowMapClassify), else every pixel is traced
-struct ShadowTraceData
+SHADER_PUBLIC struct ShadowTraceData
 {
 	alignas(16) UINT4(lights);
 	alignas(4) UINT1(movingBvh);
@@ -82,7 +82,7 @@ struct ShadowTraceData
 
 // a view a light's shadow is drawn from: world to clip space (depth reversed, 1 at its near plane to 0 at its far), drawn
 // in a tile of the atlas
-struct ShadowData
+SHADER_PUBLIC struct ShadowData
 {
 	alignas(16) FLOAT4X4(viewProjection);
 	alignas(16) FLOAT4X4(inverseViewProjection); // where the caustics' photons start (see ComputeCaustics)
@@ -100,39 +100,39 @@ struct ShadowData
 // light they give, picked through a tree of them (gEmitterTree, see EmitterNode) by how much each part of it may give
 // the point, resampled (RIS, and ReSTIR's reuse) and shadowed by rays through the BVHs; the rays of the indirect lighting
 // then take only the light what they meet reflects (their emission is what the emitters light)
-struct EmitterTriangle
+SHADER_PUBLIC struct EmitterTriangle
 {
 	alignas(16) FLOAT4(corner); // xyz: its first corner; w: its material (gMaterialData), as uint bits
 	alignas(16) FLOAT4(edge1); // xyz: its second corner less the first; w: its first index (gIndexBuffer), as uint bits
 	alignas(16) FLOAT4(edge2); // xyz: its third corner less the first (cross(edge1, edge2) faces its front); w: SHADER_TYPES_EMITTER_FLAG_*
 };
-#define SHADER_TYPES_EMITTER_FLAG_DOUBLE_SIDED 1u // it emits from both sides
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_FLAG_DOUBLE_SIDED, 1u); // it emits from both sides
 // of a mirroring instance: its edges are swapped (so that their cross product faces its front), and so are the texture
 // coordinates' corners its barycentrics weigh
-#define SHADER_TYPES_EMITTER_FLAG_MIRRORED 2u
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_FLAG_MIRRORED, 2u);
 
 // a node of the tree over the emitter triangles (a light BVH, as pbrt's BVHLightSampler: Conty Estevez and Kulla's
 // light tree), depth first: its first child right after it. what it holds is bounded by a box, a cone of the directions
 // its triangles face (an axis and the cosine of its half angle; both ways if any is double sided) and their power (area
 // times the luminance of their emission factor), which bound how much it may light a point (see EmitterImportance)
-struct EmitterNode
+SHADER_PUBLIC struct EmitterNode
 {
 	alignas(16) FLOAT4(low); // xyz: its box's low corner; w: its power
 	alignas(16) FLOAT4(high); // xyz: its box's high corner; w: the cosine of its cone's half angle
 	// xyz: its cone's axis; w: SHADER_TYPES_EMITTER_NODE_* bits, and below them its second child's node or, a leaf, its triangle
 	alignas(16) FLOAT4(axis);
 };
-#define SHADER_TYPES_EMITTER_NODE_LEAF 0x80000000u
-#define SHADER_TYPES_EMITTER_NODE_DOUBLE_SIDED 0x40000000u
-#define SHADER_TYPES_EMITTER_NODE_INDEX_MASK 0x3fffffffu
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_NODE_LEAF, 0x80000000u);
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_NODE_DOUBLE_SIDED, 0x40000000u);
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_NODE_INDEX_MASK, 0x3fffffffu);
 // the deepest a leaf is (the shaders' walk down to one stops there)
-#define SHADER_TYPES_EMITTER_NODE_DEPTH_MOST 64u
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_NODE_DEPTH_MOST, 64u);
 
 // the threads of a traced pixel's group in the Emitter New pass, each a sample (see ComputeEmitterNew)
-#define SHADER_TYPES_EMITTER_NEW_THREAD_COUNT 16u
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_NEW_THREAD_COUNT, 16u);
 
 // the frame's emitters (gEmitterData[frame])
-struct EmitterData
+SHADER_PUBLIC struct EmitterData
 {
 	// the triangles in gEmitters: 0 where emissive surfaces aren't lights (none, or View > Rendering Features > Global Illumination... > Emissive Lights off), and then
 	// the indirect lighting's rays take the emission of what they meet
@@ -196,28 +196,29 @@ struct EmitterData
 // that landed in it since it was made, in units of EmitterData::causticUnit (the irradiance over pi times an exposure in
 // 1 / SHADER_TYPES_EMITTER_CAUSTIC_FIXED_POINT_SCALE), which the frame's pixels (the Emitter Caustic Light pass, into
 // SHADER_TYPES_EMITTER_CAUSTIC_TEXTURE) and the traced hits the screen hides (TracedEmitterHidden) take
-#define SHADER_TYPES_EMITTER_CAUSTIC_FIXED_POINT_SCALE 4096.0
-#define SHADER_TYPES_EMITTER_CAUSTIC_CELL_WORD_COUNT 8u
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_CAUSTIC_FIXED_POINT_SCALE, 4096.0);
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_CAUSTIC_CELL_WORD_COUNT, 8u);
 // how many of the table's cells the Emitter Caustic Cells pass looks after each frame (1 in that many: see
 // ComputeEmitterCausticCells)
-#define SHADER_TYPES_EMITTER_CAUSTIC_CELL_SLICE_COUNT 64u
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_CAUSTIC_CELL_SLICE_COUNT, 64u);
 
-#define SHADER_TYPES_EMITTER_REFERENCE_SAMPLE_COUNT 64u
+SHADER_CONSTANT(SHADER_TYPES_EMITTER_REFERENCE_SAMPLE_COUNT, 64u);
 
 // clustered lighting: each view's frustum is a grid of clusters, SHADER_TYPES_CLUSTER_TILES_X by _Y tiles of the screen
 // (by normalized device coordinates) and SHADER_TYPES_CLUSTER_SLICES slices of depth (logarithmic, see ClusterView), each
 // with the lights that may reach it: gClusters[frame][view * SHADER_TYPES_CLUSTER_COUNT + cluster] is its first index
 // into gClusterLights[frame] and its count, planned on the cpu each frame (see gfx/clusters.h). a fragment loops over
 // its cluster's lights only, or over all of gLights where its view has no clusters (ClusterView::enabled 0)
-#define SHADER_TYPES_CLUSTER_TILES_X 16u
-#define SHADER_TYPES_CLUSTER_TILES_Y 9u
-#define SHADER_TYPES_CLUSTER_SLICES 24u
-#define SHADER_TYPES_CLUSTER_COUNT (SHADER_TYPES_CLUSTER_TILES_X * SHADER_TYPES_CLUSTER_TILES_Y * SHADER_TYPES_CLUSTER_SLICES)
+SHADER_CONSTANT(SHADER_TYPES_CLUSTER_TILES_X, 16u);
+SHADER_CONSTANT(SHADER_TYPES_CLUSTER_TILES_Y, 9u);
+SHADER_CONSTANT(SHADER_TYPES_CLUSTER_SLICES, 24u);
+SHADER_CONSTANT(SHADER_TYPES_CLUSTER_COUNT,
+	(SHADER_TYPES_CLUSTER_TILES_X * SHADER_TYPES_CLUSTER_TILES_Y * SHADER_TYPES_CLUSTER_SLICES));
 // the light indices gClusterLights holds per frame (past them, the views loop over all lights)
-#define SHADER_TYPES_CLUSTER_LIGHT_INDEX_COUNT (1u << 18)
+SHADER_CONSTANT(SHADER_TYPES_CLUSTER_LIGHT_INDEX_COUNT, (1u << 18u));
 
 // how a view's clusters cut its frustum (gClusterViews[frame][view])
-struct ClusterView
+SHADER_PUBLIC struct ClusterView
 {
 	// xyz: the view's forward direction (unit length), w: so that dot(xyz, p) + w is a point's distance from the near
 	// plane, which is sliced as floor(log2(1 + distance * depthInverseUnit) * depthScale)
@@ -228,4 +229,4 @@ struct ClusterView
 	alignas(4) UINT1(padding);
 };
 
-//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)

@@ -5,7 +5,7 @@
 // sky (see sky.h).
 module environment;
 
-#include <gfx/shaders/types/sky.h>
+import gfx.shaders.types;
 
 // set 1's resources, a parameter block's fields in their bindings' order, named as gfx binds them (see bindings.slang)
 struct EnvironmentSet

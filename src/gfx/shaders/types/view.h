@@ -2,18 +2,18 @@
 
 // the views: how many a frame has and split screen's, and what each draws with (ViewData)
 
-//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)
 
 #include <asset/shaders/shared.h>
 
-#define SHADER_TYPES_VIEW_INDEX_BITS 4u
-#define SHADER_TYPES_VIEW_COUNT (1u << SHADER_TYPES_VIEW_INDEX_BITS)
+SHADER_CONSTANT(SHADER_TYPES_VIEW_INDEX_BITS, 4u);
+SHADER_CONSTANT(SHADER_TYPES_VIEW_COUNT, (1u << SHADER_TYPES_VIEW_INDEX_BITS));
 // the main views split screen has at most (View > Layout's 2x2): each with its own exposure and look distance (see
 // SHADER_TYPES_EXPOSURE_BINS)
-#define SHADER_TYPES_SPLIT_VIEW_COUNT 4u
+SHADER_CONSTANT(SHADER_TYPES_SPLIT_VIEW_COUNT, 4u);
 
 // caution: don't change the alignment unless you know what you are doing.
-struct ViewData
+SHADER_PUBLIC struct ViewData
 {
 	alignas(16) FLOAT4X4(viewProjection);
 	alignas(16) FLOAT4(eyePosition); // xyz: the camera's position, in world space (for the specular lighting)
@@ -47,6 +47,6 @@ struct ViewData
 };
 // the view shows its camera's image mirrored across (a scene camera whose node is a reflection, SceneCamera::mirrored):
 // the Sharpen pass, which writes the output, reads each pixel from across its view
-#define SHADER_TYPES_VIEW_FLAG_MIRRORED 1u
+SHADER_CONSTANT(SHADER_TYPES_VIEW_FLAG_MIRRORED, 1u);
 
-//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)

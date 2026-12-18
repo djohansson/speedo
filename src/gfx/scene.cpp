@@ -3730,26 +3730,29 @@ struct Scene::Impl
 
 	// the shaders' sources' fingerprint: each file of the shader directory and its folders (types/), and of world's and
 	// asset's shared ones beside it in a checkout (src/world/shaders and src/asset/shaders, which they include by their
-	// paths from src, see ShaderLoader::IncludePaths), its path, time and size hashed (an install's precompiled sets there
-	// are files too, which never change; it has neither folder)
+	// paths from src, see ShaderLoader::IncludePaths) with their modules (src/world/shaders.slang, src/asset/shaders.slang,
+	// which they import), its path, time and size hashed (an install's precompiled sets there are files too, which never
+	// change; it has none of the others)
 	[[nodiscard]] uint64_t ShaderFingerprint() const
 	{
 		uint64_t fingerprint = 0;
 		std::error_code error;
-		for (const auto& directory :
-			 {myShaderCompiles->includePath,
-			  myShaderCompiles->includePath / "../../world/shaders",
-			  myShaderCompiles->includePath / "../../asset/shaders"})
+		const auto hash = [&fingerprint, &error](const std::filesystem::directory_entry& entry)
+		{
+			if (!entry.is_regular_file(error))
+				return;
+			const auto name = entry.path().generic_string();
+			const auto time = static_cast<uint64_t>(entry.last_write_time(error).time_since_epoch().count());
+			const auto size = static_cast<uint64_t>(entry.file_size(error));
+			const std::array<uint64_t, 2> words = {time, size};
+			fingerprint ^= XXH3_64bits(name.data(), name.size()) ^ XXH3_64bits(words.data(), sizeof(words));
+		};
+		const auto source = myShaderCompiles->includePath / ".." / "..";
+		for (const auto& directory : {myShaderCompiles->includePath, source / "world/shaders", source / "asset/shaders"})
 			for (const auto& entry : std::filesystem::recursive_directory_iterator(directory, error))
-			{
-				if (!entry.is_regular_file(error))
-					continue;
-				const auto name = entry.path().generic_string();
-				const auto time = static_cast<uint64_t>(entry.last_write_time(error).time_since_epoch().count());
-				const auto size = static_cast<uint64_t>(entry.file_size(error));
-				const uint64_t words[2] = {time, size};
-				fingerprint ^= XXH3_64bits(name.data(), name.size()) ^ XXH3_64bits(words, sizeof(words));
-			}
+				hash(entry);
+		for (const auto& module : {source / "world/shaders.slang", source / "asset/shaders.slang"})
+			hash(std::filesystem::directory_entry(module, error));
 		return fingerprint;
 	}
 

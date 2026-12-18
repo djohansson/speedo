@@ -3,6 +3,7 @@
 #include <gfx/asset.h>
 #include <gfx/quality.h>
 #include <gfx/shaders/types/sky.h>
+#include <world/shaders/air.h>
 #include <world/sky.h>
 #include <world/weather.h>
 

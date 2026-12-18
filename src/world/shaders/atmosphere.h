@@ -6,7 +6,7 @@
 // pure functions of world/shaders/air.h's constants, slang alone, the one source of the gpu's sky and the cpu's air: no
 // bindings, no tables. distances in km, the planet's center at the origin, +y up
 
-#include <world/shaders/air.h>
+import world.shaders;
 
 static const float kSkyPi = 3.14159265358979;
 

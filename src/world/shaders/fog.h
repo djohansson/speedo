@@ -5,7 +5,7 @@
 // slang alone, the one source of the gpu's fog and the cpu's air: no bindings. altitudes in km over the planet's surface,
 // places in meters, the world's
 
-#include <world/shaders/air.h>
+import world.shaders;
 #include <world/shaders/atmosphere.h>
 
 // the fog near the ground (see FogMedium::fog): two layers whose density falls exponentially with the

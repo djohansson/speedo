@@ -1,6 +1,6 @@
 #pragma once
 
-//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)
 
 #include <asset/shaders/shared.h>
 
@@ -13,18 +13,18 @@ extern "C"
 // of the sea SHADER_TYPES_OCEAN_SIZE texels each way, each holding the waves of a band of wave numbers, made by inverse FFTs
 // of SHADER_TYPES_OCEAN_FIELD_COUNT complex fields (pairs of the real ones the surface is made of, see OceanEvolve). the gpu
 // makes them each frame (gfx's ocean.slang)
-#define SHADER_TYPES_OCEAN_CASCADE_COUNT 4u
-#define SHADER_TYPES_OCEAN_SIZE 256u
-#define SHADER_TYPES_OCEAN_FIELD_COUNT 4u
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_CASCADE_COUNT, 4u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_SIZE, 256u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_FIELD_COUNT, 4u);
 // the period the sea repeats over (s), 2^16: its waves' frequencies are whole multiples of its own, so that their phases
 // stay exact however long the sea runs (see OceanPhase); its time is given in SHADER_TYPES_OCEAN_TIME_STEPS steps of the
 // period, 2^20 (OceanWaves::timeSteps), and what is left of one
-#define SHADER_TYPES_OCEAN_PERIOD 65536.0
-#define SHADER_TYPES_OCEAN_TIME_STEPS 1048576u
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_PERIOD, 65536.0);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_TIME_STEPS, 1048576u);
 
 // the waves (see waves.h): their spectrum (the first seven: what the cascades' initial amplitudes are made of, see
 // OceanInitial), their time and their choppiness: OceanData's first
-struct OceanWaves
+SHADER_PUBLIC struct OceanWaves
 {
 	// per cascade: its patch's size (m: the sea repeats by it along x and z), and the band of wave numbers it holds (rad/m: from
 	// bandLow up to bandHigh): the bands join, the coarsest's from 0, the finest's up to its texels' Nyquist frequency
@@ -56,4 +56,4 @@ struct OceanWaves
 }
 #endif
 
-//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)

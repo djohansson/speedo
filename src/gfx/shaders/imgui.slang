@@ -3,8 +3,7 @@
 
 module imgui;
 
-#include <gfx/shaders/types/slots.h>
-#include <gfx/shaders/types/ui.h>
+import gfx.shaders.types;
 #include <gfx/shaders/clip.h>
 
 [[vk::binding(0, 0)]]

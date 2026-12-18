@@ -4,34 +4,34 @@
 // slots, and the slots of gTextures, gRWTextures and gSamplers that the renderer's images and samplers take. the other
 // headers of this folder hold the rest of what the two share, by topic
 
-//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)
 
 #include <gfx/shaders/types/ocean.h>
 #include <gfx/shaders/types/sky.h>
 
-#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL 0
-#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS 1
-#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES 2
-#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES 3
-#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS 4
-#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW 5
-#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL 6
-#define SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES 7
+SHADER_CONSTANT(SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL, 0);
+SHADER_CONSTANT(SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS, 1);
+SHADER_CONSTANT(SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, 2);
+SHADER_CONSTANT(SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, 3);
+SHADER_CONSTANT(SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS, 4);
+SHADER_CONSTANT(SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW, 5);
+SHADER_CONSTANT(SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL, 6);
+SHADER_CONSTANT(SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, 7);
 
-#define SHADER_TYPES_GLOBAL_TEXTURE_INDEX_BITS 10u
-#define SHADER_TYPES_GLOBAL_TEXTURE_COUNT (1u << SHADER_TYPES_GLOBAL_TEXTURE_INDEX_BITS)
-#define SHADER_TYPES_GLOBAL_RW_TEXTURE_INDEX_BITS 7u
-#define SHADER_TYPES_GLOBAL_RW_TEXTURE_COUNT (1u << SHADER_TYPES_GLOBAL_RW_TEXTURE_INDEX_BITS)
-#define SHADER_TYPES_GLOBAL_SAMPLER_INDEX_BITS 6u
-#define SHADER_TYPES_GLOBAL_SAMPLER_COUNT (1u << SHADER_TYPES_GLOBAL_SAMPLER_INDEX_BITS)
+SHADER_CONSTANT(SHADER_TYPES_GLOBAL_TEXTURE_INDEX_BITS, 10u);
+SHADER_CONSTANT(SHADER_TYPES_GLOBAL_TEXTURE_COUNT, (1u << SHADER_TYPES_GLOBAL_TEXTURE_INDEX_BITS));
+SHADER_CONSTANT(SHADER_TYPES_GLOBAL_RW_TEXTURE_INDEX_BITS, 7u);
+SHADER_CONSTANT(SHADER_TYPES_GLOBAL_RW_TEXTURE_COUNT, (1u << SHADER_TYPES_GLOBAL_RW_TEXTURE_INDEX_BITS));
+SHADER_CONSTANT(SHADER_TYPES_GLOBAL_SAMPLER_INDEX_BITS, 6u);
+SHADER_CONSTANT(SHADER_TYPES_GLOBAL_SAMPLER_COUNT, (1u << SHADER_TYPES_GLOBAL_SAMPLER_INDEX_BITS));
 // the frames' slots: every per frame buffer and descriptor slot is kept by a frame's slot (PushConstants::frameIndex),
 // which the frames take in turn. a frame reads its own and the one before it (where what moves was a frame ago), so one
 // fewer frames are in flight (see WindowedApplication::Draw)
-#define SHADER_TYPES_FRAME_INDEX_BITS 2u
-#define SHADER_TYPES_FRAME_COUNT (1u << SHADER_TYPES_FRAME_INDEX_BITS)
+SHADER_CONSTANT(SHADER_TYPES_FRAME_INDEX_BITS, 2u);
+SHADER_CONSTANT(SHADER_TYPES_FRAME_COUNT, (1u << SHADER_TYPES_FRAME_INDEX_BITS));
 // gRWTextures slots 0 to this - 1: the output's images (a window's swapchain images), by PushConstants::outputIndex. a
 // window's swapchain is asked for at most this many (RHIInitializationData::maxSwapchainImageCount)
-#define SHADER_TYPES_OUTPUT_IMAGE_COUNT 8u
+SHADER_CONSTANT(SHADER_TYPES_OUTPUT_IMAGE_COUNT, 8u);
 
 // the gTextures and gRWTextures slots: each list's constants an enum's, each the slot after the one before it, the counter
 // both languages keep, so that no two constants are one slot and the models' textures, from SHADER_TYPES_FIXED_TEXTURE_
@@ -42,7 +42,7 @@
 #if !defined(SHADERTYPES_H_GPU_TARGET)
 #	define SHADER_TYPES_SLOT_ENUM(name) enum name : uint32_t // NOLINT(performance-enum-size)
 #else
-#	define SHADER_TYPES_SLOT_ENUM(name) [UnscopedEnum] enum name : uint
+#	define SHADER_TYPES_SLOT_ENUM(name) [UnscopedEnum] public enum name : uint
 #endif
 #define SHADER_TYPES_SLOTS(name, count) name, name##_LAST = name + (count) - 1u // NOLINT(bugprone-macro-parentheses)
 
@@ -434,9 +434,9 @@ static_assert(SHADER_TYPES_FIXED_RW_TEXTURE_COUNT <= SHADER_TYPES_GLOBAL_RW_TEXT
 #endif
 
 // the gSamplers slot of a linear sampler that clamps to the edge (for screen space lookups)
-#define SHADER_TYPES_CLAMP_SAMPLER 3u
+SHADER_CONSTANT(SHADER_TYPES_CLAMP_SAMPLER, 3u);
 // and of the default one, linear, repeating and anisotropic (what a texture without a sampler of its own takes), for
 // what tiles (the clouds' noises)
-#define SHADER_TYPES_DEFAULT_SAMPLER 2u
+SHADER_CONSTANT(SHADER_TYPES_DEFAULT_SAMPLER, 2u);
 
-//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)

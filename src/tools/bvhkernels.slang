@@ -2,7 +2,7 @@
 
 module bvhkernels;
 
-#include <gfx/shaders/types/gi.h>
+import gfx.shaders.types;
 #include <gfx/shaders/bvh.slang>
 
 StructuredBuffer<float4> gNodes;

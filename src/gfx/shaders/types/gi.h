@@ -2,7 +2,7 @@
 
 // indirect lighting (GiData, GiVoxel), the BVHs its rays and the traced passes trace, and the ray queries' watch
 
-//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)
 
 #include <gfx/shaders/types/view.h>
 
@@ -14,38 +14,38 @@
 // (GiData::hysteresis): its irradiance along the axes (gGiIrradiance, an ambient cube) and the distance to what it sees per
 // direction (gGiProbeDepth: an octahedral map of the mean and the mean square, for a visibility test), which the shading
 // interpolates, each probe weighed by whether it sees the point (see ComputeGiResolve)
-#define SHADER_TYPES_GI_GROUP_SIZE 64u
+SHADER_CONSTANT(SHADER_TYPES_GI_GROUP_SIZE, 64u);
 // the kernels' threads are dispatched in rows of this many (a dispatch has at most 65535 groups a dimension)
-#define SHADER_TYPES_GI_ROW 4096u
+SHADER_CONSTANT(SHADER_TYPES_GI_ROW, 4096u);
 // the lights that light the voxels, binned into a grid of cells over the volume (gGiLightCells: a first index and count
 // into gGiLightIndices per cell)
-#define SHADER_TYPES_GI_LIGHT_GRID 16u
+SHADER_CONSTANT(SHADER_TYPES_GI_LIGHT_GRID, 16u);
 // the clipmap: volumes of the same voxel counts, each level of voxels twice the size of the one before, the finest around
 // the camera and the last over the scene (gGi[frame][clip]); a clip's rays and shadow rays that leave it go on through the
 // coarser ones, and the shading takes the finest that holds a point. each of split screen's views has its own clips
 // but the last, which they share: by level (every view's finest, then every view's next, ..., then the last), so that the
 // clips a point is in, finest first, are those of a lower index (see GiData::coarser). at most this many levels
-#define SHADER_TYPES_GI_LEVEL_COUNT 4u
-#define SHADER_TYPES_GI_CLIP_COUNT (1u + (SHADER_TYPES_GI_LEVEL_COUNT - 1u) * SHADER_TYPES_SPLIT_VIEW_COUNT)
+SHADER_CONSTANT(SHADER_TYPES_GI_LEVEL_COUNT, 4u);
+SHADER_CONSTANT(SHADER_TYPES_GI_CLIP_COUNT, (1u + ((SHADER_TYPES_GI_LEVEL_COUNT - 1u) * SHADER_TYPES_SPLIT_VIEW_COUNT)));
 // how far a clip that follows the eye moves at a time: this many of its probes (gi::kSnapProbes; the shading knows by it
 // which of a clip's sides are clamped to the last clip's, see GiClipWeight)
-#define SHADER_TYPES_GI_SNAP_PROBE_COUNT 1u
+SHADER_CONSTANT(SHADER_TYPES_GI_SNAP_PROBE_COUNT, 1u);
 // the probes' irradiance over pi along +x, -x, +y, -y, +z and -z (an ambient cube, see GiIrradianceBasis and
 // GiEvaluate) per probe and color
-#define SHADER_TYPES_GI_IRRADIANCE_COUNT 6u
+SHADER_CONSTANT(SHADER_TYPES_GI_IRRADIANCE_COUNT, 6u);
 // the voxels' resolved probes (gGiVolumes): per color its faces +x, -x, +y and -y, then red's and green's +z and -z,
 // then blue's and the weight (see GiSample)
-#define SHADER_TYPES_GI_VOLUME_COUNT 5u
+SHADER_CONSTANT(SHADER_TYPES_GI_VOLUME_COUNT, 5u);
 // a probe's depth map: an octahedral map of this many texels a side (gGiProbeDepth, DDGI's 16), each the mean distance
 // to what the probe sees that way and the mean of its square (half2), in probe spacings, as far as
 // SHADER_TYPES_GI_DEPTH_REACH spacings (the points it is tested for are within its cell: see ComputeGiResolve); a texel
 // takes the rays near its direction by cos^SHADER_TYPES_GI_DEPTH_SHARPNESS of their angle to it (DDGI's 50: at 8x8 and
 // 10 a texel toward a wall mixed the wall's distance with what is beyond it, and a sunlit probe outside the wall lit the
 // points at its base inside). a probe's update handles SHADER_TYPES_GI_DEPTH_TEXELS_PER_THREAD texels a thread
-#define SHADER_TYPES_GI_DEPTH_SIDE 16u
-#define SHADER_TYPES_GI_DEPTH_SHARPNESS 50.0
-#define SHADER_TYPES_GI_DEPTH_TEXELS_PER_THREAD 4u
-#define SHADER_TYPES_GI_DEPTH_REACH 3.0f
+SHADER_CONSTANT(SHADER_TYPES_GI_DEPTH_SIDE, 16u);
+SHADER_CONSTANT(SHADER_TYPES_GI_DEPTH_SHARPNESS, 50.0);
+SHADER_CONSTANT(SHADER_TYPES_GI_DEPTH_TEXELS_PER_THREAD, 4u);
+SHADER_CONSTANT(SHADER_TYPES_GI_DEPTH_REACH, 3.0f);
 // the flags (gGiFlags, see ComputeGiFlags): per voxel of this level of each clip (a block) SHADER_TYPES_GI_FLAG_WORD_COUNT
 // words: in the first, bits 8 and up the last frame (GiData::frameStamp) anything was voxelized in it, bit 0 whether
 // anything is in the 3x3x3 blocks around it, and bit 3 whether bit 0 is set within SHADER_TYPES_GI_FLAG_REACH blocks
@@ -53,26 +53,26 @@
 // filters it this frame (SHADER_TYPES_GI_FLAG_CACHE_ACTIVE, see ComputeGiResolve); in the second, the last frame
 // something moving was voxelized in it (see ComputeGiLight); in the third, the last frame a pixel's lookup read it
 // (see GiMarkSeen)
-#define SHADER_TYPES_GI_FLAG_LEVEL 2u
-#define SHADER_TYPES_GI_FLAG_REACH 4
-#define SHADER_TYPES_GI_FLAG_STAMP_SHIFT 8u
-#define SHADER_TYPES_GI_FLAG_CACHE_ACTIVE 16u
-#define SHADER_TYPES_GI_FLAG_WORD_COUNT 3u
+SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_LEVEL, 2u);
+SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_REACH, 4);
+SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_STAMP_SHIFT, 8u);
+SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_CACHE_ACTIVE, 16u);
+SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_WORD_COUNT, 3u);
 // how the indirect lighting's rays find what they meet (GiData::trace): traversing the model's BVHs (gBvhNodes of what
 // doesn't move, gBvhMovingNodes of what does, see bvh.slang; the default), reading the voxels' radiance where they hit,
 // or walking the voxels (View > Rendering Features > Global Illumination... > Rays, SPEEDO_GI_TRACE=voxels; see GiMarch)
-#define SHADER_TYPES_GI_TRACE_VOXELS 0u
-#define SHADER_TYPES_GI_TRACE_BVH 1u
+SHADER_CONSTANT(SHADER_TYPES_GI_TRACE_VOXELS, 0u);
+SHADER_CONSTANT(SHADER_TYPES_GI_TRACE_BVH, 1u);
 // the BVH (gBvhNodes and gBvhTriangles, see gfx/bvh.h): tinybvh's CWBVH, a node 5 float4, a triangle 4 (Baldwin and
 // Weber's transform's 3 rows, then x the sign of the normal's largest component, y the flags below, z its first index in
 // the model's index buffer, w its index among the triangles built)
-#define SHADER_TYPES_BVH_NODE_FLOAT4_COUNT 5u
-#define SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT 4u
+SHADER_CONSTANT(SHADER_TYPES_BVH_NODE_FLOAT4_COUNT, 5u);
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRIANGLE_FLOAT4_COUNT, 4u);
 // the moving BVH (gBvhMovingNodes and gBvhMovingTriangles, see gfx::bvh::Moving): tinybvh's BVH_GPU, a node 4 float4 (Aila
 // and Laine's: the children's bounds), a triangle 3 (its first corner and the edges from it; w: its index, its flags,
 // its first index)
-#define SHADER_TYPES_BVH2_NODE_FLOAT4_COUNT 4u
-#define SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT 3u
+SHADER_CONSTANT(SHADER_TYPES_BVH2_NODE_FLOAT4_COUNT, 4u);
+SHADER_CONSTANT(SHADER_TYPES_BVH2_TRIANGLE_FLOAT4_COUNT, 3u);
 // where the device's ray queries trace instead (HARDWARE_RAY_QUERY, see gfx/accelerationstructures.h), gBvhTriangles holds a
 // geometry a float4 (as uint4 bits): its flags, its first index, its instance (what doesn't move: its vertices placed by
 // gModelInstances') or its first corner in gBvhMovingTriangles[frame] (what moves: its corners as placed, a float4 a
@@ -84,113 +84,107 @@
 // SHADER_TYPES_BVH_TRACE_MASK_*: which of them a ray may meet, and SHADER_TYPES_BVH_TRACE_INSTANCE_*: which it met (0 what doesn't move), through
 // the ray queries or the BVHs alike (BvhTraceInstances in bvhtrace.slang: the BVHs hold the glass among the rest,
 // flagged, see SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS)
-#define SHADER_TYPES_BVH_TRACE_MASK_STATIC 1u
-#define SHADER_TYPES_BVH_TRACE_MASK_MOVING 2u
-#define SHADER_TYPES_BVH_TRACE_MASK_GLASS 4u
-#define SHADER_TYPES_BVH_TRACE_INSTANCE_MOVING 1u
-#define SHADER_TYPES_BVH_TRACE_INSTANCE_GLASS 2u
-#define SHADER_TYPES_BVH_TRACE_INSTANCE_MOVING_GLASS 3u
-// whether the shaders' rays query the device's structures rather than traverse gfx's BVHs (gfx::Scene compiles them with
-// it where DeviceLimits::rayQuery): how a ray is traced, in bvhtrace.slang, never whether a feature is there (it was
-// BVH_RAY_QUERY until 2026-11-24, when it also compiled the traced features out)
-#ifndef HARDWARE_RAY_QUERY
-#define HARDWARE_RAY_QUERY 0
-#endif
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRACE_MASK_STATIC, 1u);
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRACE_MASK_MOVING, 2u);
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRACE_MASK_GLASS, 4u);
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRACE_INSTANCE_MOVING, 1u);
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRACE_INSTANCE_GLASS, 2u);
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRACE_INSTANCE_MOVING_GLASS, 3u);
 // diagnostic (HARDWARE_RAY_QUERY_WATCH, SPEEDO_RAY_QUERY_WATCH=1, see gfx/rayquerywatch.h): what the ray queries of compute
 // shaders do, in gRayQueryWatch (host visible), for a crash report to tell after the gpu hung. the queries begun and ended,
 // the most candidates one took, the queries begun while their slot was taken, then a slot per query in flight: a query
 // claims the slot its ticket (the count begun before it) names if that is free, and frees it once it ends, so that a slot
 // still claimed after a hang is a query that never ended. written with atomics, which reach memory as they happen
-#ifndef HARDWARE_RAY_QUERY_WATCH
-#define HARDWARE_RAY_QUERY_WATCH 0
-#endif
-#define SHADER_TYPES_RAY_QUERY_WATCH_BEGUN 0u
-#define SHADER_TYPES_RAY_QUERY_WATCH_ENDED 1u
-#define SHADER_TYPES_RAY_QUERY_WATCH_MAX_CANDIDATES 2u
-#define SHADER_TYPES_RAY_QUERY_WATCH_UNRECORDED 3u
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_BEGUN, 0u);
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_ENDED, 1u);
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_MAX_CANDIDATES, 2u);
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_UNRECORDED, 3u);
 // the replayed rays that hit something (SPEEDO_RAY_QUERY_REPLAY, see ComputeRayQueryReplay)
-#define SHADER_TYPES_RAY_QUERY_WATCH_REPLAY_HITS 4u
-#define SHADER_TYPES_RAY_QUERY_WATCH_HEADER_COUNT 8u
-#define SHADER_TYPES_RAY_QUERY_WATCH_SLOT_COUNT 1024u
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_REPLAY_HITS, 4u);
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_HEADER_COUNT, 8u);
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_SLOT_COUNT, 1024u);
 // a slot's words: its ticket + 1 (0: free); the frame index, and bits 8 and 9 any hit and moving; the candidates taken so
 // far (every 16th); the origin (3) and direction (3); tmax; the dispatch's giClip and giStep (bits 8 up); and its stage
-#define SHADER_TYPES_RAY_QUERY_WATCH_SLOT_WORD_COUNT 12u
-#define SHADER_TYPES_RAY_QUERY_WATCH_STAGE_BEGUN 1u // before TraceRayInline
-#define SHADER_TYPES_RAY_QUERY_WATCH_STAGE_TRACED 2u // after it, before Proceed first returned
-#define SHADER_TYPES_RAY_QUERY_WATCH_STAGE_CANDIDATES 3u // Proceed returned a candidate
-#define SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED 1u
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_SLOT_WORD_COUNT, 12u);
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_STAGE_BEGUN, 1u); // before TraceRayInline
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_STAGE_TRACED, 2u); // after it, before Proceed first returned
+SHADER_CONSTANT(SHADER_TYPES_RAY_QUERY_WATCH_STAGE_CANDIDATES, 3u); // Proceed returned a candidate
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED, 1u);
 // alpha masked: a ray passes where its material's texture alpha is below its cutoff (see GiAlphaMask)
-#define SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED 2u
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRIANGLE_FLAG_ALPHA_MASKED, 2u);
 // glass: of a transmissive surface, in the BVHs among the rest (gfx/bvh.h; the ray queries' is a structure of its own):
 // the rays through glass alone meet it (SHADER_TYPES_BVH_TRACE_MASK_GLASS, see BvhMasked), every other ray passes (GiAlphaMask)
-#define SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS 4u
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRIANGLE_FLAG_GLASS, 4u);
 // the flags' bits from here up: its material's index in gMaterialData
-#define SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT 8u
+SHADER_CONSTANT(SHADER_TYPES_BVH_TRIANGLE_MATERIAL_SHIFT, 8u);
 // the mip level a masked triangle's alpha is read at (incoherent rays: a level below the finest, for the cache)
-#define SHADER_TYPES_BVH_ALPHA_LEVEL 1.0
-// what the probes' update counts (gGiStatistics[frame], host visible): the probes traced this frame, which the next
-// frame's rays per probe are budgeted by (see Renderer::InternalPlanGi)
-#define SHADER_TYPES_GI_STATISTIC_ACTIVE_PROBES 0u
-// diagnostic: rays whose walk hit its step cap (see GiMarch), and the last one's origin and direction
-#define SHADER_TYPES_GI_STATISTIC_CAPPED_RAYS 1u
-#define SHADER_TYPES_GI_STATISTIC_CAPPED_ORIGIN 2u
-#define SHADER_TYPES_GI_STATISTIC_CAPPED_DIRECTION 5u
-#define SHADER_TYPES_GI_STATISTIC_CAPPED_STATE 8u // clip, t, endHere, boxExit, voxel xyz, travelled
-// the world position under the pixel dumped (GiData::dumpPixel), which ComputeMain unprojects: xyz, then 1 once written
-#define SHADER_TYPES_GI_STATISTIC_DUMP_POINT 12u
-// diagnostic: rays whose BVH traversal hit its step cap (see BVH_MAX_STEP_COUNT)
-#define SHADER_TYPES_GI_STATISTIC_CAPPED_BVH_RAYS 16u
-// the surface cache's blocks near a surface (each wants a page) and those a lookup read (each wants a record), which the
-// pools grow to hold (see Renderer::InternalPlanGi)
-#define SHADER_TYPES_GI_STATISTIC_CACHE_BLOCKS 17u
-#define SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS 18u
-// and per clip (SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT words each from here: its probes traced, its blocks wanting a page, and
-// the voxels its probes were resolved into, a sixteenth of them counted, see GiResolve and GiData::probes), since a
-// frame updates only some of the clips (see GiData::updated): the ray budget and the cache's pool go by every clip's, as
-// each last counted
-#define SHADER_TYPES_GI_STATISTIC_CLIP_FIRST 20u
-#define SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT 3u
-// and the world cache's counters of the frame (gGiWorld's, copied by ComputeGiWorldFold: SHADER_TYPES_GI_WORLD_COUNTER_*)
-#define SHADER_TYPES_GI_STATISTIC_WORLD_FIRST (SHADER_TYPES_GI_STATISTIC_CLIP_FIRST + SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT * SHADER_TYPES_GI_CLIP_COUNT)
-// and its table's occupancy, a 32nd of its cells a frame in turn (SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT, by ComputeGiWorldFold):
-// the cells that hold a key (the table only fills: a cell is made where none was or taken back from the stalest
-// probed) and those of them added to within kGiWorldStaleReach frames, which the lookups and the filter still take
-#define SHADER_TYPES_GI_STATISTIC_WORLD_HELD (SHADER_TYPES_GI_STATISTIC_WORLD_FIRST + SHADER_TYPES_GI_WORLD_COUNTER_COUNT)
-#define SHADER_TYPES_GI_STATISTIC_WORLD_LIVE (SHADER_TYPES_GI_STATISTIC_WORLD_HELD + 1u)
-#define SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT 32u
-// and how much the clouds' shadow changes about the eye (ComputeCloudShadow's, not the indirect lighting's own, which
-// follows it: see Renderer::myCloudShadowRate): the sum over the texels counted of what the shadow differs by across
-// SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH either side of each along the wind, in SHADER_TYPES_CLOUD_SHADOW_CHANGE_SCALE-ths
-// of the light, and how many were counted
-#define SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW (SHADER_TYPES_GI_STATISTIC_WORLD_LIVE + 1u)
-#define SHADER_TYPES_CLOUD_SHADOW_CHANGE_SCALE 4096.0f
-// how far either side of a place along the wind the shadow's change there is taken across (km: see CloudShadowFrames)
-#define SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH 0.02f
-// and how many of the final gather's traced pixels wanted more than a ray, of what moves (see GiNearMovingRayCount):
-// those that wanted 2 at least, 3 at least and so on to SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT, a word each, whatever the
-// frame let them take (GiData::nearMovingRayCount, which the frames after set by them)
-#define SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS (SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW + 2u)
-// the most rays a frame such a pixel takes
-#define SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT 4u
-#define SHADER_TYPES_GI_STATISTIC_COUNT (SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS + SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT - 1u)
+SHADER_CONSTANT(SHADER_TYPES_BVH_ALPHA_LEVEL, 1.0);
 // the world cache's storage (gGiWorld, uints): its counters of the frame (from 0, cleared each frame: the slots of sums
 // taken, the samples added, the cells made, the cells taken back from what wasn't added to lately, the samples a level
 // found no cell for (every one probed added to this frame: a policy's, reported), that found no slot (the slots'
 // capacity) and that a cell's sums couldn't hold (more than SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT a frame), the last two failing
 // hard), then the cells (SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT each), then the slots
 // (SHADER_TYPES_GI_WORLD_SLOT_WORD_COUNT each)
-#define SHADER_TYPES_GI_WORLD_COUNTER_SLOTS 0u
-#define SHADER_TYPES_GI_WORLD_COUNTER_SAMPLES 1u
-#define SHADER_TYPES_GI_WORLD_COUNTER_CELLS_MADE 2u
-#define SHADER_TYPES_GI_WORLD_COUNTER_CELLS_TAKEN 3u
-#define SHADER_TYPES_GI_WORLD_COUNTER_NO_CELL 4u
-#define SHADER_TYPES_GI_WORLD_COUNTER_NO_SLOT 5u
-#define SHADER_TYPES_GI_WORLD_COUNTER_SLOT_FULL 6u
-#define SHADER_TYPES_GI_WORLD_COUNTER_COUNT 8u
-#define SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT 37u
-#define SHADER_TYPES_GI_WORLD_SLOT_WORD_COUNT 28u
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_COUNTER_SLOTS, 0u);
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_COUNTER_SAMPLES, 1u);
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_COUNTER_CELLS_MADE, 2u);
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_COUNTER_CELLS_TAKEN, 3u);
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_COUNTER_NO_CELL, 4u);
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_COUNTER_NO_SLOT, 5u);
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_COUNTER_SLOT_FULL, 6u);
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_COUNTER_COUNT, 8u);
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_CELL_WORD_COUNT, 37u);
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_SLOT_WORD_COUNT, 28u);
 // the most samples a slot's sums hold in a frame (each at most GI_WORLD_SAMPLE_MAX of 32 bits' fixed point)
-#define SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT 4096u
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_SLOT_SAMPLE_COUNT, 4096u);
+// what the probes' update counts (gGiStatistics[frame], host visible): the probes traced this frame, which the next
+// frame's rays per probe are budgeted by (see Renderer::InternalPlanGi)
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_ACTIVE_PROBES, 0u);
+// diagnostic: rays whose walk hit its step cap (see GiMarch), and the last one's origin and direction
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CAPPED_RAYS, 1u);
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CAPPED_ORIGIN, 2u);
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CAPPED_DIRECTION, 5u);
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CAPPED_STATE, 8u); // clip, t, endHere, boxExit, voxel xyz, travelled
+// the world position under the pixel dumped (GiData::dumpPixel), which ComputeMain unprojects: xyz, then 1 once written
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_DUMP_POINT, 12u);
+// diagnostic: rays whose BVH traversal hit its step cap (see BVH_MAX_STEP_COUNT)
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CAPPED_BVH_RAYS, 16u);
+// the surface cache's blocks near a surface (each wants a page) and those a lookup read (each wants a record), which the
+// pools grow to hold (see Renderer::InternalPlanGi)
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CACHE_BLOCKS, 17u);
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CACHE_ACTIVE_BLOCKS, 18u);
+// and per clip (SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT words each from here: its probes traced, its blocks wanting a page, and
+// the voxels its probes were resolved into, a sixteenth of them counted, see GiResolve and GiData::probes), since a
+// frame updates only some of the clips (see GiData::updated): the ray budget and the cache's pool go by every clip's, as
+// each last counted
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CLIP_FIRST, 20u);
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT, 3u);
+// and the world cache's counters of the frame (gGiWorld's, copied by ComputeGiWorldFold: SHADER_TYPES_GI_WORLD_COUNTER_*)
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_WORLD_FIRST,
+	(SHADER_TYPES_GI_STATISTIC_CLIP_FIRST + (SHADER_TYPES_GI_STATISTIC_CLIP_WORD_COUNT * SHADER_TYPES_GI_CLIP_COUNT)));
+// and its table's occupancy, a 32nd of its cells a frame in turn (SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT, by ComputeGiWorldFold):
+// the cells that hold a key (the table only fills: a cell is made where none was or taken back from the stalest
+// probed) and those of them added to within kGiWorldStaleReach frames, which the lookups and the filter still take
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_WORLD_HELD,
+	(SHADER_TYPES_GI_STATISTIC_WORLD_FIRST + SHADER_TYPES_GI_WORLD_COUNTER_COUNT));
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_WORLD_LIVE, (SHADER_TYPES_GI_STATISTIC_WORLD_HELD + 1u));
+SHADER_CONSTANT(SHADER_TYPES_GI_WORLD_OCCUPANCY_SWEEP_COUNT, 32u);
+// and how much the clouds' shadow changes about the eye (ComputeCloudShadow's, not the indirect lighting's own, which
+// follows it: see Renderer::myCloudShadowRate): the sum over the texels counted of what the shadow differs by across
+// SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH either side of each along the wind, in SHADER_TYPES_CLOUD_SHADOW_CHANGE_SCALE-ths
+// of the light, and how many were counted
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW, (SHADER_TYPES_GI_STATISTIC_WORLD_LIVE + 1u));
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_SHADOW_CHANGE_SCALE, 4096.0f);
+// how far either side of a place along the wind the shadow's change there is taken across (km: see CloudShadowFrames)
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_SHADOW_FOLLOW_REACH, 0.02f);
+// and how many of the final gather's traced pixels wanted more than a ray, of what moves (see GiNearMovingRayCount):
+// those that wanted 2 at least, 3 at least and so on to SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT, a word each, whatever the
+// frame let them take (GiData::nearMovingRayCount, which the frames after set by them)
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS, (SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW + 2u));
+// the most rays a frame such a pixel takes
+SHADER_CONSTANT(SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT, 4u);
+SHADER_CONSTANT(SHADER_TYPES_GI_STATISTIC_COUNT,
+	(SHADER_TYPES_GI_STATISTIC_NEAR_MOVING_RAYS + SHADER_TYPES_GI_NEAR_MOVING_RAY_COUNT - 1u));
 // a probe dumped for debugging (SPEEDO_GI_DUMP=<x,y,z>: per clip the probe nearest the point writes its state after
 // gGiStatistics[frame]'s statistics, SHADER_TYPES_GI_DUMP_FLOAT_COUNT floats per clip: its position (3), offset (3), age, inside, the
 // rays that met a surface's back, the rays, then its depth map's texels' means; the resolve at the point's voxel; and
@@ -199,12 +193,12 @@
 // SHADER_TYPES_GI_DUMP_AROUND_FIRST the 27 voxels around the point's, x then y then z, SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT floats each: what
 // wrote it, its normal (3), the volumes' light along +x, -x, +y, -y, +z, -z (luminance, by its weight), the share of
 // far sides and the weight, and the voxel's own radiance (luminance) and its fourth component)
-#define SHADER_TYPES_GI_DUMP_FLOAT_COUNT 918u
-#define SHADER_TYPES_GI_DUMP_CACHE_FIRST 451u
-#define SHADER_TYPES_GI_DUMP_AROUND_FIRST 540u
-#define SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT 14u
+SHADER_CONSTANT(SHADER_TYPES_GI_DUMP_FLOAT_COUNT, 918u);
+SHADER_CONSTANT(SHADER_TYPES_GI_DUMP_CACHE_FIRST, 451u);
+SHADER_CONSTANT(SHADER_TYPES_GI_DUMP_AROUND_FIRST, 540u);
+SHADER_CONSTANT(SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT, 14u);
 
-struct GiVoxel
+SHADER_PUBLIC struct GiVoxel
 {
 	alignas(4) UINT1(albedo); // rgba8: the diffuse albedo, linear, and 255 in a where something is
 	alignas(4) UINT1(normal); // the normal, octahedral, with where its side's surface is (see GiPackVoxelNormal)
@@ -220,21 +214,21 @@ struct GiVoxel
 // wider (SPEEDO_GI_GATHER_FAR_APART=0 without, see GiNearFilter); and the path traced reference's samples in the
 // gather's rays' place (SHADER_TYPES_DEBUG_VIEW_GI_PATH_REFERENCE, see GiNearPath: with the first bit, without the
 // other two)
-#define SHADER_TYPES_GI_NEAR_GATHER_ON 1u
-#define SHADER_TYPES_GI_NEAR_GATHER_SCREEN 2u
-#define SHADER_TYPES_GI_NEAR_GATHER_FAR_APART 4u
-#define SHADER_TYPES_GI_NEAR_GATHER_REFERENCE 8u
+SHADER_CONSTANT(SHADER_TYPES_GI_NEAR_GATHER_ON, 1u);
+SHADER_CONSTANT(SHADER_TYPES_GI_NEAR_GATHER_SCREEN, 2u);
+SHADER_CONSTANT(SHADER_TYPES_GI_NEAR_GATHER_FAR_APART, 4u);
+SHADER_CONSTANT(SHADER_TYPES_GI_NEAR_GATHER_REFERENCE, 8u);
 // and its filter guided: the taps weighed by how the last frame's light at them, filtered without, agrees with that at
 // the pixel (SPEEDO_GI_GATHER_GUIDED=0 without, see GiNearFilter): the filter keeps the frame's for the next
 // (SHADER_TYPES_GI_NEAR_GUIDE_TEXTURE), and the last frame left one (GUIDE_KNOWN)
-#define SHADER_TYPES_GI_NEAR_GATHER_GUIDED 16u
-#define SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN 32u
+SHADER_CONSTANT(SHADER_TYPES_GI_NEAR_GATHER_GUIDED, 16u);
+SHADER_CONSTANT(SHADER_TYPES_GI_NEAR_GATHER_GUIDE_KNOWN, 32u);
 // and its rays resampled, ReSTIR GI's way (SPEEDO_GI_GATHER_RESTIR=0 without, see ginear.slang's GiNearRestir; the sky's
 // light is then not apart from the rest), and the last frame left its reservoirs (RESTIR_KNOWN)
-#define SHADER_TYPES_GI_NEAR_GATHER_RESTIR 64u
-#define SHADER_TYPES_GI_NEAR_GATHER_RESTIR_KNOWN 128u
+SHADER_CONSTANT(SHADER_TYPES_GI_NEAR_GATHER_RESTIR, 64u);
+SHADER_CONSTANT(SHADER_TYPES_GI_NEAR_GATHER_RESTIR_KNOWN, 128u);
 
-struct GiData
+SHADER_PUBLIC struct GiData
 {
 	// the volume: its corner (world space) and its voxels' size, and its voxels per axis (w unused); the stacked volumes'
 	// (gGiVolumes, the clips' slabs along z, in columns along x where they would pass the device's largest 3D image)
@@ -501,4 +495,4 @@ struct GiData
 	alignas(4) UINT1(padding2); // to the struct's 16 byte alignment, explicit (see asset/shaders/shared.h)
 };
 
-//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)

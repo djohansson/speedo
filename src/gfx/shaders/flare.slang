@@ -9,9 +9,7 @@
 
 module flare;
 
-#include <gfx/shaders/types/lens.h>
-#include <gfx/shaders/types/slots.h>
-#include <gfx/shaders/types/view.h>
+import gfx.shaders.types;
 #include <gfx/shaders/clip.h>
 
 [[vk::binding(0, 0)]]

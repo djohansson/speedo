@@ -13,6 +13,7 @@
 #include <gfx/shaderloader.h>
 #include <gfx/shaders/types/frame.h>
 #include <gfx/shaders/types/sky.h>
+#include <world/shaders/air.h>
 #include <rhi/buffer.h>
 #include <rhi/commandencoder.h>
 #include <rhi/image.h>
