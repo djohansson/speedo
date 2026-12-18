@@ -943,6 +943,7 @@ add_executable(
 	${BVH_KERNELS_CPP}
 	${SPEEDO_SOURCE_DIR}/tools/oceankernelsbridge.cpp
 	${SPEEDO_SOURCE_DIR}/tools/watercarlo.cpp
+	${SPEEDO_SOURCE_DIR}/tools/watertables.cpp
 	${OCEAN_KERNELS_CPP}
 )
 

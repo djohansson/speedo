@@ -16,7 +16,9 @@
 #include "bvhkernelsbridge.h"
 #include "oceankernelsbridge.h"
 #include "watercarlo.h"
+#include "watertables.h"
 #include <gfx/ocean.h>
+#include <gfx/oceandiffuse.h>
 #include <gfx/bvh.h>
 #include <asset/environment.h>
 #include <asset/imageimport.h>
@@ -2365,6 +2367,62 @@ Report CheckOcean(core::TaskExecutor& executor)
 		}
 	}
 
+	// the tables of the diffuse light under the sea (gfx::ocean's kDiffuseScattered and kDiffuseSeen, oceandiffuse.h, made by
+	// --water-tables) against a fresh run of the Monte Carlo that made them (watertables.h), of the default water with fewer
+	// photons: each value more than a hundredth of its table's greatest of its source's within four of the fresh run's
+	// standard errors and 2% of itself. (not the least: in the surface's first centimeter the sun's light scattered more than
+	// once is a few photons' rare scatterings, whose spread over the chunks says too little of how far off it may be, and
+	// so small a share of the light there that it shows nowhere)
+	{
+		constexpr uint32_t kChunkCount = 32;
+		constexpr size_t kChunkPhotonCount = size_t{1} << 12U;
+		constexpr double kErrors = 4.0;
+		constexpr double kShare = 0.02;
+		auto fresh = watertables::Make(gfx::ocean::kDefaultWater, kChunkCount, kChunkPhotonCount, forEach);
+		const auto& scattered = gfx::ocean::kDiffuseScattered[gfx::ocean::kDefaultWater];
+		const auto& seen = gfx::ocean::kDiffuseSeen[gfx::ocean::kDefaultWater];
+		std::string worsts;
+		bool failed = false;
+		for (int part = 0; part < 2; part++)
+			for (size_t source = 0; source < gfx::ocean::kDiffuseSourceCount; source++)
+			{
+				const auto& stored = part == 0 ? scattered : seen;
+				const auto& values = part == 0 ? fresh.scattered : fresh.seen;
+				const auto& errors = part == 0 ? fresh.scatteredError : fresh.seenError;
+				size_t first = gfx::ocean::DiffuseIndex(source, 0, 0);
+				size_t end = gfx::ocean::DiffuseIndex(source + 1, 0, 0);
+				double greatest = 0.0;
+				for (size_t index = first; index < end; index++)
+					greatest = std::max(greatest, static_cast<double>(stored[index]));
+				double worst = 0.0;
+				size_t worstIndex = first;
+				size_t checked = 0;
+				for (size_t index = first; index < end; index++)
+				{
+					auto value = static_cast<double>(stored[index]);
+					if (!(value > 1e-2 * greatest))
+						continue;
+					checked++;
+					double off = std::abs(values[index] - value) / ((kErrors * errors[index]) + (kShare * value));
+					if (off > worst)
+					{
+						worst = off;
+						worstIndex = index;
+					}
+				}
+				size_t depth = ((worstIndex / 3) / gfx::ocean::kDiffuseDirectionCount) % gfx::ocean::kDiffuseDepthCount;
+				size_t direction = (worstIndex / 3) % gfx::ocean::kDiffuseDirectionCount;
+				worsts += std::format(
+					"{}{} of the {}: {} values, at worst {:.2f} of the allowed ({:.4g} against {:.4g} +- {:.2g}, {:.1f} m deep, seen {:.0f} degrees from straight up)",
+					worsts.empty() ? "" : "; ", part == 0 ? "scattered" : "seen", source == 0 ? "sun" : "sky", checked, worst, values[worstIndex], stored[worstIndex], errors[worstIndex],
+					gfx::ocean::DiffuseDepth(gfx::ocean::DiffuseDepthScale(gfx::ocean::kDefaultWater), depth), 180.0 * static_cast<double>(direction) / (gfx::ocean::kDiffuseDirectionCount - 1));
+				failed = failed || checked == 0 || worst > 1.0;
+			}
+		report.Info("the diffuse light under the default water, its tables against a fresh run: {}", worsts);
+		if (failed)
+			report.Fail("the diffuse light's tables (oceandiffuse.h) are off a fresh run of the Monte Carlo (run assettest --water-tables src/gfx/oceandiffuse.h): {}", worsts);
+	}
+
 	// a cascade's tiles (OceanTilesAt): their weights none under 0 and their squares summing to 1, and each weight's gradient its
 	// central differences (a neighbor whose triangle hasn't the corner has its weight 0) within 0.5% of one over the size, at
 	// places across the sea in units of the size, either side of the origin and up to a hundred sizes out, one on a
@@ -2700,6 +2758,33 @@ Report CheckOcean(core::TaskExecutor& executor)
 		}
 	}
 	return report;
+}
+
+// gfx's tables of the diffuse light under the sea (--water-tables <file>, oceandiffuse.h; see watertables.h): each water
+// type's by kWaterTableChunkCount chunks of kWaterTablePhotonCount photons a wavelength and source, written to the file
+constexpr uint32_t kWaterTableChunkCount = 64;
+constexpr size_t kWaterTablePhotonCount = size_t{1} << 16U;
+int WriteWaterTables(const std::filesystem::path& path, core::TaskExecutor& executor)
+{
+	auto forEach = [&executor](uint32_t count, core::std_extra::function_ref<void(uint32_t)> body)
+	{ executor.ForEach(count, [&body](size_t index) { body(static_cast<uint32_t>(index)); }); };
+	std::vector<watertables::Tables> tables;
+	for (size_t typeIt = 0; typeIt < gfx::ocean::kWaterTypes.size(); typeIt++)
+	{
+		auto start = std::chrono::steady_clock::now();
+		tables.push_back(watertables::Make(typeIt, kWaterTableChunkCount, kWaterTablePhotonCount, forEach));
+		std::println(
+			"the diffuse light under {} water: {:.1f} s", gfx::ocean::kWaterTypes[typeIt].name,
+			std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+	}
+	auto text = watertables::Header(tables, std::format("{} chunks of {} photons a wavelength and source", kWaterTableChunkCount, kWaterTablePhotonCount));
+	if (auto written = core::file::Write(path, std::as_bytes(std::span(text))); !written)
+	{
+		std::println("FAIL {}\n    {}", path.string(), written.error().message());
+		return 1;
+	}
+	std::println("PASS {}", path.string());
+	return 0;
 }
 
 // world's sea against the gpu's (--ocean-dump <file>, a client's SPEEDO_OCEAN_DUMP: its last frame's cascades'
@@ -3474,6 +3559,9 @@ int main(int argc, char* argv[])
 			Print(path, report, std::chrono::steady_clock::now() - start);
 			return report.result == Result::kFail ? 1 : 0;
 		}
+		// (that alone, see WriteWaterTables)
+		if (arg == "--water-tables" && argIt + 1 < argc)
+			return WriteWaterTables(argv[++argIt], executor); //NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 		if (arg == "--jobs" && argIt + 1 < argc)
 		{
 			jobs = std::max(1, std::atoi(argv[++argIt])); //NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)

@@ -71,8 +71,8 @@ Status: steps 0 to 2 done: the sea is drawn in place of the ground plane (`SPEED
      - what is left of white light after a length;
      - what pure water and the particles scatter of it per meter after a length (apart, each with its phase function, as the water's light from above keeps them).
 
-     The diffuse light's need its many scatterings: tables per water type (`ocean::kWaterTypes`), made by the tool that runs the checks' Monte Carlo and kept as constants, which the check holds to a fresh run (with step 5, which takes them):
-     - the diffuse light's irradiance by depth;
+     The diffuse light's need its many scatterings: tables per water type (`ocean::kWaterTypes`), made by the tool that runs the checks' Monte Carlo and kept as constants, which the check holds to a fresh run (made with step 5, which takes them: `gfx/oceandiffuse.h`, from the sun overhead less its direct beam's first scattering, which the shafts make, and from an even sky, apart):
+     - the light along an eye's way, by depth and the height of its direction, to the surface looking up and endlessly otherwise: what a ray under the water that meets nothing sees (step 5's water's environment; it took the place of the irradiance by depth first planned here, which nothing took);
      - what a point scatters of the diffuse light toward an eye, by depth and the height of the eye's direction.
      
      In `shaders/ocean.h`, for the kernels and the checks alike. The direct beam goes by the attenuation the water's light from above takes (`ocean::WaterLightOf`'s: what is scattered forward stays in the beam).
