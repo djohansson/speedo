@@ -5,7 +5,7 @@
 #include "../../asset/shaders/shared.h"
 
 // the air (docs/ocean-plan.md, step 10, 3c): what it holds at a point, the same to the gpu and the cpu, C and slang alike
-// (gfx's capi.h includes it); its functions, slang alone, are atmosphere.h's, fog.h's and clouds.h's
+// (gfx's types/sky.h includes it); its functions, slang alone, are atmosphere.h's, fog.h's and clouds.h's
 
 // the sky's atmosphere, Earth's (Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique",
 // after Bruneton's: see atmosphere.h): in kilometres. the ground and the top of the atmosphere, from the planet's center,

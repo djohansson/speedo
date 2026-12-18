@@ -2,10 +2,21 @@ module speedo;
 
 __include types;
 
-// the main layout's shaders, in parts by area, included into one translation unit (so capi.h's declarations exist
-// once): a part may use what any other declares
+// the main layout's shaders, in parts by area, included into one translation unit (so the declarations of types/ and
+// asset's vertices exist once): a part may use what any other declares
 
-#include "capi.h"
+#include "../../asset/shaders/vertex.h"
+#include "types/slots.h"
+#include "types/frame.h"
+#include "types/view.h"
+#include "types/materials.h"
+#include "types/draws.h"
+#include "types/lights.h"
+#include "types/sky.h"
+#include "types/ocean.h"
+#include "types/lens.h"
+#include "types/gi.h"
+#include "types/ui.h"
 #include "clip.h"
 #include "sky.h"
 

@@ -8,7 +8,10 @@
 #include <gfx/environment.h>
 #include <gfx/environmentbrdf.h>
 #include <gfx/lens.h>
-#include <gfx/shaders/capi.h>
+#include <asset/shaders/vertex.h>
+#include <gfx/shaders/types/lens.h>
+#include <gfx/shaders/types/ocean.h>
+#include <gfx/shaders/types/sky.h>
 #include "environmentkernels.h"
 #include "bvhkernelsbridge.h"
 #include "oceankernelsbridge.h"

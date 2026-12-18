@@ -1,7 +1,7 @@
 // caustics: the light the transmissive surfaces refract, as photons from the lights' shadow views (ComputeCaustics) into
 // their tiles of the shadow transmittance (ComputeCausticsResolve), which the points behind the surfaces take in place of
-// what goes straight through them (see ShadowTransmittance). a part of shaders.slang, which includes it after capi.h and
-// sky.h
+// what goes straight through them (see ShadowTransmittance). a part of shaders.slang, which includes it after types/'s
+// headers and sky.h
 
 // a point in the unit square for a photon (pcg2d, Jarzynski and Olano)
 float2 CausticJitter(uint2 photon)

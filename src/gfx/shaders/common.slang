@@ -1,4 +1,4 @@
-// constants and view helpers shared by the rest. a part of shaders.slang, which includes it after capi.h and sky.h
+// constants and view helpers shared by the rest. a part of shaders.slang, which includes it after types/'s headers and sky.h
 
 static const float kPi = 3.14159265358979;
 

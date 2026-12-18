@@ -1,4 +1,4 @@
-// the fragment stage: ShadeFragment, and the main, scatter, shadow, transparent and pre-pass entry points. a part of shaders.slang, which includes it after capi.h and sky.h
+// the fragment stage: ShadeFragment, and the main, scatter, shadow, transparent and pre-pass entry points. a part of shaders.slang, which includes it after types/'s headers and sky.h
 
 // the main pass's color attachment, which opaque draws write (blended ones go in the per pixel lists instead, see
 // FragmentTransparent)

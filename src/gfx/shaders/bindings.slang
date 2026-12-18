@@ -1,4 +1,4 @@
-// the resources the main layout binds: push constants, the layer groups' specialization constant, buffers, textures and samplers. a part of shaders.slang, which includes it after capi.h and sky.h
+// the resources the main layout binds: push constants, the layer groups' specialization constant, buffers, textures and samplers. a part of shaders.slang, which includes it after types/'s headers and sky.h
 //
 // a descriptor set's resources are a parameter block's fields (see docs/backends-plan.md): a descriptor set on Vulkan, an
 // argument buffer on Metal, a register space's descriptor table on D3D12. the fields bind in their order (0, 1, 2...), and

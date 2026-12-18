@@ -1108,7 +1108,7 @@ std::string Reflect(const Request& request, SlangCompileRequest* slangRequest, i
 		if (!mismatches.empty())
 		{
 			std::string error =
-				std::format("{}: buffers whose data std430 lays out otherwise than Metal's packed layout (pad them explicitly, see capi.h):", request.file);
+				std::format("{}: buffers whose data std430 lays out otherwise than Metal's packed layout (pad them explicitly, see asset/shaders/shared.h):", request.file);
 			for (const auto& mismatch : mismatches)
 				error += std::format("\n  {}", mismatch);
 			return error;

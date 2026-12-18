@@ -14,7 +14,6 @@
 #include <gfx/renderer.h>
 #include <gfx/scene.h>
 #include <gfx/shaderloader.h>
-#include <gfx/shaders/capi.h>
 #include <gfx/texture.h>
 #include <core/zip.h>
 #include <platform/capi.h>

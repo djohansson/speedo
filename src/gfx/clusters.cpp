@@ -2,6 +2,7 @@
 
 #include <gfx/frustum.h>
 #include <gfx/lightbounds.h>
+#include <gfx/shaders/types/view.h>
 
 #include <core/assert.h>
 #include <core/math.h>

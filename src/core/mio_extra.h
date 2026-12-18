@@ -8,7 +8,7 @@
 
 // mio includes <windows.h>, which core/file.h passes on to everything reading files: only its kernel part, which mio
 // uses, since winuser.h's macros rename our functions (LoadImage to LoadImageW: gfx::Scene's then link only where it
-// wasn't included) and mmsystem.h's typedefs are rewritten by gfx/shaders/capi.h's macros
+// wasn't included) and mmsystem.h's typedefs are rewritten by asset/shaders/shared.h's macros
 #if defined(_WIN32) && !defined(_WINDOWS_)
 #	ifndef WIN32_LEAN_AND_MEAN
 #		define WIN32_LEAN_AND_MEAN

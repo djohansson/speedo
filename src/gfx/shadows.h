@@ -1,7 +1,7 @@
 #pragma once
 
 #include <core/bounds.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/lights.h>
 
 #include <glm/glm.hpp>
 

@@ -1,6 +1,7 @@
 #pragma once
 
-#include <gfx/shaders/capi.h>
+#include <asset/shaders/vertex.h>
+#include <gfx/shaders/types/lights.h>
 
 #include <cstdint>
 #include <span>

@@ -10,7 +10,16 @@
 #include <gfx/lightgizmos.h>
 #include <gfx/ocean.h>
 #include <gfx/renderoutput.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/draws.h>
+#include <gfx/shaders/types/frame.h>
+#include <gfx/shaders/types/gi.h>
+#include <gfx/shaders/types/lens.h>
+#include <gfx/shaders/types/lights.h>
+#include <gfx/shaders/types/ocean.h>
+#include <gfx/shaders/types/sky.h>
+#include <gfx/shaders/types/slots.h>
+#include <gfx/shaders/types/ui.h>
+#include <gfx/shaders/types/view.h>
 #include <gfx/shadows.h>
 #include <gfx/upscaling.h>
 

@@ -4,7 +4,7 @@ Status: steps 0 to 4 and 6 are done, step 5 was dropped by its gate. The goal wa
 
 ## Why
 
-`shaders.slang` is one translation unit (its parts are included textually after `capi.h`), and a layout's entry points (about 80 in the main layout) were one compile request, so any edit regenerated code for all of them. Slang is not thread safe, so only one compile ran at a time. D3D12 compiled more still: a SPIR-V target for reflection as well as DXIL, and the entry points that read the specialization constant compiled again through DXC for each value. Every profile also kept its own cache. Background: docs/notes/layering.md, "The shaders compile in the background".
+`shaders.slang` is one translation unit (its parts are included textually after the `types/` headers), and a layout's entry points (about 80 in the main layout) were one compile request, so any edit regenerated code for all of them. Slang is not thread safe, so only one compile ran at a time. D3D12 compiled more still: a SPIR-V target for reflection as well as DXIL, and the entry points that read the specialization constant compiled again through DXC for each value. Every profile also kept its own cache. Background: docs/notes/layering.md, "The shaders compile in the background".
 
 ## The design
 

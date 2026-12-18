@@ -2,7 +2,9 @@
 
 #include <gfx/shaderlayouts.h>
 #include <gfx/shaderloader.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/frame.h>
+#include <gfx/shaders/types/slots.h>
+#include <gfx/shaders/types/ui.h>
 
 #include <core/application.h>
 #include <core/assert.h>
@@ -42,7 +44,7 @@ constexpr size_t kLeastBufferByteCount = size_t{64} * 1024;
 // what the renderer takes imgui's types to be: a change of them (a newer imgui, or its configuration in imconfig.h) fails
 // the build here, rather than drawing garbage
 static_assert(IMGUI_VERSION_NUM >= 19200, "the renderer handles imgui's textures as 1.92 asks (ImGuiBackendFlags_RendererHasTextures)");
-// its vertices, as capi.h lays them out for the shader (SHADER_TYPES_IMGUI_VERTEX_*: 32 bit words)
+// its vertices, as types/ui.h lays them out for the shader (SHADER_TYPES_IMGUI_VERTEX_*: 32 bit words)
 static_assert(
 	std::is_same_v<decltype(ImVec2::x), float> && std::is_same_v<decltype(ImVec2::y), float> && sizeof(ImVec2) == 2 * sizeof(float),
 	"ImVec2 isn't two floats");

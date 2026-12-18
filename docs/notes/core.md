@@ -120,7 +120,7 @@ Measure, but choose the general method likely to perform well on every platform 
 
 ## Math: glm, not arrays
 
-Use glm's types (`glm::vec3`, `glm::mat4`, `glm::quat`; `glm::dvec3` and `glm::dmat4` where importers keep doubles). glm has the operators and functions vector math needs, named and behaving as in the shaders, where an array alias has none and every caller writes its own. Arrays stay only where a layout is fixed elsewhere: structs `capi.h` shares with the shaders, rhi's public API, and non-vector lists (spherical harmonics, statistics).
+Use glm's types (`glm::vec3`, `glm::mat4`, `glm::quat`; `glm::dvec3` and `glm::dmat4` where importers keep doubles). glm has the operators and functions vector math needs, named and behaving as in the shaders, where an array alias has none and every caller writes its own. Arrays stay only where a layout is fixed elsewhere: the structs C++ shares with the shaders (`gfx/shaders/types`), rhi's public API, and non-vector lists (spherical harmonics, statistics).
 
 - glm does not zero-initialize: write `glm::vec3 v{0.0F}` and `glm::identity<glm::quat>()` (`{}` is zero, not identity). Quaternions store x, y, z, w, as glTF does.
 - zpp::bits cannot serialize glm matrices or quaternions by members; `core/glm_extra.h` does (matrices by column, quaternions as x, y, z, w). Headers whose serialized structs hold either include it.

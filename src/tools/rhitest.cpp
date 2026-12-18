@@ -11,7 +11,8 @@
 #include <core/application.h>
 #include <core/math.h>
 #include <gfx/shaderloader.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/frame.h>
+#include <gfx/shaders/types/sky.h>
 #include <rhi/buffer.h>
 #include <rhi/commandencoder.h>
 #include <rhi/image.h>

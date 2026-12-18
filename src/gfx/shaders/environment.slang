@@ -5,7 +5,7 @@
 // sky (see sky.h).
 module environment;
 
-#include "capi.h"
+#include "types/sky.h"
 
 // set 1's resources, a parameter block's fields in their bindings' order, named as gfx binds them (see bindings.slang)
 struct EnvironmentSet

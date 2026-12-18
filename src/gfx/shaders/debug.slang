@@ -1,5 +1,5 @@
 // the debug views' helpers (PushConstants::debugView, SHADER_TYPES_DEBUG_VIEW_*): which one is shown, how ComputeMain maps it, and
-// their colors. a part of shaders.slang, which includes it after capi.h and sky.h
+// their colors. a part of shaders.slang, which includes it after types/'s headers and sky.h
 
 // the frame's debug view (SHADER_TYPES_DEBUG_VIEW_NONE: the light)
 uint DebugView()

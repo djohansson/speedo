@@ -1,4 +1,4 @@
-// compact encodings: colors as R11G11B10, directions as signed octahedral. a part of shaders.slang, which includes it after capi.h and sky.h
+// compact encodings: colors as R11G11B10, directions as signed octahedral. a part of shaders.slang, which includes it after types/'s headers and sky.h
 
 // non-negative colors as R11G11B10 floats (half floats without their sign and lowest mantissa bits)
 uint PackR11G11B10(float3 color)

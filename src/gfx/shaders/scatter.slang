@@ -7,7 +7,7 @@
 // renderer tints by the single scattering albedo instead (what a path tracer's volume needs for the multiscatter color to
 // come out, much paler), and scales the profile by the attenuation distance times the multiscatter color (a tenth of
 // this), which left it a flat, pale, barely blurred diffuse.
-// a part of shaders.slang, which includes it after capi.h and sky.h
+// a part of shaders.slang, which includes it after types/'s headers and sky.h
 
 // a scattering material's multiscatter color at a point: the factor times the texture
 float3 MultiscatterColor(MaterialData material, float4 texCoord01)

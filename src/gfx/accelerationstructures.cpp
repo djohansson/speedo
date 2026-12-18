@@ -1,5 +1,8 @@
 #include "accelerationstructures.h"
 
+#include <gfx/shaders/types/gi.h>
+#include <gfx/shaders/types/slots.h>
+
 #include <core/assert.h>
 #include <core/profiling.h>
 

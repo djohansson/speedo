@@ -1,7 +1,7 @@
 #pragma once
 
 #include <core/bounds.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/lights.h>
 
 #include <glm/glm.hpp>
 
@@ -9,8 +9,9 @@
 #include <span>
 #include <vector>
 
-// clustered lighting (see SHADER_TYPES_CLUSTER_COUNT in gfx/shaders/capi.h): which lights may reach each cluster of each
-// view, planned on the cpu each frame from the views' view projections (what the gpu draws with) and the scene's bounds
+// clustered lighting (see SHADER_TYPES_CLUSTER_COUNT in gfx/shaders/types/lights.h): which lights may reach each cluster
+// of each view, planned on the cpu each frame from the views' view projections (what the gpu draws with) and the scene's
+// bounds
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::clusters
 {
 

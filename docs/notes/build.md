@@ -255,7 +255,7 @@ Corner cases of the toolchain and the platforms' headers.
 
 ### Gotcha: `<windows.h>` macros
 
-`core/file.h` includes `<windows.h>` (through mio), so its macros rename project code (`LoadImage` becomes `LoadImageW`, `CreateWindow` becomes `CreateWindowW`) and a function-like macro named like a project type breaks the SDK (hence `capi.h`'s `FLOAT1`/`UINT1`/`INT1`). `core/mio_extra.h` includes mio with `WIN32_LEAN_AND_MEAN`, `NOUSER` and `NOGDI`; keep `<windows.h>` out of other headers.
+`core/file.h` includes `<windows.h>` (through mio), so its macros rename project code (`LoadImage` becomes `LoadImageW`, `CreateWindow` becomes `CreateWindowW`) and a function-like macro named like a project type breaks the SDK (hence `asset/shaders/shared.h`'s `FLOAT1`/`UINT1`/`INT1`). `core/mio_extra.h` includes mio with `WIN32_LEAN_AND_MEAN`, `NOUSER` and `NOGDI`; keep `<windows.h>` out of other headers.
 
 Narrow strings are UTF-8 on Windows through `src/windows.manifest`, which lld-link can only embed as a resource (`src/windows.rc`; `CMakeLists.txt` turns `/MANIFEST:EMBED` into `/MANIFEST:NO`). A new executable target needs `windows.rc` in its sources.
 

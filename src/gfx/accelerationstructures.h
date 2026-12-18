@@ -10,7 +10,6 @@
 #include <string_view>
 #include <vector>
 
-#include <gfx/shaders/capi.h>
 
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {

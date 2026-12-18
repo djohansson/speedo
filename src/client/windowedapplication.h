@@ -3,6 +3,8 @@
 #include <gfx/gpu.h>
 #include <gfx/imguirenderer.h>
 #include <gfx/scene.h>
+#include <gfx/shaders/types/slots.h>
+#include <gfx/shaders/types/ui.h>
 #include <gfx/views.h>
 
 #include "framestats.h"

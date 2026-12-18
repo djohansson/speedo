@@ -1,4 +1,4 @@
-// the microfacet terms: fresnel, GGX, Smith, anisotropy, ior, iridescence and sheen. a part of shaders.slang, which includes it after capi.h and sky.h
+// the microfacet terms: fresnel, GGX, Smith, anisotropy, ior, iridescence and sheen. a part of shaders.slang, which includes it after types/'s headers and sky.h
 
 // the glTF metallic-roughness brdf (the spec's appendix B): GGX distribution, height correlated Smith visibility, and
 // Schlick's Fresnel, mixing a Lambertian diffuse and the specular by the Fresnel term

@@ -1,7 +1,8 @@
 // the ui's draws (the ImGui layout, see gfx::ImGuiRenderer): imgui's triangles, their vertices read from the frame
 // slot's buffer by index (rhi's pipelines have no vertex input), each draw's texture from gImGuiTextures by its slot
 
-#include "capi.h"
+#include "types/slots.h"
+#include "types/ui.h"
 #include "clip.h"
 
 [[vk::binding(0, 0)]]
@@ -12,7 +13,7 @@ ConstantBuffer<ImGuiConstants> gImGui : register(b0); // (D3D's b0: see bindings
 struct ImGuiSet
 {
 	// per frame slot, imgui's vertices (ImDrawVert), SHADER_TYPES_IMGUI_VERTEX_WORD_COUNT words each: the position (x, y),
-	// the texture coordinates (u, v) and the color (8 bits a channel), as capi.h lays them out
+	// the texture coordinates (u, v) and the color (8 bits a channel), as types/ui.h lays them out
 	StructuredBuffer<uint> gImGuiVertices[SHADER_TYPES_FRAME_COUNT];
 	// imgui's textures (its font atlas) and those the ui shows (ImGuiRenderer::AddTexture), by slot
 	Texture2D gImGuiTextures[SHADER_TYPES_IMGUI_TEXTURE_COUNT];

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/sky.h>
 
 #include <core/std_extra.h>
 

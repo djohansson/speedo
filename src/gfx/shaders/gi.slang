@@ -1,5 +1,5 @@
 // indirect lighting: world space irradiance probes over a voxel radiance volume (see GiData). a part of shaders.slang,
-// which includes it after capi.h and sky.h
+// which includes it after types/'s headers and sky.h
 
 // a kernel's thread, of its rows of SHADER_TYPES_GI_ROW (see Renderer's giKernel)
 uint3 GiThread(uint3 dispatchId)

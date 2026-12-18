@@ -3,7 +3,8 @@
 #include <core/bounds.h>
 #include <gfx/frustum.h>
 #include <gfx/gpu.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/draws.h>
+#include <gfx/shaders/types/frame.h>
 
 #include <core/std_extra.h>
 

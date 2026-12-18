@@ -1,4 +1,4 @@
-// the surface a fragment shades (Surface), and its light: Shade. a part of shaders.slang, which includes it after capi.h and sky.h
+// the surface a fragment shades (Surface), and its light: Shade. a part of shaders.slang, which includes it after types/'s headers and sky.h
 
 // what Shade lights: the Lambertian diffuse color, and the specular's Fresnel at normal incidence (f0) and at grazing
 // angles (f90): the metallic-roughness model's mix of a dielectric (f0 from the ior, tinted by KHR_materials_specular's

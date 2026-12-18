@@ -128,10 +128,10 @@ File > Open... (`client/browser.cpp`, `InternalDrawBrowser`) lists a folder's su
 
 ### Shaders
 
-Shaders are gfx's: the slang sources and the C header they share with the C++ (`gfx/shaders/`, `capi.h`), and `gfx::ShaderLoader`, which compiles them for `rhi::kShaderFormat` and reflects their bindings into a neutral `rhi::ShaderSet` (`rhi/shaderset.h`). rhi does not link slang. `Pipeline::CreateLayout` turns a `ShaderSet` into descriptor set layouts, and `RHIInitializationData::descriptorPoolSizes` carries the app's pool needs.
+Shaders are gfx's: the slang sources and the headers they share with the C++ (`gfx/shaders/`, by topic in `gfx/shaders/types/`), and `gfx::ShaderLoader`, which compiles them for `rhi::kShaderFormat` and reflects their bindings into a neutral `rhi::ShaderSet` (`rhi/shaderset.h`). rhi does not link slang. `Pipeline::CreateLayout` turns a `ShaderSet` into descriptor set layouts, and `RHIInitializationData::descriptorPoolSizes` carries the app's pool needs.
 
-- The main layout's module `shaders.slang` is parts by area (`bindings`, `common`, `shading`, `shadows`, `gi`, `tonemap`, ...), included textually after `capi.h` and `sky.h` as one translation unit. Do not make a part a slang module (`__include`, `implementing`): the header's structs would be declared again, ambiguously.
-- `capi.h`'s constants are named `SHADER_TYPES_*`, its slots' enums' too (unscoped, so their names are global in every file that includes it): what the header gives both languages is told apart from the names of the files that include it, `windows.h`'s macros among them. Not its language shims (`FLOAT4`, `UINT1`, `alignas`, ...), nor `HARDWARE_RAY_QUERY` and `HARDWARE_RAY_QUERY_WATCH`, the switches the shader compiler sets.
+- The main layout's module `shaders.slang` is parts by area (`bindings`, `common`, `shading`, `shadows`, `gi`, `tonemap`, ...), included textually after the `types/` headers and `sky.h` as one translation unit. Do not make a part a slang module (`__include`, `implementing`): the headers' structs would be declared again, ambiguously.
+- The `types/` headers' constants are named `SHADER_TYPES_*`, the slots' enums' too (unscoped, so their names are global in every file that includes them): what the headers give both languages is told apart from the names of the files that include them, `windows.h`'s macros among them. Not their language shims (`FLOAT4`, `UINT1`, `alignas`, ...), nor `HARDWARE_RAY_QUERY` and `HARDWARE_RAY_QUERY_WATCH`, the switches the shader compiler sets.
 - Entry points are chosen by name and stage, not by `[shader(...)]` attributes.
 
 ### The shaders compile in the background
@@ -143,7 +143,7 @@ A first launch's compile runs behind a progress bar while the ui runs.
 - Slang is not thread safe, even across global sessions, so a `ShaderLoader` is the only one alive (`ENSUREF` in its constructor) and its users take turns.
 - A layout compiles in worker processes (`shadercompileworker`, `SPEEDO_SHADER_WORKER_COUNT`, 0 compiles in process): round one keys each entry point by the hash of its HLSL source, round two compiles the entry points the cache lacks, in parallel (docs/shader-compile-plan.md).
 - The cache is the profile's `shader-cache` (`ShaderLoader::CachePathIn`), or the folder `SPEEDO_SHADER_CACHE` names, which profiles share (the test scripts' do: the checkout's default profile's), with round one's results kept as `keys-<hash>.bin` (`KeysRecord` in `shaderloader.cpp`). Nothing of the client's is written beside the executable: a build's folder holds what was compiled into it alone. Nothing in the client removes cache files; `scripts/prune-shader-cache.ps1` does.
-- Because clients compile shaders at startup and reload them when their sources change, editing a `.slang` file or `capi.h`, or rebuilding, while clients run breaks them or leaves a batch of runs on mixed shaders.
+- Because clients compile shaders at startup and reload them when their sources change, editing a `.slang` file or a shader header, or rebuilding, while clients run breaks them or leaves a batch of runs on mixed shaders.
 - Shaders reload when their sources change (`Scene::WatchShaders`, `SPEEDO_SHADER_RELOAD`): compiled on the executor, then between frames the modules are replaced and pipelines remade (`Pipeline::ReplaceShaders`), bindings kept. A failed compile keeps the old shaders; changed resources need a restart. The preview's scene follows the window's reloads (`Scene::FollowShaders`).
 - Shader work iterates faster on Vulkan (`SPEEDO_GRAPHICS_API=vulkan`) and is checked on D3D12 before a commit.
 
@@ -152,7 +152,7 @@ A first launch's compile runs behind a progress bar while the ui runs.
 The client links no slang, so an install compiles nothing and need not ship it.
 
 - Everything that calls slang is the `shadercompiler` shared library (`gfx/shadercompiler.h`/`.cpp`), which `ShaderLoader` loads at its first compile (`core::DynamicLibrary`; `SPEEDO_SHADERCOMPILER_FILE`) and calls through two C entry points, serializing with zpp::bits. It uses core's headers but none of its compiled code, which would duplicate core's globals. `SPEEDO_SHADER_LOG=1` prints a compile's details.
-- Every compile checks that each buffer's data has the same layout packed as under std430, since slang lays out Metal's buffers packed, and fails naming the fields (`CheckPackedLayout`; the top of `capi.h` says how to pad).
+- Every compile checks that each buffer's data has the same layout packed as under std430, since slang lays out Metal's buffers packed, and fails naming the fields (`CheckPackedLayout`; `asset/shaders/shared.h` says how to pad).
 - `ShaderLoader::Load` reads an install's precompiled shaders where the source would be (`<stem>-<parameters hash>.shaderset`, `PrecompiledPath`), else the profile's cache (keyed by the compiler's binaries' sizes and times too, as round one's record: a rebuilt library may reflect differently), else compiles through the library, failing hard where nothing loads.
 - `tools/shaderprecompile` writes them for every layout the client may load (`gfx/shaderlayouts.h`, with and without ray queries); `scripts/package.ps1` runs it into `precompiled-shaders`, which the Client component installs in place of the sources. Debug information follows the build (`kShaderDebugInfoLevel`).
 

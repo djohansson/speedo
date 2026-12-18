@@ -9,7 +9,7 @@
 namespace asset
 {
 
-// a light a model file defines (gltf KHR_lights_punctual), in world space (see LightData in gfx/shaders/capi.h)
+// a light a model file defines (gltf KHR_lights_punctual), in world space (see LightData in gfx/shaders/types/lights.h)
 struct SceneLight
 {
 	enum class Type : uint8_t
