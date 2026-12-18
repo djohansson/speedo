@@ -1049,6 +1049,28 @@ float3 OceanSprayDisplacement(OceanData ocean, float2 place, float spacing, uint
 	return displacement;
 }
 
+// how far a point (world space) is under the sea's surface (m; over it, negative): under its mean level, or, with the
+// waves (where the caller's pass has their images) and within their reach of that level (OceanData::seaHeight), under
+// the surface over it, so that the waterline on what stands in the sea moves with them and what goes by the depth (the
+// water's light, the Ocean Light volume's slices) follows the surface, not a level a crest stands over: the undisplaced
+// place whose point is over it found in two steps of the cascades that carry the surface's height (as a sprite's, see
+// kOceanSprayHeightCascades), its height all of theirs: whole within half the waves' reach of the mean level (three of
+// the height's standard deviations: a crest higher about one place in a thousand), less past that, none at their reach
+// (no seam where the height stops being looked up)
+float OceanDepthAt(OceanData ocean, float3 position, bool waves)
+{
+	float metersPerUnit = gPushConstants.metersPerUnit;
+	float depth = (ocean.surface.x - position.y) * metersPerUnit;
+	if (waves && abs(depth) < ocean.seaHeight)
+	{
+		float2 over = position.xz * metersPerUnit;
+		float2 from = over - OceanSprayDisplacement(ocean, over, 0.0, kOceanSprayHeightCascades).xz;
+		from = over - OceanSprayDisplacement(ocean, from, 0.0, kOceanSprayHeightCascades).xz;
+		depth += OceanSprayDisplacement(ocean, from, 0.0, SHADER_TYPES_OCEAN_CASCADE_COUNT).y * saturate(2.0 - 2.0 * abs(depth) / ocean.seaHeight);
+	}
+	return depth;
+}
+
 // whether a view may see a burst's sprites (see OceanSprayVertex): the box about its point (m) that holds every place they
 // go, as large as they get, outside none of a view's planes (the eye's and the four sides, Gribb and Hartmann's from its
 // matrix). they drift with the wind's drift all their life, and fly on at the fastest a sprite leaves at (half again its
@@ -2209,6 +2231,14 @@ void ComputeOceanLightBlurX(uint3 threadId: SV_DispatchThreadID)
 
 // the time over which the volume's light's mean follows it (s of the waves' time, see OceanLightMeansAfter)
 static const float kOceanLightMeanTime = 1.0;
+// and the least share of the way a frame draws it, where the waves' time stands still or crawls: a mean kept from its first
+// frames (the light before the scene's shadows of it are made) would stay off from the light it is the mean of
+static const float kOceanLightMeanLeast = 1.0 / 64.0;
+// how far a wall's lookup in the volume moves out along its normal, in a level's texels (see OceanLightFocusing): a
+// texel's light is of what it covers, the inside of a pillar the light doesn't reach too, and as the slices get deeper a
+// wall's own texels darkened with it: a ring on a sunlit pillar under the surface. one texel for the filter's
+// reach, half of one more for the texel the wall crosses, its center up to half a texel inside it
+static const float kOceanLightAwayTexels = 1.5;
 
 // the mean over the waves' time of the volume's light at two texels side by side of its image (texel: the left one;
 // lights: theirs this frame), which the caustics kept apart from temporal upscaling take out (see OceanBeamApart): the
@@ -2228,7 +2258,7 @@ float2 OceanLightMeansAfter(OceanData ocean, uint2 texel, float2 lights)
 	if (before.z != shape.z)
 		return lights;
 	int2 at = int2(texel - tile * size) + int2(round((shape.xy - before.xy) / shape.z));
-	float weight = 1.0 - exp(-ocean.timeStep / kOceanLightMeanTime);
+	float weight = max(1.0 - exp(-ocean.timeStep / kOceanLightMeanTime), kOceanLightMeanLeast);
 	Texture2D image = gTextures[SHADER_TYPES_OCEAN_LIGHT_TEXTURE];
 	float2 means = lights;
 	[unroll]
@@ -2286,7 +2316,7 @@ void ComputeOceanLightBlurY(uint3 threadId: SV_DispatchThreadID)
 }
 
 // how much a level of the volume holds a point (side: 0 under the surface, 1 its mirror; level: of the side's, the finest
-// 0; place: m across the sea; depth: m under the mean level, the mirror's height over it): 1 within it, fading to 0 over
+// 0; place: m across the sea; depth: as OceanLightLevelAt's): 1 within it, fading to 0 over
 // its outer texels and, where the level around it goes deeper, over its last slices' span (that level takes over there;
 // where both end on the floor, as deep, the finer one holds it), 0 past it; and where it is in a slice's tile (texels)
 float OceanLightLevelHeld(OceanData ocean, uint side, uint level, float2 place, float depth, out float2 at)
@@ -2325,8 +2355,11 @@ float OceanLightHeld(OceanData ocean, uint lightIndex, uint side, float2 place, 
 }
 
 // a level's light at a point within it (side and level as OceanLightLevelHeld's; at: its place in a slice's tile, texels;
-// depth: m under the mean level, the mirror's height over it), and its mean over the waves' time (y, see
-// OceanLightMeansAfter): between the slices about its depth, and between the mean level and the first slice from 1
+// depth: m under the surface over it, the mirror's height over the surface under it, see OceanDepthAt), and its mean over
+// the waves' time (y, see OceanLightMeansAfter): between the slices about its depth, and toward the mean over its first
+// texel, where the waves haven't focused the light yet. (the slices are made under the mean level, but looked up under the
+// surface: by the mean level, which a crest stands over, the light under a crest stepped on a flat line. and from the
+// mean, not 1: the mean holds the scene's shadow of the beam, and from 1 a shadowed pillar had a lit ring under the surface)
 float2 OceanLightLevelAt(OceanData ocean, uint side, uint level, float2 at, float depth)
 {
 	float size = float(ocean.lightSize);
@@ -2346,17 +2379,18 @@ float2 OceanLightLevelAt(OceanData ocean, uint side, uint level, float2 at, floa
 		focusings[it] = gTextures[SHADER_TYPES_OCEAN_LIGHT_TEXTURE].SampleLevel(clamped, (float2(tile) * size + inTile) / image, 0.0).xy;
 	}
 	float2 focusing = lerp(focusings[0], focusings[1], saturate(slice - float(first)));
-	return lerp(1.0, focusing, saturate(depth / shape.z));
+	return float2(lerp(focusing.y, focusing.x, saturate(depth / shape.z)), focusing.y);
 }
 
 // the volume's side's light at a point (side: 0 under the surface, 1 its mirror; place: m across the sea; depth: m under
-// the mean level, the mirror's height over it) for the light of the given gLights index, with 1 where no level holds
-// the point (OceanLightAt's of an outside of 1), the share of an outside's light it keeps (rest: 1 where no level holds
-// the point, and for another light, whose light is 1), and how far the light is from its mean over the waves' time
-// (swing: the levels' means blended as their lights are, see OceanLightMeansAfter; 0 where no level holds the point).
-// (its levels unrolled to the most there are, those its quality hasn't holding none: OceanData::lightLevels is indexed
-// by numbers known as it compiles)
-float OceanLightFocusing(OceanData ocean, uint lightIndex, uint side, float2 place, float depth, out float rest, out float swing)
+// the surface, the mirror's height over it, as OceanLightLevelAt's) for the light of the given gLights index,
+// with 1 where no level holds the point (OceanLightAt's of an outside of 1), the share of an outside's light it keeps
+// (rest: 1 where no level holds the point, and for another light, whose light is 1), and how far the light is from its
+// mean over the waves' time (swing: the levels' means blended as their lights are, see OceanLightMeansAfter; 0 where no
+// level holds the point). away: the surface's normal across the sea, along which the lookup moves off a wall by as many
+// of each level's texels as kOceanLightAwayTexels says (0 for none). (its levels unrolled to the most there are, those its
+// quality hasn't holding none: OceanData::lightLevels is indexed by numbers known as it compiles)
+float OceanLightFocusing(OceanData ocean, uint lightIndex, uint side, float2 place, float depth, float2 away, out float rest, out float swing)
 {
 	rest = 1.0;
 	swing = 0.0;
@@ -2366,7 +2400,15 @@ float OceanLightFocusing(OceanData ocean, uint lightIndex, uint side, float2 pla
 	float2 ats[SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT];
 	[unroll]
 	for (uint level = 0u; level < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT; level++)
-		helds[level] = level < ocean.lightLevelCount ? OceanLightLevelHeld(ocean, side, level, place, depth, ats[level]) : 0.0;
+	{
+		helds[level] = 0.0;
+		ats[level] = 0.0;
+		if (level < ocean.lightLevelCount)
+		{
+			helds[level] = OceanLightLevelHeld(ocean, side, level, place, depth, ats[level]);
+			ats[level] += away * kOceanLightAwayTexels;
+		}
+	}
 	float2 light = 1.0;
 	[unroll]
 	for (uint it = 0u; it < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT; it++)
@@ -2386,7 +2428,7 @@ float OceanLightFocusing(OceanData ocean, uint lightIndex, uint side, float2 pla
 float OceanLightFocusing(OceanData ocean, uint lightIndex, uint side, float2 place, float depth, out float rest)
 {
 	float swing;
-	return OceanLightFocusing(ocean, lightIndex, side, place, depth, rest, swing);
+	return OceanLightFocusing(ocean, lightIndex, side, place, depth, 0.0, rest, swing);
 }
 
 // the volume's side's light at a point (as OceanLightFocusing's) for the light of the given gLights index: the waves'
@@ -2404,20 +2446,22 @@ float3 OceanLightAt(OceanData ocean, uint lightIndex, uint side, float2 place, f
 }
 
 // how far the volume's light at a point of the scene is from its mean over the waves' time (OceanLightFocusing's swing,
-// of the side the point is on: under the mean level, or over it where the volume has its mirror), 0 where it holds none
-float OceanSwingAt(float3 position)
+// of the side the point is on: under the surface over it, or over it where the volume has its mirror, as the shading has
+// it with the waves, see OceanDepthAt; the caller's pass has their images; away as the shading had it, see
+// OceanBeamStore), 0 where it holds none
+float OceanSwingAt(float3 position, float2 away)
 {
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
 	if (ocean.present == 0u)
 		return 0.0;
-	float metersPerUnit = gPushConstants.metersPerUnit;
-	float depth = (ocean.surface.x - position.y) * metersPerUnit;
+	float2 place = position.xz * gPushConstants.metersPerUnit;
+	float under = OceanDepthAt(ocean, position, true);
 	float rest;
 	float swing = 0.0;
-	if (depth > 0.0)
-		OceanLightFocusing(ocean, ocean.light, 0u, position.xz * metersPerUnit, depth, rest, swing);
-	else if (depth < 0.0 && ocean.lightSideCount >= SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT)
-		OceanLightFocusing(ocean, ocean.light, 1u, position.xz * metersPerUnit, -depth, rest, swing);
+	if (under > 0.0)
+		OceanLightFocusing(ocean, ocean.light, 0u, place, under, away, rest, swing);
+	else if (under < 0.0 && ocean.lightSideCount >= SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT)
+		OceanLightFocusing(ocean, ocean.light, 1u, place, -under, away, rest, swing);
 	return swing;
 }
 
@@ -2428,7 +2472,7 @@ float OceanSwingAt(float3 position)
 // light the focusing scales (gShadingBeam), which the composite makes its share of the pixel's composited light (the
 // air's and the blended layers' part of it through them); the reconstruction at the output's size is then times 1 plus
 // that share times the swing, the volume's at the point the output pixel shows (ComputeUpscaleCaustics). it holds no
-// history of its own, so it works with any upscaler's. per render pixel (gOceanBeam, rgb as halves): what the main pass
+// history of its own, so it works with any upscaler's. per render pixel (gOceanBeam, see OceanBeamStore): what the main pass
 // keeps, then its share. (the mean, not 1: the volume's light holds the scene's shadow of the beam, so at 1 the frame
 // was sunlit under the pier's deck, and where the reconstruction showed what the frame's own samples didn't, its share
 // lost, it showed that: sharp blocks of sun and shadow on the pillars, moving each frame. at the mean, the swing alone)
@@ -2443,14 +2487,18 @@ bool OceanBeamApart()
 	return (gPushConstants.upscale & SHADER_TYPES_UPSCALE_CAUSTICS) != 0u;
 }
 
-void OceanBeamStore(uint2 pixel, float3 value)
+// a render pixel's in gOceanBeam: rgb as halves, and away (the surface's normal across the sea, as OceanLightFocusing's,
+// in [-1, 1]) as bytes in the second word's high half, so that the passes after look the swing up where the shading did
+void OceanBeamStore(uint2 pixel, float3 value, float2 away)
 {
 	uint3 halves = f32tof16(clamp(value, 0.0, 65000.0));
-	gOceanBeam[pixel.y * gPushConstants.framebufferWidth + pixel.x] = uint2(halves.x | (halves.y << 16u), halves.z);
+	uint2 bytes = uint2(round(saturate(away * 0.5 + 0.5) * 255.0));
+	gOceanBeam[pixel.y * gPushConstants.framebufferWidth + pixel.x] = uint2(halves.x | (halves.y << 16u), halves.z | (bytes.x << 16u) | (bytes.y << 24u));
 }
 
-float3 OceanBeamLoad(uint2 pixel)
+float3 OceanBeamLoad(uint2 pixel, out float2 away)
 {
 	uint2 halves = gOceanBeam[pixel.y * gPushConstants.framebufferWidth + pixel.x];
+	away = float2(uint2(halves.y >> 16u, halves.y >> 24u) & 0xffu) / 127.5 - 1.0;
 	return f16tof32(uint3(halves.x, halves.x >> 16u, halves.y) & 0xffffu);
 }

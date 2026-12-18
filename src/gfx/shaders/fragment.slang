@@ -516,12 +516,15 @@ float4 MainColor(VertexOutput input, bool isFrontFace, uint2 pixel, uint viewId)
 		float visibility = gTextures[SHADER_TYPES_SHADOW_MASK_TEXTURE].Load(int3(int2(gFragmentPixel), 0)).r;
 		return float4(pow(float3(visibility), 2.2), 1.0);
 	}
+	// (its waterline the waves', see LightWaterAt: not the sea's own surface's, lit as it is over the water)
+	if (!MaterialOcean(gMaterialData[input.materialId]))
+		LightWaterAt(input.vertex.position);
 	float4 color = ShadeFragment(input, isFrontFace);
 	// (without the waves' focusing's swing about its mean, kept apart from temporal upscaling's history: see OceanBeamApart)
 	if (OceanBeamApart())
 	{
 		color.rgb = max(color.rgb - gShadingFocused, 0.0);
-		OceanBeamStore(pixel, gShadingBeam);
+		OceanBeamStore(pixel, gShadingBeam, gShadingAway);
 	}
 	if (gMaterialData[input.materialId].checker != 0.0 && debugView == SHADER_TYPES_DEBUG_VIEW_NONE)
 		color.rgb = GroundHorizonHaze(color.rgb, input.vertex.position, viewId);

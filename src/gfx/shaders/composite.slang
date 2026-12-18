@@ -44,7 +44,8 @@ void ComputeMain(
 		// the light the waves' focusing scales, where the main pass keeps it apart (see OceanBeamApart): through what the
 		// pixel's light goes through below, to its share of the composite
 		bool beamApart = composite && OceanBeamApart();
-		float3 beam = beamApart && color.a != 0.0 ? OceanBeamLoad(xy) : float3(0.0);
+		float2 away = 0.0;
+		float3 beam = beamApart && color.a != 0.0 ? OceanBeamLoad(xy, away) : float3(0.0);
 		// the view the pixel is in, whose histograms it counts in and whose exposure it takes (none where a view is letterboxed)
 		ViewData pixelView;
 		uint pixelViewIndex;
@@ -266,7 +267,7 @@ void ComputeMain(
 		// (the beam's share of the pixel's light, every pixel's: the Upscale Caustics pass reads it where an output pixel's
 		// nearest sample is, see ComputeUpscaleCaustics)
 		if (beamApart)
-			OceanBeamStore(xy, min(beam / max(color.rgb, 1e-6), kOceanBeamShareMost));
+			OceanBeamStore(xy, min(beam / max(color.rgb, 1e-6), kOceanBeamShareMost), away);
 		if (composite)
 			dst.Store(xy, float4(max(color.rgb, 0.0), coverage));
 		else

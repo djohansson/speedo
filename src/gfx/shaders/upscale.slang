@@ -1315,13 +1315,14 @@ void ComputeUpscaleCaustics(uint3 dispatchThreadId : SV_DispatchThreadID)
 				renderPixel = pixel;
 			}
 		}
-		float3 share = OceanBeamLoad(uint2(renderPixel));
+		float2 away;
+		float3 share = OceanBeamLoad(uint2(renderPixel), away);
 		if (any(share > 0.0))
 		{
 			float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(renderPixel, 0)).r;
 			float2 ndc = (at - view.viewport.xy) / view.viewport.zw * 2.0 - 1.0;
 			float4 world = mul(view.inverseViewProjection, float4(ndc, depth, 1.0));
-			color.rgb *= max(1.0 + share * OceanSwingAt(world.xyz / world.w), 0.0);
+			color.rgb *= max(1.0 + share * OceanSwingAt(world.xyz / world.w, away), 0.0);
 		}
 	}
 	gRWTextures[SHADER_TYPES_UPSCALE_CAUSTICS_RW_TEXTURE].Store(uint2(outputPixel), color);

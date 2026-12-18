@@ -304,6 +304,8 @@ void SharpReflections(Surface surface, float3 view, out float3 base, out float b
 // OceanBeamApart)
 static float3 gShadingBeam = 0.0;
 static float3 gShadingFocused = 0.0;
+// and the shaded surface's geometry normal across the sea, which moves the volume's lookup off a wall (see OceanLightFocusing)
+static float2 gShadingAway = 0.0;
 
 // the light a surface reflects towards view: from gLights, and the environment (by occlusion). linear, before exposure.
 // tracedBase, tracedCoat: a fragment's sharp reflections, traced (TracedFragmentRays, where SharpReflections says: rgb,
@@ -615,6 +617,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		// no light faces the point: a dark blue, apart from shadowed black
 		return unshadowed > 0.0 ? pow(reaching / unshadowed, 2.2) : float3(0.0, 0.0, 0.05);
 	}
+	gShadingAway = surface.geometryNormal.xz;
 	for (uint clusterIt = 0; clusterIt < clusterCount; clusterIt++)
 	{
 		uint lightIt = clustered ? gClusterLights[gPushConstants.frameIndex][clusterFirst + clusterIt] : clusterIt;

@@ -1871,14 +1871,14 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.ColorAttachment(myColor, load, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
-				// (the sea's cascades and foam, where its surface is drawn here: with no visibility buffer to shade it from)
-				if (phase == MainPassPhase::kOpaque && !myVisibilityBuffer)
-				{
-					for (auto image : myOceanImages)
-						builder.Use(image, ResourceUse::Sampled(PipelineStage::kVertexShader | PipelineStage::kFragmentShader));
+				// (the sea's cascades and foam, where its surface is drawn here: with no visibility buffer to shade it from; and
+				// its cascades for the waterline on what it shades, see LightWaterAt)
+				bool seaDrawn = phase == MainPassPhase::kOpaque && !myVisibilityBuffer;
+				for (auto image : myOceanImages)
+					builder.Use(image, ResourceUse::Sampled(seaDrawn ? PipelineStage::kVertexShader | PipelineStage::kFragmentShader : PipelineStage::kFragmentShader));
+				if (seaDrawn)
 					for (auto image : myOceanFoamImages)
 						builder.Use(image, ResourceUse::Sampled(PipelineStage::kFragmentShader));
-				}
 				// (the transmissive phase's rough glass's light: none where no fragment keeps any)
 				if (phase == MainPassPhase::kTransmissive)
 					builder.ColorAttachment(myGlassLight, LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
@@ -3284,6 +3284,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// (and the caustics put back, where the main pass kept them apart: see OceanBeamApart)
 			builder.Use(myOceanBeam, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto image : myOceanImages) // (the waterline, see OceanSwingAt)
+				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
@@ -3594,6 +3596,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myComposite, ResourceUse::Sampled(PipelineStage::kComputeShader)); // (which sample's share)
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			for (auto image : myOceanImages) // (the waterline, see OceanSwingAt)
+				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myUpscaleCaustics, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[this, upscaleKernel](FrameGraph::PassContext& context)
