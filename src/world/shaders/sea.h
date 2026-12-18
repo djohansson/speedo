@@ -2,7 +2,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "../../asset/shaders/shared.h"
+#include <asset/shaders/shared.h>
 
 #ifdef __cplusplus
 extern "C"

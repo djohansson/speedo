@@ -5,7 +5,7 @@
 // sky (see sky.h).
 module environment;
 
-#include "types/sky.h"
+#include <gfx/shaders/types/sky.h>
 
 // set 1's resources, a parameter block's fields in their bindings' order, named as gfx binds them (see bindings.slang)
 struct EnvironmentSet
@@ -45,7 +45,7 @@ ParameterBlock<EnvironmentSet> gSetEnvironment;
 [[vk::push_constant]]
 ConstantBuffer<EnvironmentFilterConstants> gFilter : register(b0); // (D3D's b0: see bindings.slang)
 
-#include "sky.h"
+#include <gfx/shaders/sky.h>
 
 static const float kPi = 3.14159265358979;
 

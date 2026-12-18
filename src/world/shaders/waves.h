@@ -7,7 +7,7 @@
 // alone, the one source of the gpu's sea and the cpu's: included by gfx's shaders (ocean.h, ocean.slang: the gpu's kernels)
 // and by the cpu's (src/tools/oceankernels.slang's checks): no bindings
 
-#include "sea.h"
+#include <world/shaders/sea.h>
 
 // gravity (m/s^2), and the surface tension over the water's density (m^3/s^2: seawater's, 0.074 N/m over 1025 kg/m^3), which
 // speeds the waves of a few centimeters

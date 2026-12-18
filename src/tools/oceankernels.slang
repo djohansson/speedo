@@ -2,8 +2,8 @@
 // functions as the gpu's kernels (ocean.slang) call them, compiled by slang's c++ target, for assettest's checks against
 // references of their own
 
-#include "types/ocean.h"
-#include "ocean.h"
+#include <gfx/shaders/types/ocean.h>
+#include <gfx/shaders/ocean.h>
 
 StructuredBuffer<OceanData> gOcean;
 // per texel of the cascades (the cascades one after the other, SHADER_TYPES_OCEAN_SIZE each way): its mean square amplitude

@@ -342,7 +342,7 @@ ImGuiRenderer::ImGuiRenderer(Device& device)
 	auto& variables = core::Application::Get()->GetEnv().variables;
 	auto shaderIncludePath = std::get<std::filesystem::path>(variables["ShaderPath"]);
 	const auto& profilePath = std::get<std::filesystem::path>(variables["UserProfilePath"]);
-	ShaderLoader loader({shaderIncludePath}, ShaderLoader::CachePathIn(profilePath), profilePath / ".slang.intermediate");
+	ShaderLoader loader(ShaderLoader::IncludePaths(shaderIncludePath), ShaderLoader::CachePathIn(profilePath), profilePath / ".slang.intermediate");
 	auto layout = ImGuiShaderLayout(shaderIncludePath);
 	auto shaderSet = loader.Load(layout.file, layout.config);
 	state.layoutResources = ShaderLoader::SerializedResources(shaderSet);

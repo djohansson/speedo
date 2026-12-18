@@ -5,7 +5,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "view.h"
+#include <gfx/shaders/types/view.h>
 
 // order independent transparency: the blended fragments, in a list per pixel (gOitHeads: the first node of each pixel's,
 // row by row, PushConstants::framebufferWidth wide; SHADER_TYPES_OIT_NONE ends a list), of nodes in gOitNodes (taken in

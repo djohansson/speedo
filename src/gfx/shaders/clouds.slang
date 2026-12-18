@@ -8,7 +8,7 @@
 // shape and what their images are made of are world's (world/shaders/clouds.h). a part of shaders.slang, which includes
 // it after fogvolume.slang
 
-#include "../../world/shaders/transmittance.h"
+#include <world/shaders/transmittance.h>
 
 // the clouds' noises (gCloudNoiseImages) and their weather (SHADER_TYPES_CLOUD_WEATHER_RW_TEXTURE), made together: a thread
 // per texel, z the shape's slices, then the detail's, then the weather's one, each texel world's (CloudShapeNoise,

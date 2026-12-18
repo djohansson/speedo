@@ -7,10 +7,10 @@
 // its solid angle) times the two surfaces' reflectances over the square of the ghost path's magnification, and a
 // sensor irradiance reads as the radiance that gives it through the pupil, 4 N^2 over pi of it
 
-#include "types/lens.h"
-#include "types/slots.h"
-#include "types/view.h"
-#include "clip.h"
+#include <gfx/shaders/types/lens.h>
+#include <gfx/shaders/types/slots.h>
+#include <gfx/shaders/types/view.h>
+#include <gfx/shaders/clip.h>
 
 [[vk::binding(0, 0)]]
 [[vk::push_constant]]

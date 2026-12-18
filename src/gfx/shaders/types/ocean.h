@@ -5,7 +5,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "../../../world/shaders/sea.h"
+#include <world/shaders/sea.h>
 
 // the ocean's waves' cascades (world/shaders/sea.h's, see ocean.slang, OceanData; docs/ocean-plan.md), each frame's
 // resolved into SHADER_TYPES_OCEAN_IMAGE_COUNT images a cascade (its displacement and its divergence squared, its slopes,

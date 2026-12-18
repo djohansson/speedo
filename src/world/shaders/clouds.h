@@ -6,8 +6,8 @@
 // images' texels are made of, and its density at a point, which samples them through ICloudImages. slang alone, the one
 // source of the gpu's clouds and the cpu's air: no bindings. km, the planet's center at the origin, +y up
 
-#include "air.h"
-#include "noise.h"
+#include <world/shaders/air.h>
+#include <world/shaders/noise.h>
 
 // v from [low, high] to [newLow, newHigh]
 float CloudRemap(float v, float low, float high, float newLow, float newHigh)

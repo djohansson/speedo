@@ -4,10 +4,10 @@
 // atmosphere's, the fog's and the clouds' (AirMedium, air.h), as the gpu renders them and the cpu's air (world/air.h)
 // asks it, the server's too. slang alone, the one source of both: no bindings. points in meters, the world's (+y up)
 
-#include "air.h"
-#include "atmosphere.h"
-#include "clouds.h"
-#include "fog.h"
+#include <world/shaders/air.h>
+#include <world/shaders/atmosphere.h>
+#include <world/shaders/clouds.h>
+#include <world/shaders/fog.h>
 
 // the steps the fog's banks and the clouds are marched in along a segment (where there are any: the banks below three of
 // their scale heights over their floor, the clouds within their layer), each at its middle

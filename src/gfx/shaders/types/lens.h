@@ -4,7 +4,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "../../../asset/shaders/shared.h"
+#include <asset/shaders/shared.h>
 
 // a view's camera's lens (the camera popup > Lens, see gfx/lens.h: a prescription, from which the cpu derives this each
 // frame for the aperture the camera exposes with): what the Lens pass (ComputeLens, lens.slang) makes of the view's part

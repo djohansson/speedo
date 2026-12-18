@@ -4,7 +4,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "../../../asset/shaders/shared.h"
+#include <asset/shaders/shared.h>
 
 // gMaterialData's size to begin with: the installed model's materials are 1 and up (0 is the default material), and it
 // grows to hold them (see Scene's GrowMaterials)

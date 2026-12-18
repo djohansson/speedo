@@ -2,7 +2,7 @@
 
 //NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
 
-#include "../../asset/shaders/shared.h"
+#include <asset/shaders/shared.h>
 
 // the air (docs/ocean-plan.md, step 10, 3c): what it holds at a point, the same to the gpu and the cpu, C and slang alike
 // (gfx's types/sky.h includes it); its functions, slang alone, are atmosphere.h's, fog.h's and clouds.h's

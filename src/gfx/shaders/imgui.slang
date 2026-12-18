@@ -1,9 +1,9 @@
 // the ui's draws (the ImGui layout, see gfx::ImGuiRenderer): imgui's triangles, their vertices read from the frame
 // slot's buffer by index (rhi's pipelines have no vertex input), each draw's texture from gImGuiTextures by its slot
 
-#include "types/slots.h"
-#include "types/ui.h"
-#include "clip.h"
+#include <gfx/shaders/types/slots.h>
+#include <gfx/shaders/types/ui.h>
+#include <gfx/shaders/clip.h>
 
 [[vk::binding(0, 0)]]
 [[vk::push_constant]]
