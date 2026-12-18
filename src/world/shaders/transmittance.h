@@ -4,7 +4,7 @@
 // atmosphere's, the fog's and the clouds' (AirMedium, air.h), as the gpu renders them and the cpu's air (world/air.h)
 // asks it, the server's too. slang alone, the one source of both: no bindings. points in meters, the world's (+y up)
 
-#include <world/shaders/air.h>
+import world.shaders;
 #include <world/shaders/atmosphere.h>
 #include <world/shaders/clouds.h>
 #include <world/shaders/fog.h>

@@ -1,22 +1,27 @@
 module speedo;
 
-__include types;
+__include interfaces;
 
-// the main layout's shaders, in parts by area, included into one translation unit (so the declarations of types/ and
-// asset's vertices exist once): a part may use what any other declares
+// the main layout's shaders, in parts by area, included into one translation unit: a part may use what any other
+// declares. what C++ shares, the modules of asset's, world's and gfx's shared headers, imported (shared.h for its
+// macros alone)
 
-#include <asset/shaders/vertex.h>
-#include <gfx/shaders/types/slots.h>
-#include <gfx/shaders/types/frame.h>
-#include <gfx/shaders/types/view.h>
-#include <gfx/shaders/types/materials.h>
-#include <gfx/shaders/types/draws.h>
-#include <gfx/shaders/types/lights.h>
-#include <gfx/shaders/types/sky.h>
-#include <gfx/shaders/types/ocean.h>
-#include <gfx/shaders/types/lens.h>
-#include <gfx/shaders/types/gi.h>
-#include <gfx/shaders/types/ui.h>
+import asset.shaders;
+import world.shaders;
+import gfx.shaders.types;
+
+#include <asset/shaders/shared.h>
+
+// whether the shaders' rays query the device's structures rather than traverse gfx's BVHs (gfx::Scene compiles them with
+// it where DeviceLimits::rayQuery): how a ray is traced, in bvhtrace.slang, never whether a feature is there; and the ray
+// queries' watch, a diagnostic (SPEEDO_RAY_QUERY_WATCH=1, see gfx/rayquerywatch.h and SHADER_TYPES_RAY_QUERY_WATCH_*)
+#ifndef HARDWARE_RAY_QUERY
+#define HARDWARE_RAY_QUERY 0
+#endif
+#ifndef HARDWARE_RAY_QUERY_WATCH
+#define HARDWARE_RAY_QUERY_WATCH 0
+#endif
+
 #include <gfx/shaders/clip.h>
 #include <gfx/shaders/sky.h>
 

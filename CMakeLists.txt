@@ -292,6 +292,18 @@ target_link_libraries(
 # their prelude's include, see scripts/cmake/slangcpp.cmake): FASTBuild's cache keys are then the same wherever the
 # checkout is, and a debugger still finds the slang sources (assettest's kernels too)
 file(RELATIVE_PATH SPEEDO_SOURCE_DIR_RELATIVE "${CMAKE_CURRENT_BINARY_DIR}" "${SPEEDO_SOURCE_DIR}")
+# the modules of the shared headers the kernels import (world/shaders.slang, gfx/shaders/types.slang, which imports
+# world's), each compiled whole: a kernel depends on every header of each module it imports
+set(SPEEDO_WORLD_SHADERS_MODULE
+	${SPEEDO_SOURCE_DIR}/world/shaders.slang
+	${SPEEDO_SOURCE_DIR}/world/shaders/air.h
+	${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
+	${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h)
+file(GLOB SPEEDO_GFX_SHADER_TYPES CONFIGURE_DEPENDS "${SPEEDO_SOURCE_DIR}/gfx/shaders/types/*.h")
+set(SPEEDO_GFX_SHADER_TYPES_MODULE
+	${SPEEDO_SOURCE_DIR}/gfx/shaders/types.slang
+	${SPEEDO_GFX_SHADER_TYPES}
+	${SPEEDO_WORLD_SHADERS_MODULE})
 set(SEA_KERNELS_CPP ${CMAKE_CURRENT_BINARY_DIR}/sea.generated.cpp)
 add_custom_command(
 	OUTPUT ${SEA_KERNELS_CPP}
@@ -303,9 +315,8 @@ add_custom_command(
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 	DEPENDS
 		${SPEEDO_SOURCE_DIR}/world/sea.slang
-		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
-		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/waves.h
+		${SPEEDO_WORLD_SHADERS_MODULE}
 	COMMENT "Compiling the sea's kernels to c++"
 	VERBATIM
 )
@@ -322,13 +333,12 @@ add_custom_command(
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 	DEPENDS
 		${SPEEDO_SOURCE_DIR}/world/air.slang
-		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/air.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/atmosphere.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/clouds.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/fog.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/noise.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/transmittance.h
+		${SPEEDO_WORLD_SHADERS_MODULE}
 	COMMENT "Compiling the air's kernels to c++"
 	VERBATIM
 )
@@ -869,12 +879,10 @@ add_custom_command(
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 	DEPENDS
 		${ENVIRONMENT_KERNELS_SOURCE}
-		${SPEEDO_SOURCE_DIR}/gfx/shaders/types/sky.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/air.h
-		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/sky.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/atmosphere.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/fog.h
+		${SPEEDO_GFX_SHADER_TYPES_MODULE}
 	COMMENT "Compiling the environment kernels to c++"
 	VERBATIM
 )
@@ -893,9 +901,7 @@ add_custom_command(
 	DEPENDS
 		${BVH_KERNELS_SOURCE}
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/bvh.slang
-		${SPEEDO_SOURCE_DIR}/gfx/shaders/types/gi.h
-		${SPEEDO_SOURCE_DIR}/gfx/shaders/types/view.h
-		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
+		${SPEEDO_GFX_SHADER_TYPES_MODULE}
 	COMMENT "Compiling the BVH traversal to c++"
 	VERBATIM
 )
@@ -918,9 +924,7 @@ add_custom_command(
 		${OCEAN_KERNELS_SOURCE}
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/ocean.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/waves.h
-		${SPEEDO_SOURCE_DIR}/gfx/shaders/types/ocean.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
-		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
+		${SPEEDO_GFX_SHADER_TYPES_MODULE}
 	COMMENT "Compiling the ocean's simulation to c++"
 	VERBATIM
 )

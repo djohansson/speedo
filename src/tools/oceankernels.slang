@@ -4,7 +4,7 @@
 
 module oceankernels;
 
-#include <gfx/shaders/types/ocean.h>
+import gfx.shaders.types;
 #include <gfx/shaders/ocean.h>
 
 StructuredBuffer<OceanData> gOcean;

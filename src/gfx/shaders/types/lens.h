@@ -2,7 +2,7 @@
 
 // a view's camera's lens (LensData): motion blur and depth of field, the glare's ghosts, sources and flare, and the bloom
 
-//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)
 
 #include <asset/shaders/shared.h>
 
@@ -11,10 +11,10 @@
 // of the frame at the output's size, between the frame's reconstruction and the final pass. gLensData[frame][view], a
 // view of the split screen each (SHADER_TYPES_SPLIT_VIEW_COUNT); the passes run where any view's lens wants them, and
 // pass through the views whose lens doesn't (see PushConstants::lens)
-#define SHADER_TYPES_LENS_VIGNETTING_COUNT 32u
+SHADER_CONSTANT(SHADER_TYPES_LENS_VIGNETTING_COUNT, 32u);
 // an anamorphic lens's streaks at most: its cylinders' surfaces' pairs (four surfaces, six pairs)
-#define SHADER_TYPES_LENS_STREAK_COUNT 6u
-struct LensData
+SHADER_CONSTANT(SHADER_TYPES_LENS_STREAK_COUNT, 6u);
+SHADER_PUBLIC struct LensData
 {
 	// the vignetting over the field: the light a point gets as a share of the axis's, at SHADER_TYPES_LENS_VIGNETTING_COUNT
 	// field angles from the axis to fieldAngle (the view's corner's), 4 a float4
@@ -89,24 +89,24 @@ struct LensData
 	alignas(4) UINT1(padding5);
 };
 // the motion blur's longest blur, in the output's pixels, and its tiles' size
-#define SHADER_TYPES_MOTION_BLUR_MAX 64.0
-#define SHADER_TYPES_MOTION_BLUR_TILE_SIZE 16u
+SHADER_CONSTANT(SHADER_TYPES_MOTION_BLUR_MAX, 64.0);
+SHADER_CONSTANT(SHADER_TYPES_MOTION_BLUR_TILE_SIZE, 16u);
 // the depth of field's circle of confusion's radius at most, in the output's pixels, and its tiles' size (the gather's reach is
 // the tile's and its neighbors' largest circle)
-#define SHADER_TYPES_DOF_MAX_COC 48.0
-#define SHADER_TYPES_DOF_TILE_SIZE 16u
+SHADER_CONSTANT(SHADER_TYPES_DOF_MAX_COC, 48.0);
+SHADER_CONSTANT(SHADER_TYPES_DOF_TILE_SIZE, 16u);
 
 // a ghost of the lens (see lens::Ghost): a pair of its surfaces reflecting a ray back and forward again, as an affine map
 // of the entrance onto the sensor per channel (red, green, blue: a wavelength each), a ray entering at a height y with
 // the source's angle t landing at a y + b t, and crossing the aperture stop's plane first at as y + bs t
-struct LensGhost
+SHADER_PUBLIC struct LensGhost
 {
 	alignas(16) FLOAT4(sensor[3]); // per channel: a, b, as, bs
 	alignas(16) FLOAT4(reflectance); // rgb: the two surfaces' reflectances' product per channel; w unused
 };
 // a lens's ghosts at most: its glass-air surfaces' pairs, n (n - 1) / 2, so 16 such surfaces (64 held 12 at most, and the
 // 35 mm f/1.4's 12 make 66: an assert, the user's, 2026-11-06; assettest's lens check holds every lens to it)
-#define SHADER_TYPES_LENS_GHOST_COUNT 120u
+SHADER_CONSTANT(SHADER_TYPES_LENS_GHOST_COUNT, 120u);
 
 // a source of glare the frame holds (see ComputeFlareSources: a bright compact blob, the sun's disk, a lamp's bulb, a
 // glint), which the Flare pass draws the ghosts and the starburst's far field of (its near field is every pixel's, see
@@ -117,7 +117,7 @@ struct LensGhost
 // SHADER_TYPES_LENS_SOURCE_COUNT each (the sources tracked from frame to frame, the brightest of every view whose lens
 // has glare), then the frame's candidates, SHADER_TYPES_LENS_CANDIDATE_COUNT, counted in gLensSourceCount's first three
 // words
-struct LensSource
+SHADER_PUBLIC struct LensSource
 {
 	alignas(16) FLOAT4(position); // xy mm; z the exposure; w the strength, 0 to 1
 	alignas(16) FLOAT4(flux); // rgb; w the radius of its disk on the sensor (mm, see ComputeFlareSize)
@@ -130,20 +130,21 @@ struct LensSource
 	alignas(4) UINT1(padding1);
 	alignas(4) UINT1(padding2);
 };
-#define SHADER_TYPES_LENS_SOURCE_COUNT 16u
-#define SHADER_TYPES_LENS_CANDIDATE_COUNT 64u
-#define SHADER_TYPES_LENS_SOURCE_CANDIDATES 2u // the count's word, and the candidates' first at twice the source count
-#define SHADER_TYPES_LENS_SOURCE_BUFFER_COUNT (2u * SHADER_TYPES_LENS_SOURCE_COUNT + SHADER_TYPES_LENS_CANDIDATE_COUNT)
+SHADER_CONSTANT(SHADER_TYPES_LENS_SOURCE_COUNT, 16u);
+SHADER_CONSTANT(SHADER_TYPES_LENS_CANDIDATE_COUNT, 64u);
+SHADER_CONSTANT(SHADER_TYPES_LENS_SOURCE_CANDIDATES, 2u); // the count's word, and the candidates' first at twice the source count
+SHADER_CONSTANT(SHADER_TYPES_LENS_SOURCE_BUFFER_COUNT,
+	((2u * SHADER_TYPES_LENS_SOURCE_COUNT) + SHADER_TYPES_LENS_CANDIDATE_COUNT));
 // the starburst's near field (see ComputeStarburst): every pixel's spikes gathered at half the output's size as far as
 // this many half texels, in tiles of this many half texels each way (their brightest, which bounds the reach); the
 // sources' sprites draw the far field, crossfaded over the reach's second half
-#define SHADER_TYPES_STAR_REACH 32u
-#define SHADER_TYPES_STAR_TILE_SIZE 16u
+SHADER_CONSTANT(SHADER_TYPES_STAR_REACH, 32u);
+SHADER_CONSTANT(SHADER_TYPES_STAR_TILE_SIZE, 16u);
 
 // the Flare layout's push constants (flare.slang): the frame index, the most ghosts of the views' lenses (an instance per
 // source and ghost, then one per source for its starburst; a source's view's lens may have fewer) and the output's size
 // in pixels
-struct FlareConstants
+SHADER_PUBLIC struct FlareConstants
 {
 	alignas(4) UINT1(frame);
 	alignas(4) UINT1(ghostCount);
@@ -152,7 +153,7 @@ struct FlareConstants
 };
 
 // the bloom's chain's levels (SHADER_TYPES_BLOOM_TEXTURE), each a storage image of gBloomLevels
-#define SHADER_TYPES_BLOOM_LEVEL_COUNT 6u
-#define SHADER_TYPES_STREAK_SCAN_THREAD_COUNT 256u // a row's group's threads, each a run of the row
+SHADER_CONSTANT(SHADER_TYPES_BLOOM_LEVEL_COUNT, 6u);
+SHADER_CONSTANT(SHADER_TYPES_STREAK_SCAN_THREAD_COUNT, 256u); // a row's group's threads, each a run of the row
 
-//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)

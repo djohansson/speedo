@@ -10,7 +10,7 @@ extern "C"
 {
 #endif
 
-struct VertexP3fN3fTa4fT014fC4f
+SHADER_PUBLIC struct VertexP3fN3fTa4fT014fC4f
 {
 	alignas(16) FLOAT3(position);
 	alignas(4) FLOAT1(padding0); // std430's after a FLOAT3, explicit (see shared.h)
@@ -26,7 +26,7 @@ struct VertexP3fN3fTa4fT014fC4f
 
 // a skinned vertex's joints and weights (gltf JOINTS_0 and WEIGHTS_0), by vertex index (gSkinVertices, parallel to
 // gVertexBuffer): position = sum of weight i * gJointMatrices[frame][DrawRecord::jointBase + joint i] * position
-struct SkinVertex
+SHADER_PUBLIC struct SkinVertex
 {
 	alignas(8) UINT2(joints); // 4 x 16 bit joint indices into its skin, low half first
 	alignas(8) UINT2(weights); // 4 x 16 bit unorm weights, summing to 1
@@ -35,7 +35,7 @@ struct SkinVertex
 // a vertex's deltas for one morph target, transformed like the vertex: gMorphDeltas holds a row of
 // DrawRecord::morphTargetCount of them per vertex of an animated morph submesh, from morphDeltaBase for its vertices
 // from morphFirstVertex, added to the vertex by the target's weight (gMorphWeights[frame][morphWeightBase + target])
-struct MorphDelta
+SHADER_PUBLIC struct MorphDelta
 {
 	alignas(16) FLOAT4(position);
 	alignas(16) FLOAT4(normal);

@@ -4,86 +4,86 @@
 // the fog's volume (AerialPerspectiveData), the clouds' images and the environment's prefiltering. what the air holds
 // (the atmosphere's, the fog's and the clouds' media) is world's: world/shaders/air.h
 
-//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTBEGIN(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)
 
-#include <world/shaders/air.h>
+#include <asset/shaders/shared.h>
 
 // the levels of the clouds' shadow's map about the eye (see SHADER_TYPES_CLOUD_SHADOW_TEXTURE), each a slot
-#define SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT 4u
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT, 4u);
 
 // the specular's environment table's texels each way (see SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE)
-#define SHADER_TYPES_ENVIRONMENT_BRDF_SIZE 32u
+SHADER_CONSTANT(SHADER_TYPES_ENVIRONMENT_BRDF_SIZE, 32u);
 
 // (the atmosphere's constants, SHADER_TYPES_ATMOSPHERE_*, are world's: world/shaders/air.h)
 // the stars: the celestial sphere's octahedral grid of cells, a side, each with a star or none (see SkyStars)
-#define SHADER_TYPES_SKY_STAR_CELL_COUNT 1024u
+SHADER_CONSTANT(SHADER_TYPES_SKY_STAR_CELL_COUNT, 1024u);
 // the sky's tables: the transmittance to the top of the atmosphere (by altitude and angle), the light scattered more than
 // once (by altitude and the sun's angle), and the sky's view of itself (SHADER_TYPES_SKY_VIEW_TEXTURE)
-#define SHADER_TYPES_SKY_TRANSMITTANCE_WIDTH 256u
-#define SHADER_TYPES_SKY_TRANSMITTANCE_HEIGHT 64u
-#define SHADER_TYPES_SKY_MULTIPLE_SCATTERING_SIDE 32u
-#define SHADER_TYPES_SKY_VIEW_WIDTH 256u
-#define SHADER_TYPES_SKY_VIEW_HEIGHT 128u
+SHADER_CONSTANT(SHADER_TYPES_SKY_TRANSMITTANCE_WIDTH, 256u);
+SHADER_CONSTANT(SHADER_TYPES_SKY_TRANSMITTANCE_HEIGHT, 64u);
+SHADER_CONSTANT(SHADER_TYPES_SKY_MULTIPLE_SCATTERING_SIDE, 32u);
+SHADER_CONSTANT(SHADER_TYPES_SKY_VIEW_WIDTH, 256u);
+SHADER_CONSTANT(SHADER_TYPES_SKY_VIEW_HEIGHT, 128u);
 // the aerial perspective's volume (see AerialPerspectiveData), per view: _WIDTH by _HEIGHT cells across its viewport, and
 // _SLICE_COUNT slices of distance along each cell's ray, the first at the eye, the second _NEAR meters from it and each after
 // a constant factor farther, the last _FAR meters (the light shafts are near the eye, the haze kilometres off), each marched
 // in _STEP_COUNT steps, their offsets turned every frame and the slices' light kept over frames (the first
 // _HISTORY_SLICE_COUNT slices, to 2 km: the scene's reach, where the shadows and the probes are), as far as the planet's
 // surface where the ray meets it (the backdrop takes the fog near the ground in closed form, see FogToSky)
-#define SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH 160u
-#define SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT 90u
-#define SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT 64u
-#define SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT 40u
+SHADER_CONSTANT(SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, 160u);
+SHADER_CONSTANT(SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT, 90u);
+SHADER_CONSTANT(SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT, 64u);
+SHADER_CONSTANT(SHADER_TYPES_AERIAL_PERSPECTIVE_HISTORY_SLICE_COUNT, 40u);
 // and the air's light alone (gAerialPerspective[2], see AerialPerspectiveAirAt), in a coarser volume: a cell for every
 // _AIR_SCALE of the volume's each way and along the rays, the cell's whose index is that many times its own
-#define SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE 2u
-#define SHADER_TYPES_AERIAL_PERSPECTIVE_STEP_COUNT 2u
-#define SHADER_TYPES_AERIAL_PERSPECTIVE_NEAR 1.0
-#define SHADER_TYPES_AERIAL_PERSPECTIVE_FAR 200000.0
+SHADER_CONSTANT(SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE, 2u);
+SHADER_CONSTANT(SHADER_TYPES_AERIAL_PERSPECTIVE_STEP_COUNT, 2u);
+SHADER_CONSTANT(SHADER_TYPES_AERIAL_PERSPECTIVE_NEAR, 1.0);
+SHADER_CONSTANT(SHADER_TYPES_AERIAL_PERSPECTIVE_FAR, 200000.0);
 // the fog's near volume (see ComputeFogScattering, AerialPerspectiveData::fogReach), per view: _WIDTH by _HEIGHT cells
 // across its viewport and _SLICE_COUNT slices along each cell's ray to the view's reach (fogReach, at most _FAR meters), the
 // first at the eye, the others nearly evenly _KNEE meters apart near the eye and growing in proportion to the distance past
 // it (as the cells across do), each cell lit at a point of it every frame and kept over frames; the aerial perspective's
 // volume holds the fog past the reach. the images' size, and the most a quality takes of them
 // (AerialPerspectiveData::fogVolumeSize, gfx::environment::kFogQualities)
-#define SHADER_TYPES_FOG_VOLUME_WIDTH 240u
-#define SHADER_TYPES_FOG_VOLUME_HEIGHT 135u
-#define SHADER_TYPES_FOG_VOLUME_SLICE_COUNT 128u
-#define SHADER_TYPES_FOG_VOLUME_KNEE 2.0
-#define SHADER_TYPES_FOG_VOLUME_FAR 300.0
+SHADER_CONSTANT(SHADER_TYPES_FOG_VOLUME_WIDTH, 240u);
+SHADER_CONSTANT(SHADER_TYPES_FOG_VOLUME_HEIGHT, 135u);
+SHADER_CONSTANT(SHADER_TYPES_FOG_VOLUME_SLICE_COUNT, 128u);
+SHADER_CONSTANT(SHADER_TYPES_FOG_VOLUME_KNEE, 2.0);
+SHADER_CONSTANT(SHADER_TYPES_FOG_VOLUME_FAR, 300.0);
 // its cells are lit in blocks of _BLOCK_SIDE across and a slice deep, which share the emitters' candidates (see
 // ComputeFogScattering)
-#define SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE 8u
+SHADER_CONSTANT(SHADER_TYPES_FOG_VOLUME_BLOCK_SIDE, 8u);
 
 // the clouds (docs/volumetrics-plan.md, step 7; see clouds.slang, AerialPerspectiveData::clouds; their images' and tiles'
 // sizes are world's: world/shaders/air.h): their rays a frame, one per _DOWNSCALE by _DOWNSCALE pixels, through one of
 // them turned every frame, which their image at the frame's size takes (the pixel whose turn it is) and keeps over frames
-#define SHADER_TYPES_CLOUD_DOWNSCALE 4u
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_DOWNSCALE, 4u);
 // the clouds' shadow's map (SHADER_TYPES_CLOUD_SHADOW_TEXTURE): a level's texels each way, how many times as far across
 // each level is as the one before (the finest 2.2 km of 2 m texels, the last the weather's tile of 59 m ones), and the
 // texels each way of the blocks a texel of which is made a frame (all of it over _TURN squared frames: the clouds drift
 // a coarse texel in seconds)
-#define SHADER_TYPES_CLOUD_SHADOW_SIZE 1024u
-#define SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE 3.0
-#define SHADER_TYPES_CLOUD_SHADOW_TURN 8u
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_SHADOW_SIZE, 1024u);
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE, 3.0);
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_SHADOW_TURN, 8u);
 // the clouds in the environment (SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE): its texels each way, the texels each way of
 // the blocks a texel of which is made a frame, and its level the irradiance is summed over (of _IRRADIANCE_SIZE texels
 // each way)
-#define SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE 512u
-#define SHADER_TYPES_CLOUD_ENVIRONMENT_TURN 4u
-#define SHADER_TYPES_CLOUD_IRRADIANCE_LEVEL 5u
-#define SHADER_TYPES_CLOUD_IRRADIANCE_SIZE 16u
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE, 512u);
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_ENVIRONMENT_TURN, 4u);
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_IRRADIANCE_LEVEL, 5u);
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_IRRADIANCE_SIZE, 16u);
 // the clouds' volume (gCloudVolume): a level's texels each way across the ground, its bands through the layer, its
 // levels (stacked along z, the finest first), how many times as far across each level is as the one before, and the
 // finest's texels (km: 8 km of them, the last level 128 km)
-#define SHADER_TYPES_CLOUD_VOLUME_SIZE 128u
-#define SHADER_TYPES_CLOUD_VOLUME_BAND_COUNT 32u
-#define SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT 5u
-#define SHADER_TYPES_CLOUD_VOLUME_LEVEL_SCALE 2.0
-#define SHADER_TYPES_CLOUD_VOLUME_TEXEL 0.0625
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_VOLUME_SIZE, 128u);
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_VOLUME_BAND_COUNT, 32u);
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT, 5u);
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_VOLUME_LEVEL_SCALE, 2.0);
+SHADER_CONSTANT(SHADER_TYPES_CLOUD_VOLUME_TEXEL, 0.0625);
 
 // the environment the scene is lit by (image based lighting, see gfx/environment.h): gEnvironment[0]
-struct EnvironmentData
+SHADER_PUBLIC struct EnvironmentData
 {
 	// the irradiance divided by pi, as spherical harmonics (bands 0 to 2, rgb): what a white Lambertian surface reflects;
 	// w: the same of the prefiltered panorama's alpha (the luminance of the sun's light on surfaces, see EnvironmentSky)
@@ -125,7 +125,7 @@ struct EnvironmentData
 // eye between it and what it sees, and what it lets through of that, per view a volume over its frustum
 // (gAerialPerspective: the views' stacked along z, see SHADER_TYPES_AERIAL_PERSPECTIVE_*), made each frame by
 // ComputeAerialPerspective and applied by ComputeMain to everything drawn. gAerialPerspectiveData[frame][0]
-struct AerialPerspectiveData
+SHADER_PUBLIC struct AerialPerspectiveData
 {
 	// xyz: toward the sky's sun, in the world (EnvironmentData::skySun turned back by the environment's rotation); w: its
 	// illuminance at the top of the atmosphere (SHADER_TYPES_ATMOSPHERE_SUN_ILLUMINANCE times the environment's intensity)
@@ -235,7 +235,7 @@ struct AerialPerspectiveData
 
 // the environment's prefiltering kernels (the Environment layout, environment.slang): the roughness of the level written,
 // and the source's mip count (its pyramid, down to 8 texels wide)
-struct EnvironmentFilterConstants
+SHADER_PUBLIC struct EnvironmentFilterConstants
 {
 	alignas(4) FLOAT1(roughness);
 	alignas(4) UINT1(sourceLevelCount);
@@ -243,4 +243,4 @@ struct EnvironmentFilterConstants
 	alignas(4) UINT1(padding1);
 };
 
-//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays)
+//NOLINTEND(readability-magic-numbers, modernize-avoid-c-arrays, readability-uppercase-literal-suffix)

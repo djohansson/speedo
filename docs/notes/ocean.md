@@ -12,8 +12,8 @@ holds the look's settings beside it (`ocean::Waves::sea` is world's) and what th
 is the `OceanWaves`). `world/shaders/waves.h` holds the waves' pure functions and `shaders/ocean.h` the look's, which both the
 gpu's kernels (`ocean.slang`) and the cpu's checks (`src/tools/oceankernels.slang`) call. world's folder holds the slang
 gpu and cpu share (`sea.h`, `waves.h`, declared with asset's `shared.h`, the macros that declare a struct's fields alike
-in C++ and slang); gfx's shaders include them by their paths from `src` (`<world/shaders/waves.h>`, an include path of
-every compile: docs/notes/layering.md, "Shaders"), and the shader watcher fingerprints both too.
+in C++ and slang); C++ includes them by their paths from `src` (`<world/shaders/sea.h>`) and slang imports world's module
+(`import world.shaders;`: docs/notes/layering.md, "Shaders"), and the shader watcher fingerprints both too.
 
 - **Cascades.** Four square patches of 256 texels each way (`ocean::kCascadeSizes`), each holding a band of wave numbers
   (`OceanWaves::bandLow`, `bandHigh`). A band ends 6 of the finer cascade's steps up, where its coarse steps would draw its
