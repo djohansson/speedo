@@ -67,9 +67,9 @@ float2 ShadowDiskPoint(int2 pixel, uint seed = 0u, float within = 0.5)
 	uint y = uint(pixel.y) & 3u;
 	uint band = x ^ ((0x1320u >> (y * 4u)) & 3u);
 	uint quarter = (0x3120u >> ((x ^ y) * 4u)) & 3u;
-	float turn = float(ShadowHash((uint2(pixel) >> 2u) ^ uint2(seed, seed * 3u)) & 0xffffu) / 65536.0 * 6.28318530718;
+	float turn = float(ShadowHash((uint2(pixel) >> 2u) ^ uint2(seed, seed * 3u)) & 0xffffu) / 65536.0 * kTwoPi;
 	float radius = sqrt((float(band * 4u + quarter) + within) / 16.0);
-	float angle = (float(quarter * 4u + band) + 0.5) / 16.0 * 6.28318530718 + turn;
+	float angle = (float(quarter * 4u + band) + 0.5) / 16.0 * kTwoPi + turn;
 	return radius * float2(cos(angle), sin(angle));
 }
 
@@ -223,7 +223,7 @@ float ShadowMapClassify(uint lightIndex, LightData light, ShadowSurface surface,
 		ownReach = ShadowPenumbraHalfWidth(light, max(planeDistance - ShadowViewDistance(place.view, stored), 0.0), toLightDistance);
 	}
 	float margin = 2.0 * texelSize;
-	float turn = float(ShadowHash(uint2(pixel)) & 0xffffu) / 65536.0 * 6.28318530718;
+	float turn = float(ShadowHash(uint2(pixel)) & 0xffffu) / 65536.0 * kTwoPi;
 	for (uint tapIt = 0; tapIt < 24; tapIt++)
 	{
 		float radius = 24.0 * pow((float(tapIt) + 0.5) / 24.0, 1.5);
@@ -343,7 +343,7 @@ bool ShadowTracePixel(int2 pixel, bool traceUnsure, out float4 lit, out float4 b
 		if (slot == 0u && gPushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_SHADOW_REFERENCE)
 		{
 			// the reference: rays to a Vogel spiral of points over the whole disk, turned per pixel
-			float turn = float(ShadowHash(uint2(pixel)) & 0xffffu) / 65536.0 * 6.28318530718;
+			float turn = float(ShadowHash(uint2(pixel)) & 0xffffu) / 65536.0 * kTwoPi;
 			float through = 0.0;
 			for (uint rayIt = 0u; rayIt < SHADER_TYPES_SHADOW_REFERENCE_RAY_COUNT; rayIt++)
 			{

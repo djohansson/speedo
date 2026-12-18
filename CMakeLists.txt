@@ -292,13 +292,18 @@ target_link_libraries(
 # their prelude's include, see scripts/cmake/slangcpp.cmake): FASTBuild's cache keys are then the same wherever the
 # checkout is, and a debugger still finds the slang sources (assettest's kernels too)
 file(RELATIVE_PATH SPEEDO_SOURCE_DIR_RELATIVE "${CMAKE_CURRENT_BINARY_DIR}" "${SPEEDO_SOURCE_DIR}")
-# the slang modules the kernels import (world/shaders.slang, gfx/shaders/types.slang and gfx/shaders/shared.slang, both
-# importing world's), each compiled whole: a kernel depends on every file of each module it imports
+# the slang modules the kernels import (asset/shaders.slang; world/shaders.slang, which imports asset's;
+# gfx/shaders/types.slang and gfx/shaders/shared.slang, which import world's), each compiled whole: a kernel depends on
+# every file of each module it imports
+file(GLOB SPEEDO_ASSET_SHADERS CONFIGURE_DEPENDS "${SPEEDO_SOURCE_DIR}/asset/shaders/*.h")
+set(SPEEDO_ASSET_SHADERS_MODULE
+	${SPEEDO_SOURCE_DIR}/asset/shaders.slang
+	${SPEEDO_ASSET_SHADERS})
 file(GLOB SPEEDO_WORLD_SHADERS CONFIGURE_DEPENDS "${SPEEDO_SOURCE_DIR}/world/shaders/*.h")
 set(SPEEDO_WORLD_SHADERS_MODULE
 	${SPEEDO_SOURCE_DIR}/world/shaders.slang
 	${SPEEDO_WORLD_SHADERS}
-	${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h)
+	${SPEEDO_ASSET_SHADERS_MODULE})
 file(GLOB SPEEDO_GFX_SHADER_TYPES CONFIGURE_DEPENDS "${SPEEDO_SOURCE_DIR}/gfx/shaders/types/*.h")
 set(SPEEDO_GFX_SHADER_TYPES_MODULE
 	${SPEEDO_SOURCE_DIR}/gfx/shaders/types.slang

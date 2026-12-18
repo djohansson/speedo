@@ -574,7 +574,7 @@ void ComputeFlareSize(uint3 groupThreadId : SV_GroupThreadID, uint3 groupId : SV
 	if (thread == 0u)
 	{
 		// the disk of that area, on the sensor (an anamorphic lens's pixels are narrower there across: the area's)
-		float radiusPixels = sqrt(gFlareSizeShared[0] / 3.14159265);
+		float radiusPixels = sqrt(gFlareSizeShared[0] / kPi);
 		gLensSources[index].flux.w = radiusPixels * sqrt(mmPerPixel.x * mmPerPixel.y);
 	}
 }
@@ -714,7 +714,7 @@ float StarEdgeLength(LensData lens)
 	if (lens.bladeCount < 3u)
 		return 0.0;
 	float open = lens.openRadius > 0.0 ? lens.openRadius : 1.0e30;
-	float edge = 2.0 * lens.stopRadius * tan(3.14159265 / float(lens.bladeCount));
+	float edge = 2.0 * lens.stopRadius * tan(kPi / float(lens.bladeCount));
 	float chord = 2.0 * sqrt(max(open * open - lens.stopRadius * lens.stopRadius, 0.0));
 	return min(edge, chord);
 }
@@ -821,7 +821,7 @@ void ComputeStarburst(uint3 dispatchThreadId : SV_DispatchThreadID)
 	uint stepCount = reach < 1.0 ? 0u : uint(ceil(reach));
 	uint bladeDirectionCount = edge > 0.0 ? (evenBlades ? lens.bladeCount : 2u * lens.bladeCount) : 0u;
 	uint directionCount = bladeDirectionCount + (cylinder ? 2u : 0u);
-	float sector = bladeDirectionCount > 0u ? 2.0 * 3.14159265 / float(bladeDirectionCount) : 0.0;
+	float sector = bladeDirectionCount > 0u ? kTwoPi / float(bladeDirectionCount) : 0.0;
 	// the lens's image at half the output's size (see ComputeStarTiles), in half texels, within the view's viewport
 	Texture2D source = gTextures[SHADER_TYPES_STAR_SOURCE_TEXTURE];
 	SamplerState linear = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];

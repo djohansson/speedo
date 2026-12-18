@@ -181,7 +181,7 @@ float2 DofBokehPoint(LensData lens, float2 point)
 {
 	if (lens.bladeCount < 3u)
 		return point;
-	float sector = 2.0 * 3.14159265 / float(lens.bladeCount);
+	float sector = kTwoPi / float(lens.bladeCount);
 	float angle = atan2(point.y, point.x);
 	float nearest = round(angle / sector) * sector;
 	// the aperture's radius along the point's direction (the blades' polygon cut by the round opening, see
@@ -265,7 +265,7 @@ void ComputeDofGather(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float shiftScale = 0.25 * lens.apertureDiameter / max(lens.focalLength * mmPerPixel, 1e-6);
 	float3 circleShift = float3(-lens.focusShiftRed, 0.0, -lens.focusShiftBlue) * shiftScale;
 	float3 centerCircle = abs(0.5 * center.a + circleShift);
-	float turn = DofNoise(float2(texel)) * 2.0 * 3.14159265;
+	float turn = DofNoise(float2(texel)) * kTwoPi;
 	float3 sum = center.rgb;
 	float3 weight = 1.0;
 	float front = 0.0;

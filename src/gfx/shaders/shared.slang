@@ -3,6 +3,7 @@
 // import (`import gfx.shaders.shared;`)
 module "gfx/shaders/shared";
 
+import asset.shaders;
 import world.shaders;
 import gfx.shaders.types;
 

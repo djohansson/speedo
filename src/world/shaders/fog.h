@@ -20,7 +20,7 @@ public float FogLayerExtinction(float extinction, float height, float altitude)
 // sqrt(2 R H) away (the least rise, sqrt(2 H / (pi R)), gives that depth: Chapman's at the horizon)
 public float FogLayerDepthToSky(float extinction, float height, float altitude, float rise)
 {
-	float least = sqrt(2.0 * height / (kSkyPi * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS));
+	float least = sqrt(2.0 * height / (kPi * SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS));
 	return extinction * height * exp(-max(altitude, 0.0) / height) / max(rise, least);
 }
 

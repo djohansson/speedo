@@ -7,18 +7,16 @@
 // alone, the one source of the gpu's sea and the cpu's: included by gfx's shaders (ocean.h, ocean.slang: the gpu's kernels)
 // and by the cpu's (src/tools/oceankernels.slang's checks): no bindings
 
-
 // gravity (m/s^2), and the surface tension over the water's density (m^3/s^2: seawater's, 0.074 N/m over 1025 kg/m^3), which
 // speeds the waves of a few centimeters
 public static const float kOceanGravity = 9.81;
 public static const float kOceanSurfaceTension = 7.2e-5;
-public static const float kOceanPi = 3.14159265358979;
 
 // a cascade's wave vector at a texel (rad/m): its spectrum is centered, the texel SHADER_TYPES_OCEAN_SIZE / 2 each way k = 0,
 // in steps of 2 pi over its patch's size (so its inverse FFT's results take (-1)^(x + y), see OceanResolve)
 public float2 OceanWaveVector(uint2 texel, uint size, float patchSize)
 {
-	return (float2(texel) - float(size / 2u)) * (2.0 * kOceanPi / patchSize);
+	return (float2(texel) - float(size / 2u)) * (kTwoPi / patchSize);
 }
 
 // the angular frequency of a wave of wave number k (rad/m, above 0) over water depth deep (m; 0: deep), and its derivative
@@ -86,7 +84,7 @@ public float OceanWindSpread(float theta, float omega, float peak)
 	// (far below the peak, all but uniform: 1 / 2pi, and no 0 / 0)
 	beta = max(beta, 1e-3);
 	float c = cosh(beta * theta);
-	return beta / (2.0 * tanh(beta * kOceanPi) * c * c);
+	return beta / (2.0 * tanh(beta * kPi) * c * c);
 }
 
 // the log of the gamma function, for x of 1 and up: Stirling's series past a shift by 3 (within 1e-7 there)
@@ -165,7 +163,7 @@ public float OceanAmplitude2(OceanWaves waves, uint cascade, uint2 texel, uint s
 	float patchSize = waves.cascadeSizes[cascade];
 	float2 k = OceanWaveVector(texel, size, patchSize);
 	float kLength = length(k);
-	float dk = 2.0 * kOceanPi / patchSize;
+	float dk = kTwoPi / patchSize;
 	// (a cell reaches half its diagonal from its middle)
 	float reach = 0.70710678 * dk;
 	if (kLength <= 0.0 || kLength + reach < waves.bandLow[cascade] || kLength - reach >= waves.bandHigh[cascade])
@@ -204,7 +202,7 @@ public float2 OceanGaussian(uint2 texel, uint cascade)
 	float u1 = (float(v.x >> 8u) + 0.5) * (1.0 / 16777216.0);
 	float u2 = float(v.y >> 8u) * (1.0 / 16777216.0);
 	float r = sqrt(-2.0 * log(u1));
-	float angle = 2.0 * kOceanPi * u2;
+	float angle = kTwoPi * u2;
 	return r * float2(cos(angle), sin(angle));
 }
 
@@ -225,7 +223,7 @@ public uint2 OceanMirror(uint2 texel, uint size)
 // turns n times the time over the period, its whole steps' share exact in integers
 public float OceanPhase(float omega, uint timeSteps, float timeRest)
 {
-	uint n = uint(omega * (SHADER_TYPES_OCEAN_PERIOD / (2.0 * kOceanPi)) + 0.5);
+	uint n = uint(omega * (SHADER_TYPES_OCEAN_PERIOD / kTwoPi) + 0.5);
 	float steps = float((n * timeSteps) & (SHADER_TYPES_OCEAN_TIME_STEPS - 1u)) * (1.0 / float(SHADER_TYPES_OCEAN_TIME_STEPS));
 	return frac(steps + float(n) * timeRest);
 }
@@ -264,7 +262,7 @@ public OceanFields OceanEvolve(OceanWaves waves, float2 k, float2 h0, float2 h0M
 		return result;
 	}
 	float omega = OceanDispersion(kLength, waves.windSpectrum.w).x;
-	float angle = 2.0 * kOceanPi * OceanPhase(omega, waves.timeSteps, waves.timeRest);
+	float angle = kTwoPi * OceanPhase(omega, waves.timeSteps, waves.timeRest);
 	float2 turn = float2(cos(angle), sin(angle));
 	float2 h = OceanMultiply(h0, float2(turn.x, -turn.y)) + OceanMultiply(h0Mirror, turn);
 	float2 direction = k / kLength;
@@ -290,7 +288,7 @@ public OceanFields OceanEvolve(OceanWaves waves, float2 k, float2 h0, float2 h0M
 public void OceanButterfly(uint j, uint span, float2 a, float2 b, out float2 first, out float2 second)
 {
 	uint k = j & (span - 1u);
-	float angle = kOceanPi * float(k) / float(span);
+	float angle = kPi * float(k) / float(span);
 	float2 twiddled = OceanMultiply(b, float2(cos(angle), sin(angle)));
 	first = a + twiddled;
 	second = a - twiddled;

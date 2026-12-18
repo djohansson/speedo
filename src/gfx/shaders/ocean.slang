@@ -630,7 +630,7 @@ OceanPixel OceanPixelAt(float2 place)
 		float2 along = alongStill * longer;
 		float2 across = acrossStill / sqrt(longer);
 		// (the front's depth, of the cascade's breaking waves' length, downwind)
-		float2 ahead = wind * (kOceanFoamFront * 2.0 * kOceanPi * ocean.breakingSpeeds[cascade] * ocean.breakingSpeeds[cascade] / (kOceanGravity * size));
+		float2 ahead = wind * (kOceanFoamFront * kTwoPi * ocean.breakingSpeeds[cascade] * ocean.breakingSpeeds[cascade] / (kOceanGravity * size));
 		// (and by the breakers' lead: what its texels hold shows the way its breaking waves go in that time downwind of them,
 		// OceanData::breakLead)
 		float2 raggedTexels = ragged;
@@ -738,7 +738,7 @@ OceanPixel OceanPixelAt(float2 place)
 	float streaks = saturate((1.0 - streaksBare) * newBare * ocean.foamTrails);
 	float dense = OceanFoamGathered(1.0 - denseBare, crests);
 	pixel.foam = OceanFoam(
-		place, wind, 2.0 * kOceanPi / (ocean.whitecapWaveNumber * kOceanFoamTextureScale), dense, lace, streaks, float2(ocean.foamTrailBlur, ocean.foamTrailCurl),
+		place, wind, kTwoPi / (ocean.whitecapWaveNumber * kOceanFoamTextureScale), dense, lace, streaks, float2(ocean.foamTrailBlur, ocean.foamTrailCurl),
 		max(length(derivatives.xy), length(derivatives.zw)), ocean.waves.timeSteps, ocean.waves.timeRest);
 	pixel.bubbles = 1.0 - bubblesBare;
 	pixel.up = normalize(float3(place.x, ocean.surface.y, place.y));
@@ -819,7 +819,7 @@ static const float kOceanSprayClumpWorn = 0.5;
 static const float kOceanSprayDropCell = 0.035;
 static const float2 kOceanSprayDropRadius = float2(0.08, 0.5);
 // (the mean area of a droplet in its cell: of a radius kOceanSprayDropRadius.x to y by a uniform roll cubed)
-static const float kOceanSprayDropMean = kOceanPi * (kOceanSprayDropRadius.x * kOceanSprayDropRadius.x +
+static const float kOceanSprayDropMean = kPi * (kOceanSprayDropRadius.x * kOceanSprayDropRadius.x +
 	0.5 * kOceanSprayDropRadius.x * (kOceanSprayDropRadius.y - kOceanSprayDropRadius.x) +
 	(kOceanSprayDropRadius.y - kOceanSprayDropRadius.x) * (kOceanSprayDropRadius.y - kOceanSprayDropRadius.x) / 7.0);
 // (a droplet is up to 1 + kOceanSprayDropLonger times as long as wide, over the same area, turned up to kOceanSprayDropTurn
@@ -919,7 +919,7 @@ float OceanSprayPhase(float cosine)
 {
 	float back = clamp(-cosine, -1.0, 1.0);
 	float phase = acos(back);
-	float sphere = 2.0 / (3.0 * kOceanPi * kOceanPi) * (sin(phase) + (kOceanPi - phase) * back);
+	float sphere = 2.0 / (3.0 * kPi * kPi) * (sin(phase) + (kPi - phase) * back);
 	return kOceanSprayForward * SkyCornetteShanksPhase(cosine, kOceanSprayAnisotropy) + (1.0 - kOceanSprayForward) * sphere;
 }
 
@@ -1131,7 +1131,7 @@ bool OceanSprayBurstAt(OceanData ocean, uint slot, out OceanSprayBurst burst)
 		float3 toLight;
 		float3 attenuation = LightAttenuation(air.airLight, sun, position, float3(0.0, 1.0, 0.0), toLight);
 		light += sun.intensity.rgb * attenuation * OceanSprayPhase(dot(toLight, -toEye));
-		settled += sun.intensity.rgb * attenuation * (saturate(toLight.y) / kOceanPi);
+		settled += sun.intensity.rgb * attenuation * (saturate(toLight.y) / kPi);
 	}
 	light += EnvironmentMean(gEnvironment[0]);
 	light *= kOceanSprayAlbedo;
@@ -1291,7 +1291,7 @@ VertexOutput OceanSprayVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 	float drag = mist ? kOceanSprayMistDrag * (1.0 + fine) : (billow ? kOceanSprayBillowDrag * (1.0 + fine) : kOceanSprayDrag * exp2(fine));
 	float3 rolls = float3(more >> 8u) * unit;
 	float height = 2.0 * rolls.x - 1.0;
-	float around = 2.0 * kOceanPi * rolls.y;
+	float around = kTwoPi * rolls.y;
 	float3 scatter = float3(sqrt(saturate(1.0 - height * height)) * float2(cos(around), sin(around)), height).xzy * pow(rolls.z, 1.0 / 3.0);
 	float speed = length(burst.launch) / length(float2(kOceanSprayThrow, kOceanSprayLift * ocean.sprayHeight));
 	float scale = speed * speed / kOceanGravity;

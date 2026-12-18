@@ -12,7 +12,7 @@ float3 EnvironmentDirection(float3 d)
 // where a direction (in the panorama's space) is in the panorama (as gfx::environment::Panorama)
 float2 EnvironmentCoordinates(float3 d)
 {
-	return float2(0.5 + atan2(d.z, d.x) / (2.0 * kPi), acos(clamp(d.y, -1.0, 1.0)) / kPi);
+	return float2(0.5 + atan2(d.z, d.x) / kTwoPi, acos(clamp(d.y, -1.0, 1.0)) / kPi);
 }
 
 // the radiance a white Lambertian surface of normal n reflects (as gfx::environment::EvaluateIrradiance), scaled by the
@@ -138,7 +138,7 @@ float3 SkyStars(EnvironmentData environment, float3 d)
 			float magnitude = max(6.5 + 2.0 * log10(u), -1.5);
 			float illuminance = 2.5e-6 * SHADER_TYPES_ATMOSPHERE_LUX * pow(10.0, -0.4 * magnitude);
 			float angle = length(star - equatorial);
-			light += illuminance / (2.0 * kPi * sigma * sigma) * exp(-0.5 * angle * angle / (sigma * sigma));
+			light += illuminance / (kTwoPi * sigma * sigma) * exp(-0.5 * angle * angle / (sigma * sigma));
 		}
 	return light;
 }

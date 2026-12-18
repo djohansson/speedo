@@ -962,7 +962,7 @@ void ComputeEmitterShade(uint3 dispatchThreadId : SV_DispatchThreadID)
 	for (uint neighborIt = 0; neighborIt < min(data.spatialCount, kEmitterSpatialCountMost); neighborIt++)
 	{
 		float radius = data.spatialRadius * sqrt(random.Next());
-		float angle = random.Next() * 6.28318530718;
+		float angle = random.Next() * kTwoPi;
 		int2 neighbor = traced + int2(round(radius * float2(cos(angle), sin(angle))));
 		int2 at = neighbor * int(data.stride);
 		if (all(neighbor == traced) || any(neighbor < 0) || any(neighbor >= int2(tracedExtent)) || any(float2(at) < view.viewport.xy) ||
@@ -1599,11 +1599,11 @@ void ComputeEmitterCaustics(uint3 dispatchThreadId : SV_DispatchThreadID)
 		float span = within / (1.0 + sqrt(1.0 - within)); // 1 less the cosine of the cone's half angle, unrounded
 		float cosine = 1.0 - random.Next() * span;
 		float sine = sqrt(max(1.0 - cosine * cosine, 0.0));
-		float angle = random.Next() * 6.28318530718;
+		float angle = random.Next() * kTwoPi;
 		float3 axis = toGlass * rsqrt(distance2);
 		ShadowBasis(axis, t, b);
 		direction = axis * cosine + (t * cos(angle) + b * sin(angle)) * sine;
-		density = 1.0 / (6.28318530718 * span);
+		density = 1.0 / (kTwoPi * span);
 	}
 	else
 	{
@@ -1616,7 +1616,7 @@ void ComputeEmitterCaustics(uint3 dispatchThreadId : SV_DispatchThreadID)
 				facing = -facing;
 		}
 		float u = random.Next();
-		float angle = random.Next() * 6.28318530718;
+		float angle = random.Next() * kTwoPi;
 		float cosine = sqrt(1.0 - u);
 		float sine = sqrt(u);
 		ShadowBasis(facing, t, b);

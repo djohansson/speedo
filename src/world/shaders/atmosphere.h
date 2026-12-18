@@ -6,9 +6,6 @@
 // pure functions of world/shaders/air.h's constants, slang alone, the one source of the gpu's sky and the cpu's air: no
 // bindings, no tables. distances in km, the planet's center at the origin, +y up
 
-
-public static const float kSkyPi = 3.14159265358979;
-
 // what the air is made of at an altitude: its scattering (air and aerosols), the air's and the aerosols' apart (for their
 // phase functions), and its extinction (both scatter, aerosols absorb a little, ozone absorbs). aerosols: how much of
 // them there is, times Hillaire's (EnvironmentData::skyAtmosphere's x: how clear the air is)
@@ -130,12 +127,12 @@ public float SkySunVisible(float3 position, float3 sunDirection)
 // the phase functions: air's (Rayleigh), and the aerosols' (Cornette and Shanks, of an asymmetry g)
 public float SkyRayleighPhase(float cosine)
 {
-	return 3.0 / (16.0 * kSkyPi) * (1.0 + cosine * cosine);
+	return 3.0 / (16.0 * kPi) * (1.0 + cosine * cosine);
 }
 
 public float SkyCornetteShanksPhase(float cosine, float g)
 {
-	float k = 3.0 / (8.0 * kSkyPi) * (1.0 - g * g) / (2.0 + g * g);
+	float k = 3.0 / (8.0 * kPi) * (1.0 - g * g) / (2.0 + g * g);
 	return k * (1.0 + cosine * cosine) / pow(max(1.0 + g * g - 2.0 * g * cosine, 1e-6), 1.5);
 }
 

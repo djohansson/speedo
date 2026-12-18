@@ -239,7 +239,7 @@ float4 GiNearRay(int2 pixel, bool uncovered, uint rayIndex, out bool far, out fl
 		}
 	}
 	float4 ray = GiNearTrace<kGiHitThorough>(gi, surface.position, surface.normal, direction, bias, voxel, gather, screen, far, sample, sampleNormal);
-	source = max(dot(direction, surface.normal), 0.0) / 3.14159265;
+	source = max(dot(direction, surface.normal), 0.0) / kPi;
 	if (ray.a > 0.0 && !gather)
 	{
 		bool moving;
@@ -334,7 +334,7 @@ bool GiScreenAround(GiScreen screen, float reach, out float3 light)
 	uint count = 0u;
 	for (uint tapIt = 0u; tapIt < 4u; tapIt++)
 	{
-		float angle = (float(tapIt) + frac(float(screen.turn) * 0.618034)) * 1.5707963;
+		float angle = (float(tapIt) + frac(float(screen.turn) * 0.618034)) * (0.5 * kPi);
 		float distance = radius * sqrt((float(tapIt) + 0.5) / 4.0);
 		int2 pixel = screen.pixel + int2(round(float2(cos(angle), sin(angle)) * distance));
 		if (any(float2(pixel) < screen.view.viewport.xy) || any(float2(pixel) >= screen.view.viewport.xy + screen.view.viewport.zw))
@@ -501,7 +501,7 @@ float4 GiNearTrace<let kTests : int>(
 			if (shown)
 				return float4(fromScreen, 1.0);
 			float3 irradiance = GiHitIrradiance(gi, hitAt, hit.normal, float(seed & 0xFFFFFFu) / 16777216.0, max(dot(origin - hitAt, hit.normal), 0.0));
-			return float4(albedo * irradiance / 3.14159265 + (bounced ? fromScreen : float3(0.0)), 1.0);
+			return float4(albedo * irradiance / kPi + (bounced ? fromScreen : float3(0.0)), 1.0);
 		}
 		if (!GiHitKnown(lit))
 			return gather ? float4(0.0, 0.0, 0.0, 0.0) : kGiNearUnknown;
@@ -770,7 +770,7 @@ float GiNearRestirTarget(GiNearReservoir reservoir, float3 position, float3 norm
 			return 0.0;
 		geometry = facing / squared;
 	}
-	return EmitterLuminance(reservoir.radiance) * max(dot(normal, direction), 0.0) / 3.14159265;
+	return EmitterLuminance(reservoir.radiance) * max(dot(normal, direction), 0.0) / kPi;
 }
 
 // its weight per solid angle at a point it has geometry at (the reconnection's jacobian: by area at the sample), false
@@ -1022,7 +1022,7 @@ void ComputeGiNearReuse(uint3 dispatchThreadId : SV_DispatchThreadID)
 		int2 other = square;
 		if (candidateIt > 0u)
 		{
-			float angle = random.Next() * 6.2831853;
+			float angle = random.Next() * kTwoPi;
 			float radius = kGiNearRestirRadius * sqrt(random.Next());
 			int2 offset = int2(round(float2(cos(angle), sin(angle)) * radius));
 			if (all(offset == 0))
@@ -1104,7 +1104,7 @@ void ComputeGiNearReuse(uint3 dispatchThreadId : SV_DispatchThreadID)
 			float3 direction;
 			float geometry;
 			GiNearRestirTarget(chosen, surface.position, surface.normal, direction, geometry);
-			light = chosen.radiance * (max(dot(surface.normal, direction), 0.0) / 3.14159265 * resampling.total / (seeing * resampling.target));
+			light = chosen.radiance * (max(dot(surface.normal, direction), 0.0) / kPi * resampling.total / (seeing * resampling.target));
 		}
 	}
 	// the light of a sample past the near field's reach that met something is the far light's (GiNearFarApart, a ray's
@@ -1194,7 +1194,7 @@ float4 GiNearPath(int2 pixel)
 			float3 bitangent;
 			ShadowBasis(normal, tangent, bitangent);
 			float u = random.Next();
-			float phi = 6.28318531 * random.Next();
+			float phi = kTwoPi * random.Next();
 			float radius = sqrt(u);
 			float3 direction = normalize(tangent * (radius * cos(phi)) + bitangent * (radius * sin(phi)) + normal * sqrt(max(1.0 - u, 0.0)));
 			BvhHit hit = GiTraceTriangles(gi, origin, direction, kGiGatherReach, false, true, false);
@@ -1213,7 +1213,7 @@ float4 GiNearPath(int2 pixel)
 				irradiance += GiPathEmitters(gi, at, hit.normal, random);
 			else if (hit.frontFace || (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) != 0u)
 				path += throughput * GiHitEmission(hit);
-			path += throughput * albedo * irradiance / 3.14159265;
+			path += throughput * albedo * irradiance / kPi;
 			throughput *= albedo;
 			if (bounceIt + 1u >= kGiPathSureBounceCount)
 			{

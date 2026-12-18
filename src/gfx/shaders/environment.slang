@@ -5,6 +5,7 @@
 // sky (see sky.h).
 module environment;
 
+import asset.shaders;
 import world.shaders;
 import gfx.shaders.types;
 import gfx.shaders.shared;
@@ -47,19 +48,17 @@ ParameterBlock<EnvironmentSet> gSetEnvironment;
 [[vk::push_constant]]
 ConstantBuffer<EnvironmentFilterConstants> gFilter : register(b0); // (D3D's b0: see bindings.slang)
 
-static const float kPi = 3.14159265358979;
-
 // the direction at a point of the panorama (see gfx::environment::Panorama), and back
 float3 Direction(float2 uv)
 {
-	float phi = (uv.x - 0.5) * 2.0 * kPi;
+	float phi = (uv.x - 0.5) * kTwoPi;
 	float theta = uv.y * kPi;
 	return float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
 }
 
 float2 Coordinates(float3 d)
 {
-	return float2(0.5 + atan2(d.z, d.x) / (2.0 * kPi), acos(clamp(d.y, -1.0, 1.0)) / kPi);
+	return float2(0.5 + atan2(d.z, d.x) / kTwoPi, acos(clamp(d.y, -1.0, 1.0)) / kPi);
 }
 
 float2 Hammersley(uint i, uint count)
@@ -89,7 +88,7 @@ float EquatorTexelSolidAngle()
 	uint height;
 	uint levels;
 	gSource.GetDimensions(0, width, height, levels);
-	return (2.0 * kPi / float(width)) * (kPi / float(height));
+	return (kTwoPi / float(width)) * (kPi / float(height));
 }
 
 float SourceHeight()
@@ -146,12 +145,12 @@ void EnvironmentSkyMultipleScattering(uint3 id : SV_DispatchThreadID)
 	float3 sunDirection = float3(sqrt(max(1.0 - muSun * muSun, 0.0)), muSun, 0.0);
 	const uint kSideCount = 8;
 	const uint kStepCount = 20;
-	float isotropic = 1.0 / (4.0 * kSkyPi);
+	float isotropic = 1.0 / (4.0 * kPi);
 	float3 once = 0.0; // the light scattered once toward the point, over the directions
 	float3 again = 0.0; // the share of light scattered toward the point, an isotropic source's
 	for (uint directionIt = 0; directionIt < kSideCount * kSideCount; directionIt++)
 	{
-		float theta = 2.0 * kSkyPi * (float(directionIt % kSideCount) + 0.5) / float(kSideCount);
+		float theta = kTwoPi * (float(directionIt % kSideCount) + 0.5) / float(kSideCount);
 		float cosPhi = 1.0 - 2.0 * (float(directionIt / kSideCount) + 0.5) / float(kSideCount);
 		float sinPhi = sqrt(max(1.0 - cosPhi * cosPhi, 0.0));
 		float3 direction = float3(cos(theta) * sinPhi, cosPhi, sin(theta) * sinPhi);
@@ -181,7 +180,7 @@ void EnvironmentSkyMultipleScattering(uint3 id : SV_DispatchThreadID)
 			float radius = length(ground);
 			float muGround = dot(ground / radius, sunDirection);
 			once += transmittance * SkyTransmittance(gSkyTransmittance, gSampler, radius, muGround) * saturate(muGround) *
-					(SHADER_TYPES_ATMOSPHERE_GROUND_ALBEDO / kSkyPi);
+					(SHADER_TYPES_ATMOSPHERE_GROUND_ALBEDO / kPi);
 		}
 	}
 	// the means over the sphere (its solid angle times the isotropic phase is 1), and every order past the second as a
@@ -311,7 +310,7 @@ void EnvironmentSpecular(uint3 id : SV_DispatchThreadID)
 		float2 xi = Hammersley(i, kSampleCount);
 		float cosTheta = sqrt((1.0 - xi.y) / (1.0 + (alpha2 - 1.0) * xi.y));
 		float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
-		float phi = 2.0 * kPi * xi.x;
+		float phi = kTwoPi * xi.x;
 		float3 h = tangent * (sinTheta * cos(phi)) + bitangent * (sinTheta * sin(phi)) + n * cosTheta;
 		float3 l = 2.0 * dot(n, h) * h - n;
 		float nDotL = dot(n, l);
@@ -360,7 +359,7 @@ void EnvironmentSheen(uint3 id : SV_DispatchThreadID)
 		float2 xi = Hammersley(i, kSampleCount);
 		float cosTheta = pow(1.0 - xi.y, exponent);
 		float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
-		float phi = 2.0 * kPi * xi.x;
+		float phi = kTwoPi * xi.x;
 		float3 l = tangent * (sinTheta * cos(phi)) + bitangent * (sinTheta * sin(phi)) + n * cosTheta;
 
 		// D(h) relative to its maximum on the hemisphere, over the density of cos(theta) (u^k's: c^(1 / k - 1) / k)
@@ -369,7 +368,7 @@ void EnvironmentSheen(uint3 id : SV_DispatchThreadID)
 		float w = pow(sinHalf * 1.41421356, inverseAlpha) * cosTheta / pdf;
 		if (!(w > 0.0))
 			continue;
-		float sampleSolidAngle = 2.0 * kPi / (float(kSampleCount) * pdf);
+		float sampleSolidAngle = kTwoPi / (float(kSampleCount) * pdf);
 		float2 sampleUv = Coordinates(l);
 		float texelSolidAngle = equatorTexelSolidAngle * max(sin(sampleUv.y * kPi), 1.0 / height);
 		float lod = 0.5 * log2(sampleSolidAngle / texelSolidAngle) + 1.0;
@@ -416,7 +415,7 @@ void EnvironmentIrradianceRows(uint3 id : SV_DispatchThreadID)
 	if (c >= 9 || y >= height)
 		return;
 	float v = (float(y) + 0.5) / float(height);
-	float solidAngle = (2.0 * kPi / float(width)) * (kPi / float(height)) * sin(v * kPi);
+	float solidAngle = (kTwoPi / float(width)) * (kPi / float(height)) * sin(v * kPi);
 	float4 sum = 0.0;
 	for (uint x = 0; x < width; x++)
 	{

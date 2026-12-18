@@ -210,11 +210,11 @@ public float2 OceanFoamNoise(float2 at, uint seed, float swirl, uint timeSteps, 
 	{
 		int2 offset = int2(int(cornerIt & 1u), int(cornerIt >> 1u));
 		uint3 hash = OceanPcg3d(uint3(asuint(corner + offset), seed));
-		float2 angles = float2(hash.xy >> 8u) * (2.0 * kOceanPi / 16777216.0);
+		float2 angles = float2(hash.xy >> 8u) * (kTwoPi / 16777216.0);
 		if (swirl > 0.0)
 		{
 			float rate = swirl * (float(hash.z >> 8u) * (2.0 / 16777216.0) - 1.0);
-			angles += (rate < 0.0 ? -2.0 : 2.0) * kOceanPi * OceanPhase(abs(rate), timeSteps, timeRest);
+			angles += (rate < 0.0 ? -2.0 : 2.0) * kPi * OceanPhase(abs(rate), timeSteps, timeRest);
 		}
 		float2 toward = local - float2(offset);
 		values[cornerIt] = float2(dot(float2(cos(angles.x), sin(angles.x)), toward), dot(float2(cos(angles.y), sin(angles.y)), toward));
@@ -536,7 +536,7 @@ public float OceanLobeDistribution(float2 alphas, float3 m)
 		return 0.0;
 	float z2 = m.z * m.z;
 	float slope2 = (m.x * m.x / (alphas.x * alphas.x) + m.y * m.y / (alphas.y * alphas.y)) / z2;
-	return exp(-slope2) / (kOceanPi * alphas.x * alphas.y * z2 * z2);
+	return exp(-slope2) / (kPi * alphas.x * alphas.y * z2 * z2);
 }
 
 // Smith's share of a direction's facets of that lobe that the others don't hide (Walter et al. 2007's: 1 over 1 plus
@@ -551,7 +551,7 @@ public float OceanLobeSeen(float2 alphas, float3 direction)
 	if (across <= 1e-9 * z)
 		return 1.0;
 	float a = z / across;
-	float lambda = OceanNormalCdf(a * sqrt(2.0)) - 1.0 + exp(-a * a) / (2.0 * a * sqrt(kOceanPi));
+	float lambda = OceanNormalCdf(a * sqrt(2.0)) - 1.0 + exp(-a * a) / (2.0 * a * sqrt(kPi));
 	return 1.0 / (1.0 + max(lambda, 0.0));
 }
 
@@ -605,7 +605,7 @@ public float OceanFresnelIn(float cosine)
 public float OceanPurePhase(float cosine)
 {
 	const float anisotropy = (1.0 - 0.039) / (1.0 + 0.039);
-	return (1.0 + anisotropy * cosine * cosine) / (4.0 * kOceanPi * (1.0 + anisotropy / 3.0));
+	return (1.0 + anisotropy * cosine * cosine) / (4.0 * kPi * (1.0 + anisotropy / 3.0));
 }
 
 // the particles' phase function (per steradian) at the scattering angle's cosine: Fournier and Forand's of n 1.10 and mu
@@ -621,9 +621,9 @@ public float OceanParticlePhase(float cosine)
 	float delta = deltaScale * half2;
 	float deltaNu = pow(delta, nu);
 	float first = (nu * (1.0 - delta) - (1.0 - deltaNu) + (delta * (1.0 - deltaNu) - nu * (1.0 - delta)) / half2) /
-				  (4.0 * kOceanPi * (1.0 - delta) * (1.0 - delta) * deltaNu);
+				  (4.0 * kPi * (1.0 - delta) * (1.0 - delta) * deltaNu);
 	float back = pow(deltaScale, nu);
-	return first + (1.0 - back) / (16.0 * kOceanPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0);
+	return first + (1.0 - back) / (16.0 * kPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0);
 }
 
 // the particles' phase function as a path's scattering sees it (the reference's, ComputeOceanReference), at any angle's
@@ -649,11 +649,11 @@ public float OceanParticlePhaseSeen(float cosine)
 	float first;
 	if (abs(off) < 0.02)
 		first = (0.5 * nu * (nu - 1.0) - nu * (nu - 1.0) * (nu - 2.0) * off / 6.0 + (-0.5 * nu * (nu + 1.0) + nu * (nu - 1.0) * (nu + 1.0) * off / 6.0) / half2) /
-				(4.0 * kOceanPi * deltaNu);
+				(4.0 * kPi * deltaNu);
 	else
-		first = (nu * off - (1.0 - deltaNu) + (delta * (1.0 - deltaNu) - nu * off) / half2) / (4.0 * kOceanPi * off * off * deltaNu);
+		first = (nu * off - (1.0 - deltaNu) + (delta * (1.0 - deltaNu) - nu * off) / half2) / (4.0 * kPi * off * off * deltaNu);
 	float back = pow(deltaScale, nu);
-	return (first + (1.0 - back) / (16.0 * kOceanPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0)) / (1.0 - kOceanParticleConeShare);
+	return (first + (1.0 - back) / (16.0 * kPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0)) / (1.0 - kOceanParticleConeShare);
 }
 
 // the particles' phase function (per steradian) at any scattering angle's cosine no nearer the light's way than
@@ -672,11 +672,11 @@ public float OceanParticlePhaseAt(float cosine)
 	float first;
 	if (abs(off) < 0.02)
 		first = (0.5 * nu * (nu - 1.0) - nu * (nu - 1.0) * (nu - 2.0) * off / 6.0 + (-0.5 * nu * (nu + 1.0) + nu * (nu - 1.0) * (nu + 1.0) * off / 6.0) / half2) /
-				(4.0 * kOceanPi * deltaNu);
+				(4.0 * kPi * deltaNu);
 	else
-		first = (nu * off - (1.0 - deltaNu) + (delta * (1.0 - deltaNu) - nu * off) / half2) / (4.0 * kOceanPi * off * off * deltaNu);
+		first = (nu * off - (1.0 - deltaNu) + (delta * (1.0 - deltaNu) - nu * off) / half2) / (4.0 * kPi * off * off * deltaNu);
 	float back = pow(deltaScale, nu);
-	return first + (1.0 - back) / (16.0 * kOceanPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0);
+	return first + (1.0 - back) / (16.0 * kPi * (deltaScale - 1.0) * back) * (3.0 * cosine * cosine - 1.0);
 }
 
 // a water's optics as a path's scattering sees them (see OceanParticlePhaseSeen), of OceanData::waterOptics' (x its
@@ -740,7 +740,7 @@ public float OceanParticleCosine(float number)
 	}
 	float share = saturate((target - kOceanParticleCumulative[low]) / max(kOceanParticleCumulative[high] - kOceanParticleCumulative[low], 1e-12));
 	float2 t = float2(low, high) / float(kOceanParticleNodeCount - 1u);
-	float2 cosines = cos(kOceanPi * t * t * t);
+	float2 cosines = cos(kPi * t * t * t);
 	return lerp(cosines.x, cosines.y, share);
 }
 
@@ -750,12 +750,12 @@ public float OceanParticleDrawn(float cosine)
 {
 	if (cosine > cos(kOceanParticleCone))
 		return 0.0;
-	float t = pow(acos(clamp(cosine, -1.0, 1.0)) / kOceanPi, 1.0 / 3.0) * float(kOceanParticleNodeCount - 1u);
+	float t = pow(acos(clamp(cosine, -1.0, 1.0)) / kPi, 1.0 / 3.0) * float(kOceanParticleNodeCount - 1u);
 	uint low = clamp(uint(t), kOceanParticleConeNode, kOceanParticleNodeCount - 2u);
 	float2 nodes = float2(low, low + 1u) / float(kOceanParticleNodeCount - 1u);
-	float2 cosines = cos(kOceanPi * nodes * nodes * nodes);
+	float2 cosines = cos(kPi * nodes * nodes * nodes);
 	return (kOceanParticleCumulative[low + 1u] - kOceanParticleCumulative[low]) /
-		   ((1.0 - kOceanParticleCumulative[kOceanParticleConeNode]) * 2.0 * kOceanPi * (cosines.x - cosines.y));
+		   ((1.0 - kOceanParticleCumulative[kOceanParticleConeNode]) * kTwoPi * (cosines.x - cosines.y));
 }
 
 // the cosine of an angle pure water scatters light by (OceanPurePhase's), for a number (0 to 1) drawn evenly: its cumulative

@@ -1386,7 +1386,7 @@ float3 GiHitLitAt<let kTests : int>(
 	if (lit && !back && kept.albedo == voxel.albedo && kept.normal == voxel.normal)
 	{
 		// (and the emitters' light the voxel keeps as the hit's own normal takes it, rather than the voxel's: GiPackKept)
-		float3 albedo = voxelAlbedo / 3.14159265;
+		float3 albedo = voxelAlbedo / kPi;
 		uint2 keptLight = gGiKept[index];
 		float3 emitters = albedo * GiKeptIrradiance(keptLight, GiVoxelNormal(voxel.normal));
 		float3 lights = max(GiUnpackRgba16(gGiDirect[index]).rgb - voxelEmission, 0.0);
@@ -1969,7 +1969,7 @@ float3 GiEmitterRadiance(GiData gi, uint3 at, GiVoxel voxel, float4 albedo, bool
 	float3 normal = GiVoxelNormal(voxel.normal);
 	float3 irradiance = EmitterVoxelIrradiance(
 		gi, position + normal * GiLightPush(gi, open), normal, moving, uint2(GiVoxelIndex(at, GiLevelSize(gi, 0)), gi.clip));
-	return albedo.rgb / 3.14159265 * irradiance;
+	return albedo.rgb / kPi * irradiance;
 }
 
 // the emitters' light at a static voxel as it is kept (gGiKept, see ComputeGiLightStatic): what arrives there and the
@@ -2095,7 +2095,7 @@ float3 GiDirectRadiance(GiData gi, uint3 at, GiVoxel voxel, float4 albedo, bool 
 		float visibility = GiVisibility(gi, position + normal * push, toLight, distance - push, moving);
 		irradiance += light.intensity.rgb * attenuation * LightFog(light, position, toLight) * LightClouds(light, position, toLight) * nDotL * visibility;
 	}
-	return emission + albedo.rgb / 3.14159265 * irradiance + (emitters ? GiEmitterRadiance(gi, at, voxel, albedo, moving, open) : 0.0);
+	return emission + albedo.rgb / kPi * irradiance + (emitters ? GiEmitterRadiance(gi, at, voxel, albedo, moving, open) : 0.0);
 }
 
 // the static voxels' direct radiance (gGiDirect), when the clip is voxelized or the lights change: before what
@@ -2251,7 +2251,7 @@ void ComputeGiLight(uint3 dispatchId: SV_DispatchThreadID)
 		radiance = direct.rgb;
 		uint2 keptLight = gGiKept[index];
 		if (EmittersLight())
-			radiance += albedo.rgb / 3.14159265 * GiKeptIrradiance(keptLight, GiVoxelNormal(voxel.normal));
+			radiance += albedo.rgb / kPi * GiKeptIrradiance(keptLight, GiVoxelNormal(voxel.normal));
 		// (and whether its entry of the surface cache is inside something, with the radiance: see kGiRadianceInside)
 		inside = GiKeptInside(keptLight);
 	}
@@ -2595,8 +2595,8 @@ float3 GiRayDirection(GiData gi, uint phase, uint rayIndex)
 	float phi = float(rayIndex) * 2.39996323;
 	float3 d = float3(radius * cos(phi), radius * sin(phi), z);
 	float3 u = frac(0.5 + float(phase) * float3(0.8191725, 0.6710436, 0.5497005));
-	float a = u.y * 6.28318531;
-	float b = u.z * 6.28318531;
+	float a = u.y * kTwoPi;
+	float b = u.z * kTwoPi;
 	float4 q = float4(sqrt(1.0 - u.x) * sin(a), sqrt(1.0 - u.x) * cos(a), sqrt(u.x) * sin(b), sqrt(u.x) * cos(b));
 	return d + 2.0 * cross(q.xyz, cross(q.xyz, d) + q.w * d);
 }
@@ -3324,7 +3324,7 @@ float3 GiPixelReference(float3 position, float3 normal, float3 view)
 	// ray's hit or miss the same over a whole surface); turned per point, they are noise instead
 	uint hash = asuint(position.x * 7919.0) * 73856093u ^ asuint(position.y * 7919.0) * 19349663u ^ asuint(position.z * 7919.0) * 83492791u;
 	hash = (hash ^ (hash >> 16)) * 0x45d9f3bu;
-	float turn = float(hash & 0xFFFFu) / 65536.0 * 6.28318531;
+	float turn = float(hash & 0xFFFFu) / 65536.0 * kTwoPi;
 	float shift = float(hash >> 16) / 65536.0;
 	float3 sum = 0.0;
 	float remaining = 1.0;
@@ -3853,7 +3853,7 @@ float3 GiCacheDirection(int3 world, uint sequence, float3 normal)
 			  : uv.x < kGiCacheForwardShare ? uv.x / kGiCacheForwardShare
 										: -(uv.x - kGiCacheForwardShare) / (1.0 - kGiCacheForwardShare);
 	float radius = sqrt(max(1.0 - z * z, 0.0));
-	float phi = 6.28318530718 * uv.y;
+	float phi = kTwoPi * uv.y;
 	float3 local = float3(radius * cos(phi), radius * sin(phi), z);
 	if (!sided)
 		return local;
