@@ -1,4 +1,8 @@
-// texture views (texcoord set, transform, sampler), tangent frames and normal maps. a part of shaders.slang, which includes it after types/'s headers and sky.h
+// texture views (texcoord set, transform, sampler), tangent frames and normal maps. a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the screen space derivatives of the surface's position and texcoords where there are no implicit ones (the visibility
 // buffer's shading, in compute: analytic, from the pixel's triangle, see ComputeMainVisibility), which the texture

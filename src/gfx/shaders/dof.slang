@@ -7,7 +7,11 @@
 // (ComputeDofTiles, ComputeDofTilesDilate: the gather's reach), gathered (ComputeDofGather: a scatter as gather, each
 // tap counting where its circle covers the pixel, a sharp pixel in front hiding a blurred one behind it), and the
 // frame recomposed at the output's size (ComputeDofComposite), which the Lens pass takes in place of the frame. a part
-// of shaders.slang, included after lens.slang
+// of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 static const uint kDofTapCount = 48u;
 

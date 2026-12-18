@@ -1,7 +1,11 @@
 // the model's triangles traced (BvhTraceInstances and what calls it: BvhTraceScene, BvhTraceGlass, BvhTraceSceneOrGlass):
 // by the device's ray queries where it has them (HARDWARE_RAY_QUERY) and through gfx's BVHs (bvh.slang's traversal) where it
-// hasn't. a part of shaders.slang, which includes it after bvh.slang (which the tools' kernels include alone, without
-// the scene's bindings: src/tools/bvhkernels.slang)
+// hasn't (bvh.slang, a module the tools' kernels import alone, without the scene's bindings: src/tools/bvhkernels.slang).
+// a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 #if HARDWARE_RAY_QUERY
 // a ray query's geometry (see gfx/accelerationstructures.h): its entry in gBvhTriangles (its flags, its first index, and

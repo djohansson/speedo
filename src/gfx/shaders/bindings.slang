@@ -1,10 +1,15 @@
-// the resources the main layout binds: push constants, the layer groups' specialization constant, buffers, textures and samplers. a part of shaders.slang, which includes it after types/'s headers and sky.h
+// the resources the main layout binds: push constants, the layer groups' specialization constant, buffers, textures and
+// samplers. a part of shaders.slang
 //
 // a descriptor set's resources are a parameter block's fields (see docs/backends-plan.md): a descriptor set on Vulkan, an
 // argument buffer on Metal, a register space's descriptor table on D3D12. the fields bind in their order (0, 1, 2...), and
 // the reflection names each binding by its field (ShaderCompile's CreateLayoutBindings), which gfx binds by
-// (Pipeline::SetDescriptorData), so the fields keep the names the globals had, and a define per field lets the other
-// parts use them as before
+// (Pipeline::SetDescriptorData), so the fields keep the names the globals had, and a define per field (bindings.h) lets
+// the other parts use them as before
+
+implementing speedo;
+
+#include "rayquery.h"
 
 // (D3D's b0 explicitly, for DXIL: where the code reads the specialization constant as a uniform, slang puts the
 // implicit constant buffer of the global uniforms first, at b0, and the push constants after it, but a specialization
@@ -84,21 +89,6 @@ struct GlobalBuffersSet
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS)]]
 ParameterBlock<GlobalBuffersSet> gSetGlobalBuffers;
-#define gVertexBuffer gSetGlobalBuffers.gVertexBuffer
-#define gSkinVertices gSetGlobalBuffers.gSkinVertices
-#define gMorphDeltas gSetGlobalBuffers.gMorphDeltas
-#define gOitHeads gSetGlobalBuffers.gOitHeads
-#define gOitNodes gSetGlobalBuffers.gOitNodes
-#define gOitCounter gSetGlobalBuffers.gOitCounter
-#define gExposureHistogram gSetGlobalBuffers.gExposureHistogram
-#define gIndexBuffer gSetGlobalBuffers.gIndexBuffer
-#define gBvhNodes gSetGlobalBuffers.gBvhNodes
-#define gBvhTriangles gSetGlobalBuffers.gBvhTriangles
-#define gEmitters gSetGlobalBuffers.gEmitters
-#define gEmitterTree gSetGlobalBuffers.gEmitterTree
-#define gVisibilityTiles gSetGlobalBuffers.gVisibilityTiles
-#define gLensSourceCount gSetGlobalBuffers.gLensSourceCount
-#define gLensSources gSetGlobalBuffers.gLensSources
 
 struct GlobalTexturesSet
 {
@@ -139,16 +129,6 @@ struct GlobalTexturesSet
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES)]]
 ParameterBlock<GlobalTexturesSet> gSetGlobalTextures;
-#define gTextures gSetGlobalTextures.gTextures
-#define gMainStencil gSetGlobalTextures.gMainStencil
-#define gGiVolumes gSetGlobalTextures.gGiVolumes
-#define gVisibility gSetGlobalTextures.gVisibility
-#define gAerialPerspective gSetGlobalTextures.gAerialPerspective
-#define gAerialPerspectiveHistory gSetGlobalTextures.gAerialPerspectiveHistory
-#define gFogVolume gSetGlobalTextures.gFogVolume
-#define gFogScattering gSetGlobalTextures.gFogScattering
-#define gCloudNoise gSetGlobalTextures.gCloudNoise
-#define gCloudVolume gSetGlobalTextures.gCloudVolume
 
 struct GlobalRwTexturesSet
 {
@@ -180,21 +160,6 @@ struct GlobalRwTexturesSet
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES)]]
 ParameterBlock<GlobalRwTexturesSet> gSetGlobalRwTextures;
-#define gRWTextures gSetGlobalRwTextures.gRWTextures
-#define gDepthPyramid gSetGlobalRwTextures.gDepthPyramid
-#define gShadowDepthPyramid gSetGlobalRwTextures.gShadowDepthPyramid
-#define gGiVolumeImages gSetGlobalRwTextures.gGiVolumeImages
-#define gMainColor gSetGlobalRwTextures.gMainColor
-#define gShadowTransmittanceImage gSetGlobalRwTextures.gShadowTransmittanceImage
-#define gAerialPerspectiveLightImages gSetGlobalRwTextures.gAerialPerspectiveLightImages
-#define gAerialPerspectiveTransmittanceImage gSetGlobalRwTextures.gAerialPerspectiveTransmittanceImage
-#define gAerialPerspectiveHistoryImages gSetGlobalRwTextures.gAerialPerspectiveHistoryImages
-#define gFogVolumeImage gSetGlobalRwTextures.gFogVolumeImage
-#define gFogScatteringImages gSetGlobalRwTextures.gFogScatteringImages
-#define gCloudNoiseImages gSetGlobalRwTextures.gCloudNoiseImages
-#define gCloudVolumeImage gSetGlobalRwTextures.gCloudVolumeImage
-#define gBloomLevels gSetGlobalRwTextures.gBloomLevels
-#define gOceanReference gSetGlobalRwTextures.gOceanReference
 
 struct GlobalSamplersSet
 {
@@ -202,7 +167,6 @@ struct GlobalSamplersSet
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_SAMPLERS)]]
 ParameterBlock<GlobalSamplersSet> gSetGlobalSamplers;
-#define gSamplers gSetGlobalSamplers.gSamplers
 
 struct ViewSet
 {
@@ -210,7 +174,6 @@ struct ViewSet
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_VIEW)]]
 ParameterBlock<ViewSet> gSetView;
-#define gViewData gSetView.gViewData
 
 struct MaterialSet
 {
@@ -219,8 +182,6 @@ struct MaterialSet
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MATERIAL)]]
 ParameterBlock<MaterialSet> gSetMaterial;
-#define gMaterialData gSetMaterial.gMaterialData
-#define gTextureViews gSetMaterial.gTextureViews
 
 struct ModelInstancesSet
 {
@@ -385,79 +346,3 @@ struct ModelInstancesSet
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES)]]
 ParameterBlock<ModelInstancesSet> gSetModelInstances;
-#define gModelInstances gSetModelInstances.gModelInstances
-#define gLights gSetModelInstances.gLights
-#define gJointMatrices gSetModelInstances.gJointMatrices
-#define gMorphWeights gSetModelInstances.gMorphWeights
-#define gEnvironment gSetModelInstances.gEnvironment
-#define gShadowViews gSetModelInstances.gShadowViews
-#define gLightShadows gSetModelInstances.gLightShadows
-#define gClusterViews gSetModelInstances.gClusterViews
-#define gClusters gSetModelInstances.gClusters
-#define gClusterLights gSetModelInstances.gClusterLights
-#define gUiBlurRects gSetModelInstances.gUiBlurRects
-#define gDrawRecords gSetModelInstances.gDrawRecords
-#define gCullCandidates gSetModelInstances.gCullCandidates
-#define gCullJobs gSetModelInstances.gCullJobs
-#define gCullViews gSetModelInstances.gCullViews
-#define gCullCommands gSetModelInstances.gCullCommands
-#define gCullCounts gSetModelInstances.gCullCounts
-#define gCullVisibility gSetModelInstances.gCullVisibility
-#define gPreviousDepth gSetModelInstances.gPreviousDepth
-#define gReprojectedDepth gSetModelInstances.gReprojectedDepth
-#define gCullStatistics gSetModelInstances.gCullStatistics
-#define gGi gSetModelInstances.gGi
-#define gGiVoxels gSetModelInstances.gGiVoxels
-#define gGiRadiance gSetModelInstances.gGiRadiance
-#define gGiDirect gSetModelInstances.gGiDirect
-#define gGiKept gSetModelInstances.gGiKept
-#define gGiAhead gSetModelInstances.gGiAhead
-#define gGiWorld gSetModelInstances.gGiWorld
-#define gGiRays gSetModelInstances.gGiRays
-#define gGiIrradiance gSetModelInstances.gGiIrradiance
-#define gGiJobs gSetModelInstances.gGiJobs
-#define gGiLightCells gSetModelInstances.gGiLightCells
-#define gGiLightIndices gSetModelInstances.gGiLightIndices
-#define gGiProbeDepth gSetModelInstances.gGiProbeDepth
-#define gGiStaticVoxels gSetModelInstances.gGiStaticVoxels
-#define gGiFlags gSetModelInstances.gGiFlags
-#define gGiStatistics gSetModelInstances.gGiStatistics
-#define gAirDump gSetModelInstances.gAirDump
-#define gBvhMovingNodes gSetModelInstances.gBvhMovingNodes
-#define gBvhMovingTriangles gSetModelInstances.gBvhMovingTriangles
-#define gGiVisibility gSetModelInstances.gGiVisibility
-#define gShadowTrace gSetModelInstances.gShadowTrace
-#define gShadowTraceList gSetModelInstances.gShadowTraceList
-#define gShadowTraceTiles gSetModelInstances.gShadowTraceTiles
-#define gGiCache gSetModelInstances.gGiCache
-#define gGiCacheRecords gSetModelInstances.gGiCacheRecords
-#define gGiCacheBlocks gSetModelInstances.gGiCacheBlocks
-#define gGiCacheFree gSetModelInstances.gGiCacheFree
-#define gEmitterData gSetModelInstances.gEmitterData
-#define gEmitterReservoirs gSetModelInstances.gEmitterReservoirs
-#define gUpscaleDepth gSetModelInstances.gUpscaleDepth
-#define gVisibilityStatistics gSetModelInstances.gVisibilityStatistics
-#define gCausticPhotons gSetModelInstances.gCausticPhotons
-#define gEmitterCausticCells gSetModelInstances.gEmitterCausticCells
-#define gAerialPerspectiveData gSetModelInstances.gAerialPerspectiveData
-#define gLensData gSetModelInstances.gLensData
-#define gLensGhosts gSetModelInstances.gLensGhosts
-#define gOceanData gSetModelInstances.gOceanData
-#define gOceanSpectrum gSetModelInstances.gOceanSpectrum
-#define gOceanFft gSetModelInstances.gOceanFft
-#define gOceanImages gSetModelInstances.gOceanImages
-#define gOceanFoam gSetModelInstances.gOceanFoam
-#define gOceanBreaks gSetModelInstances.gOceanBreaks
-#define gOceanSpray gSetModelInstances.gOceanSpray
-#define gOceanSprayCounts gSetModelInstances.gOceanSprayCounts
-#define gOceanSprayDraw gSetModelInstances.gOceanSprayDraw
-#define gOceanLightGrid gSetModelInstances.gOceanLightGrid
-#define gOceanLightBlur gSetModelInstances.gOceanLightBlur
-#define gOceanLightTexels gSetModelInstances.gOceanLightTexels
-#if HARDWARE_RAY_QUERY
-#define gBvhScene gSetModelInstances.gBvhScene
-#if HARDWARE_RAY_QUERY_WATCH
-#define gRayQueryWatch gSetModelInstances.gRayQueryWatch
-#define gRayQueryReplay gSetModelInstances.gRayQueryReplay
-#endif
-#endif

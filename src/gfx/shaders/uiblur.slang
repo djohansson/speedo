@@ -1,7 +1,11 @@
 // the ui's frosted panels, as macOS's (the menu bar, menus and popups: see UiBlurRect): the output under each
 // (ComputeMain wrote it, and the blur's reach around it, linear, to SHADER_TYPES_UI_BLUR_SOURCE_TEXTURE) blurred by a
 // gaussian and a little more saturated, then written back over the output inside the panel's rounded corners, before
-// the ui draws its translucent panels over it. a part of shaders.slang, which includes it after types/'s headers and sky.h
+// the ui draws its translucent panels over it. a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 static const int kUiBlurRadius = int(SHADER_TYPES_UI_BLUR_RADIUS);
 

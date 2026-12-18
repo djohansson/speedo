@@ -1,4 +1,8 @@
-// ComputeMain: the frame's composite (transparency, backdrop, exposure, tonemapping) into the output. a part of shaders.slang, which includes it after types/'s headers and sky.h
+// ComputeMain: the frame's composite (transparency, backdrop, exposure, tonemapping) into the output. a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the group's share of the frame's histograms (per view, the exposure's then the distances': a group may straddle views),
 // added to gExposureHistogram once the group is done

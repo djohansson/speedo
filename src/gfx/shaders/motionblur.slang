@@ -6,8 +6,11 @@
 // longest and the longest among its neighbors (ComputeMotionTiles, ComputeMotionTilesDilate: how far a pixel's blur
 // may gather), and the gather along the tile's longest velocity (ComputeMotionBlur: each sample weighed by whether it
 // moves far enough to reach the pixel, or the pixel moves far enough to reach it, in front or behind by depth), after
-// the depth of field and before the Lens pass, which takes the frame through it. a part of shaders.slang, included after
-// dof.slang
+// the depth of field and before the Lens pass, which takes the frame through it. a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 static const uint kMotionBlurSampleCount = 12u;
 

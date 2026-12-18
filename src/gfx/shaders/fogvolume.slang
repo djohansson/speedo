@@ -6,7 +6,11 @@
 // is made in Frostbite (Hillaire 2015) and Unreal (Wronski 2014). the aerial perspective's volume, a ray marched per cell
 // of 160x90 with its lights at each slice's middle, had the lamps' light in the fog no nearer than a slice's length (2 m at
 // 10 m) and every pick of the emitters' at the same point: no halo about a lamp, and the picks' colours in dots over
-// Bistro's night fog. a part of shaders.slang, which includes it after aerialperspective.slang
+// Bistro's night fog. a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the slice (fractional, 0 at the eye, sliceCount - 1 at the reach: AerialPerspectiveData::fogVolumeSize's z) of a distance from the eye
 // (meters) in a view's volume that goes reach meters, and back: about _KNEE meters apart near the eye, and in proportion

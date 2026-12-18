@@ -8,8 +8,11 @@
 // where it meets nothing, the volume's light along it from its end; filtered over the pixels around on the same surface
 // (GI Near X and Y, ComputeGiNearX and Y): the light the pixel gathers, and the share of its rays that met nothing near;
 // upsampled to every pixel and accumulated over frames there (GI Near Temporal), which the main pass's opaque fragments
-// take in place of the volume's lookup by how much is near (GiNearIrradiance). a part of shaders.slang, which includes
-// it after tracedshadows.slang
+// take in place of the volume's lookup by how much is near (GiNearIrradiance). a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the size of the voxels of the clips that light a point, as the shading blends them (see GiSampleAt); 0 outside them
 float GiNearVoxelSize(float3 position)

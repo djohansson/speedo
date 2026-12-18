@@ -3,6 +3,10 @@
 // buffers the renderer copies into the cascades' images (SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE and after) and makes their
 // mips of. a part of shaders.slang
 
+implementing speedo;
+
+#include "bindings.h"
+
 // a cascade's spectrum (gOceanSpectrum, texel by texel, the cascades one after the other): each texel's initial amplitude and its
 // mirror's conjugate (see OceanEvolve), a thread each
 [shader("compute")]

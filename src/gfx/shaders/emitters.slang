@@ -10,7 +10,11 @@
 // point's shadow ray; the reservoirs can be reused from the last frame's and the pixels around, as ReSTIR does, Bitterli
 // et al. 2020, but aren't by default: see ComputeEmitterSample), filtered over the traced pixels (Emitter X and Y),
 // then upsampled to every pixel and accumulated over frames there (Emitter Temporal): the irradiance over pi the main
-// pass's diffuse takes (EmitterIrradiance). a part of shaders.slang, which includes it after ginear.slang
+// pass's diffuse takes (EmitterIrradiance). a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the emitters' textures are read at a coarse level: a point's light stands for the area around it
 static const float kEmitterTextureLevel = 3.0;

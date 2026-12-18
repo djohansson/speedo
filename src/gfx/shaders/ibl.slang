@@ -1,4 +1,8 @@
-// image based lighting: environment lookups (prefiltered radiance, sheen, irradiance), the sky. a part of shaders.slang, which includes it after types/'s headers and sky.h
+// image based lighting: environment lookups (prefiltered radiance, sheen, irradiance), the sky. a part of shaders.slang
+
+implementing speedo;
+
+#include "bindings.h"
 
 // the environment (see EnvironmentData): a world direction in the panorama's space, turned back by its rotation
 float3 EnvironmentDirection(float3 d)
