@@ -1835,19 +1835,37 @@ OceanSprayOutput FragmentSpray(VertexOutput input)
 // the volume's edges fade to the mean over this many texels (its grid's margin takes in the beams that land inside them)
 static const float kOceanLightFade = 8.0;
 
-// the rows of the volume's image: its sides' made (OceanData::lightSideCount), the under side's first
-uint OceanLightImageHeight(uint sideCount)
+// the volume's sizes as its quality has them (OceanData::lightLevelCount, lightSize, lightSliceCount): a level's grid's
+// points each way (its slices' texels and the margin on both sides), and its image's columns (a level's slices' tiles side
+// by side) and rows (each level's tiles under the finer one's, the sides' made one after the other, the under side's first:
+// OceanData::lightSideCount)
+uint OceanLightGridSize(OceanData ocean)
 {
-	return SHADER_TYPES_OCEAN_LIGHT_LEVEL_HEIGHT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * sideCount;
+	return ocean.lightSize + 2u * SHADER_TYPES_OCEAN_LIGHT_MARGIN;
+}
+uint OceanLightImageWidth(OceanData ocean)
+{
+	return ocean.lightSize * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT;
+}
+uint OceanLightImageHeight(OceanData ocean)
+{
+	return ocean.lightSize * (ocean.lightSliceCount / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT) * ocean.lightLevelCount * ocean.lightSideCount;
+}
+
+// a level's OceanData::lightLevels entry (a side's levels SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT apart, the most there are) by
+// its place among the levels made (the grids', the beams' and the image's: the under side's, then the mirror's)
+uint OceanLightLevelEntry(OceanData ocean, uint level)
+{
+	return (level / ocean.lightLevelCount) * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT + level % ocean.lightLevelCount;
 }
 
 // a level's slice's depth (m under the mean level, the mirror's height over it; shape: the level's
-// OceanData::lightLevels entry): from a texel off it, closer together near the surface, where the finer waves focus.
-// (where the level is known only as the shader runs, its entry is read from gOceanData itself: an OceanData copied and
-// indexed so goes to memory whole, at every thread)
-float OceanLightDepth(float4 shape, float slice)
+// OceanData::lightLevels entry; of sliceCount, OceanData::lightSliceCount): from a texel off it, closer together near the
+// surface, where the finer waves focus. (where the level is known only as the shader runs, its entry is read from
+// gOceanData itself: an OceanData copied and indexed so goes to memory whole, at every thread)
+float OceanLightDepth(float4 shape, float slice, uint sliceCount)
 {
-	float share = slice / float(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 1u);
+	float share = slice / float(sliceCount - 1u);
 	return lerp(shape.z, shape.w, share * share);
 }
 
@@ -1920,8 +1938,8 @@ void ComputeOceanLightTest(uint3 threadId: SV_DispatchThreadID, uint threadIndex
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
 	LightData light = gLights[ocean.light];
 	float3 toLight = -light.direction.xyz;
-	float4 shape = ocean.lightLevels[SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT - 1u];
-	float spacing = float(SHADER_TYPES_OCEAN_LIGHT_SIZE) * shape.z / float(kOceanLightTestSize);
+	float4 shape = gOceanData[gPushConstants.frameIndex][0].lightLevels[ocean.lightLevelCount - 1u];
+	float spacing = float(ocean.lightSize) * shape.z / float(kOceanLightTestSize);
 	float2 place = shape.xy + (float2(threadId.xy) + 0.5) * spacing;
 	float3 position = float3(place.x, 0.0, place.y) / gPushConstants.metersPerUnit;
 	position.y = ocean.surface.x;
@@ -1931,25 +1949,24 @@ void ComputeOceanLightTest(uint3 threadId: SV_DispatchThreadID, uint threadIndex
 	if (threadIndex != 0u)
 		return;
 	uint lit = gsOceanLightLit;
-	uint sideCount = ocean.lightSideCount;
-	uint grid = SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
-	uint levelCount = SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * sideCount;
+	uint grid = OceanLightGridSize(ocean);
+	uint levelCount = ocean.lightLevelCount * ocean.lightSideCount;
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID] = lit * ((grid + kOceanLightGroupWidth - 1u) / kOceanLightGroupWidth);
 	uint groupsDown = (grid * levelCount + kOceanLightGroupWidth - 1u) / kOceanLightGroupWidth; // (the levels' grids along y)
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID + 1u] = lit * groupsDown;
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID + 2u] = 1u;
-	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR] = lit * (SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH / kOceanLightGroupWidth);
-	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR + 1u] = lit * (OceanLightImageHeight(sideCount) / kOceanLightGroupWidth);
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR] = lit * (OceanLightImageWidth(ocean) / kOceanLightGroupWidth);
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR + 1u] = lit * (OceanLightImageHeight(ocean) / kOceanLightGroupWidth);
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR + 2u] = 1u;
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW] = 6u * (grid - 1u) * (grid - 1u); // (two triangles a cell)
-	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 1u] = lit * SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT * levelCount;
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 1u] = lit * ocean.lightSliceCount * levelCount;
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 2u] = 0u;
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 3u] = 0u;
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 4u] = 0u;
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_LIT] = lit;
 }
 
-// the volume's grids (see gOceanLightGrid): a thread a point, SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE each way from
+// the volume's grids (see gOceanLightGrid): a thread a point, OceanLightGridSize each way from
 // SHADER_TYPES_OCEAN_LIGHT_MARGIN texels outside a level's slices' corner, the levels' grids one after the other along y,
 // each at its level's spacing (the cascades at the mips whose texels are as wide). a point's beam's share: what goes in
 // through the surface at its normal (its cosine to the light past Fresnel's share) over the level area its part of the
@@ -1966,13 +1983,14 @@ void ComputeOceanLightTest(uint3 threadId: SV_DispatchThreadID, uint threadIndex
 [numthreads(8, 8, 1)]
 void ComputeOceanLightGrid(uint3 threadId: SV_DispatchThreadID)
 {
-	uint level = threadId.y / SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
-	uint2 node = uint2(threadId.x, threadId.y % SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE);
-	if (node.x >= SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE || level >= SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT)
-		return;
-	bool mirror = level >= SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT;
 	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
-	float4 shape = gOceanData[gPushConstants.frameIndex][0].lightLevels[level];
+	uint gridSize = OceanLightGridSize(ocean);
+	uint level = threadId.y / gridSize;
+	uint2 node = uint2(threadId.x, threadId.y % gridSize);
+	if (node.x >= gridSize || level >= ocean.lightLevelCount * ocean.lightSideCount)
+		return;
+	bool mirror = level >= ocean.lightLevelCount;
+	float4 shape = gOceanData[gPushConstants.frameIndex][0].lightLevels[OceanLightLevelEntry(ocean, level)];
 	LightData light = gLights[ocean.light];
 	float3 toLight = -light.direction.xyz;
 	float2 offset = (float2(node) - float(SHADER_TYPES_OCEAN_LIGHT_MARGIN)) * shape.z;
@@ -2012,7 +2030,7 @@ void ComputeOceanLightGrid(uint3 threadId: SV_DispatchThreadID)
 		else if (hit.capped)
 			reach = 0.0; // something its traversal couldn't get through
 	}
-	uint index = 2u * ((level * SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE + node.y) * SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE + node.x);
+	uint index = 2u * ((level * gridSize + node.y) * gridSize + node.x);
 	gOceanLightGrid[index] = float4(offset.x + displacement.x, displacement.y, offset.y + displacement.z, share);
 	gOceanLightGrid[index + 1u] = float4(refracted.x, refracted.z, over, reach);
 }
@@ -2057,13 +2075,16 @@ struct OceanLightInputStream : IInputStream
 
 // and what it gives its fragments (each field with a semantic: Metal links the stages by their names, see VertexOutput):
 // where it lands (hPos, clip space, not a view's); its point's place (m, from the level's corner: the cell's level area, see
-// FragmentOceanLight); its share times what the scene lets through; and its instance, for the fragments to keep to its tile
+// FragmentOceanLight); its share times what the scene lets through; and in a word, its instance (from the eighth bit), its
+// level's OceanData::lightLevels entry (the next four) and its slice's tile's texels each way (a power of two: its exponent
+// in the low four), for the fragments to keep to their tile and divide by their level's texel area with no more than that
+// entry read (each wider interpolant, or the division made at the vertex instead, measured a slower draw)
 struct OceanLightInterpolants : IInterpolants
 {
 	float4 hPos : SV_Position;
 	float2 place : OCEAN_LIGHT_PLACE;
 	float light : OCEAN_LIGHT;
-	nointerpolation uint instance : OCEAN_LIGHT_INSTANCE;
+	nointerpolation uint tile : OCEAN_LIGHT_TILE;
 };
 
 // a vertex of the volume's beams (the main layout's second vertex entry point, all its fragments need and no more: the
@@ -2084,16 +2105,19 @@ OceanLightInterpolants VertexOceanLight(OceanLightInputStream input)
 	uint vertexId = input.vertexId;
 	uint instance = input.instanceId;
 	OceanData ocean = gOceanData[frameIndex][0];
-	uint level = instance / SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT;
-	uint slice = instance % SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT;
-	bool mirror = level >= SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT;
-	uint first = level * SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE * SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE;
+	uint sliceCount = ocean.lightSliceCount;
+	uint gridSize = OceanLightGridSize(ocean);
+	uint level = instance / sliceCount;
+	uint slice = instance % sliceCount;
+	bool mirror = level >= ocean.lightLevelCount;
+	uint first = level * gridSize * gridSize;
 	uint node = first + vertexId;
-	float4 shape = gOceanData[frameIndex][0].lightLevels[level];
+	uint entry = OceanLightLevelEntry(ocean, level);
+	float4 shape = gOceanData[frameIndex][0].lightLevels[entry];
 	float4 grid = gOceanLightGrid[2u * node];
 	float4 light = gOceanLightGrid[2u * node + 1u];
 	float rise = sqrt(saturate(1.0 - dot(light.xy, light.xy)));
-	float depth = OceanLightDepth(shape, float(slice));
+	float depth = OceanLightDepth(shape, float(slice), sliceCount);
 	float down;
 	float2 landed = OceanLightLanded(ocean, mirror, grid, light, depth, down);
 	float share = down > 0.0 ? grid.w : 1.0;
@@ -2101,13 +2125,13 @@ OceanLightInterpolants VertexOceanLight(OceanLightInputStream input)
 	{
 		float most = float(SHADER_TYPES_OCEAN_LIGHT_MARGIN) * shape.z;
 		bool fanned = any(abs(landed - grid.xz) > most);
-		int2 at = int2(vertexId % SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE, vertexId / SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE);
+		int2 at = int2(vertexId % gridSize, vertexId / gridSize);
 		for (uint it = 0u; it < 6u && !fanned; it++)
 		{
 			int2 other = at + kOceanLightNeighbors[it];
-			if (any(other < 0) || any(other >= int(SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE)))
+			if (any(other < 0) || any(other >= int(gridSize)))
 				continue;
-			uint otherNode = first + uint(other.y) * SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE + uint(other.x);
+			uint otherNode = first + uint(other.y) * gridSize + uint(other.x);
 			float otherDown;
 			float2 otherLanded = OceanLightLanded(ocean, true, gOceanLightGrid[2u * otherNode], gOceanLightGrid[2u * otherNode + 1u], depth, otherDown);
 			fanned = any(abs(otherLanded - landed) > most);
@@ -2120,17 +2144,17 @@ OceanLightInterpolants VertexOceanLight(OceanLightInputStream input)
 	}
 	// (what the scene lets through: over the water, and in it to the first slice past where the beam's way met the scene:
 	// the lookup blends the slices about a point, so what the beam met, lit at its depth, takes the slice past it lit too)
-	float above = slice > 0u ? max((mirror ? -grid.y : grid.y) + OceanLightDepth(shape, float(slice - 1u)), 0.0) / max(rise, 1e-3) : 0.0;
+	float above = slice > 0u ? max((mirror ? -grid.y : grid.y) + OceanLightDepth(shape, float(slice - 1u), sliceCount), 0.0) / max(rise, 1e-3) : 0.0;
 	float through = light.z * (above < light.w ? 1.0 : 0.0);
 	uint2 tile = uint2(instance % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT, instance / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT);
-	float2 pixel = float2(tile * SHADER_TYPES_OCEAN_LIGHT_SIZE) + landed / shape.z;
-	float2 clip = pixel * (2.0 / float2(SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, OceanLightImageHeight(ocean.lightSideCount))) - 1.0;
+	float2 pixel = float2(tile * ocean.lightSize) + landed / shape.z;
+	float2 clip = pixel * (2.0 / float2(OceanLightImageWidth(ocean), OceanLightImageHeight(ocean))) - 1.0;
 
 	OceanLightInterpolants output;
 	output.hPos = ClipSpace(float4(clip, 0.0, 1.0));
 	output.place = grid.xz;
 	output.light = share * through;
-	output.instance = instance;
+	output.tile = (instance << 8u) | (entry << 4u) | firstbithigh(ocean.lightSize);
 	return output;
 }
 
@@ -2143,11 +2167,11 @@ float4 FragmentOceanLight(OceanLightInterpolants input) : SV_Target0
 	float2 dx = ddx(input.place);
 	float2 dy = ddy(input.place);
 	float area = abs(dx.x * dy.y - dx.y * dy.x);
-	uint instance = input.instance;
+	uint instance = input.tile >> 8u;
 	uint2 tile = uint2(instance % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT, instance / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT);
-	if (any(uint2(input.hPos.xy) / SHADER_TYPES_OCEAN_LIGHT_SIZE != tile))
+	if (any(uint2(input.hPos.xy) >> (input.tile & 15u) != tile))
 		discard;
-	float texel = gOceanData[gPushConstants.frameIndex][0].lightLevels[instance / SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT].z;
+	float texel = gOceanData[gPushConstants.frameIndex][0].lightLevels[(input.tile >> 4u) & 15u].z;
 	return float4(input.light * area / (texel * texel), 0.0, 0.0, 0.0);
 }
 
@@ -2158,26 +2182,29 @@ float4 FragmentOceanLight(OceanLightInterpolants input) : SV_Target0
 [numthreads(8, 8, 1)]
 void ComputeOceanLightBlurX(uint3 threadId: SV_DispatchThreadID)
 {
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	uint size = ocean.lightSize;
+	uint width = OceanLightImageWidth(ocean);
 	uint2 texel = threadId.xy;
-	if (texel.x >= SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH || texel.y >= OceanLightImageHeight(gOceanData[gPushConstants.frameIndex][0].lightSideCount))
+	if (texel.x >= width || texel.y >= OceanLightImageHeight(ocean))
 		return;
-	uint2 tile = texel / SHADER_TYPES_OCEAN_LIGHT_SIZE;
+	uint2 tile = texel / size;
 	float2 deviations = gOceanData[gPushConstants.frameIndex][0].lightBlurs[tile.y * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT + tile.x].xy;
 	float2 spreads = -0.5 / max(deviations * deviations, 1e-6);
-	int first = int(tile.x * SHADER_TYPES_OCEAN_LIGHT_SIZE);
+	int first = int(tile.x * size);
 	int reach = int(ceil(3.0 * max(deviations.x, deviations.y)));
 	Texture2D drawn = gTextures[SHADER_TYPES_OCEAN_LIGHT_TEXTURE + 1u];
 	float2 sums = 0.0;
 	float2 weights = 0.0;
 	for (int it = -reach; it <= reach; it++)
 	{
-		int x = clamp(int(texel.x) + it, first, first + int(SHADER_TYPES_OCEAN_LIGHT_SIZE) - 1);
+		int x = clamp(int(texel.x) + it, first, first + int(size) - 1);
 		float2 weight = exp(spreads * float(it * it));
 		sums += weight * drawn.Load(int3(x, texel.y, 0)).x;
 		weights += weight;
 	}
 	float2 blurred = sums / weights;
-	gOceanLightBlur[texel.y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x] = f32tof16(blurred.x) | (f32tof16(blurred.y) << 16u);
+	gOceanLightBlur[texel.y * width + texel.x] = f32tof16(blurred.x) | (f32tof16(blurred.y) << 16u);
 }
 
 // and along y, a thread two texels side by side (gOceanLightTexels' word): both Gaussians' sums, the beam the sharp part's
@@ -2187,50 +2214,54 @@ void ComputeOceanLightBlurX(uint3 threadId: SV_DispatchThreadID)
 [numthreads(8, 8, 1)]
 void ComputeOceanLightBlurY(uint3 threadId: SV_DispatchThreadID)
 {
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	uint size = ocean.lightSize;
+	uint width = OceanLightImageWidth(ocean);
 	uint2 texel = uint2(2u * threadId.x, threadId.y);
-	if (texel.x >= SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH || texel.y >= OceanLightImageHeight(gOceanData[gPushConstants.frameIndex][0].lightSideCount))
+	if (texel.x >= width || texel.y >= OceanLightImageHeight(ocean))
 		return;
 	if (gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_LIT] == 0u)
 	{
-		gOceanLightTexels[(texel.y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x) / 2u] = f32tof16(1.0) | (f32tof16(1.0) << 16u);
+		gOceanLightTexels[(texel.y * width + texel.x) / 2u] = f32tof16(1.0) | (f32tof16(1.0) << 16u);
 		return;
 	}
-	uint2 tile = texel / SHADER_TYPES_OCEAN_LIGHT_SIZE;
+	uint2 tile = texel / size;
 	float4 blur = gOceanData[gPushConstants.frameIndex][0].lightBlurs[tile.y * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT + tile.x];
 	float2 spreads = -0.5 / max(blur.xy * blur.xy, 1e-6);
-	int first = int(tile.y * SHADER_TYPES_OCEAN_LIGHT_SIZE);
+	int first = int(tile.y * size);
 	int reach = int(ceil(3.0 * max(blur.x, blur.y)));
 	float4 sums = 0.0; // the left texel's sharp and halo, the right's
 	float2 weights = 0.0;
 	for (int it = -reach; it <= reach; it++)
 	{
-		uint y = uint(clamp(int(texel.y) + it, first, first + int(SHADER_TYPES_OCEAN_LIGHT_SIZE) - 1));
+		uint y = uint(clamp(int(texel.y) + it, first, first + int(size) - 1));
 		float2 weight = exp(spreads * float(it * it));
-		uint2 pair = uint2(gOceanLightBlur[y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x], gOceanLightBlur[y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x + 1u]);
+		uint2 pair = uint2(gOceanLightBlur[y * width + texel.x], gOceanLightBlur[y * width + texel.x + 1u]);
 		sums += weight.xyxy * f16tof32(uint4(pair.x, pair.x >> 16u, pair.y, pair.y >> 16u) & 0xffffu);
 		weights += weight;
 	}
 	float4 parts = sums / weights.xyxy;
 	float2 beams = lerp(parts.yw, parts.xz, blur.z);
-	gOceanLightTexels[(texel.y * SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH + texel.x) / 2u] = f32tof16(beams.x) | (f32tof16(beams.y) << 16u);
+	gOceanLightTexels[(texel.y * width + texel.x) / 2u] = f32tof16(beams.x) | (f32tof16(beams.y) << 16u);
 }
 
-// how much a level of the volume holds a point (level: of either side, see SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT; place: m
-// across the sea; depth: m under the mean level, the mirror's height over it): 1 within it, fading to 0 over its outer
-// texels and, where the level around it goes deeper, over its last slices' span (that level takes over there; where both
-// end on the floor, as deep, the finer one holds it), 0 past it; and where it is in a slice's tile (texels)
-float OceanLightLevelHeld(OceanData ocean, uint level, float2 place, float depth, out float2 at)
+// how much a level of the volume holds a point (side: 0 under the surface, 1 its mirror; level: of the side's, the finest
+// 0; place: m across the sea; depth: m under the mean level, the mirror's height over it): 1 within it, fading to 0 over
+// its outer texels and, where the level around it goes deeper, over its last slices' span (that level takes over there;
+// where both end on the floor, as deep, the finer one holds it), 0 past it; and where it is in a slice's tile (texels)
+float OceanLightLevelHeld(OceanData ocean, uint side, uint level, float2 place, float depth, out float2 at)
 {
-	float size = float(SHADER_TYPES_OCEAN_LIGHT_SIZE);
-	float4 shape = ocean.lightLevels[level];
-	float2 shear = level < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT ? ocean.lightShear.xy : ocean.lightShear.zw;
+	float size = float(ocean.lightSize);
+	uint entry = side * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT + level;
+	float4 shape = ocean.lightLevels[entry];
+	float2 shear = side == 0u ? ocean.lightShear.xy : ocean.lightShear.zw;
 	at = (place + shear * depth - shape.xy) / shape.z;
 	if (!(depth < shape.w))
 		return 0.0;
 	float held = saturate(min(min(at.x, at.y), size - max(at.x, at.y)) / kOceanLightFade);
-	if (level % SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT + 1u < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT && shape.w < ocean.lightLevels[level + 1u].w)
+	if (level + 1u < ocean.lightLevelCount && shape.w < ocean.lightLevels[entry + 1u].w)
 	{
-		float last = OceanLightDepth(shape, float(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 2u));
+		float last = OceanLightDepth(shape, float(ocean.lightSliceCount - 2u), ocean.lightSliceCount);
 		held *= saturate((shape.w - depth) / (shape.w - last));
 	}
 	return held;
@@ -2247,29 +2278,32 @@ float OceanLightHeld(OceanData ocean, uint lightIndex, uint side, float2 place, 
 	for (uint level = 0u; level < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT; level++)
 	{
 		float2 at;
-		held = max(held, OceanLightLevelHeld(ocean, side * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT + level, place, depth, at));
+		if (level < ocean.lightLevelCount)
+			held = max(held, OceanLightLevelHeld(ocean, side, level, place, depth, at));
 	}
 	return held;
 }
 
-// a level's light at a point within it (at: its place in a slice's tile, texels; depth: m under the mean level, the
-// mirror's height over it): between the slices about its depth, and between the mean level and the first slice from 1
-float OceanLightLevelAt(OceanData ocean, uint level, float2 at, float depth)
+// a level's light at a point within it (side and level as OceanLightLevelHeld's; at: its place in a slice's tile, texels;
+// depth: m under the mean level, the mirror's height over it): between the slices about its depth, and between the mean
+// level and the first slice from 1
+float OceanLightLevelAt(OceanData ocean, uint side, uint level, float2 at, float depth)
 {
-	float size = float(SHADER_TYPES_OCEAN_LIGHT_SIZE);
-	float4 shape = ocean.lightLevels[level];
-	float slice = float(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 1u) * sqrt(saturate((depth - shape.z) / (shape.w - shape.z)));
-	uint first = min(uint(slice), SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT - 2u);
+	float size = float(ocean.lightSize);
+	uint sliceCount = ocean.lightSliceCount;
+	float4 shape = ocean.lightLevels[side * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT + level];
+	float slice = float(sliceCount - 1u) * sqrt(saturate((depth - shape.z) / (shape.w - shape.z)));
+	uint first = min(uint(slice), sliceCount - 2u);
 	float2 inTile = clamp(at, 0.5, size - 0.5);
 	SamplerState clamped = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
+	float2 image = float2(OceanLightImageWidth(ocean), OceanLightImageHeight(ocean));
 	float2 focusings;
 	[unroll]
 	for (uint it = 0u; it < 2u; it++)
 	{
-		uint instance = level * SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT + first + it;
+		uint instance = (side * ocean.lightLevelCount + level) * sliceCount + first + it;
 		uint2 tile = uint2(instance % SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT, instance / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT);
-		float2 uv = (float2(tile) * size + inTile) / float2(SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, OceanLightImageHeight(ocean.lightSideCount));
-		focusings[it] = gTextures[SHADER_TYPES_OCEAN_LIGHT_TEXTURE].SampleLevel(clamped, uv, 0.0).x;
+		focusings[it] = gTextures[SHADER_TYPES_OCEAN_LIGHT_TEXTURE].SampleLevel(clamped, (float2(tile) * size + inTile) / image, 0.0).x;
 	}
 	float focusing = lerp(focusings.x, focusings.y, saturate(slice - float(first)));
 	return lerp(1.0, focusing, saturate(depth / shape.z));
@@ -2278,17 +2312,17 @@ float OceanLightLevelAt(OceanData ocean, uint level, float2 at, float depth)
 // the volume's side's light at a point (side: 0 under the surface, 1 its mirror; place: m across the sea; depth: m under
 // the mean level, the mirror's height over it) for the light of the given gLights index: the waves' focusing there times
 // what the scene lets through of the beam, each level's where it holds the point, a finer one's over the coarser's, over
-// outside (where no level holds the point, and for another light)
+// outside (where no level holds the point, and for another light). (its levels unrolled to the most there are, those its
+// quality hasn't holding none: OceanData::lightLevels is indexed by numbers known as it compiles)
 float3 OceanLightAt(OceanData ocean, uint lightIndex, uint side, float2 place, float depth, float3 outside)
 {
 	if (lightIndex != ocean.light)
 		return outside;
 	float helds[SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT];
 	float2 ats[SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT];
-	uint levelFirst = side * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT;
 	[unroll]
 	for (uint level = 0u; level < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT; level++)
-		helds[level] = OceanLightLevelHeld(ocean, levelFirst + level, place, depth, ats[level]);
+		helds[level] = level < ocean.lightLevelCount ? OceanLightLevelHeld(ocean, side, level, place, depth, ats[level]) : 0.0;
 	float3 light = outside;
 	[unroll]
 	for (uint it = 0u; it < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT; it++)
@@ -2296,7 +2330,7 @@ float3 OceanLightAt(OceanData ocean, uint lightIndex, uint side, float2 place, f
 		uint level = SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT - 1u - it;
 		// (not where the level inside holds the point wholly: its light takes this one's place)
 		if (helds[level] > 0.0 && !(level > 0u && helds[level - 1u] >= 1.0))
-			light = lerp(light, float3(OceanLightLevelAt(ocean, levelFirst + level, ats[level], depth)), helds[level]);
+			light = lerp(light, float3(OceanLightLevelAt(ocean, side, level, ats[level], depth)), helds[level]);
 	}
 	return light;
 }

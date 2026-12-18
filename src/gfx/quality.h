@@ -10,9 +10,9 @@
 
 // the rendering's quality (Scene::Settings::quality; View > Quality, SPEEDO_QUALITY=low|medium|high): one level that the
 // presets left to it take, each its own of the same name: the indirect lighting's (gi::kQualities), the fog's
-// (environment::kFogQualities), the clouds' (environment::kCloudQualities) and the temporal upscaling's render size
-// (Level::upscaling). a preset set on its own keeps what it was set to. the user's ask (2026-12-04): one setting over
-// the presets, by default by the hardware
+// (environment::kFogQualities), the clouds' (environment::kCloudQualities), the Ocean Light volume's
+// (ocean::kLightQualities) and the temporal upscaling's render size (Level::upscaling). a preset set on its own keeps
+// what it was set to. the user's ask (2026-12-04): one setting over the presets, by default by the hardware
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::quality
 {
 

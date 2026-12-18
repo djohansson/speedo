@@ -60,9 +60,10 @@ SHADER_CONSTANT(SHADER_TYPES_OCEAN_SPRAY_STARTS, SHADER_TYPES_OCEAN_SPRAY_GROUP_
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_SPRAY_COUNT_SIZE, (2u * SHADER_TYPES_OCEAN_SPRAY_GROUP_COUNT));
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_SPRAY_DRAW_SIZE, 5u);
 // the Ocean Light volume (see OceanData::light, docs/notes/ocean.md): the direct beam under the surface as a share of its
-// mean: the waves' focusing, and what the scene lets through. SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT levels about the eye,
-// each four times as far across as the one inside it (see ocean::kLightWidth), each of SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT
-// horizontal slices of SHADER_TYPES_OCEAN_LIGHT_SIZE texels each way, side by side in its image,
+// mean: the waves' focusing, and what the scene lets through. levels about the eye (OceanData::lightLevelCount, at most
+// SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT), each four times as far across as the one inside it (see ocean::kLightWidth), each
+// of horizontal slices (lightSliceCount, at most SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT) of texels each way (lightSize, at
+// most SHADER_TYPES_OCEAN_LIGHT_SIZE; its quality's, see ocean::kLightQualities), side by side in its image,
 // SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT a row, a level's rows under the finer one's; drawn from a grid of the surface's points
 // a level at its texels' spacing (see ComputeOceanLightGrid, VertexOceanLight), SHADER_TYPES_OCEAN_LIGHT_MARGIN of them past
 // a slice's edges on each side (for the beams that land inside it from outside). and its mirror image over the water, of
@@ -75,13 +76,6 @@ SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_SIZE, 256u);
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT, 16u);
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT, 4u);
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_MARGIN, 16u);
-SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_GRID_SIZE, (SHADER_TYPES_OCEAN_LIGHT_SIZE + (2u * SHADER_TYPES_OCEAN_LIGHT_MARGIN)));
-// its image's size (texels: its slices' tiles side by side, its levels' under each other, both sides')
-SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_IMAGE_WIDTH, (SHADER_TYPES_OCEAN_LIGHT_SIZE * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT));
-SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_LEVEL_HEIGHT,
-	(SHADER_TYPES_OCEAN_LIGHT_SIZE * (SHADER_TYPES_OCEAN_LIGHT_SLICE_COUNT / SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT)));
-SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_IMAGE_HEIGHT,
-	(SHADER_TYPES_OCEAN_LIGHT_LEVEL_HEIGHT * SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT));
 // what its test (ComputeOceanLightTest) leaves for its passes in gOceanLightArgs, by the words they start at: the grid's
 // and Blur X's thread groups (indirect dispatches' three words), the beams' draw (an indexed indirect draw's five), and
 // whether the air lets enough of the light through to the sea about the eye for a beam to speak of (1, else 0: the
@@ -205,17 +199,24 @@ SHADER_PUBLIC struct OceanData
 	// the Ocean Light volume's sides made, the rows its image holds (the Ocean section's Caustics Above:
 	// SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT, its mirror too, see LightMirror; else 1, its under side alone)
 	alignas(4) UINT1(lightSideCount);
+	// and its quality's sizes (ocean::LightQuality, by the device; the images, buffers and passes are as large): its levels a
+	// side, its slices' texels each way and its slices a level
+	alignas(4) UINT1(lightLevelCount);
+	alignas(4) UINT1(lightSize);
+	alignas(4) UINT1(lightSliceCount);
+	alignas(4) UINT1(padding0);
 	// a texel's place is sheared along the light refracted at the mean surface: a point's is where that light down to it
 	// left the mean level (lightShear's xy how far across that light goes for a meter down); the mirror's along the light
 	// the mean surface reflects, a point's where that light up to it left the mean level (zw, for a meter up)
 	alignas(16) FLOAT4(lightShear);
-	// each level, the finest first, the under side's and then the mirror's (see SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT): its
-	// slices' corner (xy, m across the sea), its texels' spacing (z, m) and its last slice's depth (w, m under the mean
-	// level; the mirror's height over it); its first slice a texel from the mean level, the slices between closer together
-	// near the surface, by the square of their index
+	// each level (lightLevelCount a side), the finest first, the under side's and then the mirror's (see
+	// SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT): its slices' corner (xy, m across the sea), its texels' spacing (z, m) and its
+	// last slice's depth (w, m under the mean level; the mirror's height over it); its first slice a texel from the mean
+	// level, the slices between closer together near the surface, by the square of their index
 	alignas(16) FLOAT4_ARRAY(lightLevels, SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT);
-	// each slice's blur, by level (see ComputeOceanLightBlurX, ocean::SetLight): the beam's two parts' Gaussians' standard
-	// deviations (texels; x the sharp part's, y the halo's), and the sharp part's share of the beam (z; w unused). the sharp
+	// each slice's blur, by level (lightSliceCount a level, see ComputeOceanLightBlurX, ocean::SetLight): the beam's two
+	// parts' Gaussians' standard deviations (texels; x the sharp part's, y the halo's), and the sharp part's share of the
+	// beam (z; w unused). the sharp
 	// part is the light no particle scattered, spread by the light's disk alone; the halo the light the particles sent on
 	// within their forward cone, which stays in the beam (OceanSeenOptics), spread by that too. the mirror's the sharp part
 	// alone, through the air

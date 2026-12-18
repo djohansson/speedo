@@ -417,6 +417,10 @@ public:
 		// SPEEDO_OCEAN_CAUSTICS_ABOVE=1 on; off by default: the Ocean Light volume's mirror, see LightMirror): a change remakes
 		// the volume's images and buffers for its sides before the next frame (see NeedsResize)
 		std::atomic<bool> oceanCausticsAbove = false;
+		// and how finely its Ocean Light volume is made (ocean::kLightQualities: the Ocean section's Caustics Quality,
+		// SPEEDO_OCEAN_LIGHT_QUALITY to start with another): 0, the default, for the rendering's quality's (ocean::LightQualityOf),
+		// else an index of ocean::kLightQualities plus one; a change remakes its images and buffers likewise
+		std::atomic<uint8_t> oceanLightQuality = 0;
 		// a time for the waves to go to (s, the scene's), which the next frame takes (SPEEDO_OCEAN_TIME, the Ocean section's
 		// Time: a moment of the sea reproduced, see Scene::GetOceanTime); NaN none
 		std::atomic<double> oceanTime = std::numeric_limits<double>::quiet_NaN();
@@ -681,12 +685,14 @@ public:
 	[[nodiscard]] uint32_t GetReflectionStride() const noexcept;
 	// the rendering's quality in effect, an index of quality::kLevels (Settings::quality, or the device's where that is
 	// 0: low through the BVHs, high with ray queries), and what the presets left to it are with it: the upscaling
-	// (Settings::upscaling), and the fog's and the clouds' qualities, indices of environment::kFogQualities and
-	// kCloudQualities (Settings::fogQuality, cloudQuality)
+	// (Settings::upscaling), the fog's and the clouds' qualities, indices of environment::kFogQualities and
+	// kCloudQualities (Settings::fogQuality, cloudQuality), and the Ocean Light volume's, of ocean::kLightQualities
+	// (Settings::oceanLightQuality)
 	[[nodiscard]] uint8_t GetQuality() const noexcept;
 	[[nodiscard]] Upscaling GetUpscaling() const noexcept;
 	[[nodiscard]] uint8_t GetFogQuality() const noexcept;
 	[[nodiscard]] uint8_t GetCloudQuality() const noexcept;
+	[[nodiscard]] uint8_t GetOceanLightQuality() const noexcept;
 	// the ocean's time the last frame simulated its waves at (s, the scene's, which goes as the time of day does: see
 	// Settings::oceanTime)
 	[[nodiscard]] double GetOceanTime() const noexcept;

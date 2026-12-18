@@ -402,6 +402,13 @@ that light down to it left the mean level, so a flat sea's beams stay in their c
 along them. A level's corner is on its texels: the grid's points stay where they are on the sea as the eye moves, and the
 pattern doesn't swim.
 
+Its sizes are its quality's (`ocean::kLightQualities`, the Caustics Quality setting below): the levels a side, a slice's
+texels each way, the slices a level (`OceanData::lightLevelCount`, `lightSize`, `lightSliceCount`; high's the most there
+are, the `SHADER_TYPES_OCEAN_LIGHT_*` sizes), and whether rays through the scene end the beams. `OceanData::lightLevels`
+keeps its entries at the most's places, so that the lookups, unrolled over the most levels, index it by constants; the
+grids, the beams' instances, the image's tiles and the blurs are packed by the levels made (`OceanLightLevelEntry` maps
+one to the other). The images and buffers are frame graph transients sized by it, remade as the sides' are (below).
+
 Made each frame from the sea's state alone, without history, as the sea is:
 
 - **Ocean Light Test** (`ComputeOceanLightTest`): whether the air lets a beam to speak of through to the sea about the
@@ -418,8 +425,8 @@ Made each frame from the sea's state alone, without history, as the sea is:
   mean: the slopes' mean is none. And what the scene lets through of the beam: over the water, the light's shadow views
   at the point (the cascades, so the pass runs after the atlas is drawn); in it, how far down its refracted way it goes
   before it meets the model, a ray through the scene's structures (`BvhTraceScene`, either path) where that way passes
-  the model's bounds (`OceanData::lightCasterMin`, `lightCasterMax`). The clouds' shadow is the lit point's own
-  (`LightFalloff`): kilometres across, it hardly moves over the few metres a beam goes aside.
+  the model's bounds (`OceanData::lightCasterMin`, `lightCasterMax`) and the quality has the rays. The clouds' shadow is
+  the lit point's own (`LightFalloff`): kilometres across, it hardly moves over the few metres a beam goes aside.
 - **Ocean Light Draw** (`VertexOceanLight`, `FragmentOceanLight`): each grid cell's two triangles drawn into every slice
   of its level, an instance a level's slice, where their beams land, added. A fragment's light is the share times the
   level area of the surface it came from over the area it covers there, the texel's: the place's derivatives across the
@@ -429,7 +436,9 @@ Made each frame from the sea's state alone, without history, as the sea is:
   vertex's light is dimmed by the shadow over the water and ends at the first slice past where its way met the scene:
   the lookup blends the two slices about a point, so a surface the beams meet, lit at its depth, takes the slice past it
   lit too (else the floor shadows itself). The fragments keep to their slice's tile; drawn over the whole image in one
-  draw, without layered targets or storage images.
+  draw, without layered targets or storage images. A vertex hands its fragments one flat word: its instance, its level's
+  `lightLevels` entry and its tile's texels' exponent (a power of two), so that a fragment shifts where a division was and
+  reads only its level's texel, whose area it divides by (a wider interpolant, or that division at the vertex, drew slower).
 - **Ocean Light Blur X, Blur Y and Images** (`ComputeOceanLightBlurX`, `ComputeOceanLightBlurY`): each slice blurred
   within its tile, along x then y through buffers, and copied into the image `LightWater` reads. Two Gaussians a slice
   (`OceanData::lightBlurs`, from `ocean::SetLight`): the sharp part's by the light's disk at the slice's way down, its
@@ -517,6 +526,12 @@ fog's banks (`Scene::Settings::windSpeed` and `windDirection`, `SPEEDO_WIND`): o
   does (`Scene::NeedsResize`, `Renderer::SetOceanLightSideCount`): off, the passes go over the under side alone (the grid,
   the beams' render area, the blur and the copy), and the main pass's shading is specialized without the mirror's light
   (`SHADER_TYPES_LAYERS_OCEAN_MIRROR`), so nothing of it is paid for.
+- **Caustics Quality**: the Ocean Light volume's sizes (`ocean::kLightQualities`, above), by default the rendering's
+  quality's (`quality::LevelOf`: low through BVHs, high with ray queries). Low is one level of 128 texels each way and 8
+  slices without the rays, medium two of 256 and 8 with them, high two of 256 and 16. The draw's time goes by the beams'
+  texels, the levels' and the slices' count times the texels'; fewer slices take the least from what the eye sees, a level
+  fewer or coarser texels its finest pattern. A change remakes the images and buffers as Caustics Above's does
+  (`Renderer::SetOceanLightQuality`), and the grid's indices where its size changes.
 
 ## Checks
 
