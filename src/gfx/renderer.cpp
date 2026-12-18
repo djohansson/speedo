@@ -6114,6 +6114,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		data = OceanData{};
 		bool simulated = frame.ocean;
 		myOceanLevelCount = 0;
+		mySeabedOn = false;
 		myOceanFoamCascadeCount = 0;
 		myOceanWhitecapCut = SHADER_TYPES_OCEAN_CASCADE_COUNT;
 		data.present = simulated ? 1U : 0U;
@@ -6140,6 +6141,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 				heights[viewIt] = (glm::inverse(frame.cameras[viewIt].view)[3].y - seaLevel) * metersPerUnit;
 			myOceanLevelCount = ocean::SetSurface(data, seaLevel, std::span(heights).first(viewCount), frame.oceanWater);
 			myOceanMaterialSlot = frame.oceanMaterialSlot;
+			float seabedDepth = data.waves.windSpectrum[3];
+			mySeabedOn = myOceanLevelCount > 0 && seabedDepth > 0.0F;
 			// (its Ocean Light volume, for the air's light where that is a directional light over the horizon)
 			if (frame.airLightIndex && *frame.airLightIndex < frame.lights.size() && viewCount > 0)
 			{
@@ -6148,14 +6151,20 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 				if (light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL && toLight.y > ocean::kLightLeastHeight)
 				{
 					glm::vec3 eye(glm::inverse(frame.cameras[0].view)[3]);
+					// (the seabed's depth where there is one, else how deep the water is over the model's lowest point:
+					// under its water line, or under the plane's place at its lowest point, as much as the sea is raised;
+					// with no model, as much as it is raised)
+					float floorDepth = frame.oceanSeaLevel;
+					if (mySeabedOn)
+						floorDepth = seabedDepth;
+					else if (frame.model != nullptr)
+						floorDepth = std::max(seaLevel - frame.sceneBounds.GetMin().y, 0.0F) * metersPerUnit;
 					ocean::SetLight(
 						data,
 						{.index = *frame.airLightIndex, .toLight = {toLight.x, toLight.y, toLight.z}, .radius = light.size},
 						{eye.x * metersPerUnit, eye.z * metersPerUnit},
 						(seaLevel - eye.y) * metersPerUnit,
-						// (how deep the water is over the model's lowest point: under its water line, or under the plane's
-						// place at its lowest point, as much as the sea is raised; with no model, as much as it is raised)
-						frame.model != nullptr ? std::max(seaLevel - frame.sceneBounds.GetMin().y, 0.0F) * metersPerUnit : frame.oceanSeaLevel,
+						floorDepth,
 						frame.oceanWater);
 					// (its beams' ways traced through the model where it has the structures, within its bounds)
 					if (frame.model != nullptr && frame.model->HasBvh())
@@ -6551,10 +6560,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 			count += lists[listIt]->items.size();
 			PlanDrawRuns(*lists[listIt], myDrawStreams[frame.frameIndex].GetMaxDrawCount());
 		}
-		// (and the ocean's two, after them, its spray's, and its Ocean Light volume's)
+		// (and the ocean's two, after them, the seabed's two, its spray's, and its Ocean Light volume's)
 		size_t listRecordCount = count;
+		size_t oceanRecordCount = 0;
 		if (myOceanLevelCount > 0)
-			count += myOceanRecords.size();
+			oceanRecordCount = mySeabedOn ? 4 : 2;
+		count += oceanRecordCount;
 		if (myOceanSprayOn)
 			count++;
 		if (myOceanLightOn)
@@ -6562,24 +6573,27 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		auto& buffer = InternalReserve(myDrawRecords, pipeline, frame.frameIndex, count);
 		std::vector<DrawRecord> records(count);
 		WriteDrawRecords(lists, std::span(records).first(listRecordCount));
-		if (myOceanLevelCount > 0)
-			for (uint32_t drawIt = 0; drawIt < myOceanRecords.size(); drawIt++)
-			{
-				auto record = static_cast<uint32_t>(listRecordCount + drawIt);
-				ENSUREF(record < SHADER_TYPES_VISIBILITY_EXTENDED, "more than {} draws in a frame (the visibility buffer's record bits)", SHADER_TYPES_VISIBILITY_EXTENDED);
-				// (as WriteDrawRecords lays a draw's primitives and instances out: the finest level alone, then the rings)
-				uint32_t instanceCount = drawIt == 0 ? 1 : myOceanLevelCount - 1;
-				uint32_t primitiveBits = 32 - std::max<uint32_t>(std::bit_width(std::max(instanceCount, 1U) - 1U), 1);
-				uint64_t primitiveCount = (drawIt == 0 ? SHADER_TYPES_OCEAN_CENTER_VERTEX_COUNT : SHADER_TYPES_OCEAN_RING_VERTEX_COUNT) / 3;
-				ENSUREF(primitiveCount <= (uint64_t{1} << primitiveBits), "the ocean's {} levels don't fit the visibility buffer's 32 bits", myOceanLevelCount);
-				myOceanRecords[drawIt] = record;
-				records[record] = DrawRecord{
-					.materialId = myOceanMaterialSlot,
-					.jointBase = SHADER_TYPES_NOT_SKINNED,
-					.flags = SHADER_TYPES_DRAW_FLAG_OCEAN | SHADER_TYPES_DRAW_FLAG_TRIANGLES | SHADER_TYPES_DRAW_FLAG_MOVES,
-					.firstIndex = drawIt,
-					.primitiveBits = primitiveBits};
-			}
+		for (uint32_t drawIt = 0; drawIt < oceanRecordCount; drawIt++)
+		{
+			auto record = static_cast<uint32_t>(listRecordCount + drawIt);
+			ENSUREF(record < SHADER_TYPES_VISIBILITY_EXTENDED, "more than {} draws in a frame (the visibility buffer's record bits)", SHADER_TYPES_VISIBILITY_EXTENDED);
+			// (as WriteDrawRecords lays a draw's primitives and instances out: the finest level alone, then the rings; the
+			// seabed's as the surface's, laid flat, of the material after the sea's, and it stays where it is)
+			uint32_t level = drawIt % 2;
+			bool seabed = drawIt >= 2;
+			uint32_t instanceCount = level == 0 ? 1 : myOceanLevelCount - 1;
+			uint32_t primitiveBits = 32 - std::max<uint32_t>(std::bit_width(std::max(instanceCount, 1U) - 1U), 1);
+			uint64_t primitiveCount = (level == 0 ? SHADER_TYPES_OCEAN_CENTER_VERTEX_COUNT : SHADER_TYPES_OCEAN_RING_VERTEX_COUNT) / 3;
+			ENSUREF(primitiveCount <= (uint64_t{1} << primitiveBits), "the ocean's {} levels don't fit the visibility buffer's 32 bits", myOceanLevelCount);
+			myOceanRecords[drawIt] = record;
+			records[record] = DrawRecord{
+				.materialId = myOceanMaterialSlot + (seabed ? 1 : 0),
+				.jointBase = SHADER_TYPES_NOT_SKINNED,
+				.flags = seabed ? SHADER_TYPES_DRAW_FLAG_SEABED | SHADER_TYPES_DRAW_FLAG_TRIANGLES
+								: SHADER_TYPES_DRAW_FLAG_OCEAN | SHADER_TYPES_DRAW_FLAG_TRIANGLES | SHADER_TYPES_DRAW_FLAG_MOVES,
+				.firstIndex = level,
+				.primitiveBits = primitiveBits};
+		}
 		if (myOceanSprayOn)
 		{
 			myOceanSprayRecord = static_cast<uint32_t>(count - (myOceanLightOn ? 2 : 1));
@@ -8538,9 +8552,13 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 			auto oceanConstants = pushConstants;
 			oceanConstants.viewId = viewIt;
 			binding.PushConstants(cmd, std::as_bytes(std::span(&oceanConstants, 1)));
-			encoder.Draw(SHADER_TYPES_OCEAN_CENTER_VERTEX_COUNT, 1, 0, myOceanRecords[0]);
-			if (myOceanLevelCount > 1)
-				encoder.Draw(SHADER_TYPES_OCEAN_RING_VERTEX_COUNT, myOceanLevelCount - 1, 0, myOceanRecords[1]);
+			// (and the seabed's two, under it)
+			for (uint32_t first = 0; first < (mySeabedOn ? 4U : 2U); first += 2)
+			{
+				encoder.Draw(SHADER_TYPES_OCEAN_CENTER_VERTEX_COUNT, 1, 0, myOceanRecords[first]);
+				if (myOceanLevelCount > 1)
+					encoder.Draw(SHADER_TYPES_OCEAN_RING_VERTEX_COUNT, myOceanLevelCount - 1, 0, myOceanRecords[first + 1]);
+			}
 		}
 	}
 

@@ -400,8 +400,29 @@ static void ApplyMaterialProperty(MaterialData& data, const ModelMaterial& desc,
 	material.alphaCutoff = ModelMaterial{}.alphaCutoff;
 	material.roughness = kRoughness;
 	material.specularColor[3] = static_cast<float>(ocean::kSeaWaterIndex);
-	material.ocean = 1;
+	material.ocean = SHADER_TYPES_MATERIAL_OCEAN_SEA;
 	return material;
+}
+
+// the seabed's (in the slot after the sea's, see SeabedPlaceVertex): wet sand, its base color linear, rough; its ripples
+// the shading's (SeabedNormal)
+[[nodiscard]] static MaterialData SeabedMaterialData()
+{
+	constexpr std::array<float, 3> kSand{0.32F, 0.26F, 0.17F};
+	constexpr float kRoughness = 0.9F;
+
+	MaterialData material = DefaultMaterialData();
+	material.alphaCutoff = ModelMaterial{}.alphaCutoff;
+	std::ranges::copy(kSand, material.color);
+	material.roughness = kRoughness;
+	material.ocean = SHADER_TYPES_MATERIAL_OCEAN_SEABED;
+	return material;
+}
+
+// the scene's materials of the ocean, the sea's then the seabed's, in two slots from Impl::mySeaMaterialSlot
+[[nodiscard]] static std::array<MaterialData, 2> OceanMaterialData()
+{
+	return {SeaMaterialData(), SeabedMaterialData()};
 }
 
 // how far above the level a model on a ground (or the sea alone) is framed from, so that a set's back rows show over
@@ -754,9 +775,9 @@ struct Scene::Impl
 	// (the default, textured by an opened image), which a grown buffer starts with
 	uint32_t myMaterialCapacity = SHADER_TYPES_MATERIAL_COUNT;
 	MaterialData myDefaultMaterial = DefaultMaterialData();
-	// the sea's material's place in gMaterialData (SeaMaterialData): after the installed model's, the first where there is
-	// none. and whether the sea is drawn with no model installed (Scene::SetGround; a model's ground says for it, see
-	// InternalOcean). the draw thread's
+	// the sea's material's place in gMaterialData (SeaMaterialData, the seabed's after it): after the installed model's, the
+	// first where there is none. and whether the sea is drawn with no model installed (Scene::SetGround; a model's ground
+	// says for it, see InternalOcean). the draw thread's
 	uint32_t mySeaMaterialSlot = 1;
 	bool mySeaAlone = false;
 	// the ground plane's pattern its materials were written with (Settings::groundPattern, see SyncGroundPattern)
@@ -2525,12 +2546,12 @@ struct Scene::Impl
 			else
 				myModelTextures = std::move(modelTextures);
 
-			// (and the sea's after them)
-			GrowMaterials(rhi, graphics, 2 + materials.size());
+			// (and the sea's and the seabed's after them)
+			GrowMaterials(rhi, graphics, 3 + materials.size());
 			UpdateMaterials(rhi, graphics, 1, materials);
 			mySeaMaterialSlot = static_cast<uint32_t>(1 + materials.size());
-			auto seaMaterial = SeaMaterialData();
-			UpdateMaterials(rhi, graphics, mySeaMaterialSlot, std::span(&seaMaterial, 1));
+			auto oceanMaterials = OceanMaterialData();
+			UpdateMaterials(rhi, graphics, mySeaMaterialSlot, oceanMaterials);
 			myModelMaterialData = materials;
 			myAnimatedLights.clear();
 			myLightSizes.Write().Get().clear();
@@ -3236,9 +3257,9 @@ struct Scene::Impl
 			}
 
 			// white and untextured, until InstallModel and InstallImage fill them in
-			// (and the sea's after the default one, see mySeaMaterialSlot)
+			// (and the sea's and the seabed's after the default one, see mySeaMaterialSlot)
 			std::vector<MaterialData> materialData(SHADER_TYPES_MATERIAL_COUNT, DefaultMaterialData());
-			materialData[1] = SeaMaterialData();
+			std::ranges::copy(OceanMaterialData(), materialData.begin() + 1);
 
 			core::TaskCreateInfo<void> materialTransfersDone;
 			auto materials = std::make_shared<Buffer>(
@@ -4642,10 +4663,10 @@ struct Scene::Impl
 			RetireAfterGraphicsWork(graphics, std::make_shared<decltype(myModelTextures)>(std::exchange(myModelTextures, {})));
 		myAnimatedTextureViews.clear();
 		myModelMaterialData.clear();
-		// (the sea's material first after the default one again, see mySeaMaterialSlot)
+		// (the sea's and the seabed's materials first after the default one again, see mySeaMaterialSlot)
 		mySeaMaterialSlot = 1;
-		auto seaMaterial = SeaMaterialData();
-		UpdateMaterials(rhi, graphics, mySeaMaterialSlot, std::span(&seaMaterial, 1));
+		auto oceanMaterials = OceanMaterialData();
+		UpdateMaterials(rhi, graphics, mySeaMaterialSlot, oceanMaterials);
 		myAnimatedLights.clear();
 		myLightSizes.Write().Get().clear();
 		UpdateLights({});

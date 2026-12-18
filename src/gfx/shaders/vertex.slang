@@ -187,8 +187,9 @@ VertexMainOutput VertexMain(InputStream input)
 #endif
 	}
 
-	// the sea's surface: its vertices its own (the pre-pass's alone, and the main pass's without the visibility buffer)
-	if (!Skipped(SHADER_TYPES_LAYERS_OCEAN) && (draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN) != 0u)
+	// the sea's surface and the seabed: their vertices their own (the pre-pass's alone, and the main pass's without the
+	// visibility buffer)
+	if (!Skipped(SHADER_TYPES_LAYERS_OCEAN) && (draw.flags & (SHADER_TYPES_DRAW_FLAG_OCEAN | SHADER_TYPES_DRAW_FLAG_SEABED)) != 0u)
 	{
 		VertexOutput ocean = OceanPlaceVertex(draw, input.drawRecord, input.vertexId, input.instanceId, gPushConstants.viewId, frameIndex, true);
 		ocean.hPos = ClipSpace(mul(view.viewProjection, float4(ocean.vertex.position, 1.0)));

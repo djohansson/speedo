@@ -395,7 +395,7 @@ The direct beam under the surface as a share of its mean: levels about the first
 `SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT`), each a quarter as wide as the one around it (the outermost `ocean::kLightWidth`),
 its texels as much finer, of horizontal slices from a texel under the sea level down to its bottom, closer together near
 the surface (by the square of their index); every level's slices side by side in one image, a level's rows under the
-one's inside it. The outermost goes down to the model's lowest point (or `ocean::kLightDepth`); one inside as deep as its width's
+one's inside it. The outermost goes down to the seabed where there is one (below), else to the model's lowest point (or `ocean::kLightDepth`); one inside as deep as its width's
 share of that, and no deeper than the one around it: a beam wanders across as far as it goes down, and its grid's margin
 is a level's texels. A slice's texels are sheared along the light refracted at the mean surface: a point's place is where
 that light down to it left the mean level, so a flat sea's beams stay in their column and the slices between are blended
@@ -443,6 +443,19 @@ blurred as the caustics are, as the water's forward scattering blurs them. Past 
 it, the point's own shadow; the callers don't make theirs where a level holds the point wholly (`LightWaterHeld`,
 `OceanLightHeld`, `LightAttenuationWater`).
 
+### The seabed
+
+Where the water has a depth (the Depth setting, below; `OceanWaves`' `windSpectrum.w`), sand at the sea level less it
+(`SeabedPlaceVertex`). The scene draws it as it draws the sea, not as the ground plane's triangles, so it follows Depth and
+Sea Level with no reload and keeps out of the model's bounds (which the indirect lighting's clipmap covers): two draws more
+of its own records after the surface's (`SHADER_TYPES_DRAW_FLAG_SEABED`), the surface's clipmap laid flat and curved onto
+the planet as the sea is, which stays where it is; its material the scene's, in the slot after the sea's
+(`SHADER_TYPES_MATERIAL_OCEAN_SEABED`: wet sand, rough). It is lit as any surface under the water is (above): the Ocean
+Light volume's slices end on it, so the caustics and the beams' shadows land there. Its ripples are the shading's
+(`SeabedNormal`): crests across the way the swell goes (else the wind sea), `kSeabedRippleLength` apart, bent by a value
+noise a few of them wide, tilting the normal by their slopes and fading out where a pixel's footprint is wider than half
+their length. It casts no shadow, and no ray meets it yet.
+
 ## Settings
 
 The Environment window's Ocean section, the `SPEEDO_OCEAN_*` variables and Copy Scene (`Scene::Settings::oceanSwellHeight`
@@ -464,6 +477,8 @@ fog's banks (`Scene::Settings::windSpeed` and `windDirection`, `SPEEDO_WIND`): o
   waves while the time stands still); NaN asks for none, so a pose without it leaves the time going.
 - **Sea Level**: how high the sea stands over the model's water line, else where the ground plane would be (m, -1000 to
   1000; 0 there): what the model holds under it is under the water.
+- **Depth**: the water's depth (m, 0 to 1000; 0, Deep: bottomless): the waves of a shallow sea (TMA's factor, the
+  dispersion with depth), and the seabed at the sea level less it (above).
 - **Chop**: the wind sea's short waves' energy as a multiple of JONSWAP's (0 to 8; 1 its own).
 - **Foam**: the whitecaps' coverage as a multiple of Monahan's (0 none, 1 theirs).
 - **Whitecap Scale**: the shortest wavelength that breaks (2 to 100 m): shorter, more and smaller whitecaps scattered over

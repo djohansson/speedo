@@ -73,6 +73,9 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 		oceanUp = pixel.up;
 		oceanWide = pixel.wide;
 	}
+	// the seabed's: its ripples per pixel (see SeabedNormal)
+	if (MaterialSeabed(material))
+		v.normal = SeabedNormal(v.texCoord01.xy);
 
 	// linear: the vertex colors hold the materials' diffuse colors, and textures are sampled through srgb formats
 	float4 color = v.color * material.color;
@@ -637,8 +640,9 @@ void ShadeVisibility(int2 pixel)
 	float4 viewport = gViewData[frameIndex][viewId].viewport;
 	VertexOutput corners[3];
 	float4 clip[3];
-	// (the sea's surface: its corners its own, three vertices a triangle, of no model instance, see OceanPlaceVertex)
-	bool ocean = !Skipped(SHADER_TYPES_LAYERS_OCEAN) && (draw.flags & SHADER_TYPES_DRAW_FLAG_OCEAN) != 0u;
+	// (the sea's surface and the seabed: their corners their own, three vertices a triangle, of no model instance, see
+	// OceanPlaceVertex)
+	bool ocean = !Skipped(SHADER_TYPES_LAYERS_OCEAN) && (draw.flags & (SHADER_TYPES_DRAW_FLAG_OCEAN | SHADER_TYPES_DRAW_FLAG_SEABED)) != 0u;
 	bool mirrored = false;
 	if (ocean)
 	{

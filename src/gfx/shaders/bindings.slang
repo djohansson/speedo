@@ -48,7 +48,13 @@ bool Skipped(uint group)
 // whether a material is the sea's (MaterialData::ocean), in a pipeline not specialized without it (SHADER_TYPES_LAYERS_OCEAN)
 bool MaterialOcean(MaterialData material)
 {
-	return !Skipped(SHADER_TYPES_LAYERS_OCEAN) && material.ocean != 0u;
+	return !Skipped(SHADER_TYPES_LAYERS_OCEAN) && material.ocean == SHADER_TYPES_MATERIAL_OCEAN_SEA;
+}
+
+// and whether it is the seabed's
+bool MaterialSeabed(MaterialData material)
+{
+	return !Skipped(SHADER_TYPES_LAYERS_OCEAN) && material.ocean == SHADER_TYPES_MATERIAL_OCEAN_SEABED;
 }
 
 // whether a material's layer can be drawn by this pipeline
