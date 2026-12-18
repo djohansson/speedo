@@ -494,7 +494,8 @@ float3 GroundHorizonHaze(float3 color, float3 position, uint viewId)
 
 // the main pass's color of a surface at a pixel of a view (FragmentMain's, and the visibility buffer's shading's, see
 // ComputeMainVisibility): the traced shadows' debug views, else shaded, with alpha 1; the ground plane's hazed toward
-// the horizon (GroundHorizonHaze)
+// the horizon (GroundHorizonHaze). (every pixel drawn is shaded here, so with the caustics apart it holds the pixel's
+// beam, see OceanBeamApart)
 float4 MainColor(VertexOutput input, bool isFrontFace, uint2 pixel, uint viewId)
 {
 	gShadingViewId = viewId;
@@ -516,6 +517,12 @@ float4 MainColor(VertexOutput input, bool isFrontFace, uint2 pixel, uint viewId)
 		return float4(pow(float3(visibility), 2.2), 1.0);
 	}
 	float4 color = ShadeFragment(input, isFrontFace);
+	// (without the waves' focusing's swing about its mean, kept apart from temporal upscaling's history: see OceanBeamApart)
+	if (OceanBeamApart())
+	{
+		color.rgb = max(color.rgb - gShadingFocused, 0.0);
+		OceanBeamStore(pixel, gShadingBeam);
+	}
 	if (gMaterialData[input.materialId].checker != 0.0 && debugView == SHADER_TYPES_DEBUG_VIEW_NONE)
 		color.rgb = GroundHorizonHaze(color.rgb, input.vertex.position, viewId);
 

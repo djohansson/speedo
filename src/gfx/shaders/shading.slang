@@ -297,6 +297,14 @@ void SharpReflections(Surface surface, float3 view, out float3 base, out float b
 	coatShare = traced && surface.clearcoat > 0.0 ? TracedShare(surface.clearcoatRoughness, coatStrength) : 0.0;
 }
 
+// the light of what Shade shades that the Ocean Light volume's own light scales (the lights' attenuations' unfocused
+// part, see LightWater: a light's is the rest plus that times the volume's focusing at the point), and what the focusing
+// adds to it over its mean over the waves' time (that times the swing): the part of the light that changes with the waves
+// from frame to frame, which temporal upscaling takes out of the frame and puts back at the output's size (see MainColor,
+// OceanBeamApart)
+static float3 gShadingBeam = 0.0;
+static float3 gShadingFocused = 0.0;
+
 // the light a surface reflects towards view: from gLights, and the environment (by occlusion). linear, before exposure.
 // tracedBase, tracedCoat: a fragment's sharp reflections, traced (TracedFragmentRays, where SharpReflections says: rgb,
 // and in a 1 where what they met is known)
@@ -614,12 +622,18 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		float3 toLight;
 		// (under the sea: what it lets through, the light bent; the sea's own surface, its foam too, is lit as it is above
 		// it: its troughs are under its mean level)
+		// (and the part of it the Ocean Light volume's own light scales, see gShadingBeam)
+		float3 unfocused = 0.0;
+		float swing = 0.0;
 		float3 attenuation = surface.sea > 0.0 || surface.seaFoam > 0.0 ? LightAttenuation(lightIt, light, position, surface.geometryNormal, toLight)
-																		  : LightAttenuationWater(lightIt, light, position, surface.geometryNormal, toLight);
+																		  : LightAttenuationWater(lightIt, light, position, surface.geometryNormal, toLight, unfocused, swing);
 		// and the light the sea's surface reflects up to the point, over the water (LightMirror): a second way in, from under
 		// the mean level (not to the sea's own surface or its foam; none where the pipeline is specialized without it)
 		float3 toMirror = 0.0;
-		float3 mirrored = surface.sea > 0.0 || surface.seaFoam > 0.0 ? float3(0.0) : LightMirror(lightIt, light, position, surface.geometryNormal, toMirror);
+		float3 mirroredUnfocused = 0.0;
+		float mirroredSwing = 0.0;
+		float3 mirrored = surface.sea > 0.0 || surface.seaFoam > 0.0 ? float3(0.0)
+																	 : LightMirror(lightIt, light, position, surface.geometryNormal, toMirror, mirroredUnfocused, mirroredSwing);
 		uint wayCount = Skipped(SHADER_TYPES_LAYERS_OCEAN | SHADER_TYPES_LAYERS_OCEAN_MIRROR) ? 1u : 2u;
 		for (uint wayIt = 0u; wayIt < wayCount; wayIt++)
 		{
@@ -627,6 +641,8 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 			{
 				attenuation = mirrored;
 				toLight = toMirror;
+				unfocused = mirroredUnfocused;
+				swing = mirroredSwing;
 			}
 			if (all(attenuation <= 0.0))
 				continue;
@@ -670,6 +686,9 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 						   VisibilitySmithGgxCorrelated(coatNDotL, coatNDotV, coatAlpha) * coatNDotL;
 			}
 			result += lit * light.intensity.rgb * attenuation;
+			float3 beam = lit * light.intensity.rgb * unfocused;
+			gShadingBeam += beam;
+			gShadingFocused += beam * swing;
 		}
 	}
 

@@ -22,6 +22,7 @@
 #define gVisibilityTiles gSetGlobalBuffers.gVisibilityTiles
 #define gLensSourceCount gSetGlobalBuffers.gLensSourceCount
 #define gLensSources gSetGlobalBuffers.gLensSources
+#define gOceanBeam gSetGlobalBuffers.gOceanBeam
 
 // gSetGlobalTextures's fields
 #define gTextures gSetGlobalTextures.gTextures

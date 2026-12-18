@@ -41,6 +41,10 @@ void ComputeMain(
 		// the render target is linear, the swapchain (a storage image, so not an srgb format) is not: exposed,
 		// tonemapped, and then the srgb curve
 		float4 color = src.Load(int3(xy, 0));
+		// the light the waves' focusing scales, where the main pass keeps it apart (see OceanBeamApart): through what the
+		// pixel's light goes through below, to its share of the composite
+		bool beamApart = composite && OceanBeamApart();
+		float3 beam = beamApart && color.a != 0.0 ? OceanBeamLoad(xy) : float3(0.0);
 		// the view the pixel is in, whose histograms it counts in and whose exposure it takes (none where a view is letterboxed)
 		ViewData pixelView;
 		uint pixelViewIndex;
@@ -113,7 +117,9 @@ void ComputeMain(
 			float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(xy, 0)).r;
 			AerialPerspectiveAtDepth(aerial, pixelView, pixelViewIndex, xy, depth, light, transmittance);
 			color.rgb = color.rgb * transmittance + light;
-			// and the clouds in front of it, where it stands in or past their layer (see CloudsOverSurface)
+			beam *= transmittance;
+			// and the clouds in front of it, where it stands in or past their layer (see CloudsOverSurface; what they let
+			// through of the beam not known apart from their light, which a sea a cloud's layer away hardly shows)
 			color.rgb = CloudsOverSurface(aerial, pixelView, pixelViewIndex, xy, depth, color.rgb);
 		}
 		else if (aerialOn && gPushConstants.environmentBackdrop != 0u)
@@ -156,6 +162,7 @@ void ComputeMain(
 			if (alpha > 0.0 && spray.a > 0.0)
 			{
 				color.rgb = color.rgb * (1.0 - alpha) + spray.rgb * (alpha / (spray.a * kOceanSprayLightScale));
+				beam *= 1.0 - alpha;
 				coverage = coverage + alpha - coverage * alpha;
 			}
 		}
@@ -208,6 +215,7 @@ void ComputeMain(
 					layerColor = layerColor * transmittance + alpha * light;
 				}
 				color.rgb = color.rgb * (1.0 - alpha) + layerColor;
+				beam *= 1.0 - alpha;
 				coverage = coverage + alpha - coverage * alpha;
 			}
 		}
@@ -255,6 +263,10 @@ void ComputeMain(
 			}
 		}
 
+		// (the beam's share of the pixel's light, every pixel's: the Upscale Caustics pass reads it where an output pixel's
+		// nearest sample is, see ComputeUpscaleCaustics)
+		if (beamApart)
+			OceanBeamStore(xy, min(beam / max(color.rgb, 1e-6), kOceanBeamShareMost));
 		if (composite)
 			dst.Store(xy, float4(max(color.rgb, 0.0), coverage));
 		else

@@ -92,6 +92,8 @@ struct GlobalBuffersSet
 	// the glare's sources this frame (see ComputeFlareSources, LensSource): how many, then the sources
 	RWStructuredBuffer<uint> gLensSourceCount;
 	RWStructuredBuffer<LensSource> gLensSources;
+	// the caustics apart from temporal upscaling's history, per pixel of the render target (see OceanBeamApart)
+	RWStructuredBuffer<uint2> gOceanBeam;
 };
 [[vk::binding(0, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS)]]
 ParameterBlock<GlobalBuffersSet> gSetGlobalBuffers;

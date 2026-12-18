@@ -214,6 +214,9 @@ SHADER_PUBLIC struct OceanData
 	// last slice's depth (w, m under the mean level; the mirror's height over it); its first slice a texel from the mean
 	// level, the slices between closer together near the surface, by the square of their index
 	alignas(16) FLOAT4_ARRAY(lightLevels, SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT);
+	// and as the last frame made them, which its image's means over the waves' time were at (see OceanLightMeansAfter):
+	// none (0) where it made none, or the image has been made again since
+	alignas(16) FLOAT4_ARRAY(lightLevelsBefore, SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT * SHADER_TYPES_OCEAN_LIGHT_SIDE_COUNT);
 	// each slice's blur, by level (lightSliceCount a level, see ComputeOceanLightBlurX, ocean::SetLight): the beam's two
 	// parts' Gaussians' standard deviations (texels; x the sharp part's, y the halo's), and the sharp part's share of the
 	// beam (z; w unused). the sharp

@@ -561,6 +561,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			{"ComputeOceanLightBlurX", SLANG_STAGE_COMPUTE}, // see the Ocean Light Blur X and Blur Y passes
 			{"ComputeOceanLightBlurY", SLANG_STAGE_COMPUTE},
 			{"ComputeAirProbes", SLANG_STAGE_COMPUTE}, // see the Air Probes pass (SPEEDO_AIR_DUMP)
+			{"ComputeUpscaleCaustics", SLANG_STAGE_COMPUTE}, // see the Upscale Caustics pass
 		},
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,

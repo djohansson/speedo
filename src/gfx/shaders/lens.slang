@@ -152,12 +152,12 @@ bool LensViewOfSource(LensSource source, uint2 outputSize, out ViewData view)
 	return source.view < gPushConstants.viewCount && all(LensOutputViewport(view, outputSize) == source.viewport);
 }
 
-// the frame the lens takes, at the output's size: reconstructed (the parity's), or composited at it without temporal
-// upscaling (the gTextures slot)
+// the frame the lens takes, at the output's size: reconstructed (UpscaleFrameTexture), or composited at it without
+// temporal upscaling (the gTextures slot)
 uint LensFrameTexture()
 {
 	bool upscaled = (gPushConstants.upscale & SHADER_TYPES_UPSCALE_SHARPEN) != 0u;
-	return upscaled ? SHADER_TYPES_UPSCALE_COLOR_TEXTURE + UpscaleParity() : SHADER_TYPES_COMPOSITE_TEXTURE;
+	return upscaled ? UpscaleFrameTexture() : SHADER_TYPES_COMPOSITE_TEXTURE;
 }
 
 // the frame through the depth of field and the motion blur where their passes ran (see ComputeDofComposite,

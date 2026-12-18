@@ -254,8 +254,8 @@ constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92, 93 until the Cloud Volume's
 // took it, 94 until the ocean's took 94 to 96, 97 until its foam's took 97 and 98, 99 until its spray's took 99 and 100,
 // 101 until its reference's took it, 102 until the Ocean Light volume's took 102 to 104, 105 until the Air Probes'
-// took it, and 106 until the volume's test took 102)
-constexpr uint8_t kRayQueryReplayEntryPoint = 107;
+// took it, 106 until the volume's test took 102, and 107 until the Upscale Caustics' took it)
+constexpr uint8_t kRayQueryReplayEntryPoint = 108;
 // the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
 // view shows
 constexpr uint8_t kGiNearReferenceEntryPoint = 90;
@@ -287,6 +287,8 @@ constexpr uint8_t kOceanLightBlurXEntryPoint = 104;
 constexpr uint8_t kOceanLightBlurYEntryPoint = 105;
 // diagnostic: the gpu's air at world's probes (see ComputeAirProbes, SPEEDO_AIR_DUMP)
 constexpr uint8_t kAirProbesEntryPoint = 106;
+// the caustics put back into temporal upscaling's reconstruction (see ComputeUpscaleCaustics)
+constexpr uint8_t kUpscaleCausticsEntryPoint = 107;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -723,8 +725,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		// by its quality and the sides made, see InternalSizeOceanLight; its grid's cells' indices are made by Resize)
 		{
 			myOceanLightGrid = myGraph.CreateBuffer({.name = "Ocean Light Grid", .size = 1});
-			for (auto [image, name] : {std::pair{&myOceanLightImage, "Ocean Light"}, std::pair{&myOceanLightDrawn, "Ocean Light Drawn"}})
-				*image = myGraph.CreateImage({.name = name, .format = Format::kR16Sfloat, .extent = {.width = 1, .height = 1}});
+			// (the image: the light, and its mean over the waves' time, kept from frame to frame, see OceanLightMeansAfter)
+			myOceanLightImage = myGraph.CreateImage(
+				{.name = "Ocean Light", .format = Format::kR16G16Sfloat, .extent = {.width = 1, .height = 1}, .persistent = true});
+			myOceanLightDrawn = myGraph.CreateImage({.name = "Ocean Light Drawn", .format = Format::kR16Sfloat, .extent = {.width = 1, .height = 1}});
 			myOceanLightBlur = myGraph.CreateBuffer({.name = "Ocean Light Blur", .size = 1});
 			myOceanLightTexels = myGraph.CreateBuffer({.name = "Ocean Light Texels", .size = 1});
 			myOceanLightArgs = myGraph.CreateBuffer(
@@ -834,6 +838,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		myUpscaleColor[historyIt] = myGraph.ImportImage(std::format("Upscale Color {}", historyIt));
 	}
 	myUpscaleNewLocks = myGraph.ImportImage("Upscale New Locks");
+	// (the caustics apart from the history: two halves of rgb a render pixel, then the reconstruction with them put back)
+	myOceanBeam =
+		myGraph.CreateBuffer({.name = "Ocean Beam", .sizeOf = [](Extent2d extent) { return PixelCount(extent) * 2 * sizeof(uint32_t); }});
+	myUpscaleCaustics = myGraph.CreateImage({.name = "Upscale Caustics", .format = Format::kR16G16B16A16Sfloat, .outputSized = true});
 	myLensed = myGraph.ImportImage("Lensed");
 	// the lens's glare (see lens.slang, flare.slang): the bloom's chain, at half the output's size and down, the glare's
 	// sources (how many, then the sources) and the flares drawn over black at the output's size
@@ -1662,7 +1670,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this](FrameGraph::PassContext& context) { InternalDrawOceanLight(context); });
 	// (and blurred, along x and then y, by each slice's light's disk and what the water spreads, see OceanData::lightBlurs;
-	// into a buffer, copied into the image the lighting reads)
+	// into a buffer with each texel's mean over the waves' time, see OceanLightMeansAfter, copied into the image the lighting
+	// reads)
 	myOceanLightBlurXPass = myGraph.AddPass(
 		"Ocean Light Blur X",
 		[this](FrameGraph::PassBuilder& builder)
@@ -1683,6 +1692,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myOceanLightBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myOceanLightTexels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myOceanLightArgs, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the last frame's means
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
@@ -1878,6 +1888,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 					builder.Use(shadow, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kFragmentShader)); // the Ocean Light volume's (see LightWater)
+				// (and what its focusing scales, where the caustics are apart from the upscaler's history: see OceanBeamApart)
+				builder.Use(myOceanBeam, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderWrite));
 				builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kFragmentShader)); // and in the environment (see CloudEnvironmentAt)
 				builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kFragmentShader));
@@ -3022,6 +3034,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
+			// (and what its focusing scales, where the caustics are apart from the upscaler's history: see OceanBeamApart)
+			builder.Use(myOceanBeam, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -3267,6 +3281,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			// (and the caustics put back, where the main pass kept them apart: see OceanBeamApart)
+			builder.Use(myOceanBeam, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
@@ -3436,6 +3453,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		for (auto noise : myCloudNoise)
 			builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+		// (what the waves' focusing scales, made its share of the composite, where the caustics are apart: see OceanBeamApart)
+		builder.Use(myOceanBeam, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 	};
 	myComputeMainPass = myGraph.AddPass(
 		"ComputeMain",
@@ -3563,6 +3582,22 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, upscaleKernel](FrameGraph::PassContext& context)
 		{ upscaleKernel(context, kUpscaleAccumulateEntryPoint, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
+	// and the caustics put back into the reconstruction, where the frame kept them apart from its history (see
+	// OceanBeamApart), for the passes after
+	myUpscaleCausticsPass = myGraph.AddPass(
+		"Upscale Caustics",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			for (auto image : myUpscaleColor)
+				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanBeam, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myComposite, ResourceUse::Sampled(PipelineStage::kComputeShader)); // (which sample's share)
+			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myUpscaleCaustics, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[this, upscaleKernel](FrameGraph::PassContext& context)
+		{ upscaleKernel(context, kUpscaleCausticsEntryPoint, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
 	// the depth of field (see dof.slang): the frame's circles of confusion from the main depth, the largest per tile
 	// (and over its neighbors), the frame at half the output's size with its circles, gathered over each tile's reach,
 	// and the frame recomposed through it, which the Lens pass takes in place of the frame; where a real lens is on
@@ -3571,6 +3606,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		builder.Use(myComposite, ResourceUse::Sampled(PipelineStage::kComputeShader));
 		for (auto image : myUpscaleColor)
 			builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+		builder.Use(myUpscaleCaustics, ResourceUse::Sampled(PipelineStage::kComputeShader)); // (see UpscaleFrameTexture)
 		builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 	};
 	auto dofKernel = [this, kernel](FrameGraph::PassContext& context, uint8_t entryPoint, FrameGraph::ImageId image)
@@ -3669,6 +3705,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myComposite, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto image : myUpscaleColor)
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myUpscaleCaustics, ResourceUse::Sampled(PipelineStage::kComputeShader)); // (see UpscaleFrameTexture)
 			builder.Use(myDofOut, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myMotionBlur, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myLensed, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
@@ -3825,6 +3862,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myComposite, ResourceUse::Sampled(PipelineStage::kComputeShader)); // without a reconstruction
 			for (auto image : myUpscaleColor)
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myUpscaleCaustics, ResourceUse::Sampled(PipelineStage::kComputeShader)); // (see UpscaleFrameTexture)
 			builder.Use(myLensed, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			// sampled (which gives their images the usage: through gTextures a storage image read nothing, invalid)
 			builder.Use(myBloom, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -4582,8 +4620,8 @@ uint32_t Renderer::InternalOceanLightHeight() const
 
 void Renderer::InternalSizeOceanLight()
 {
-	// its levels' grids, two float4 a point; its images, a side's rows each; its blur's buffers, a word a texel along x and a
-	// word two texels along y
+	// its levels' grids, two float4 a point; its images, a side's rows each; its blur's buffers, a word a texel (along x: both
+	// Gaussians' sums; along y: the light and its mean)
 	uint64_t gridSize = InternalOceanLightGridSize();
 	constexpr uint64_t kPointSize = 2 * 4 * sizeof(float);
 	uint64_t levelCount = uint64_t{ocean::kLightQualities[myOceanLightQuality].levelCount} * myOceanLightSideCount;
@@ -4592,7 +4630,7 @@ void Renderer::InternalSizeOceanLight()
 		myGraph.SetImageExtent(image, {.width = InternalOceanLightWidth(), .height = InternalOceanLightHeight()});
 	uint64_t texelCount = uint64_t{InternalOceanLightWidth()} * InternalOceanLightHeight();
 	myGraph.SetBufferSize(myOceanLightBlur, texelCount * sizeof(uint32_t));
-	myGraph.SetBufferSize(myOceanLightTexels, texelCount * sizeof(uint16_t));
+	myGraph.SetBufferSize(myOceanLightTexels, texelCount * sizeof(uint32_t));
 }
 
 void Renderer::InternalMakeOceanLightIndices(Device& device)
@@ -5298,6 +5336,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 				 std::tuple{myDofTiles, SHADER_TYPES_DOF_TILES_TEXTURE, SHADER_TYPES_DOF_TILES_RW_TEXTURE},
 				 std::tuple{myDofTilesDilated, SHADER_TYPES_DOF_TILES_DILATED_TEXTURE, SHADER_TYPES_DOF_TILES_DILATED_RW_TEXTURE},
 				 std::tuple{myMotionBlur, SHADER_TYPES_MOTION_BLUR_TEXTURE, SHADER_TYPES_MOTION_BLUR_RW_TEXTURE},
+				 std::tuple{myUpscaleCaustics, SHADER_TYPES_UPSCALE_CAUSTICS_TEXTURE, SHADER_TYPES_UPSCALE_CAUSTICS_RW_TEXTURE},
 				 std::tuple{myMotionVelocity, SHADER_TYPES_MOTION_VELOCITY_TEXTURE, SHADER_TYPES_MOTION_VELOCITY_RW_TEXTURE},
 				 std::tuple{myMotionTiles, SHADER_TYPES_MOTION_TILES_TEXTURE, SHADER_TYPES_MOTION_TILES_RW_TEXTURE},
 				 std::tuple{myMotionTilesDilated, SHADER_TYPES_MOTION_TILES_DILATED_TEXTURE, SHADER_TYPES_MOTION_TILES_DILATED_RW_TEXTURE},
@@ -5369,7 +5408,8 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		myEmitterCausticCellsValid = false;
 	}
 	for (auto [name, buffer] : std::array{
-			 std::pair{"gOitHeads", myOitHeads}, std::pair{"gOitNodes", myOitNodes}, std::pair{"gOitCounter", myOitCounter}})
+			 std::pair{"gOitHeads", myOitHeads}, std::pair{"gOitNodes", myOitNodes}, std::pair{"gOitCounter", myOitCounter},
+			 std::pair{"gOceanBeam", myOceanBeam}})
 		pipeline.SetDescriptorData(
 			mainLayout, name, BufferBinding{.buffer = myGraph.GetBuffer(buffer), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 	if (myVisibilityBuffer)
@@ -6263,6 +6303,17 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		}
 		myOceanLightOn = data.light != SHADER_TYPES_NO_SHADOW;
 		data.lightSideCount = myOceanLightSideCount;
+		// (its levels as the last frame made them, which its image's means were at: none where it made none, or the image
+		// was made again since)
+		bool kept = myGraph.IsPersistentValid(myOceanLightImage);
+		for (size_t levelIt = 0; levelIt < myOceanLightLevelsBefore.size(); levelIt++)
+		{
+			if (kept)
+				std::ranges::copy(myOceanLightLevelsBefore[levelIt], data.lightLevelsBefore[levelIt]);
+			std::copy_n(data.lightLevels[levelIt], 4, myOceanLightLevelsBefore[levelIt].begin());
+			if (!myOceanLightOn)
+				myOceanLightLevelsBefore[levelIt] = {};
+		}
 		for (auto pass : {myOceanLightTestPass, myOceanLightGridPass, myOceanLightDrawPass, myOceanLightBlurXPass, myOceanLightBlurYPass, myOceanLightImagesPass})
 			myGraph.SetEnabled(pass, myOceanLightOn);
 		std::array<float, 28> spectrum{};
@@ -6846,6 +6897,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		frame.pushConstants.upscale |= SHADER_TYPES_UPSCALE_SHARPEN | (myUpscaleHistoryValid ? SHADER_TYPES_UPSCALE_HISTORY : 0U) | ((myUpscaleFrame & 1U) != 0U ? SHADER_TYPES_UPSCALE_PARITY : 0U);
 		myUpscaleFrame++;
 	}
+	// and the caustics apart from its history where the Ocean Light volume is made (see OceanBeamApart), for the light (not
+	// a debug view's values)
+	bool causticsApart = upscale && myOceanLightOn && frame.pushConstants.debugView == SHADER_TYPES_DEBUG_VIEW_NONE;
+	if (causticsApart)
+		frame.pushConstants.upscale |= SHADER_TYPES_UPSCALE_CAUSTICS;
+	myGraph.SetEnabled(myUpscaleCausticsPass, causticsApart);
 	myUpscaleHistoryValid = upscale;
 	// the views' lenses, for the Lens pass and the flares, and their ghosts (a view's from the view times
 	// SHADER_TYPES_LENS_GHOST_COUNT)
