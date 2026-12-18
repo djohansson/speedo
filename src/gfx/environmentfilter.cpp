@@ -1,7 +1,8 @@
 #include "environmentfilter.h"
 
 #include <gfx/shaderloader.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/frame.h>
+#include <gfx/shaders/types/sky.h>
 #include <gfx/texture.h>
 
 #include <core/assert.h>

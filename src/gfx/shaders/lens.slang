@@ -5,7 +5,7 @@
 // half the output's size and down, summed back into the first level, a share of which the final pass adds), the Flare
 // Sources pass finds the bright blobs the frame holds (ComputeFlareSources: the sun's disk, lamps, lit windows), and the
 // Flare pass draws their ghosts and starbursts over the lens's image (flare.slang, a layout of its own). a part of
-// shaders.slang, which includes it after capi.h and sky.h
+// shaders.slang, which includes it after types/'s headers and sky.h
 
 // a blob is a source of glare from this many times white at the view's exposure, where its texel is this many times
 // its surroundings' mean (compact: the sun's disk, a lamp's bulb, a glint; a sunlit wall or a window by day isn't), and

@@ -2,7 +2,7 @@
 // functions as the gpu's kernels (ocean.slang) call them, compiled by slang's c++ target, for assettest's checks against
 // references of their own
 
-#include "capi.h"
+#include "types/ocean.h"
 #include "ocean.h"
 
 StructuredBuffer<OceanData> gOcean;

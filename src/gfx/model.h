@@ -128,7 +128,7 @@ struct ModelDesc
 	// over its lowest point, as a ground plane would be (see AddOcean)
 	std::optional<float> waterLine;
 	uint32_t indexCount = 0; // uint32_t indices: triangle, line or point lists (see ModelSubmesh::topology)
-	uint32_t vertexCount = 0; // VertexP3fN3fTa4fT014fC4f vertices (see gfx/shaders/capi.h)
+	uint32_t vertexCount = 0; // VertexP3fN3fTa4fT014fC4f vertices (see asset/shaders/vertex.h)
 	std::vector<ModelSubmesh> submeshes;
 	std::vector<ModelMaterial> materials;
 	// column major instance transforms (see mesh::Mesh::instances), in the model's instance buffer (gModelInstances)
@@ -269,12 +269,13 @@ public:
 	[[nodiscard]] const Buffer& GetVertexBuffer() const noexcept { return myBuffers.vertex; }
 	// SkinVertex per vertex, or null if it has no skinned submeshes
 	[[nodiscard]] const Buffer* GetSkinBuffer() const noexcept { return myBuffers.skin.IsValid() ? &myBuffers.skin : nullptr; }
-	// ModelInstance (gfx/shaders/capi.h) per ModelDesc::instances, for a frame: the transform and its inverse transpose
+	// ModelInstance (gfx/shaders/types/materials.h) per ModelDesc::instances, for a frame: the transform and its inverse
+	// transpose
 	[[nodiscard]] const Buffer& GetInstanceBuffer(size_t frameIndex) const noexcept
 	{
 		return myBuffers.instances[myBuffers.instances.size() == 1 ? 0 : frameIndex];
 	}
-	// its morph deltas, and a frame's morph weights (see MorphDelta in gfx/shaders/capi.h), or null if it has none
+	// its morph deltas, and a frame's morph weights (see MorphDelta in asset/shaders/vertex.h), or null if it has none
 	// whether its rays have anything to trace: a BVH, of what doesn't move or what moves (or the triangles the device's ray
 	// queries trace instead, see GetAccelerationStructures)
 	[[nodiscard]] bool HasBvh() const noexcept { return myBuffers.bvhNodes.IsValid() || myBuffers.bvhTriangles.IsValid() || myMovingBvh != nullptr; }

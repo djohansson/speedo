@@ -2,7 +2,7 @@
 // what it sees, and what it lets through of that, as Hillaire 2020's aerial perspective volume (the sky's own tables and
 // medium, see sky.h, so that what is drawn fades into the sky as the sky's horizon has it), lit by the sky's sun through its
 // shadow views (light shafts): ComputeAerialPerspective makes it, AerialPerspectiveApply applies it. a part of
-// shaders.slang, which includes it after capi.h and sky.h
+// shaders.slang, which includes it after types/'s headers and sky.h
 
 #include "../../world/shaders/fog.h"
 

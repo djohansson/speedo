@@ -3,7 +3,7 @@
 // (CWBVH_COMPRESSED_TRIS, which tiny_bvh.h always defines: Baldwin and Weber's transform), what doesn't move; and its
 // binary one in Aila and Laine's layout (BVH_GPU, kernels/traverse_bvh2.cl), what moves, refit each frame (encoding a
 // CWBVH again took BrainStem 3 ms a frame, the binary layout's copy a tenth of that). the indirect lighting's rays use
-// them (see GiData::trace). a part of shaders.slang, which includes it after capi.h
+// them (see GiData::trace). a part of shaders.slang, which includes it after types/'s headers
 
 // the node groups still to visit (a node's children each): a wide tree's depth stays far below it; and the nodes still to
 // visit of a binary tree (tinybvh's kernel's)

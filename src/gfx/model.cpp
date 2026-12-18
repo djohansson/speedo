@@ -4,7 +4,10 @@
 #include <gfx/emitters.h>
 #include <gfx/asset.h>
 
-#include <gfx/shaders/capi.h>
+#include <asset/shaders/vertex.h>
+#include <gfx/shaders/types/gi.h>
+#include <gfx/shaders/types/materials.h>
+#include <gfx/shaders/types/slots.h>
 
 #include <core/application.h>
 #include <core/file.h>
@@ -35,8 +38,8 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
 
 // what moves, from the nodes' world transforms: the linked instances' transforms, written at their instance index with
-// their inverse transposes, as ModelInstance in gfx/shaders/capi.h; collapsed to a point where their node isn't visible,
-// if visible isn't empty
+// their inverse transposes, as ModelInstance in gfx/shaders/types/materials.h; collapsed to a point where their node
+// isn't visible, if visible isn't empty
 static void WriteInstances(
 	const SceneAnimationData& data, std::span<const SceneMatrix> worlds, std::span<const uint8_t> visible, std::span<std::byte> modelInstances)
 {

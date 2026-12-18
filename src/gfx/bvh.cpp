@@ -1,6 +1,8 @@
 #include "bvh.h"
 
 #include <gfx/model.h>
+#include <gfx/shaders/types/draws.h>
+#include <gfx/shaders/types/gi.h>
 
 #include <core/assert.h>
 #include <core/profiling.h>

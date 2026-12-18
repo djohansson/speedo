@@ -26,7 +26,17 @@
 #include <gfx/shadercompiler.h>
 #include <gfx/shaderlayouts.h>
 #include <gfx/shaderloader.h>
-#include <gfx/shaders/capi.h>
+#include <asset/shaders/vertex.h>
+#include <gfx/shaders/types/draws.h>
+#include <gfx/shaders/types/frame.h>
+#include <gfx/shaders/types/gi.h>
+#include <gfx/shaders/types/lens.h>
+#include <gfx/shaders/types/lights.h>
+#include <gfx/shaders/types/materials.h>
+#include <gfx/shaders/types/ocean.h>
+#include <gfx/shaders/types/sky.h>
+#include <gfx/shaders/types/slots.h>
+#include <gfx/shaders/types/view.h>
 #include <gfx/texture.h>
 #include <gfx/views.h>
 #include <world/bodies.h>
@@ -171,7 +181,7 @@ struct MaterialLayers
 
 
 
-// what the descriptor sets of the pipeline (see shaders/capi.h) are allocated from: room for many copies of the
+// what the descriptor sets of the pipeline (see shaders/types/slots.h) are allocated from: room for many copies of the
 // global arrays, since every change to one takes a new descriptor set
 static std::vector<DescriptorPoolSize> DescriptorPoolSizes()
 {
@@ -210,7 +220,7 @@ static std::vector<DescriptorPoolSize> DescriptorPoolSizes()
 static constexpr uint32_t kMaterialTextureId = SHADER_TYPES_MATERIAL_TEXTURE;
 
 // the loaded model's materials are 1 and up, and their textures are in the slots from here up: past the renderer's and
-// the scene's own, capi.h's list of them (an enum, which keeps every slot apart)
+// the scene's own, types/slots.h's list of them (an enum, which keeps every slot apart)
 static constexpr uint32_t kModelTextureFirstSlot = SHADER_TYPES_FIXED_TEXTURE_COUNT;
 
 static constexpr uint32_t kModelTextureMaxCount = SHADER_TYPES_GLOBAL_TEXTURE_COUNT - kModelTextureFirstSlot;
@@ -3718,9 +3728,10 @@ struct Scene::Impl
 		(void)core::file::Write(myGraphicsPipelinesPath, std::as_bytes(std::span(text)));
 	}
 
-	// the shaders' sources' fingerprint: each file of the shader directory and of world's and asset's shared ones beside it
-	// in a checkout (src/world/shaders and src/asset/shaders, which they include by their paths from theirs), its path,
-	// time and size hashed (an install's precompiled sets there are files too, which never change; it has neither folder)
+	// the shaders' sources' fingerprint: each file of the shader directory and its folders (types/), and of world's and
+	// asset's shared ones beside it in a checkout (src/world/shaders and src/asset/shaders, which they include by their
+	// paths from theirs), its path, time and size hashed (an install's precompiled sets there are files too, which never
+	// change; it has neither folder)
 	[[nodiscard]] uint64_t ShaderFingerprint() const
 	{
 		uint64_t fingerprint = 0;
@@ -3729,7 +3740,7 @@ struct Scene::Impl
 			 {myShaderCompiles->includePath,
 			  myShaderCompiles->includePath / "../../world/shaders",
 			  myShaderCompiles->includePath / "../../asset/shaders"})
-			for (const auto& entry : std::filesystem::directory_iterator(directory, error))
+			for (const auto& entry : std::filesystem::recursive_directory_iterator(directory, error))
 			{
 				if (!entry.is_regular_file(error))
 					continue;

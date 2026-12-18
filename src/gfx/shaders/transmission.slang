@@ -1,4 +1,4 @@
-// KHR_materials_transmission and volume: the light from behind a surface, attenuated through it. a part of shaders.slang, which includes it after capi.h and sky.h
+// KHR_materials_transmission and volume: the light from behind a surface, attenuated through it. a part of shaders.slang, which includes it after types/'s headers and sky.h
 
 // what a volume lets through over a thickness (KHR_materials_volume): attenuationColor at attenuationDistance (0: none)
 float3 VolumeAttenuation(float3 attenuationColor, float attenuationDistance, float thickness)

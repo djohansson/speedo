@@ -2,9 +2,9 @@
 
 //NOLINTBEGIN(modernize-avoid-c-arrays)
 
-// the vertices the importers make (asset's meshes) as the gpu reads them: gfx's capi.h includes this header by its path
-// from its own, and gfx's shaders by capi.h (no include path of its own: slang finds an include beside the file that
-// includes it first)
+// the vertices the importers make (asset's meshes) as the gpu reads them: gfx's main layout (shaders.slang) includes this
+// header by its path from its own (no include path of its own: slang finds an include beside the file that includes it
+// first)
 #include "shared.h"
 
 #ifdef __cplusplus

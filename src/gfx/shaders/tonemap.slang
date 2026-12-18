@@ -1,4 +1,4 @@
-// tonemapping and the srgb curves. a part of shaders.slang, which includes it after capi.h and sky.h
+// tonemapping and the srgb curves. a part of shaders.slang, which includes it after types/'s headers and sky.h
 
 // Khronos PBR Neutral: leaves colors up to about 0.76 nearly as they are (base colors render as themselves under a
 // white light of 1), and compresses brighter ones towards white, desaturating them

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <gfx/environment.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/ocean.h>
 #include <world/ocean.h>
 
 #include <array>

@@ -1,6 +1,6 @@
 #include "environment.h"
 
-#include <gfx/shaders/capi.h>
+#include <world/shaders/air.h>
 
 #include <core/file.h>
 #include <core/math.h>

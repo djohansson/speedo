@@ -11,7 +11,9 @@
 #include <gfx/physicalcamera.h>
 #include <gfx/renderoutput.h>
 #include <gfx/shaderlayouts.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/frame.h>
+#include <gfx/shaders/types/ui.h>
+#include <gfx/shaders/types/view.h>
 #include <gfx/upscaling.h>
 
 #include <core/cancelled.h>

@@ -868,10 +868,8 @@ add_custom_command(
 	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
 	DEPENDS
 		${ENVIRONMENT_KERNELS_SOURCE}
-		${SPEEDO_SOURCE_DIR}/asset/shaders/vertex.h
-		${SPEEDO_SOURCE_DIR}/gfx/shaders/capi.h
+		${SPEEDO_SOURCE_DIR}/gfx/shaders/types/sky.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/air.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
 		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/sky.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/atmosphere.h
@@ -894,10 +892,8 @@ add_custom_command(
 	DEPENDS
 		${BVH_KERNELS_SOURCE}
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/bvh.slang
-		${SPEEDO_SOURCE_DIR}/asset/shaders/vertex.h
-		${SPEEDO_SOURCE_DIR}/gfx/shaders/capi.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/air.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
+		${SPEEDO_SOURCE_DIR}/gfx/shaders/types/gi.h
+		${SPEEDO_SOURCE_DIR}/gfx/shaders/types/view.h
 		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 	COMMENT "Compiling the BVH traversal to c++"
 	VERBATIM
@@ -921,9 +917,7 @@ add_custom_command(
 		${OCEAN_KERNELS_SOURCE}
 		${SPEEDO_SOURCE_DIR}/gfx/shaders/ocean.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/waves.h
-		${SPEEDO_SOURCE_DIR}/asset/shaders/vertex.h
-		${SPEEDO_SOURCE_DIR}/gfx/shaders/capi.h
-		${SPEEDO_SOURCE_DIR}/world/shaders/air.h
+		${SPEEDO_SOURCE_DIR}/gfx/shaders/types/ocean.h
 		${SPEEDO_SOURCE_DIR}/world/shaders/sea.h
 		${SPEEDO_SOURCE_DIR}/asset/shaders/shared.h
 	COMMENT "Compiling the ocean's simulation to c++"

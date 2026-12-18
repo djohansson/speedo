@@ -4,7 +4,7 @@
 #include <gfx/asset.h>
 #include <gfx/camera.h>
 #include <gfx/gpu.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/view.h>
 
 #include <core/concurrentaccess.h>
 #include <core/inputstate.h>

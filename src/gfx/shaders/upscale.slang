@@ -3,8 +3,8 @@
 // ComputeUpscalePrepareInputs (ffx_fsr3upscaler_prepare_inputs.h), ComputeUpscaleShadingChangePyramid and
 // ComputeUpscaleShadingChange (shading_change_pyramid.h and shading_change.h), ComputeUpscalePrepareReactivity
 // (prepare_reactivity.h), ComputeUpscaleLumaInstability (luma_instability.h) and ComputeUpscaleAccumulate (accumulate.h
-// with reproject.h and upsample.h), and ComputeSharpen its RCAS. a part of shaders.slang, which includes it after capi.h
-// and sky.h
+// with reproject.h and upsample.h), and ComputeSharpen its RCAS. a part of shaders.slang, which includes it after
+// types/'s headers and sky.h
 //
 // FSR is AMD's, under the MIT license:
 //

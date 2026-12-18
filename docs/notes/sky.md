@@ -1,6 +1,6 @@
 # The sky
 
-The default environment is a physically based model of Earth's atmosphere lit by the sun, with the moon and stars at night, plus aerial perspective and fog applied to the scene. The sun, moon and stars are placed from the time of day, latitude and date. Sky tables are computed by gpu kernels (`gfx::EnvironmentFilter`) and sampled by the backdrop, reflections and lighting. Shared definitions are in `sky.h` (used by `environment.slang` and the main layout) and `capi.h` (`SHADER_TYPES_ATMOSPHERE_*`).
+The default environment is a physically based model of Earth's atmosphere lit by the sun, with the moon and stars at night, plus aerial perspective and fog applied to the scene. The sun, moon and stars are placed from the time of day, latitude and date. Sky tables are computed by gpu kernels (`gfx::EnvironmentFilter`) and sampled by the backdrop, reflections and lighting. Shared definitions are in `sky.h` (used by `environment.slang` and the main layout) and world's `air.h` (`SHADER_TYPES_ATMOSPHERE_*`).
 
 ## The sky: Earth's atmosphere and the time of day
 

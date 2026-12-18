@@ -1,6 +1,6 @@
 // bvh.slang's traversal on the cpu, as slang's c++ target compiles it (see src/tools/bvhkernelsbridge.h): a thread per ray
 
-#include "capi.h"
+#include "types/gi.h"
 #include "bvh.slang"
 
 StructuredBuffer<float4> gNodes;

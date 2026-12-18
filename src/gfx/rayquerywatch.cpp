@@ -1,6 +1,6 @@
 #include "rayquerywatch.h"
 
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/gi.h>
 
 #include <core/assert.h>
 #include <core/file.h>

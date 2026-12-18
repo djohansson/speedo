@@ -2,7 +2,8 @@
 
 #include <core/bounds.h>
 #include <gfx/quality.h>
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/gi.h>
+#include <gfx/shaders/types/lights.h>
 
 #include <glm/glm.hpp>
 
@@ -13,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-// indirect lighting (see GiData in gfx/shaders/capi.h and gi.slang): world space irradiance probes over a voxel radiance
+// indirect lighting (see GiData in gfx/shaders/types/gi.h and gi.slang): world space irradiance probes over a voxel radiance
 // volume. what the cpu plans: the volume's and the probes' layout over the scene, and the lights per cell of it
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::gi
 {

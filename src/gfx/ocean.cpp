@@ -1,5 +1,7 @@
 #include "ocean.h"
 
+#include <gfx/shaders/types/view.h>
+
 #include <core/assert.h>
 #include <core/math.h>
 

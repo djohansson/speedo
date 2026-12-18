@@ -1,7 +1,8 @@
 #pragma once
 
 #include <gfx/asset.h>
-#include <gfx/shaders/capi.h>
+#include <asset/shaders/vertex.h>
+#include <gfx/shaders/types/materials.h>
 
 #include <glm/glm.hpp>
 

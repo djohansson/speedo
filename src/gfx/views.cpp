@@ -2,7 +2,8 @@
 
 #include <gfx/physicalcamera.h>
 
-#include <gfx/shaders/capi.h>
+#include <gfx/shaders/types/slots.h>
+#include <gfx/shaders/types/view.h>
 
 #include <core/assert.h>
 #include <core/file.h>
