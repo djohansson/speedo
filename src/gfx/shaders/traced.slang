@@ -2092,9 +2092,9 @@ float ReflectionCurvature(int2 pixel, ViewData view, ShadowSurface center)
 }
 
 // the glossy reflections over frames, and into the main color: the frame's filtered shares (see Shade) blended into the
-// last frame's history where the pixel's point was (PixelHistory, as the near field's: by its surface, through the view's last
-// view projection, none for what moves), clamped to the box of the frame's 3x3 around as far as what the surface reflects
-// slid across it (as the eye travels, which reprojecting the surface doesn't follow: kept, it trailed), by 1 over the
+// last frame's history where the pixel's point was (PixelHistory, as the near field's: by its surface, through the view's
+// last view projection, or for what moves the pre-pass's motion), clamped to the box of the frame's 3x3 around as far as
+// what the surface reflects slid across it (as the eye travels, which reprojecting the surface doesn't follow: kept, it trailed), by 1 over the
 // frames it holds, from kReflectionFramesSharp at a mirror to kReflectionFramesRough (kReflectionFramesStill where nothing
 // slid); then the specular's weight of it
 // added to the main color (see Shade, which left that share out), before the passes that draw over it or read it
@@ -2153,7 +2153,10 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float count = fresh ? 1.0 : 0.0; // the frames the history holds
 	float4 result = fresh ? now : kReflectionUnknown;
 	bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
-	if ((gPushConstants.traced & SHADER_TYPES_TRACED_REFLECTION_HISTORY) != 0u && view.previousEyePosition.w > 0.0 && !moves)
+	// (what moves too: where the pre-pass's motion says its point was, by the looser tolerance the near field's history
+	// takes it by, always clamped to the frame's box. none for it, the sea's reflections were each frame's alone: a narrow
+	// lobe's few rays that met a buoy's small lamp showed as specks of its light all over the waves, new ones every frame)
+	if ((gPushConstants.traced & SHADER_TYPES_TRACED_REFLECTION_HISTORY) != 0u && view.previousEyePosition.w > 0.0)
 	{
 		Texture2D lastHistory = gTextures[SHADER_TYPES_REFLECTION_HISTORY_TEXTURE + (current ^ 1u)];
 		Texture2D lastSurfaces = gTextures[SHADER_TYPES_REFLECTION_SURFACE_TEXTURE + (current ^ 1u)];
@@ -2171,16 +2174,15 @@ void ComputeReflectionTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		if (clip.w > 0.0)
 		{
 			float expected = distance(surface.position, view.previousEyePosition.xyz);
-			float slant = abs(dot(surface.normal, normalize(toEye)));
-			float tolerance = 0.002 * expected + 2.0 * surface.metersPerPixel * sqrt(max(1.0 - slant * slant, 0.0)) / max(slant, 0.05);
-			total = PixelHistory(lastHistory, lastSurfaces, view, PixelHistoryAt(view, clip), expected, tolerance, surface.normal, weights, held);
+			float2 at = moves ? float2(pixel) + gTextures[SHADER_TYPES_PREPASS_MOTION_TEXTURE].Load(int3(pixel, 0)).xy : PixelHistoryAt(view, clip);
+			total = PixelHistory(lastHistory, lastSurfaces, view, at, expected, GiNearHistoryTolerance(surface, view, expected, moves), surface.normal, weights, held);
 		}
 		// (a pixel without a sample: the distance its history holds)
 		float travel = EmitterViewStill(view) ? 0.0 : distance(view.eyePosition.xyz, view.previousEyePosition.xyz);
 		float hitDistance = fresh ? now.a : (weights > 1e-3 ? total.a / weights : kTracedMissDistance);
 		float slide = travel * hitDistance / ((length(toEye) + hitDistance) * max(surface.metersPerPixel, 1e-6)) /
 					  max(ReflectionBlurPixels(roughness, hitDistance, surface.metersPerPixel, 1e30, 0.0), 1.0);
-		bool settled = (gPushConstants.traced & SHADER_TYPES_TRACED_SETTLED) != 0u && !movingSeen;
+		bool settled = (gPushConstants.traced & SHADER_TYPES_TRACED_SETTLED) != 0u && !movingSeen && !moves;
 		float clamping = settled ? saturate(slide) : 1.0;
 		// where it slid, the history where it was seen last frame instead (ReflectionVirtualHistory), unclamped: clamped,
 		// a step aside close to the watch's case slid the strap's reflection across it by tens of pixels a frame, and it

@@ -28,6 +28,9 @@ static const uint kEmitterSpatialCountMost = 8u;
 static const float kFireflyRise = 8.0;
 static const float kFireflyFloor = 0.25;
 static const float kEmitterFireflyFrameCount = 8.0;
+// the most frames the emitters' light over frames holds where something moves (Emitter Temporal's, the highlights' by its
+// reprojection): its light moves with it, which a longer history would trail
+static const float kEmitterMovingFrameCount = 16.0;
 
 // whether emissive surfaces light the scene this frame (else the indirect lighting's rays take their emission)
 bool EmittersLight()
@@ -1302,8 +1305,9 @@ float4 EmitterUpsample(int2 pixel, float3 position, float3 normal, float3 eye, u
 // pixels around (EmitterUpsample), blended into what the last frame's history holds where its point was then (by the
 // view's last view projection, the jitters taken out: see PixelHistoryAt): bilinear over the 4 pixels around that
 // place, each only where its point was as far from the last eye (within a fifth of a percent and the depth two pixels
-// make along the surface) and its normal within 25 degrees, else the 3x3 around that are (see PixelHistory), and none
-// where something moves (the main depth's stencil), so neither ghosts; by 1 over the frames it holds (its alpha), at least EmitterData::blend
+// make along the surface) and its normal within 25 degrees, else the 3x3 around that are (see PixelHistory); where
+// something moves (the main depth's stencil) where the pre-pass's motion says it was, over kEmitterMovingFrameCount frames at
+// most; by 1 over the frames it holds (its alpha), at least EmitterData::blend
 // (EmitterData::stillBlend while the view is still; 1 where there is no history: the frame's alone); into
 // the images of the frame's parity, with each pixel's surface (its distance from the eye and its normal), which the next
 // frame checks its history by. per pixel rather than per traced pixel: under temporal upscaling's jitter, a traced
@@ -1349,12 +1353,14 @@ void ComputeEmitterTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float blend = data.raw == 1u ? 1.0 : data.blend;
 	bool moves = (gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u;
 	float4 clip = mul(view.previousViewProjection, float4(surface.position, 1.0));
-	if (now.a >= 0.0 && blend < 1.0 && view.previousEyePosition.w > 0.0 && !moves && clip.w > 0.0)
+	// (what moves too, where the pre-pass's motion says its point was, by the near field's looser tolerance for it, over at
+	// most kEmitterMovingFrameCount frames: none for it, the sea's emitter light and highlights were each frame's alone, and a
+	// buoy's lamp's light on the waves sparkled with new specks every frame)
+	if (now.a >= 0.0 && blend < 1.0 && view.previousEyePosition.w > 0.0 && clip.w > 0.0)
 	{
-		float2 at = PixelHistoryAt(view, clip);
+		float2 at = moves ? float2(pixel) + gTextures[SHADER_TYPES_PREPASS_MOTION_TEXTURE].Load(int3(pixel, 0)).xy : PixelHistoryAt(view, clip);
 		float expected = distance(surface.position, view.previousEyePosition.xyz);
-		float slant = abs(dot(surface.normal, normalize(toEye)));
-		float tolerance = 0.002 * expected + 2.0 * surface.metersPerPixel * sqrt(max(1.0 - slant * slant, 0.0)) / max(slant, 0.05);
+		float tolerance = GiNearHistoryTolerance(surface, view, expected, moves);
 		Texture2D last = gTextures[SHADER_TYPES_EMITTER_HISTORY_TEXTURE + (current ^ 1u)];
 		Texture2D lastSurfaces = gTextures[SHADER_TYPES_EMITTER_PIXEL_SURFACE_TEXTURE + (current ^ 1u)];
 		float weights;
@@ -1376,6 +1382,8 @@ void ComputeEmitterTemporal(uint3 dispatchThreadId : SV_DispatchThreadID)
 		// field stride of 4 and performance: what was drawn changed by a mean of 1.74 of 255 over 20 frames, 1.65 of it
 		// the emitters' light)
 		float least = data.raw == 0u && EmitterViewStill(view) ? data.stillBlend : blend;
+		if (moves)
+			least = max(least, 1.0 / kEmitterMovingFrameCount);
 		if (weights > 1e-3)
 		{
 			float3 kept = total.rgb / weights;
@@ -1491,6 +1499,8 @@ float3 EmitterSpecularOverFrames(float3 now, bool known)
 		{
 			float blend = data.raw == 1u ? 1.0 : data.blend;
 			float least = data.raw == 0u && EmitterViewStill(view) ? data.stillBlend : blend;
+			if ((gMainStencil.Load(int3(int2(gFragmentPixel), 0)) & 1u) != 0u)
+				least = max(least, 1.0 / kEmitterMovingFrameCount);
 			float count = min(kept.a + 1.0, 1.0 / least);
 			float3 sample = count > kEmitterFireflyFrameCount && data.raw == 0u ? HistoryFireflyClamp(now, kept.rgb, view.exposure) : now;
 			result = float4(lerp(kept.rgb, sample, saturate(max(1.0 / count, least))), count);
