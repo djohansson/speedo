@@ -38,7 +38,7 @@ A bootstrap script, `setup_osx.sh`, `setup_linux.sh` or `setup_windows.bat` (run
 - runs the platform's script (`scripts/platforms/<platform>/<platform>.ps1`), which installs what the build needs (see "Per-platform setup"),
 - installs the pinned vcpkg tool (see "vcpkg: overlay ports, per-port triplet options, and upstream's registry"),
 - records the toolchain's state in `.env.json` (the vcpkg root and downloads directory, the binary cache's sources, the llvm port's version, the SDK versions),
-- generates `CMakeUserPresets.json` and the VS Code launch, task and settings files in `.vscode/` (launch configurations per configuration, the sanitizer presets among them, graphics api and target, and clangd from the installed LLVM),
+- generates `CMakeUserPresets.json` and the VS Code launch, task and settings files in `.vscode/` (launch configurations per configuration, the sanitizer presets among them, graphics api and target, clangd from the installed LLVM, and slangd from the installed Slang, searching `src`: both paths absolute, the Slang extension doesn't expand `${workspaceFolder}`),
 - and installs every dependency, LLVM included, into `install/`: first from the binary cache alone and, where the cache lacks a package, after installing the platform's port build tools, building it (build trees and packages under `temp/vcpkg`).
 
 Then configure and build a preset, `cmake --preset <name> && cmake --build build/<name>` (below), and run the client from the repository root. The programs and their options: README.md.

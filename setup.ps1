@@ -556,6 +556,8 @@ $VSCodeSettings = [ordered] @{
 		'--background-index',
 		"--compile-commands-dir=`${workspaceFolder}/build/$(Get-TargetTriplet)-debug"
 	)
+	'slang.additionalSearchPaths' = @(Join-Path $PSScriptRoot 'src')
+	'slang.slangdLocation' = Join-Path $PSScriptRoot "install/$(Get-TargetTriplet)/tools/shader-slang/slangd$exeSuffix"
 	'dotnet.defaultSolution' = 'disable'
 	# build outputs, vcpkg packages and the downloaded test assets (several GB) keep the file watcher busy
 	'files.watcherExclude' = [ordered] @{
