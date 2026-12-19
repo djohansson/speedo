@@ -10,6 +10,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 
@@ -28,34 +29,54 @@ int main(int argc, char** argv)
 		options.languageVersion = MTLLanguageVersion3_2;
 		options.mathMode = MTLMathModeRelaxed; // as the Metal backend compiles them (src/rhi/metal/shader.cpp)
 		options.mathFloatingPointFunctions = MTLMathFloatingPointFunctionsFast;
-		int failed = 0;
-		for (int argIt = 1; argIt < argc; argIt++)
-		{
-			NSError* error = nil;
-			NSString* path = [NSString stringWithUTF8String:argv[argIt]];
-			NSString* source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&error];
-			if (source == nil)
+		// (the files at once, as many as the system's queue runs: one after the other the main layouts' took minutes; each
+		// file's report into its own slot, printed in the order given)
+		int count = argc - 1;
+		NSMutableArray<NSString*>* reports = [NSMutableArray arrayWithCapacity:count];
+		for (int it = 0; it < count; it++)
+			[reports addObject:@""];
+		std::atomic<int> failedCount = 0;
+		std::atomic<int>* failed = &failedCount; // (a block takes a copy of what it captures)
+		dispatch_apply(static_cast<size_t>(count), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t fileIt) {
+			@autoreleasepool
 			{
-				std::printf("FAIL %s (unreadable)\n", argv[argIt]);
-				failed++;
-				continue;
+				NSError* error = nil;
+				NSString* path = [NSString stringWithUTF8String:argv[fileIt + 1]];
+				NSString* source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:&error];
+				NSMutableString* report = [NSMutableString string];
+				if (source == nil)
+				{
+					[report appendFormat:@"FAIL %s (unreadable)\n", argv[fileIt + 1]];
+					(*failed)++;
+				}
+				else
+				{
+					auto start = std::chrono::steady_clock::now();
+					id<MTLLibrary> library = [device newLibraryWithSource:source options:options error:&error];
+					double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+					if (library == nil)
+					{
+						(*failed)++;
+						[report appendFormat:@"FAIL %@ (%.0f ms)\n", path.lastPathComponent, milliseconds];
+						for (NSString* line in [error.localizedDescription componentsSeparatedByString:@"\n"])
+							if ([line containsString:@"error"])
+								[report appendFormat:@"    %@\n", line];
+					}
+					else
+					{
+						[report appendFormat:@"OK %@ (%.0f ms, %lu functions)\n", path.lastPathComponent, milliseconds,
+							static_cast<unsigned long>(library.functionNames.count)];
+					}
+				}
+				@synchronized(reports)
+				{
+					reports[fileIt] = report;
+				}
 			}
-			auto start = std::chrono::steady_clock::now();
-			id<MTLLibrary> library = [device newLibraryWithSource:source options:options error:&error];
-			double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			if (library == nil)
-			{
-				failed++;
-				std::printf("FAIL %s (%.0f ms)\n", path.lastPathComponent.UTF8String, ms);
-				for (NSString* line in [error.localizedDescription componentsSeparatedByString:@"\n"])
-					if ([line containsString:@"error"])
-						std::printf("    %s\n", line.UTF8String);
-			}
-			else
-				std::printf("OK %s (%.0f ms, %lu functions)\n", path.lastPathComponent.UTF8String, ms,
-					static_cast<unsigned long>(library.functionNames.count));
-		}
-		std::printf("%d of %d failed\n", failed, argc - 1);
-		return failed == 0 ? 0 : 1;
+		});
+		for (NSString* report in reports)
+			std::fputs(report.UTF8String, stdout);
+		std::printf("%d of %d failed\n", failedCount.load(), count);
+		return failedCount == 0 ? 0 : 1;
 	}
 }

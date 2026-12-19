@@ -14,7 +14,7 @@ per set, SHADER_TARGET_NO_POINT_SIZE; slang hands it to DXC (vcpkg's directx-dxc
 
 -Validate (macOS, metal) compiles each MSL file with Metal's runtime compiler (src/tools/macos/mslcheck.mm, built into
 the work dir with the command line tools' clang). Until the Metal backend compiles the shaders itself (docs/backends-plan.md, step 4), this is the check
-after a shader change: it takes about a minute.
+after a shader change: it takes about half a minute.
 
 .EXAMPLE
 pwsh scripts/shadercheck.ps1 -Preset arm64-osx-clang-profile -Target metal -Validate
@@ -72,14 +72,16 @@ $layouts = @(
 $failed = [System.Collections.Generic.List[string]]::new()
 $files = [System.Collections.Generic.List[string]]::new()
 $start = Get-Date
+# each layout's entry points, from the whole file's reflection, without its code (-no-codegen: the main layout's
+# optimized SPIR-V took two minutes, the reflection a second; the entry points the same), by a regex, not
+# ConvertFrom-Json (slang 2026.22's json of the main layout has an invalid escape): the name and stage pairs after
+# "entryPoints" at the first one's indentation (their parameters have a stage too, deeper)
+$compiles = [System.Collections.Generic.List[object]]::new()
 foreach ($layout in $layouts)
 {
 	$source = Join-Path $shaders $layout.File
-	# the entry points, from a compile of the whole file's reflection (a regex, not ConvertFrom-Json: slang 2026.22's
-	# json of the main layout has an invalid escape): the name and stage pairs after "entryPoints" at the first one's
-	# indentation (their parameters have a stage too, deeper)
 	$json = Join-Path $Work "$($layout.Name).json"
-	& $slangc $source @common @($layout.Defines) -target spirv -o (Join-Path $Work "$($layout.Name).spv") -reflection-json $json *> (Join-Path $Work "$($layout.Name).log")
+	& $slangc $source @common @($layout.Defines) -target spirv -no-codegen -o (Join-Path $Work "$($layout.Name).spv") -reflection-json $json *> (Join-Path $Work "$($layout.Name).log")
 	if ($LASTEXITCODE -ne 0)
 	{
 		$failed.Add("$($layout.Name): the reflection's compile failed (see $(Join-Path $Work "$($layout.Name).log"))")
@@ -88,22 +90,34 @@ foreach ($layout in $layouts)
 	$text = Get-Content -Raw -LiteralPath $json
 	$text = $text.Substring([Math]::Max(0, $text.IndexOf('"entryPoints"')))
 	$pairs = [regex]::Matches($text, '(?m)^([ \t]*)"name":\s*"(\w+)",\s*\r?\n\1"stage":\s*"(\w+)"')
-	$entryPoints = @($pairs | Where-Object { $pairs.Count -gt 0 -and $_.Groups[1].Value -eq $pairs[0].Groups[1].Value })
-	foreach ($entryPoint in $entryPoints)
+	foreach ($entryPoint in @($pairs | Where-Object { $pairs.Count -gt 0 -and $_.Groups[1].Value -eq $pairs[0].Groups[1].Value }))
 	{
 		$name = $entryPoint.Groups[2].Value
-		$stage = $entryPoint.Groups[3].Value
-		$file = Join-Path $out "$($layout.Name)-$name.$Target"
-		$log = Join-Path $out "$($layout.Name)-$name.log"
-		& $slangc $source @common @($layout.Defines) @targetArgs -entry $name -stage $stage -o $file *> $log
-		if ($LASTEXITCODE -ne 0)
-		{
-			$first = Select-String -LiteralPath $log -Pattern 'error' | Select-Object -First 1
-			$failed.Add("$($layout.Name) ${name}: $(if ($first) { $first.Line.Trim() } else { "slangc exited with $LASTEXITCODE" })")
-			continue
-		}
-		$files.Add($file)
+		$compiles.Add([pscustomobject]@{
+			Layout = $layout.Name; Source = $source; Defines = @($layout.Defines); Name = $name; Stage = $entryPoint.Groups[3].Value
+			File = Join-Path $out "$($layout.Name)-$name.$Target"; Log = Join-Path $out "$($layout.Name)-$name.log"
+		})
 	}
+}
+# then every entry point alone, as many at once as there are cores (each a slangc of the whole file: one after the other
+# they took over six minutes), reported in the layouts' order
+$exitCodes = @{}
+$compiles | ForEach-Object -ThrottleLimit ([Environment]::ProcessorCount) -Parallel {
+	$compile = $_
+	$arguments = @($compile.Source) + $using:common + $compile.Defines + $using:targetArgs + @('-entry', $compile.Name, '-stage', $compile.Stage, '-o', $compile.File)
+	& $using:slangc @arguments *> $compile.Log
+	[pscustomobject]@{ File = $compile.File; ExitCode = $LASTEXITCODE }
+} | ForEach-Object { $exitCodes[$_.File] = $_.ExitCode }
+foreach ($compile in $compiles)
+{
+	$exitCode = $exitCodes[$compile.File]
+	if ($exitCode -ne 0)
+	{
+		$first = Select-String -LiteralPath $compile.Log -Pattern 'error' | Select-Object -First 1
+		$failed.Add("$($compile.Layout) $($compile.Name): $(if ($first) { $first.Line.Trim() } else { "slangc exited with $exitCode" })")
+		continue
+	}
+	$files.Add($compile.File)
 }
 Write-Host "$Target`: $($files.Count) of $($files.Count + $failed.Count) entry points compiled by slang in $([int]((Get-Date) - $start).TotalSeconds) s"
 
