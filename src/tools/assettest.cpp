@@ -3261,7 +3261,7 @@ Report CheckPhysicsImport()
 		return report;
 	}
 
-	auto near = [](const glm::vec3& value, const glm::vec3& expected)
+	auto nearly = [](const glm::vec3& value, const glm::vec3& expected)
 	{ return glm::all(glm::lessThan(glm::abs(value - expected), glm::vec3(1e-6F))); };
 	const auto& bodies = mesh->physics.bodies;
 	if (bodies.size() != 3)
@@ -3270,8 +3270,8 @@ Report CheckPhysicsImport()
 		return report;
 	}
 	const auto& moving = bodies[0];
-	if (moving.node != 0 || !moving.motion || moving.motion->mass != 3.0F || !near(moving.motion->linearVelocity, {2, 0, 0}) ||
-		!near(moving.position, {0, 2, 0}) || moving.colliders.size() != 2)
+	if (moving.node != 0 || !moving.motion || moving.motion->mass != 3.0F || !nearly(moving.motion->linearVelocity, {2, 0, 0}) ||
+		!nearly(moving.position, {0, 2, 0}) || moving.colliders.size() != 2)
 	{
 		report.Fail("the moving body isn't node 0's at (0 2 0) of 3 kg moving at 2 m/s along x (its node scaled 2) with two colliders");
 	}
@@ -3279,20 +3279,20 @@ Report CheckPhysicsImport()
 	{
 		const auto& box = moving.colliders[0];
 		const auto* boxShape = std::get_if<asset::physics::Box>(&box.shape);
-		if (boxShape == nullptr || !near(boxShape->size, {1, 2, 3}) || !near(box.position, {0, 0, 2}) || !near(box.scale, {2, 2, 2}) ||
+		if (boxShape == nullptr || !nearly(boxShape->size, {1, 2, 3}) || !nearly(box.position, {0, 0, 2}) || !nearly(box.scale, {2, 2, 2}) ||
 			box.material != 0)
 			report.Fail("its box isn't of size (1 2 3) at (0 0 2) in it, scaled 2, of material 0");
 		const auto* hull = std::get_if<asset::physics::Triangles>(&moving.colliders[1].shape);
 		if (hull == nullptr || !hull->convexHull || hull->positions.size() != 3 || hull->indices.size() != 3 ||
-			!near(hull->positions[1], {2, 0, 0}) || !near(hull->positions[2], {0, 0, 2}))
+			!nearly(hull->positions[1], {2, 0, 0}) || !nearly(hull->positions[2], {0, 0, 2}))
 			report.Fail("its hull isn't the convex hull of the triangle scaled 2");
 	}
 	const auto* sphere = bodies[1].colliders.empty() ? nullptr : std::get_if<asset::physics::Sphere>(&bodies[1].colliders[0].shape);
-	if (bodies[1].motion || sphere == nullptr || sphere->radius != 0.25F || !near(bodies[1].position, {5, 0, 0}))
+	if (bodies[1].motion || sphere == nullptr || sphere->radius != 0.25F || !nearly(bodies[1].position, {5, 0, 0}))
 		report.Fail("the ball isn't a still sphere of radius 0.25 at (5 0 0)");
 	const auto* capsule = bodies[2].colliders.empty() ? nullptr : std::get_if<asset::physics::Capsule>(&bodies[2].colliders[0].shape);
 	if (bodies[2].motion || capsule == nullptr || capsule->height != 1.0F || capsule->radiusTop != 0.25F ||
-		!near(bodies[2].colliders[0].scale, {1, 2, 3}))
+		!nearly(bodies[2].colliders[0].scale, {1, 2, 3}))
 		report.Fail("the post isn't a still capsule of height 1, radii 0.25, scaled (1 2 3)");
 	const auto& materials = mesh->physics.materials;
 	if (materials.size() != 1 || materials[0].staticFriction != 0.9F || materials[0].dynamicFriction != 0.8F ||
@@ -3307,14 +3307,14 @@ Report CheckPhysicsImport()
 	{
 		std::array placed{asset::ScenePlacement{.node = 0, .position = glm::vec3(1.0F, 2.0F, 3.0F), .scale = moving.scale}};
 		auto worlds = asset::EvaluateNodes(mesh->animation, {}, {}, 1.0F, placed);
-		if (!near(moving.scale, {2, 2, 2}) || !near(glm::vec3(worlds[2][3]), {1, 2, 3}) || std::abs(glm::length(glm::vec3(worlds[2][0])) - 2.0F) > 1e-6F)
+		if (!nearly(moving.scale, {2, 2, 2}) || !nearly(glm::vec3(worlds[2][3]), {1, 2, 3}) || std::abs(glm::length(glm::vec3(worlds[2][0])) - 2.0F) > 1e-6F)
 			report.Fail("the moving body's mesh isn't where its body is put, its node's scale 2 kept");
 	}
 	// the joint: from the post, in the world (no motion above it), to the moving body's origin, a line of 2 m
 	const auto& joints = mesh->physics.joints;
 	constexpr uint8_t kAllAxes = 7;
 	if (joints.size() != 1 || joints[0].node != 4 || joints[0].body != asset::physics::Joint::kWorld || joints[0].connectedBody != 0 ||
-		!near(joints[0].position, {0, 0, 0}) || !near(joints[0].connectedPosition, {0, 0, 0}) || joints[0].limits.size() != 1 ||
+		!nearly(joints[0].position, {0, 0, 0}) || !nearly(joints[0].connectedPosition, {0, 0, 0}) || joints[0].limits.size() != 1 ||
 		joints[0].limits[0].linearAxes != kAllAxes || joints[0].limits[0].max != 2.0F || joints[0].limits[0].min || joints[0].collide)
 		report.Fail("the joint isn't the post's in the world to the moving body's origin, a line of 2 m");
 	if (!std::ranges::any_of(mesh->stats.warnings, [](const std::string& warning) { return warning.contains("drives aren't read"); }))
