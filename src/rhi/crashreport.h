@@ -86,6 +86,7 @@ public:
 private:
 	CommandBufferHandle<G> myCmd{};
 	uint64_t mySequence = 0; // 0: none recorded (or ended)
+	bool myLabeled = false; // a debug label begun, for tools (Vulkan's)
 };
 
 } // namespace rhi

@@ -135,6 +135,10 @@ VmaAllocation gMarkerMemory = VK_NULL_HANDLE;
 volatile uint32_t* gMarkers = nullptr;
 PFN_vkCmdWriteBufferMarkerAMD gWriteBufferMarker = nullptr;
 PFN_vkGetDeviceFaultInfoEXT gGetDeviceFaultInfo = nullptr;
+// a breadcrumb's name as a debug label too, by which tools (Nsight's, RenderDoc's) show and time the passes: with the
+// instance's VK_EXT_debug_utils (see WantsDebugUtils), in every build where it exists
+PFN_vkCmdBeginDebugUtilsLabelEXT gBeginLabel = nullptr;
+PFN_vkCmdEndDebugUtilsLabelEXT gEndLabel = nullptr;
 
 // the device, as a report names it
 struct DeviceDescription
@@ -726,6 +730,14 @@ void Init(Device<kVk>& device)
 	gDescription.driverName = info.deviceProperties12Ex.driverName;
 	gDescription.driverInfo = info.deviceProperties12Ex.driverInfo;
 
+	if (WantsDebugUtils(VK_NULL_HANDLE))
+	{
+		gBeginLabel = reinterpret_cast<PFN_vkCmdBeginDebugUtilsLabelEXT>(vkGetDeviceProcAddr(gDevice, "vkCmdBeginDebugUtilsLabelEXT"));
+		gEndLabel = reinterpret_cast<PFN_vkCmdEndDebugUtilsLabelEXT>(vkGetDeviceProcAddr(gDevice, "vkCmdEndDebugUtilsLabelEXT"));
+		if (gEndLabel == nullptr)
+			gBeginLabel = nullptr;
+	}
+
 	if (gCapabilities.deviceFault)
 		gGetDeviceFaultInfo = reinterpret_cast<PFN_vkGetDeviceFaultInfoEXT>(vkGetDeviceProcAddr(gDevice, "vkGetDeviceFaultInfoEXT"));
 
@@ -936,6 +948,14 @@ CrashBreadcrumb<kVk>::CrashBreadcrumb(CommandBufferHandle<kVk> cmd, std::string_
 {
 	using namespace vk::crash::detail;
 
+	if (gBeginLabel != nullptr)
+	{
+		const std::string label(name);
+		VkDebugUtilsLabelEXT info{.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT, .pLabelName = label.c_str()};
+		gBeginLabel(cmd, &info);
+		myLabeled = true;
+	}
+
 	const auto& capabilities = gCapabilities;
 	if (!capabilities.bufferMarker && !capabilities.checkpoints)
 		return;
@@ -964,6 +984,12 @@ template <>
 void CrashBreadcrumb<kVk>::End()
 {
 	using namespace vk::crash::detail;
+
+	if (myLabeled)
+	{
+		gEndLabel(myCmd);
+		myLabeled = false;
+	}
 
 	if (mySequence == 0)
 		return;
