@@ -39,7 +39,7 @@ DrawList BuildDrawList(
 	const auto& skins = desc.animation.skins;
 
 	DrawList list{.indexBuffer = &model.GetIndexBuffer()};
-	auto add = [&](const ModelSubmesh& submesh, const std::array<BlendMode, kMaxColorAttachments>& blend, uint8_t fragmentShader)
+	auto add = [&](const ModelSubmesh& submesh, const std::array<BlendMode, kMaxColorAttachments>& blend, MainFragmentShader fragmentShader)
 	{
 		// double sided materials' back faces are drawn too (the cull mode is dynamic state)
 		bool doubleSided = submesh.material >= 0 && materials[submesh.material].doubleSided;
@@ -49,7 +49,7 @@ DrawList BuildDrawList(
 			.variant =
 				{.topology = submesh.topology,
 				 .blend = blend,
-				 .fragmentShader = fragmentShader,
+				 .fragmentShader = std::to_underlying(fragmentShader),
 				 .specialization = specialization ? (submesh.material >= 0 ? (*specialization)(static_cast<size_t>(submesh.material))
 																		   : static_cast<uint16_t>(SHADER_TYPES_LAYERS_EXTENDED))
 												  : uint16_t{0}},
@@ -101,13 +101,13 @@ DrawList BuildDrawList(
 	};
 	for (const auto& submesh : desc.submeshes)
 		if (!blended(submesh) && phaseOf(submesh) == phase)
-			add(submesh, phase == MainPassPhase::kTransmissive ? kTransmissiveBlend : kOpaqueBlend, 0);
+			add(submesh, phase == MainPassPhase::kTransmissive ? kTransmissiveBlend : kOpaqueBlend, MainFragmentShader::kMain);
 	byVariant(0);
 	auto opaqueCount = list.items.size();
 	if (!twoPhases || phase == MainPassPhase::kTransmissive)
 		for (const auto& submesh : desc.submeshes)
 			if (blended(submesh))
-				add(submesh, kTransparentBlend, kTransparentFragmentShader);
+				add(submesh, kTransparentBlend, MainFragmentShader::kTransparent);
 	byVariant(opaqueCount);
 
 	return list;
@@ -127,7 +127,8 @@ DrawList BuildShadowDrawList(const Model& model, core::std_extra::function_ref<b
 		[&](const DrawItem& item)
 		{
 			auto material = static_cast<int32_t>(item.materialSlot) - 1;
-			return item.variant.topology != PrimitiveTopology::kTriangleList || item.variant.fragmentShader != 0 ||
+			return item.variant.topology != PrimitiveTopology::kTriangleList ||
+				   item.variant.fragmentShader != std::to_underlying(MainFragmentShader::kMain) ||
 				   (material >= 0 && std::cmp_less(material, materials.size()) && transmissive(static_cast<size_t>(material))) ||
 				   (material >= 0 && ground && std::cmp_equal(material, *ground)) ||
 				   (material >= 0 && horizon && std::cmp_equal(material, *horizon));
@@ -138,7 +139,7 @@ DrawList BuildShadowDrawList(const Model& model, core::std_extra::function_ref<b
 	// in shadow, and its corners drew dark lines (the user's pose 0.0465,-0.0665,1.2875,-1.722,0.393)
 	for (auto& item : list.items)
 	{
-		item.variant.fragmentShader = kShadowFragmentShader;
+		item.variant.fragmentShader = std::to_underlying(MainFragmentShader::kShadow);
 		item.cullMode = CullMode::kNone;
 	}
 	return list;
@@ -152,13 +153,16 @@ DrawList BuildShadowTransmittanceDrawList(const Model& model, const DrawList& tr
 	DrawList list{.indexBuffer = transmissivePhase.indexBuffer};
 	for (const auto& source : transmissivePhase.items)
 	{
-		if (source.variant.topology != PrimitiveTopology::kTriangleList || source.variant.fragmentShader != 0)
+		if (source.variant.topology != PrimitiveTopology::kTriangleList || source.variant.fragmentShader != std::to_underlying(MainFragmentShader::kMain))
 			continue;
 		auto material = static_cast<int32_t>(source.materialSlot) - 1;
 		bool volume = material >= 0 && std::cmp_less(material, materials.size()) &&
 					  (materials[material].thickness > 0.0F || !materials[material].thicknessTexture.path.empty());
 		auto& item = list.items.emplace_back(source);
-		item.variant = {.topology = source.variant.topology, .blend = kShadowTransmittanceBlend, .fragmentShader = kShadowTransmittanceFragmentShader};
+		item.variant = {
+			.topology = source.variant.topology,
+			.blend = kShadowTransmittanceBlend,
+			.fragmentShader = std::to_underlying(MainFragmentShader::kShadowTransmittance)};
 		item.cullMode = volume ? CullMode::kBack : CullMode::kNone;
 	}
 	return list;
@@ -176,12 +180,13 @@ DrawList BuildScatterDrawList(
 		[&](const DrawItem& item)
 		{
 			auto material = static_cast<int32_t>(item.materialSlot) - 1;
-			return item.variant.topology != PrimitiveTopology::kTriangleList || item.variant.fragmentShader != 0 || material < 0 ||
+			return item.variant.topology != PrimitiveTopology::kTriangleList ||
+				   item.variant.fragmentShader != std::to_underlying(MainFragmentShader::kMain) || material < 0 ||
 				   std::cmp_greater_equal(material, materials.size()) || !scatters(static_cast<size_t>(material));
 		});
 	for (auto& item : list.items)
 	{
-		item.variant.fragmentShader = kScatterFragmentShader;
+		item.variant.fragmentShader = std::to_underlying(MainFragmentShader::kScatter);
 		item.variant.blend = kScatterBlend;
 	}
 	return list;
@@ -195,7 +200,7 @@ DrawList BuildScatterBackDrawList(const DrawList& scatter)
 		if (item.cullMode != CullMode::kBack)
 			continue;
 		item.cullMode = CullMode::kFront;
-		item.variant.fragmentShader = kShadowFragmentShader;
+		item.variant.fragmentShader = std::to_underlying(MainFragmentShader::kShadow);
 		list.items.push_back(item);
 	}
 	return list;

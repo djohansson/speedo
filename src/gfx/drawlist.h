@@ -1,6 +1,7 @@
 #pragma once
 
 #include <core/bounds.h>
+#include <gfx/entrypoints.h>
 #include <gfx/frustum.h>
 #include <gfx/gpu.h>
 #include <gfx/shaders/types/draws.h>
@@ -29,40 +30,26 @@ class Model;
 // the main render target's color attachments (see FragmentOutput in the shaders), then its depth
 constexpr uint32_t kColorAttachment = 0;
 constexpr uint32_t kDepthAttachment = 1;
-// opaque draws write the color; blended ones nothing (with FragmentTransparent, the layout's second fragment entry point,
-// they go in the per pixel lists of the order independent transparency, see OitNode), so they needn't be sorted
+// the draws' blend modes per color attachment, by the fragment shader they are drawn with (see MainFragmentShader).
+// opaque draws write the color; blended ones nothing (they go in the per pixel lists of the order independent
+// transparency, see OitNode), so they needn't be sorted
 constexpr std::array kOpaqueBlend{rhi::BlendMode::kOpaque, rhi::BlendMode::kNone, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
 constexpr std::array kTransparentBlend{rhi::BlendMode::kNone, rhi::BlendMode::kNone, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
 // the main pass's transmissive phase's draws write its second color attachment too: the rough glass's light (see
 // SHADER_TYPES_GLASS_LIGHT_TEXTURE)
 constexpr std::array kTransmissiveBlend{rhi::BlendMode::kOpaque, rhi::BlendMode::kOpaque, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
-constexpr uint8_t kTransparentFragmentShader = 1;
-// the shadow pass's fragments: depth only, cut out by alpha masks (FragmentShadow, the layout's third fragment entry
-// point). with no color attachments, a kOpaque first blend mode is what makes the pipeline write depth
-constexpr uint8_t kShadowFragmentShader = 2;
-// the scatter pass's fragments: the light entering scattering materials (FragmentScatter, the fourth), and their
-// multiscatter color, in its two color attachments
-constexpr uint8_t kScatterFragmentShader = 3;
+// the shadow pass's draws write no color: with no color attachments, a kOpaque first blend mode is what makes the pipeline
+// write depth (kOpaqueBlend). the scatter pass's write the light and the multiscatter color in its two color attachments
 constexpr std::array kScatterBlend{rhi::BlendMode::kOpaque, rhi::BlendMode::kOpaque, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
-// the pre-pass's fragments (FragmentPrepass, the fifth): depth, cut out by alpha masks as the main pass's are, the
-// geometry normal, the motion since the last frame and the visibility buffer in its three color attachments (see Renderer:
+// the pre-pass's: the geometry normal, the motion and the visibility buffer in its three color attachments (see Renderer:
 // the main pass then shades only what it wrote, kEqual, or the visibility buffer's shading does)
-constexpr uint8_t kPrepassFragmentShader = 4;
 constexpr std::array kPrepassBlend{rhi::BlendMode::kOpaque, rhi::BlendMode::kOpaque, rhi::BlendMode::kOpaque, rhi::BlendMode::kNone};
-// the shadow transmittance's fragments (FragmentShadowTransmittance, the sixth): what a transmissive surface lets through
-// of a light, multiplied over the layers a texel of the light's view sees, and the nearest one's depth (see
-// SHADER_TYPES_SHADOW_TRANSMITTANCE_TEXTURE)
-constexpr uint8_t kShadowTransmittanceFragmentShader = 5;
+// the shadow transmittance's: multiplied, and the nearest depth kept
 constexpr std::array kShadowTransmittanceBlend{rhi::BlendMode::kMultiplyMax, rhi::BlendMode::kNone, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
-// the ocean's spray's fragments (FragmentSpray, the seventh): its drops' light and coverage added, and what they let through
-// multiplied (weighted blended transparency, see SHADER_TYPES_OCEAN_SPRAY_TEXTURE)
-constexpr uint8_t kSprayFragmentShader = 6;
+// the ocean's spray's: its drops' light and coverage added, and what they let through multiplied (weighted blended
+// transparency)
 constexpr std::array kSprayBlend{rhi::BlendMode::kAdd, rhi::BlendMode::kMultiplyInverse, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
-// the Ocean Light volume's beams: their vertices (VertexOceanLight, the second vertex entry point, all they need and no
-// more: two sides' millions of vertices a frame), and their fragments (FragmentOceanLight, the eighth), their light added
-// into its slices' image
-constexpr uint8_t kOceanLightVertexShader = 1;
-constexpr uint8_t kOceanLightFragmentShader = 7;
+// the Ocean Light volume's beams': their light added
 constexpr std::array kOceanLightBlend{rhi::BlendMode::kAdd, rhi::BlendMode::kNone, rhi::BlendMode::kNone, rhi::BlendMode::kNone};
 static_assert(kOpaqueBlend.size() == rhi::kMaxColorAttachments);
 

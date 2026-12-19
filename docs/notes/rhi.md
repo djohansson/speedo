@@ -109,7 +109,7 @@ What is shared and what a recording has bound are two objects:
 
 `Pipeline::ReplaceLayout` makes a named layout again from a set whose resources differ (used to switch the ray queries' shader variants): what was set is carried into the new layout's binding of the same shader variable where the type matches and the descriptor count is at least as large, old layouts and sets are destroyed, pipelines remade. The old handle names nothing after it, and a binding binds its layout again (it ENSUREs that the layouts are as they were when it bound). The gpu must be idle; it does nothing while a pipeline is being made.
 
-A layout may hold several entry points of a stage (the Main layout's vertex ones, `VertexMain` and the Ocean Light beams' lean `VertexOceanLight`, and its fragment ones): a graphics pipeline runs its variant's (`GraphicsPipelineVariant::vertexShader` and `fragmentShader`, each by its order among the layout's of that stage), a compute pipeline `ComputePipelineVariant::entryPoint` of the compute ones.
+A layout may hold several entry points of a stage (the Main layout's vertex ones, `VertexMain` and the Ocean Light beams' lean `VertexOceanLight`, and its fragment ones): a graphics pipeline runs its variant's (`GraphicsPipelineVariant::vertexShader` and `fragmentShader`, each by its order among the layout's of that stage), a compute pipeline `ComputePipelineVariant::entryPoint` of the compute ones. gfx names them by an enum per layout and stage (`gfx/entrypoints.h`: `MainKernel`, `MainFragmentShader`, ...), with the names in its order that the layout is compiled from, held to it at compile time.
 
 ## Pipeline caches: kept in check
 
