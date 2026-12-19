@@ -404,11 +404,14 @@ float3 OceanBeamSeen(OceanData ocean, float3 toLight, float through, float depth
 // what the water scatters toward an eye looking along a way per meter and steradian, per unit of a beam's light at the
 // angle's cosine between the beam's way back toward its light and the eye's way (as OceanBeamSeen's), after the beam went
 // a length (m) through the water: each of the water type's wavelengths dimmed over the length and scattered by the two
-// phase functions (OceanSeenOptics': the particles' forward cone stays in the beam), summed as the water's color weighs them
+// phase functions (OceanSeenOptics': the particles' forward cone stays in the beam), summed as the water's color weighs them.
+// within the cone the particles' as at its edge (OceanParticlePhaseAt's, as OceanParticlePhaseSeen's outside it): the light
+// they send on there the seen optics take as the beam's own, but an eye looking along the beam sees it as a glow around the
+// light, not in its disc (with OceanParticlePhaseSeen's none, a dark disc of the cone around the sun seen from under the waves)
 float3 OceanScatteredAfter(OceanData ocean, float cosine, float length)
 {
 	float pure = OceanPurePhase(cosine);
-	float particles = OceanParticlePhaseSeen(cosine);
+	float particles = OceanParticlePhaseAt(cosine) / (1.0 - kOceanParticleConeShare);
 	float3 light = 0.0;
 	[unroll]
 	for (uint it = 0u; it < SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT; it++)
