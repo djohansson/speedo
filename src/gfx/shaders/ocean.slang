@@ -1071,6 +1071,25 @@ float OceanDepthAt(OceanData ocean, float3 position, bool waves)
 	return depth;
 }
 
+// how far a view's eye (world space) is under the sea's surface as it is drawn (m; over it, negative; see
+// OceanPlaceVertex): the undisplaced place whose point is over it found by every cascade's push across, its height all of
+// theirs less the planet's drop there, for the frame's one answer to whether the eye is under (OceanEyeDepth). by
+// OceanDepthAt's two cascades the shorter waves' push was left out, and the eye was found under a crest's side a hand
+// over the surface drawn: the water's look drawn over the air's for as long as the eye took to rise through that
+// (OceanPier, the eye rising 1 cm a frame: 8 frames)
+float OceanEyeDepthAt(OceanData ocean, float3 eye)
+{
+	float metersPerUnit = gPushConstants.metersPerUnit;
+	float depth = (ocean.surface.x - eye.y) * metersPerUnit;
+	if (!(abs(depth) < ocean.seaHeight))
+		return depth;
+	float2 over = eye.xz * metersPerUnit;
+	float2 from = over;
+	for (uint it = 0u; it < 4u; it++)
+		from = over - OceanSprayDisplacement(ocean, from, 0.0, SHADER_TYPES_OCEAN_CASCADE_COUNT).xz;
+	return depth + OceanSprayDisplacement(ocean, from, 0.0, SHADER_TYPES_OCEAN_CASCADE_COUNT).y - OceanDrop(length(from), ocean.surface.y);
+}
+
 // whether a view may see a burst's sprites (see OceanSprayVertex): the box about its point (m) that holds every place they
 // go, as large as they get, outside none of a view's planes (the eye's and the four sides, Gribb and Hartmann's from its
 // matrix). they drift with the wind's drift all their life, and fly on at the fastest a sprite leaves at (half again its

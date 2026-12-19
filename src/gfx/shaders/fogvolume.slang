@@ -223,7 +223,9 @@ void ComputeFogCull(uint3 id : SV_DispatchThreadID)
 			reach = max(reach, length(world.xyz / world.w - view.eyePosition.xyz) * data.metersPerUnit);
 		}
 	}
-	gFogScatteringImages[data.historySlot][uint3(id.xy, id.z * volume.z)] = float4(0.0, 0.0, 0.0, reach);
+	// (and in its r whether the volume holds the water this frame, OceanWaterInVolume: the next frame keeps none of a history
+	// made on the surface's other side, see ComputeFogScattering)
+	gFogScatteringImages[data.historySlot][uint3(id.xy, id.z * volume.z)] = float4(OceanWaterInVolume(data, id.z) ? 1.0 : 0.0, 0.0, 0.0, reach);
 }
 
 // a cell's place over frames: its own offset (by its place, the same every frame) turned every frame along the R3
@@ -551,7 +553,10 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	// the history: where the cell's middle was in the last frame's view, its frames averaged alike until it holds as many as
 	// fogHistoryBlend keeps (a cell new to the view, or seen again past a surface that hid it, took a twentieth of its first
 	// frame's lone sample after it, and kept its noise for as many frames)
-	if (data.fogHistory != 0u && view.previousEyePosition.w > 0.0)
+	// none where the last frame's volume held the other medium (ComputeFogCull's flag in its eye's slice): its air's light
+	// went on in the water's cells as the eye went under, and the water's in the air's as it came up
+	bool sameMedium = (gFogScattering[data.historySlot ^ 1u].Load(int4(0, 0, int(viewId * volume.z), 0)).r > 0.5) == water;
+	if (data.fogHistory != 0u && view.previousEyePosition.w > 0.0 && sameMedium)
 	{
 		float3 middle = eye + ViewRay(view, (float2(cellAt.xy) + 0.5) / size * 2.0 - 1.0) * (FogVolumeDistance(float(slice) - 0.5, reach, volume.z) / metersPerUnit);
 		float4 clip = mul(view.previousViewProjection, float4(middle, 1.0));

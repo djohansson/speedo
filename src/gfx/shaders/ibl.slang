@@ -519,8 +519,8 @@ void ComputeOceanEnvironment(uint3 id : SV_DispatchThreadID)
 	float down = (float(id.y - slice * height) + 0.5) / float(height) * kPi;
 	float3 direction = float3(sin(down) * cos(around), cos(down), sin(down) * sin(around));
 	float3 light = OceanWaterEnvironment(ocean, gEnvironment[0], depth, direction);
-	// (and in the first row's alpha each view's eye's depth under the waves, OceanEyeDepth's)
-	float eye = id.y == 0u && id.x < gPushConstants.viewCount ? OceanDepthAt(ocean, gViewData[gPushConstants.frameIndex][id.x].eyePosition.xyz, true) : 0.0;
+	// (and in the first row's alpha each view's eye's depth under the waves, OceanEyeDepth's: OceanEyeDepthAt's)
+	float eye = id.y == 0u && id.x < gPushConstants.viewCount ? OceanEyeDepthAt(ocean, gViewData[gPushConstants.frameIndex][id.x].eyePosition.xyz) : 0.0;
 	gRWTextures[SHADER_TYPES_OCEAN_ENVIRONMENT_RW_TEXTURE][id.xy] = float4(light, eye);
 }
 

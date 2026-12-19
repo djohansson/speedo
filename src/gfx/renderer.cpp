@@ -2765,6 +2765,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassBuilder& builder)
 		{
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			// (whether the eye is under the waves, OceanEyeDepth: the medium the cells hold, which their history checks)
+			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto cells : myFogScattering)
 				builder.Use(cells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
