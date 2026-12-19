@@ -18,3 +18,5 @@ resources/test-assets/
 *.rdc
 
 CMakeUserPresets.json
+ucode.elf
+imgui.ini
