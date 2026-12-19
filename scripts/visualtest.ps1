@@ -343,14 +343,16 @@ $checks = @(
 		# settled (64: 0.29 stops blurred, -0.22 of light; 128: 0.20, -0.16; 512: 0.10, -0.05, on an RTX 4070 Ti SUPER).
 		# measured 2026-11-23: on lavapipe (Windows') 0.108 stops blurred, -0.063 of light, 103 s; on the gpu, Vulkan
 		# 0.115, -0.069; D3D12 0.118, -0.074. with the histories that average long in 32 bit floats: lavapipe 0.096, -0.036;
-		# the gpu 0.103, -0.044
+		# the gpu 0.103, -0.044. the emitters' light at every 4th pixel on every device, as the emitters check's (low
+		# quality, a device without ray queries, takes every 8th: on Metal without them 0.161 blurred, past the threshold;
+		# at every 4th 0.140)
 		Name = 'research-cornell-box'
 		Model = 'test-assets/gltf-research-scenes/files/scenes/cornell-box/gltf/cornell_box_extended.gltf'
 		Image = 'test-assets/gltf-research-scenes/files/scenes/cornell-box/gltf/cornell-box.png'
 		Size = '256x256'
 		Frames = 256
 		Conditions = $true
-		Variables = @{ SPEEDO_LENS_GLARE = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_GRAIN = '0'; SPEEDO_UPSCALING = 'native' }
+		Variables = @{ SPEEDO_LENS_GLARE = '0'; SPEEDO_MOTION_BLUR = '0'; SPEEDO_GRAIN = '0'; SPEEDO_UPSCALING = 'native'; SPEEDO_EMITTER_STRIDE = '4' }
 		Capture = @{}
 		Thresholds = @('--log-blurred', '0.15', '--expect-ratio', '-0.04', '--ratio', '0.08')
 	}
