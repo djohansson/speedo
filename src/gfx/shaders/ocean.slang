@@ -2199,9 +2199,18 @@ OceanLightInterpolants VertexOceanLight(OceanLightInputStream input)
 	return output;
 }
 
+// the most a beam's light focuses on a texel of the volume (FragmentOceanLight): a grid cell's triangle is half a texel
+// of the surface, so one focused more than twice is smaller than a texel where it lands, and the rasterizer either missed
+// it or gave its whole focus to the one texel whose middle it covered: right over many, but a few bright texels that came
+// and went with the waves, specks on what the caustics lit (OceanPier under the water at high Caustics Quality, the waves
+// running: 1546 pixels popping over 40 frames; at most 8 times, 268, the light on a lit pillar 0.8% less; 4 times 28 and
+// 1.6%; a blur of a texel at least, 172 with the light kept, but the pattern on the pillars washed out. with the light
+// followed over a sixtieth of a second, see kOceanLightFollowTime, 25 uncapped, 9 at 16 times, 1 at 8)
+static const float kOceanLightFocusMost = 8.0;
+
 // a texel of a slice the beam of a grid cell's triangle covers (added): its share times the level area of the surface it
 // came from over the area it covers (the texel's: the place's derivatives across the texel are the triangle's, its places
-// and where they land both linear in it). within its slice's tile alone
+// and where they land both linear in it), at most kOceanLightFocusMost times as bright. within its slice's tile alone
 [shader("fragment")]
 float4 FragmentOceanLight(OceanLightInterpolants input) : SV_Target0
 {
@@ -2213,7 +2222,7 @@ float4 FragmentOceanLight(OceanLightInterpolants input) : SV_Target0
 	if (any(uint2(input.hPos.xy) >> (input.tile & 15u) != tile))
 		discard;
 	float texel = gOceanData[gPushConstants.frameIndex][0].lightLevels[(input.tile >> 4u) & 15u].z;
-	return float4(input.light * area / (texel * texel), 0.0, 0.0, 0.0);
+	return float4(input.light * min(area / (texel * texel), kOceanLightFocusMost), 0.0, 0.0, 0.0);
 }
 
 // the volume's blur (see OceanData::lightBlurs), separable: along x, a thread a texel of the drawn slices (the image's
@@ -2259,14 +2268,24 @@ static const float kOceanLightMeanLeast = 1.0 / 64.0;
 // reach, half of one more for the texel the wall crosses, its center up to half a texel inside it
 static const float kOceanLightAwayTexels = 1.5;
 
+// the waves' time over which the volume's light follows the light its beams drew (s, see OceanLightMeansAfter): the slices
+// are few, and where the waves focus the light at one's depth in a frame its peak, interpolated over the depths between it
+// and the next, lit a streak down a pillar for that frame alone; at high quality, 16 slices, specks (and see
+// kOceanLightFocusMost). OceanPier under the water, the waves at 30 frames a second, the 99.9th percentile of the pixels'
+// second difference over 30 frames (of 255): low quality 10.86, followed over a twentieth of a second 4.00, a tenth 2.50;
+// high 20.26, 7.99 and 4.42, the light the same within 0.1%. over a tenth the pattern on the pillars blurred with the
+// waves' motion, over a twentieth less
+static const float kOceanLightFollowTime = 0.05;
+
 // the mean over the waves' time of the volume's light at two texels side by side of its image (texel: the left one;
-// lights: theirs this frame), which the caustics kept apart from temporal upscaling take out (see OceanBeamApart): the
+// lights: theirs this frame, made the light the image keeps: the last frame's drawn toward them over
+// kOceanLightFollowTime), which the caustics kept apart from temporal upscaling take out (see OceanBeamApart): the
 // last frame's (the image's y) at the place the texels cover, drawn toward this frame's over kOceanLightMeanTime. a
 // level's corner snaps to its texels as it follows the eye, so the place was at the texel as many texels on as the
 // corner moved (OceanData::lightLevelsBefore; the shear's change as the light moves not followed). this frame's light
 // where the last frame had none there: where the level is new, resized or moved past it, and where the image was
 // remade (the renderer's before-corners none then)
-float2 OceanLightMeansAfter(OceanData ocean, uint2 texel, float2 lights)
+float2 OceanLightMeansAfter(OceanData ocean, uint2 texel, inout float2 lights)
 {
 	uint size = ocean.lightSize;
 	uint2 tile = texel / size;
@@ -2278,6 +2297,7 @@ float2 OceanLightMeansAfter(OceanData ocean, uint2 texel, float2 lights)
 		return lights;
 	int2 at = int2(texel - tile * size) + int2(round((shape.xy - before.xy) / shape.z));
 	float weight = max(1.0 - exp(-ocean.timeStep / kOceanLightMeanTime), kOceanLightMeanLeast);
+	float follow = 1.0 - exp(-ocean.timeStep / kOceanLightFollowTime);
 	Texture2D image = gTextures[SHADER_TYPES_OCEAN_LIGHT_TEXTURE];
 	float2 means = lights;
 	[unroll]
@@ -2286,10 +2306,13 @@ float2 OceanLightMeansAfter(OceanData ocean, uint2 texel, float2 lights)
 		int2 from = at + int2(it, 0);
 		if (any(from < 0) || any(from >= int(size)))
 			continue;
-		float last = image.Load(int3(int2(tile * size) + from, 0)).y;
+		float2 last = image.Load(int3(int2(tile * size) + from, 0)).xy;
 		// (not a value the blur writes: the image remade, its texels any)
-		if (last >= 0.0 && last < 65000.0)
-			means[it] = lerp(last, lights[it], weight);
+		if (all(last >= 0.0) && all(last < 65000.0))
+		{
+			means[it] = lerp(last.y, lights[it], weight);
+			lights[it] = lerp(last.x, lights[it], follow);
+		}
 	}
 	return means;
 }
