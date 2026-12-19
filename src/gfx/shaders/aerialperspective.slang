@@ -359,7 +359,10 @@ float FogEmitterChance(float shown, float roulette)
 // where the cluster holds kFogLightEveryCount or fewer, else kFogLightCandidateCount of them resampled. a point or spot
 // light's inverse square no nearer than nearest (squared, the scene's units: the cell the point stands for, whose mean
 // the history gathers, 0 for none: a point beside the light would be a firefly)
-float3 FogLightsAt(AerialPerspectiveData data, float3 point, float3 ray, float nearest2, inout EmitterRandom random)
+// water: the point is under the sea (OceanWaterInVolume's cells), and the light the water's, scattered there toward the
+// eye per meter: each light's way through the water (LightWater, which bends a directional light's way in) and the water's
+// scattering at the angle (OceanScatteredAfter), not the fog's phase
+float3 FogLightsAt(AerialPerspectiveData data, float3 point, float3 ray, float nearest2, inout EmitterRandom random, bool water = false)
 {
 	uint frameIndex = gPushConstants.frameIndex;
 	uint lightFirst;
@@ -389,7 +392,14 @@ float3 FogLightsAt(AerialPerspectiveData data, float3 point, float3 ray, float n
 			float distance2 = dot(offset, offset);
 			falloff *= distance2 / max(distance2, nearest2);
 		}
-		float3 unshadowed = light.intensity.rgb * (falloff * SkyCornetteShanksPhase(dot(ray, toLight), data.fogScattering.w));
+		float3 unshadowed;
+		if (water)
+		{
+			float3 through = LightWater(lightIndex, light, point, float3(0.0), toLight, float3(1.0));
+			unshadowed = light.intensity.rgb * falloff * through * OceanScatteredAfter(gOceanData[frameIndex][0], dot(ray, toLight), 0.0);
+		}
+		else
+			unshadowed = light.intensity.rgb * (falloff * SkyCornetteShanksPhase(dot(ray, toLight), data.fogScattering.w));
 		if (every)
 		{
 			lightsLight += unshadowed * AerialPerspectiveLightShadow(lightIndex, light, point, toLight);
@@ -897,6 +907,12 @@ static const float kFogShadeWay = 1000.0;
 void AerialPerspectiveAt(AerialPerspectiveData data, float2 local, uint viewIndex, float distance, out float3 light, out float3 transmittance)
 {
 	float meters = distance * data.metersPerUnit;
+	// (from an eye under the sea the water's, in the air's place: OceanWaterAlong)
+	if (OceanWaterInVolume(data, viewIndex))
+	{
+		OceanWaterAlong(data, local, viewIndex, meters, light, transmittance);
+		return;
+	}
 	float3 fogLight;
 	float fogTransmittance;
 	FogVolumeAt(data, local, viewIndex, meters, fogLight, fogTransmittance);
