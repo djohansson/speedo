@@ -95,11 +95,12 @@ SHADER_PUBLIC struct ShadowData
 	alignas(16) UINT4(lightViews);
 };
 
-// emissive surfaces as lights (see gfx/emitters.h, emitters.slang): the installed model's emissive triangles that don't
-// move, in world space (gEmitters), whose points the main pass's pixels and the indirect lighting's voxels sample for the
-// light they give, picked through a tree of them (gEmitterTree, see EmitterNode) by how much each part of it may give
-// the point, resampled (RIS, and ReSTIR's reuse) and shadowed by rays through the BVHs; the rays of the indirect lighting
-// then take only the light what they meet reflects (their emission is what the emitters light)
+// emissive surfaces as lights (see gfx/emitters.h, emitters.slang): the installed model's emissive triangles, in world
+// space as each frame has them (gEmitters[frame]: those that move where it puts them), whose points the main pass's
+// pixels and the indirect lighting's voxels sample for the light they give, picked through a tree of them (gEmitterTree,
+// see EmitterNode) by how much each part of it may give the point, resampled (RIS, and ReSTIR's reuse) and shadowed by
+// rays through the BVHs; the rays of the indirect lighting then take only the light what they meet reflects (their
+// emission is what the emitters light)
 SHADER_PUBLIC struct EmitterTriangle
 {
 	alignas(16) FLOAT4(corner); // xyz: its first corner; w: its material (gMaterialData), as uint bits

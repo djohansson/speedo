@@ -52,8 +52,8 @@ static const uint kTracedGlossyEmitterCandidateCount = 1u;
 static const float kTracedGlossyEmitterTracedLeast = 0.25;
 
 // what the last traced path's hit emits toward it (TracedHitRadiance's emission, less what the glass on the way kept: see
-// TracedPath), where it is, and whether the emitters' light samples could have picked it (a hit of what doesn't move, where
-// emitters are lights; see emitters::Build): what the Reflection Trace pass weighs against its light sample
+// TracedPath), where it is, and whether the emitters' light samples could have picked it (where emitters are lights,
+// whether it moves or not: see emitters::Build): what the Reflection Trace pass weighs against its light sample
 static float3 gTracedHitEmission;
 static float3 gTracedHitPoint;
 static bool gTracedHitEmitter;
@@ -502,7 +502,7 @@ float3 TracedHitRadiance(float3 direction, BvhHit hit, float3 position, float co
 	float3 radiance = emission;
 	gTracedHitEmission = emission;
 	gTracedHitPoint = position;
-	gTracedHitEmitter = !hit.moves && any(emission > 0.0) && EmittersLight();
+	gTracedHitEmitter = any(emission > 0.0) && EmittersLight();
 
 	bool cells;
 	uint2 range = TracedLightRange(position, cells);
