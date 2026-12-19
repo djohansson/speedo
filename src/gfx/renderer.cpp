@@ -2793,6 +2793,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiVisibility, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto volume : myGiVolumes)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			// (under the sea, the water's diffuse light under the Ocean Light volume's shadow, see OceanCellDiffuse)
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto cells : myFogScattering) // the last frame's read, the frame's written
 				builder.Use(cells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 		},
@@ -2814,6 +2816,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			for (auto cells : myFogScattering)
 				builder.Use(cells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			// (under the sea the shafts: the Ocean Light volume, and whether the eye is under the waves, OceanEyeDepth)
+			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
@@ -6076,9 +6081,23 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myCloudSettings = cloudSettings;
 		myCloudHistoryValid = clouds;
 		// the fog's near volume (see ComputeFogScattering): where the fog is on and as thick as kFogVolumeVisibility or
-		// thicker, or has banks, to each view's reach (meters), the last frame's cells kept where the passes ran then: the
-		// scene's, or its farthest over the ocean, which goes on past the scene to the horizon every way
-		bool fogVolume = frame.aerialPerspective && (data.fog[0] >= 3.912F / renderer::kFogVolumeVisibility || banks);
+		// thicker, or has banks, or a view's eye may be under the sea (under its mean level, or over it by less than the
+		// waves reach: the water takes the fog's place in the volume where the eye is under the waves, see
+		// OceanWaterInVolume), to each view's reach (meters), the last frame's cells kept where the passes ran then: the
+		// scene's, or its farthest over the ocean, which goes on past the scene to the horizon every way; for an eye that
+		// may be under the sea, the water's (ten of its longest way to be absorbed, past which its light along the way is
+		// its endless way's, see OceanWaterAlong)
+		std::array<bool, 4> mayBeUnder{};
+		if (frame.aerialPerspective && frame.ocean)
+		{
+			float metersPerUnit = frame.metersPerUnit > 0.0F ? frame.metersPerUnit : 1.0F;
+			float seaLevel = frame.sceneFloor + (frame.oceanSeaLevel / metersPerUnit);
+			float waves = myOceanData.seaHeight; // (the last frame's: SetWaves makes this frame's below)
+			for (size_t viewIt = 0; viewIt < std::min<size_t>(frame.cameras.size(), mayBeUnder.size()); viewIt++)
+				mayBeUnder[viewIt] = (glm::inverse(frame.cameras[viewIt].view)[3].y - seaLevel) * metersPerUnit < waves;
+		}
+		bool fogVolume = frame.aerialPerspective && (data.fog[0] >= 3.912F / renderer::kFogVolumeVisibility || banks || std::ranges::contains(mayBeUnder, true));
+		auto waterReach = std::min(static_cast<float>(ocean::DiffuseDepthScale(frame.oceanWater)), static_cast<float>(SHADER_TYPES_FOG_VOLUME_FAR));
 		data.fogVolume = fogVolume ? 1U : 0U;
 		// (its cells: the quality's, the first of the images' each way; the last frame's of another size aren't its history)
 		const auto& fogQuality = environment::kFogQualities[std::min<size_t>(frame.fogQuality, environment::kFogQualities.size() - 1)];
@@ -6092,10 +6111,15 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		data.fogHistoryBlend = renderer::kFogHistoryBlend;
 		for (uint32_t viewIt = 0; viewIt < 4; viewIt++)
 		{
-			float reach = fogVolume && viewIt < data.viewCount
-							  ? (frame.ocean ? static_cast<float>(SHADER_TYPES_FOG_VOLUME_FAR)
-											 : std::min(data.sceneDepths[viewIt] * data.metersPerUnit, static_cast<float>(SHADER_TYPES_FOG_VOLUME_FAR)))
-							  : 0.0F;
+			float reach = 0.0F;
+			if (fogVolume && viewIt < data.viewCount)
+			{
+				if (mayBeUnder[viewIt])
+					reach = waterReach;
+				else
+					reach = frame.ocean ? static_cast<float>(SHADER_TYPES_FOG_VOLUME_FAR)
+										: std::min(data.sceneDepths[viewIt] * data.metersPerUnit, static_cast<float>(SHADER_TYPES_FOG_VOLUME_FAR));
+			}
 			data.fogReach[viewIt] = reach;
 			data.fogPreviousReach[viewIt] = myFogReaches[viewIt];
 			myFogReaches[viewIt] = reach;

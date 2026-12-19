@@ -401,25 +401,66 @@ float3 OceanBeamSeen(OceanData ocean, float3 toLight, float through, float depth
 	return max(light * through, 0.0);
 }
 
-// the light under the sea along an eye's way from depth (m) in direction (a unit vector) where the way meets nothing, per
-// unit of the light's (the air's light, AerialPerspectiveData::airLight, a directional light over the horizon) intensity and
-// of the sky's: the diffuse light's (OceanDiffuseSeen's, the sun's by the light's irradiance on the sea and what Fresnel's
-// lets in over what it lets in overhead, the sky's by its irradiance) and the light's beam's scattered once (OceanBeamSeen)
-float3 OceanWaterLight(OceanData ocean, EnvironmentData environment, float depth, float3 direction)
+// what the water scatters toward an eye looking along a way per meter and steradian, per unit of a beam's light at the
+// angle's cosine between the beam's way back toward its light and the eye's way (as OceanBeamSeen's), after the beam went
+// a length (m) through the water: each of the water type's wavelengths dimmed over the length and scattered by the two
+// phase functions (OceanSeenOptics': the particles' forward cone stays in the beam), summed as the water's color weighs them
+float3 OceanScatteredAfter(OceanData ocean, float cosine, float length)
 {
-	float3 light = OceanDiffuseSeen(ocean, 1u, 1u, depth, direction.y) * (kPi * EnvironmentIrradiance(environment, float3(0.0, 1.0, 0.0)));
+	float pure = OceanPurePhase(cosine);
+	float particles = OceanParticlePhaseSeen(cosine);
+	float3 light = 0.0;
+	[unroll]
+	for (uint it = 0u; it < SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT; it++)
+	{
+		float3 optics = OceanSeenOptics(ocean.waterOptics[it].xyz);
+		light += ocean.waterRgb[it].rgb * (optics.x * optics.y * (optics.z * pure + (1.0 - optics.z) * particles) * exp(-optics.x * length));
+	}
+	return max(light, 0.0);
+}
+
+// the light the water takes from the air, the air's light (AerialPerspectiveData::airLight) where it is a directional light
+// over the horizon, and the way to it (toLight)
+bool OceanAirLight(out LightData light, out float3 toLight)
+{
+	toLight = float3(0.0, 1.0, 0.0);
+	light = (LightData)0;
 	uint airLight = gAerialPerspectiveData[gPushConstants.frameIndex][0].airLight;
 	if (airLight == SHADER_TYPES_NO_SHADOW)
-		return light;
-	LightData sun = gLights[airLight];
-	float3 toLight = -sun.direction.xyz;
-	if (sun.type != SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL || !(toLight.y > 0.0))
+		return false;
+	light = gLights[airLight];
+	toLight = -light.direction.xyz;
+	return light.type == SHADER_TYPES_LIGHT_TYPE_DIRECTIONAL && toLight.y > 0.0;
+}
+
+// the diffuse light under the sea at depth (m) toward an eye looking along direction (a unit vector), per unit of the air's
+// light's (OceanAirLight's) intensity and of the sky's, from a table of its (OceanDiffuseSeen's: 0 what a point scatters toward
+// the eye, per m per sr; 1 the light along the eye's way, per sr): the sun's by the light's irradiance on the sea and what
+// Fresnel's lets in over what it lets in overhead, the sky's by its irradiance
+float3 OceanDiffuseLight(OceanData ocean, EnvironmentData environment, uint table, float depth, float3 direction)
+{
+	float3 light = OceanDiffuseSeen(ocean, table, 1u, depth, direction.y) * (kPi * EnvironmentIrradiance(environment, float3(0.0, 1.0, 0.0)));
+	LightData sun;
+	float3 toLight;
+	if (!OceanAirLight(sun, toLight))
 		return light;
 	float cosine = toLight.y;
-	light += OceanDiffuseSeen(ocean, 1u, 0u, depth, direction.y) * (sun.intensity.rgb * cosine * (1.0 - OceanFresnelIn(cosine)) / (1.0 - OceanFresnelIn(1.0)));
+	return light + OceanDiffuseSeen(ocean, table, 0u, depth, direction.y) * (sun.intensity.rgb * cosine * (1.0 - OceanFresnelIn(cosine)) / (1.0 - OceanFresnelIn(1.0)));
+}
+
+// the light under the sea along an eye's way from depth (m) in direction (a unit vector) where the way meets nothing, per
+// unit of the light's (OceanAirLight's) intensity and of the sky's: the diffuse light's (OceanDiffuseLight's along the way)
+// and the light's beam's scattered once (OceanBeamSeen)
+float3 OceanWaterLight(OceanData ocean, EnvironmentData environment, float depth, float3 direction)
+{
+	float3 light = OceanDiffuseLight(ocean, environment, 1u, depth, direction);
+	LightData sun;
+	float3 toLight;
+	if (!OceanAirLight(sun, toLight))
+		return light;
 	float2 across = toLight.xz / kOceanWaterIndex;
 	float bent = sqrt(max(1.0 - dot(across, across), 1e-6));
-	return light + sun.intensity.rgb * OceanBeamSeen(ocean, float3(across.x, bent, across.y), OceanLightMean(cosine) / bent, depth, direction);
+	return light + sun.intensity.rgb * OceanBeamSeen(ocean, float3(across.x, bent, across.y), OceanLightMean(toLight.y) / bent, depth, direction);
 }
 
 // the water's environment: what a way under the sea from depth (m) in direction (a unit vector) sees where it meets

@@ -89,6 +89,102 @@ void FogToSkyFromEye(AerialPerspectiveData data, ViewData view, uint viewIndex, 
 	transmittance *= nearTransmittance;
 }
 
+// whether a view's (an index under PushConstants::viewCount) near volume holds the sea's water in the fog's place: where the
+// volume is made and the view's eye is under the waves (OceanEyeDepth, the Ocean Environment pass's), where the scene stands
+// on the sea. an eye under the surface sees nothing over it (but through the surface, which the volume doesn't hold), so
+// its volume is water to its reach, the air's fog none of it
+bool OceanWaterInVolume(AerialPerspectiveData data, uint view)
+{
+	if (data.fogVolume == 0u || Skipped(SHADER_TYPES_LAYERS_OCEAN) || gOceanData[gPushConstants.frameIndex][0].present == 0u)
+		return false;
+	return data.fogReach[min(view, 3u)] > 0.0 && OceanEyeDepth(view) > 0.0;
+}
+
+// the water's light a cell of the near volume scatters toward the eye per meter at a point of it (ray: the eye's way), with
+// the cells' history (ComputeFogScattering): the diffuse light's (OceanDiffuseLight's table 0) at the point's depth under
+// the mean level, under the Ocean Light volume's mean where it holds the point (the scene's shadow of the beam: under a
+// pier's deck the light around is less too). the lights' are FogLightsAt's, the beam's the shafts (OceanCellBeam)
+float3 OceanCellDiffuse(OceanData ocean, float3 point, float3 ray)
+{
+	float depth = max(OceanDepthAt(ocean, point, false), 0.0);
+	float rest;
+	float swing;
+	float focusing = OceanLightFocusing(ocean, ocean.light, 0u, point.xz * gPushConstants.metersPerUnit, depth, 0.0, rest, swing);
+	return OceanDiffuseLight(ocean, gEnvironment[0], 0u, depth, ray) * (focusing - swing);
+}
+
+// the shafts: the air's light's beam (OceanAirLight's) a cell scatters toward the eye per meter at a point (ray: the eye's
+// way), made each frame where the cells are summed (ComputeFogIntegrate), without a history to smear them as they sweep: in
+// through the mean surface as LightWater has it, the waves' focusing times the scene's shadow of it where the Ocean Light
+// volume holds the point, dimmed over its way down and scattered at the angle (OceanScatteredAfter)
+float3 OceanCellBeam(OceanData ocean, float3 point, float3 ray)
+{
+	LightData sun;
+	float3 toLight;
+	if (!OceanAirLight(sun, toLight))
+		return 0.0;
+	float depth = max(OceanDepthAt(ocean, point, false), 0.0);
+	float2 across = toLight.xz / kOceanWaterIndex;
+	float bent = sqrt(max(1.0 - dot(across, across), 1e-6));
+	float rest;
+	float focusing = OceanLightFocusing(ocean, ocean.light, 0u, point.xz * gPushConstants.metersPerUnit, depth, rest);
+	float3 scattered = OceanScatteredAfter(ocean, dot(float3(across.x, bent, across.y), ray), depth / bent);
+	return sun.intensity.rgb * ((OceanLightMean(toLight.y) / bent) * focusing) * scattered;
+}
+
+// what the water along a pixel's ray (local, in the view index'th view, an OceanWaterInVolume one) scatters toward the eye
+// up to a distance (meters) and what it lets through of what is there: the near volume's light to its reach, the water's
+// transmittance by the length alone (the eye's way is all water, OceanWaterLeft), and past the reach the water's light along
+// the rest of the way as its endless way's from there (OceanWaterLight) for as much of it as the rest holds
+void OceanWaterAlong(AerialPerspectiveData data, float2 local, uint viewIndex, float meters, out float3 light, out float3 transmittance)
+{
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	float nearTransmittance;
+	FogVolumeAt(data, local, viewIndex, meters, light, nearTransmittance);
+	transmittance = OceanWaterLeft(ocean, meters);
+	float reach = data.fogReach[min(viewIndex, 3u)];
+	if (meters <= reach)
+		return;
+	float3 atReach = OceanWaterLeft(ocean, reach);
+	if (!any(atReach > 1e-4))
+		return;
+	ViewData view = gViewData[gPushConstants.frameIndex][viewIndex];
+	float3 ray = ViewRay(view, local * 2.0 - 1.0);
+	float3 point = view.eyePosition.xyz + ray * (reach / data.metersPerUnit);
+	float3 along = OceanWaterLight(ocean, gEnvironment[0], max(OceanDepthAt(ocean, point, false), 0.0), ray);
+	light += atReach * along * (1.0 - OceanWaterLeft(ocean, meters - reach));
+}
+
+// the backdrop from an eye under the waves (an OceanWaterInVolume view's) along a pixel's ray (local, ray): the near volume's
+// light to its reach, or looking up to the mean surface where that is nearer, then the water's environment from there
+// (OceanEnvironmentAt) as much as the water lets through to it
+float3 OceanBackdropFromEye(AerialPerspectiveData data, float2 local, uint viewIndex, float3 ray)
+{
+	OceanData ocean = gOceanData[gPushConstants.frameIndex][0];
+	float eyeDepth = OceanEyeDepth(viewIndex);
+	float reach = data.fogReach[min(viewIndex, 3u)];
+	float way = ray.y > 0.0 ? min(reach, eyeDepth / ray.y) : reach;
+	float3 light;
+	float nearTransmittance;
+	FogVolumeAt(data, local, viewIndex, way, light, nearTransmittance);
+	return light + OceanWaterLeft(ocean, way) * OceanEnvironmentAt(ocean, max(eyeDepth - ray.y * way, 0.0), ray);
+}
+
+// the share of the light along a length a cell of the water spans (m: the cell's light constant over it) that reaches the
+// eye, per channel: from what the water left at its near end (near) to what it leaves at its far end (far), exponential
+// between them
+float3 OceanWaterSpan(float3 near, float3 far, float span)
+{
+	float3 sum;
+	[unroll]
+	for (uint it = 0u; it < 3u; it++)
+	{
+		float rate = log(max(near[it], 1e-30) / max(far[it], 1e-30)) / max(span, 1e-6);
+		sum[it] = rate * span > 1e-4 ? (near[it] - far[it]) / rate : near[it] * span;
+	}
+	return sum;
+}
+
 // how far the pixels of a cell of the near volume see (gFogScatteringImages[AerialPerspectiveData::historySlot]'s first
 // slice, the eye's, which holds no fog: its a, in meters along the rays, the farthest of them; past the reach where
 // nothing was drawn): a thread per cell and view, the main depth's farthest over the cell's pixels, at the cell's corners
@@ -247,10 +343,13 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	// covered: the point's pixel sees nothing of the cell, and others of the cell's pixels do (a floor seen at a grazing
 	// angle, a thin thing's edge with the space behind it): no point of what shows of it, so the cell keeps what it holds
 	// this frame, if anything (below). a cell none of its own pixels see, which its neighbours' lookups blend, takes the
-	// point at the surface every frame
+	// point at the surface every frame.
+	// under the sea (water) the cell's own place along its slice: the light around is the water's everywhere, and deeper
+	// darker; lit at the surface, a post's lower end lit the water behind it as a shallower place, a rim against the deep
+	bool water = OceanWaterInVolume(data, viewId);
 	float at = lerp(start, end, jitter.z); // meters
 	bool covered = false;
-	if (lit && !hidden)
+	if (lit && !hidden && !water)
 	{
 		float2 pixel = view.viewport.xy + (float2(cellAt.xy) + jitter.xy) / size * view.viewport.zw;
 		int2 texel = clamp(int2(floor(pixel)), int2(0, 0), int2(gPushConstants.framebufferWidth, gPushConstants.framebufferHeight) - 1);
@@ -278,7 +377,8 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 	float inCell = at < start ? lerp(start, end, jitter.z) : at; // meters
 	float inCellAltitude = length(origin + ray * (inCell * 1e-3)) - SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS;
 	float3 inCellPoint = eye + ray * (inCell / metersPerUnit);
-	float extinction = (FogLayerExtinction(data.fog.x, data.fog.y, inCellAltitude) + FogBankExtinction(data, inCellPoint * metersPerUnit, inCellAltitude, kFogBankOctaveCount)) * 1e-3; // per meter
+	// (under the sea the water's, not the fog's: below)
+	float extinction = water ? 0.0 : (FogLayerExtinction(data.fog.x, data.fog.y, inCellAltitude) + FogBankExtinction(data, inCellPoint * metersPerUnit, inCellAltitude, kFogBankOctaveCount)) * 1e-3; // per meter
 
 	bool emitters = EmittersLight();
 
@@ -411,6 +511,16 @@ void ComputeFogScattering(uint3 id : SV_DispatchThreadID, uint3 group : SV_Group
 		}
 		cell.rgb = min(data.fogScattering.rgb * (extinction * light), 60000.0);
 	}
+	// under the sea the water's light here (OceanWaterInVolume): the diffuse light's (OceanCellDiffuse) and the lights' in
+	// the water (FogLightsAt's), per meter as the fog's; the beam's, the shafts, each frame where the cells are summed
+	// (ComputeFogIntegrate). no emitters' yet
+	if (lit && !hidden && water)
+	{
+		float width = length(ViewRay(view, ndc + float2(2.0 / size.x, 0.0)) - ray) * at;
+		float nearest = 0.5 * max(width, 1e-3) / metersPerUnit;
+		float3 light = OceanCellDiffuse(gOceanData[frameIndex][0], point, ray) + FogLightsAt(data, point, ray, nearest * nearest, random, true);
+		cell.rgb = min(light, 60000.0);
+	}
 
 	// the emitters' light over the cell's neighbours in its block (a tent over the 3x3 that have it), whose shares of the
 	// candidates are the others: what a frame adds to a cell's history stands for the block's candidates whole, at the
@@ -539,6 +649,31 @@ void ComputeFogIntegrate(uint3 id : SV_DispatchThreadID)
 	float3 lastLight = 0.0;
 	float lastExtinction = 0.0;
 	gFogVolumeImage[uint3(id.xy, first)] = float4(light, transmittance);
+	// under the sea (OceanWaterInVolume) the water: each cell's light and the shafts at its middle (OceanCellBeam), what the
+	// water leaves at each slice by the length from the eye alone (OceanWaterLeft, by channel: the eye's way is all water;
+	// a its luminance, which the water's readers don't take, see OceanWaterAlong)
+	if (OceanWaterInVolume(data, id.z))
+	{
+		OceanData ocean = gOceanData[frameIndex][0];
+		float3 left = 1.0;
+		for (uint slice = 1; slice < volume.z; slice++)
+		{
+			float distance = FogVolumeDistance(float(slice), reach, volume.z);
+			float3 cellLight = lastLight;
+			if (!(previous > seen))
+			{
+				float3 point = view.eyePosition.xyz + ray * (0.5 * (previous + distance) / data.metersPerUnit);
+				cellLight = cells.Load(int4(id.xy, first + slice, 0)).rgb + OceanCellBeam(ocean, point, ray);
+			}
+			lastLight = cellLight;
+			float3 farLeft = OceanWaterLeft(ocean, distance);
+			light += cellLight * OceanWaterSpan(left, farLeft, distance - previous);
+			left = farLeft;
+			gFogVolumeImage[uint3(id.xy, first + slice)] = float4(light, Luminance(left));
+			previous = distance;
+		}
+		return;
+	}
 	for (uint slice = 1; slice < volume.z; slice++)
 	{
 		float distance = FogVolumeDistance(float(slice), reach, volume.z);

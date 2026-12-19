@@ -87,7 +87,9 @@ void ComputeMain(
 					underWater = eyeDepth > 0.0;
 					if (underWater)
 					{
-						color.rgb = OceanEnvironmentAt(ocean, eyeDepth, ray);
+						// (the near volume's water in front of it where it holds it, its shafts: OceanBackdropFromEye)
+						AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
+						color.rgb = OceanWaterInVolume(aerial, viewIt) ? OceanBackdropFromEye(aerial, local, viewIt, ray) : OceanEnvironmentAt(ocean, eyeDepth, ray);
 						break;
 					}
 				}
