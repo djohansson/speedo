@@ -2479,14 +2479,6 @@ struct Scene::Impl
 				BufferBinding{.buffer = model->GetBvhTriangleBuffer() != nullptr ? *model->GetBvhTriangleBuffer() : defaultBvh, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 			pipeline.SetDescriptorData(
-				mainLayout, "gEmitters",
-				BufferBinding{.buffer = model->GetEmitterBuffer() != nullptr ? *model->GetEmitterBuffer() : defaultBvh, .offset = 0},
-				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-			pipeline.SetDescriptorData(
-				mainLayout, "gEmitterTree",
-				BufferBinding{.buffer = model->GetEmitterTreeBuffer() != nullptr ? *model->GetEmitterTreeBuffer() : defaultBvh, .offset = 0},
-				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-			pipeline.SetDescriptorData(
 				mainLayout, "gSkinVertices",
 				BufferBinding{
 					.buffer = model->GetSkinBuffer() != nullptr ? *model->GetSkinBuffer() : *myDefaultSkinVertices,
@@ -2524,7 +2516,9 @@ struct Scene::Impl
 					frameIt);
 				for (auto [binding, buffer] : {
 						 std::pair{"gBvhMovingNodes", model->GetMovingBvhNodeBuffer(frameIt)},
-						 std::pair{"gBvhMovingTriangles", model->GetMovingBvhTriangleBuffer(frameIt)}})
+						 std::pair{"gBvhMovingTriangles", model->GetMovingBvhTriangleBuffer(frameIt)},
+						 std::pair{"gEmitters", model->GetEmitterBuffer(frameIt)},
+						 std::pair{"gEmitterTree", model->GetEmitterTreeBuffer(frameIt)}})
 					pipeline.SetDescriptorData(
 						mainLayout, binding,
 						BufferBinding{.buffer = buffer != nullptr ? *buffer : *myDefaultBvh, .offset = 0},
@@ -4227,7 +4221,7 @@ struct Scene::Impl
 				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
-			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
+			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles", "gEmitters", "gEmitterTree"})
 				pipeline.SetDescriptorData(
 					zPrepassLayout, binding,
 					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
@@ -4242,7 +4236,7 @@ struct Scene::Impl
 			zPrepassLayout, "gMorphDeltas",
 			BufferBinding{.buffer = *myDefaultMorphDeltas, .offset = 0},
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
-		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree"})
+		for (const char* binding : {"gBvhNodes", "gBvhTriangles"})
 			pipeline.SetDescriptorData(
 				zPrepassLayout, binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 
@@ -4565,7 +4559,7 @@ struct Scene::Impl
 				BufferBinding{.buffer = *myDefaultMorphWeights, .offset = 0},
 				SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES,
 				frameIt);
-			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles"})
+			for (const char* binding : {"gBvhMovingNodes", "gBvhMovingTriangles", "gEmitters", "gEmitterTree"})
 				pipeline.SetDescriptorData(
 					mainLayout, binding,
 					BufferBinding{.buffer = *myDefaultBvh, .offset = 0},
@@ -4582,7 +4576,7 @@ struct Scene::Impl
 			SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 		// (and the model's vertices and indices: the sea alone is drawn and shaded by the passes that read them for a
 		// model's triangles, see Scene::SetGround)
-		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gEmitters", "gEmitterTree", "gVertexBuffer", "gIndexBuffer"})
+		for (const char* binding : {"gBvhNodes", "gBvhTriangles", "gVertexBuffer", "gIndexBuffer"})
 			pipeline.SetDescriptorData(
 				mainLayout, binding, BufferBinding{.buffer = *myDefaultBvh, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 	}

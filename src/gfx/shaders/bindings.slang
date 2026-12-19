@@ -81,10 +81,6 @@ struct GlobalBuffersSet
 	// lighting's rays (GiData::trace)
 	StructuredBuffer<float4> gBvhNodes;
 	StructuredBuffer<float4> gBvhTriangles;
-	// the model's emissive triangles that don't move (see EmitterTriangle)
-	StructuredBuffer<EmitterTriangle> gEmitters;
-	// and the tree they are picked through (see EmitterNode)
-	StructuredBuffer<EmitterNode> gEmitterTree;
 	// the visibility buffer's tiles sorted by the kernel that shades them (see ComputeMainVisibilityClassify): the
 	// specialized kernel's indirect dispatch (its thread group counts, x the tiles), the generic kernel's, then each one's
 	// tiles (VisibilityTileFirst), x and y in 16 bits each
@@ -265,6 +261,10 @@ struct ModelInstancesSet
 	// the BVH of what of the model moves (see gfx::bvh::Moving), per frame index: its nodes and triangles (GiData::bvhMoving)
 	StructuredBuffer<float4> gBvhMovingNodes[SHADER_TYPES_FRAME_COUNT];
 	StructuredBuffer<float4> gBvhMovingTriangles[SHADER_TYPES_FRAME_COUNT];
+	// the model's emissive triangles (see EmitterTriangle) and the tree they are picked through (see EmitterNode), per frame
+	// index: those that move where the frame puts them (see gfx::emitters::Moving; one buffer of each for both where none moves)
+	StructuredBuffer<EmitterTriangle> gEmitters[SHADER_TYPES_FRAME_COUNT];
+	StructuredBuffer<EmitterNode> gEmitterTree[SHADER_TYPES_FRAME_COUNT];
 	// which of each voxel's 8 probes see it, traced through the BVHs (see ComputeGiResolve), in two halves (this frame's and
 	// the last's, see GiData::visibilityFirst)
 	RWStructuredBuffer<uint> gGiVisibility;

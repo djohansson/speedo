@@ -17,8 +17,6 @@
 #define gIndexBuffer gSetGlobalBuffers.gIndexBuffer
 #define gBvhNodes gSetGlobalBuffers.gBvhNodes
 #define gBvhTriangles gSetGlobalBuffers.gBvhTriangles
-#define gEmitters gSetGlobalBuffers.gEmitters
-#define gEmitterTree gSetGlobalBuffers.gEmitterTree
 #define gVisibilityTiles gSetGlobalBuffers.gVisibilityTiles
 #define gLensSourceCount gSetGlobalBuffers.gLensSourceCount
 #define gLensSources gSetGlobalBuffers.gLensSources
@@ -104,6 +102,8 @@
 #define gAirDump gSetModelInstances.gAirDump
 #define gBvhMovingNodes gSetModelInstances.gBvhMovingNodes
 #define gBvhMovingTriangles gSetModelInstances.gBvhMovingTriangles
+#define gEmitters gSetModelInstances.gEmitters
+#define gEmitterTree gSetModelInstances.gEmitterTree
 #define gGiVisibility gSetModelInstances.gGiVisibility
 #define gShadowTrace gSetModelInstances.gShadowTrace
 #define gShadowTraceList gSetModelInstances.gShadowTraceList

@@ -67,6 +67,7 @@ Model::Model(
 	const Upload& upload,
 	std::unique_ptr<bvh::Moving>&& movingBvh,
 	std::unique_ptr<bvh::Moving>&& movingGlass,
+	std::unique_ptr<emitters::Moving>&& movingEmitters,
 	std::optional<ModelRayQueries>&& rayQueries) noexcept
 	: myDesc(std::move(desc))
 	, myFramedBounds(myDesc.bounds)
@@ -74,6 +75,7 @@ Model::Model(
 	, myUpload(upload)
 	, myMovingBvh(std::move(movingBvh))
 	, myMovingGlass(std::move(movingGlass))
+	, myMovingEmitters(std::move(movingEmitters))
 	, myJoints(myDesc.animation.jointCount > 0 ? RestJoints(myDesc.animation) : std::vector<SceneMatrix>{})
 	, myPointerValues(myDesc.animation.pointerDefaults)
 	, myLights(myDesc.lights)
@@ -104,6 +106,22 @@ static void WriteMovingBvh(const bvh::Moving& moving, Buffer& nodes, Buffer& tri
 	auto triangleMemory = triangles.Map();
 	moving.Write(nodeMemory, triangleMemory);
 	for (auto* buffer : {&nodes, &triangles})
+	{
+		buffer->Flush(0, buffer->GetDesc().size);
+		buffer->Unmap();
+	}
+}
+
+// writes the emitters that move where a frame puts them (its joint matrices, morph weights and instances) to its buffers of
+// the emitters and their tree (see emitters::Moving)
+static void WriteMovingEmitters(
+	const emitters::Moving& moving, std::span<const SceneMatrix> joints, std::span<const float> morphWeights, std::span<const ModelInstance> instances,
+	Buffer& triangles, Buffer& nodes)
+{
+	auto triangleMemory = triangles.Map();
+	auto nodeMemory = nodes.Map();
+	moving.Write(joints, morphWeights, instances, triangleMemory, nodeMemory);
+	for (auto* buffer : {&triangles, &nodes})
 	{
 		buffer->Flush(0, buffer->GetDesc().size);
 		buffer->Unmap();
@@ -148,9 +166,10 @@ std::vector<const Buffer*> Model::GetUploadedBuffers() const
 	for (const auto* bvh : {&myBuffers.bvhNodes, &myBuffers.bvhTriangles, &myBuffers.bvhTransforms})
 		if (bvh->IsValid())
 			buffers.push_back(bvh);
+	// (the emitters' where none moves: else host visible, per frame)
 	for (const auto* emitters : {&myBuffers.emitters, &myBuffers.emitterTree})
-		if (emitters->IsValid())
-			buffers.push_back(emitters);
+		if (emitters->size() == 1)
+			buffers.push_back(&emitters->front());
 	return buffers;
 }
 
@@ -190,9 +209,9 @@ void Model::Animate(size_t frameIndex, const ScenePose& pose, const ScenePose& f
 	auto instanceMemory = instances.Map();
 	WriteInstances(myDesc.animation, worlds, visible, instanceMemory);
 	instances.Flush(0, instanceMemory.size());
-	// the moving BVH reads the frame's instances
+	// the moving BVH and the emitters that move read the frame's instances
 	std::vector<ModelInstance> placed;
-	if ((myMovingBvh || myMovingGlass) && placeBvh)
+	if (((myMovingBvh || myMovingGlass) && placeBvh) || myMovingEmitters)
 	{
 		placed.resize(myDesc.instances.size());
 		std::memcpy(placed.data(), instanceMemory.data(), placed.size() * sizeof(ModelInstance));
@@ -228,6 +247,13 @@ void Model::Animate(size_t frameIndex, const ScenePose& pose, const ScenePose& f
 			WriteMovingRayQueryCorners(myMovingBvh.get(), myMovingGlass.get(), myBuffers.bvhMovingTriangles[frameIndex]);
 		else if (myMovingBvh)
 			WriteMovingBvh(*myMovingBvh, myBuffers.bvhMovingNodes[frameIndex], myBuffers.bvhMovingTriangles[frameIndex]);
+	}
+
+	// the emitters that move, where the frame puts them, and their tree (see emitters::Moving)
+	if (myMovingEmitters && frameIndex < myBuffers.emitters.size())
+	{
+		auto morphWeights = weights.empty() ? std::span<const float>(myDesc.morphWeights) : std::span<const float>(weights);
+		WriteMovingEmitters(*myMovingEmitters, myJoints, morphWeights, placed, myBuffers.emitters[frameIndex], myBuffers.emitterTree[frameIndex]);
 	}
 }
 
@@ -1421,12 +1447,18 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 	Buffer instanceStaging;
 	std::unique_ptr<bvh::Moving> movingBvh;
 	std::unique_ptr<bvh::Moving> movingGlass;
+	// (what moves at rest: the joint matrices and the instances, which the moving BVH and the emitters that move start from)
+	std::vector<SceneMatrix> joints;
+	std::vector<ModelInstance> restInstances;
 	if (moves)
 	{
 		auto worlds = EvaluateNodes(desc.animation, desc.animation.animations.size(), 0.0F);
 		auto visible = NodeVisibility(desc.animation, desc.animation.pointerDefaults);
-		std::vector<SceneMatrix> joints(std::max<size_t>(desc.animation.jointCount, 1), mesh::kIdentityTransform);
+		joints.assign(std::max<size_t>(desc.animation.jointCount, 1), mesh::kIdentityTransform);
 		WriteJoints(desc.animation, worlds, joints);
+		restInstances.resize(desc.instances.size());
+		WriteRestInstances(desc, std::as_writable_bytes(std::span(restInstances)));
+		WriteInstances(desc.animation, worlds, visible, std::as_writable_bytes(std::span(restInstances)));
 		for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
 		{
 			auto& instances = buffers.instances.emplace_back(BufferCreateDesc{
@@ -1457,9 +1489,6 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 		// (none without the BVHs, see ModelBvh: what moves would then be traced alone)
 		if (bvh != ModelBvh::kNone)
 		{
-			std::vector<ModelInstance> restInstances(desc.instances.size());
-			WriteRestInstances(desc, std::as_writable_bytes(std::span(restInstances)));
-			WriteInstances(desc.animation, worlds, visible, std::as_writable_bytes(std::span(restInstances)));
 			auto indices = indexStaging.Map();
 			auto vertices = vertexStaging.Map();
 			auto skinVertices = skinStaging.IsValid() ? skinStaging.Map() : std::span<std::byte>{};
@@ -1653,41 +1682,72 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 		bvhTriangleStaging = stage("bvh triangles", bvhStatic.triangles);
 	}
 
-	// its emissive triangles that don't move, as lights (see gfx/emitters.h), from the staged triangles: also before
-	// taking the queue's lock
+	// its emissive triangles, as lights (see gfx/emitters.h), from the staged triangles: also before taking the queue's
+	// lock. where some move, every frame's buffers, host visible, start with them at rest (Animate places them after)
 	Buffer emitterStaging;
 	Buffer emitterTreeStaging;
 	uint32_t emitterCount = 0;
+	std::unique_ptr<emitters::Moving> movingEmitters;
 	{
 		auto start = std::chrono::steady_clock::now();
 		auto indices = indexStaging.Map();
 		auto vertices = vertexStaging.Map();
+		auto skinVertices = skinStaging.IsValid() ? skinStaging.Map() : std::span<std::byte>{};
+		auto morphDeltas = morphStaging.IsValid() ? morphStaging.Map() : std::span<std::byte>{};
 		auto built = emitters::Build(
 			desc,
 			std::span(reinterpret_cast<const uint32_t*>(indices.data()), desc.indexCount),
-			std::span(reinterpret_cast<const VertexP3fN3fTa4fT014fC4f*>(vertices.data()), desc.vertexCount));
-		vertexStaging.Unmap();
-		indexStaging.Unmap();
+			std::span(reinterpret_cast<const VertexP3fN3fTa4fT014fC4f*>(vertices.data()), desc.vertexCount),
+			std::span(reinterpret_cast<const SkinVertex*>(skinVertices.data()), skinVertices.size() / sizeof(SkinVertex)),
+			std::span(reinterpret_cast<const MorphDelta*>(morphDeltas.data()), morphDeltas.size() / sizeof(MorphDelta)));
+		for (auto* staging : {&indexStaging, &vertexStaging, &skinStaging, &morphStaging})
+			if (staging->IsValid())
+				staging->Unmap();
 		if (!built.triangles.empty())
 		{
 			std::println(
-				"{}: {} emitter triangles ({:.3g} of area), a tree of {} nodes, in {:.0f} ms",
+				"{}: {} emitter triangles ({:.3g} of area of those that don't move), {} of them moving, a tree of {} nodes, in {:.0f} ms",
 				filePath,
 				built.triangles.size(),
 				built.area,
+				built.movingCount,
 				built.nodes.size(),
 				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-			auto stage = [&](std::string_view what, std::span<const std::byte> bytes)
-			{
-				auto staging = Buffer::CreateStaging(device.CreateDeviceObjectCreateDesc(std::format("{} ({} staging)", filePath, what)), bytes.size());
-				auto memory = staging.Map();
-				std::memcpy(memory.data(), bytes.data(), bytes.size());
-				staging.Unmap();
-				return staging;
-			};
-			emitterStaging = stage("emitters", std::as_bytes(std::span(built.triangles)));
-			emitterTreeStaging = stage("emitter tree", std::as_bytes(std::span(built.nodes)));
 			emitterCount = static_cast<uint32_t>(built.triangles.size());
+			auto triangleBytes = std::as_bytes(std::span(built.triangles));
+			auto nodeBytes = std::as_bytes(std::span(built.nodes));
+			if (built.moving)
+			{
+				for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
+					for (auto [what, bytes, frameBuffers] :
+						 {std::tuple{"emitters", triangleBytes, &buffers.emitters}, std::tuple{"emitter tree", nodeBytes, &buffers.emitterTree}})
+					{
+						auto& buffer = frameBuffers->emplace_back(BufferCreateDesc{
+							device.CreateDeviceObjectCreateDesc(std::format("{} ({} {})", filePath, what, frameIt)),
+							bytes.size(),
+							BufferUsage::kStorage,
+							MemoryProperty::kHostVisible});
+						auto memory = buffer.Map();
+						std::memcpy(memory.data(), bytes.data(), bytes.size());
+						buffer.Unmap();
+					}
+				movingEmitters = std::move(built.moving);
+				for (uint32_t frameIt = 0; frameIt < SHADER_TYPES_FRAME_COUNT; frameIt++)
+					WriteMovingEmitters(*movingEmitters, joints, desc.morphWeights, restInstances, buffers.emitters[frameIt], buffers.emitterTree[frameIt]);
+			}
+			else
+			{
+				auto stage = [&](std::string_view what, std::span<const std::byte> bytes)
+				{
+					auto staging = Buffer::CreateStaging(device.CreateDeviceObjectCreateDesc(std::format("{} ({} staging)", filePath, what)), bytes.size());
+					auto memory = staging.Map();
+					std::memcpy(memory.data(), bytes.data(), bytes.size());
+					staging.Unmap();
+					return staging;
+				};
+				emitterStaging = stage("emitters", triangleBytes);
+				emitterTreeStaging = stage("emitter tree", nodeBytes);
+			}
 		}
 	}
 
@@ -1756,17 +1816,18 @@ static void WriteRestInstances(const ModelDesc& desc, std::span<std::byte> memor
 		if (emitterStaging.IsValid())
 		{
 			auto size = emitterStaging.GetDesc().size;
-			buffers.emitters = upload("emitters", size, BufferUsage::kStorage, std::move(emitterStaging));
+			buffers.emitters.push_back(upload("emitters", size, BufferUsage::kStorage, std::move(emitterStaging)));
 			auto treeSize = emitterTreeStaging.GetDesc().size;
-			buffers.emitterTree = upload("emitter tree", treeSize, BufferUsage::kStorage, std::move(emitterTreeStaging));
-			buffers.emitterCount = emitterCount;
+			buffers.emitterTree.push_back(upload("emitter tree", treeSize, BufferUsage::kStorage, std::move(emitterTreeStaging)));
 		}
+		buffers.emitterCount = emitterCount;
 
 		// (the value its submission signals is set once it is submitted, below)
 		auto uploadInfo = Upload{
 			.semaphore = &transferQueue.GetSemaphore(), .value = 0, .queueFamilyIndex = transferQueue.GetQueueFamilyIndex()};
 		model = std::make_shared<Model>(
-			std::move(desc), std::move(buffers), uploadInfo, std::move(movingBvh), std::move(movingGlass), std::move(rayQueryGeometries));
+			std::move(desc), std::move(buffers), uploadInfo, std::move(movingBvh), std::move(movingGlass), std::move(movingEmitters),
+			std::move(rayQueryGeometries));
 
 		CommandEncoder encoder(cmd);
 		for (const auto* buffer : model->GetUploadedBuffers())

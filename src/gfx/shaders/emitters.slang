@@ -87,7 +87,7 @@ struct EmitterPoint
 
 EmitterPoint EmitterPointAt(uint triangle, float2 barycentrics)
 {
-	EmitterTriangle emitter = gEmitters[triangle];
+	EmitterTriangle emitter = gEmitters[gPushConstants.frameIndex][triangle];
 	EmitterPoint point;
 	point.position = emitter.corner.xyz + emitter.edge1.xyz * barycentrics.x + emitter.edge2.xyz * barycentrics.y;
 	float3 across = cross(emitter.edge1.xyz, emitter.edge2.xyz);
@@ -172,12 +172,12 @@ uint EmitterPickBy(inout EmitterRandom random, bool one, float number, float3 po
 	float u = number;
 	for (uint depthIt = 0; depthIt < SHADER_TYPES_EMITTER_NODE_DEPTH_MOST; depthIt++)
 	{
-		uint bits = asuint(gEmitterTree[node].axis.w);
+		uint bits = asuint(gEmitterTree[gPushConstants.frameIndex][node].axis.w);
 		if ((bits & SHADER_TYPES_EMITTER_NODE_LEAF) != 0u)
 			return bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
 		uint second = bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
-		float first = EmitterImportance(gEmitterTree[node + 1u], position, normal);
-		float other = EmitterImportance(gEmitterTree[second], position, normal);
+		float first = EmitterImportance(gEmitterTree[gPushConstants.frameIndex][node + 1u], position, normal);
+		float other = EmitterImportance(gEmitterTree[gPushConstants.frameIndex][second], position, normal);
 		if (!(first + other > 0.0))
 			break;
 		float share = first / (first + other);
@@ -368,15 +368,15 @@ float EmitterWalk(float3 position, float3 normal, float3 point, out uint triangl
 	uint node = 0;
 	for (uint depthIt = 0; depthIt < SHADER_TYPES_EMITTER_NODE_DEPTH_MOST; depthIt++)
 	{
-		uint bits = asuint(gEmitterTree[node].axis.w);
+		uint bits = asuint(gEmitterTree[gPushConstants.frameIndex][node].axis.w);
 		if ((bits & SHADER_TYPES_EMITTER_NODE_LEAF) != 0u)
 		{
 			triangle = bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
 			return probability;
 		}
 		uint second = bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
-		EmitterNode firstNode = gEmitterTree[node + 1u];
-		EmitterNode secondNode = gEmitterTree[second];
+		EmitterNode firstNode = gEmitterTree[gPushConstants.frameIndex][node + 1u];
+		EmitterNode secondNode = gEmitterTree[gPushConstants.frameIndex][second];
 		float first = EmitterImportance(firstNode, position, normal);
 		float other = EmitterImportance(secondNode, position, normal);
 		if (!(first + other > 0.0))
@@ -401,7 +401,7 @@ float EmitterDensity(float3 position, float3 normal, float3 point)
 	float probability = EmitterWalk(position, normal, point, triangle);
 	if (!(probability > 0.0))
 		return 0.0;
-	EmitterTriangle emitter = gEmitters[triangle];
+	EmitterTriangle emitter = gEmitters[gPushConstants.frameIndex][triangle];
 	float3 across = cross(emitter.edge1.xyz, emitter.edge2.xyz);
 	float twiceArea = max(length(across), 1e-30);
 	float3 offset = point - position;
@@ -1520,12 +1520,12 @@ uint EmitterPickByPower(inout EmitterRandom random, out float probability)
 	uint node = 0;
 	for (uint depthIt = 0; depthIt < SHADER_TYPES_EMITTER_NODE_DEPTH_MOST; depthIt++)
 	{
-		uint bits = asuint(gEmitterTree[node].axis.w);
+		uint bits = asuint(gEmitterTree[gPushConstants.frameIndex][node].axis.w);
 		if ((bits & SHADER_TYPES_EMITTER_NODE_LEAF) != 0u)
 			return bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
 		uint second = bits & SHADER_TYPES_EMITTER_NODE_INDEX_MASK;
-		float first = gEmitterTree[node + 1u].low.w;
-		float other = gEmitterTree[second].low.w;
+		float first = gEmitterTree[gPushConstants.frameIndex][node + 1u].low.w;
+		float other = gEmitterTree[gPushConstants.frameIndex][second].low.w;
 		if (!(first + other > 0.0))
 			break;
 		float share = first / (first + other);

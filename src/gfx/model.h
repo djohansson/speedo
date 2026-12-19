@@ -4,10 +4,14 @@
 #include <gfx/asset.h>
 #include <gfx/gpu.h>
 #include <gfx/upload.h>
+#include <gfx/shaders/types/draws.h>
+
+#include <asset/shaders/vertex.h>
 
 #include <core/bounds.h>
 #include <core/cancelled.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -22,6 +26,10 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
 
 namespace bvh
+{
+class Moving;
+}
+namespace emitters
 {
 class Moving;
 }
@@ -44,6 +52,34 @@ struct ModelSubmesh
 	Bounds3f bounds; // see mesh::Submesh::bounds
 	bool moves = false;
 };
+
+// where a frame puts a vertex of a submesh at rest (position), as the vertex shader's WorldPosition places it: morphed by
+// the frame's weights (morphWeights, the model's) and the vertex's row of the submesh's morph deltas (row:
+// ModelSubmesh::morphTargetCount of them), skinned by its joints and weights (skin, by the frame's joint matrices from
+// jointBase: its skin's first; SHADER_TYPES_NOT_SKINNED for none), then by its instance (transform), for what the rays
+// trace (bvh::Moving) and the emitters that move (emitters::Moving)
+inline glm::vec3 PlaceVertex(
+	const ModelSubmesh& submesh, glm::vec3 position, std::span<const MorphDelta> row, std::span<const float> morphWeights, const SkinVertex& skin,
+	uint32_t jointBase, std::span<const SceneMatrix> joints, const glm::mat4& transform)
+{
+	for (uint32_t targetIt = 0; targetIt < submesh.morphTargetCount; targetIt++)
+		if (float weight = morphWeights[submesh.morphWeightBase + targetIt]; weight != 0.0F)
+			position += weight * glm::vec3(row[targetIt].position[0], row[targetIt].position[1], row[targetIt].position[2]);
+	if (jointBase != SHADER_TYPES_NOT_SKINNED)
+	{
+		glm::mat4 matrix(0.0F);
+		for (uint32_t jointIt = 0; jointIt < 4; jointIt++)
+		{
+			uint32_t shift = (jointIt % 2) * 16;
+			uint32_t joint = (skin.joints[jointIt / 2] >> shift) & 0xFFFFU;
+			float weight = static_cast<float>((skin.weights[jointIt / 2] >> shift) & 0xFFFFU) / 65535.0F;
+			if (weight > 0.0F)
+				matrix += weight * joints[jointBase + joint];
+		}
+		position = glm::vec3(matrix * glm::vec4(position, 1.0F));
+	}
+	return glm::vec3(transform * glm::vec4(position, 1.0F));
+}
 
 // textures are empty (see TextureRef) if the material has none
 struct ModelMaterial
@@ -173,9 +209,10 @@ struct ModelBuffers
 	// alone, see bvh::Moving::WriteRayQueryCorners, then the transmissive surfaces' that move)
 	std::vector<Buffer> bvhMovingNodes;
 	std::vector<Buffer> bvhMovingTriangles;
-	// its emissive triangles that don't move and the tree over them (see gfx/emitters.h), if any, and how many
-	Buffer emitters;
-	Buffer emitterTree;
+	// its emissive triangles and the tree over them (see gfx/emitters.h), if any, and how many: one device local buffer of
+	// each where none moves, else per frame, host visible, which Model::Animate writes those that move into (emitters::Moving)
+	std::vector<Buffer> emitters;
+	std::vector<Buffer> emitterTree;
 	uint32_t emitterCount = 0;
 };
 
@@ -256,6 +293,7 @@ public:
 		const Upload& upload,
 		std::unique_ptr<bvh::Moving>&& movingBvh,
 		std::unique_ptr<bvh::Moving>&& movingGlass,
+		std::unique_ptr<emitters::Moving>&& movingEmitters,
 		std::optional<ModelRayQueries>&& rayQueries = std::nullopt) noexcept;
 	Model(const Model&) = delete;
 	Model(Model&&) noexcept = delete;
@@ -291,9 +329,16 @@ public:
 	}
 	// what the device's ray queries trace of it (see AccelerationStructures), or null where they don't, or it has no BVHs
 	[[nodiscard]] AccelerationStructures* GetAccelerationStructures() const noexcept { return myAccelerationStructures.get(); }
-	// its emissive triangles that don't move (EmitterTriangle, see gfx/emitters.h), or null if none emits, and how many
-	[[nodiscard]] const Buffer* GetEmitterBuffer() const noexcept { return myBuffers.emitters.IsValid() ? &myBuffers.emitters : nullptr; }
-	[[nodiscard]] const Buffer* GetEmitterTreeBuffer() const noexcept { return myBuffers.emitterTree.IsValid() ? &myBuffers.emitterTree : nullptr; }
+	// its emissive triangles (EmitterTriangle, see gfx/emitters.h) and their tree as a frame has them, or null if none emits,
+	// and how many
+	[[nodiscard]] const Buffer* GetEmitterBuffer(size_t frameIndex) const noexcept
+	{
+		return myBuffers.emitters.empty() ? nullptr : &myBuffers.emitters[std::min(frameIndex, myBuffers.emitters.size() - 1)];
+	}
+	[[nodiscard]] const Buffer* GetEmitterTreeBuffer(size_t frameIndex) const noexcept
+	{
+		return myBuffers.emitterTree.empty() ? nullptr : &myBuffers.emitterTree[std::min(frameIndex, myBuffers.emitterTree.size() - 1)];
+	}
 	[[nodiscard]] uint32_t GetEmitterCount() const noexcept { return myBuffers.emitterCount; }
 	// the BVH's nodes and triangles (see bvh::Data), or null if it has none
 	[[nodiscard]] const Buffer* GetBvhNodeBuffer() const noexcept { return myBuffers.bvhNodes.IsValid() ? &myBuffers.bvhNodes : nullptr; }
@@ -399,6 +444,7 @@ private:
 	Upload myUpload;
 	std::unique_ptr<bvh::Moving> myMovingBvh; // placed by Animate, null if nothing moves (or the rays walk the voxels)
 	std::unique_ptr<bvh::Moving> myMovingGlass; // placed by Animate, the device's ray queries' alone, null if no glass moves
+	std::unique_ptr<emitters::Moving> myMovingEmitters; // placed by Animate, null if no emitter moves
 	std::unique_ptr<AccelerationStructures> myAccelerationStructures; // see GetAccelerationStructures
 	// the joint matrices Animate writes, kept between its calls
 	std::vector<SceneMatrix> myJoints;

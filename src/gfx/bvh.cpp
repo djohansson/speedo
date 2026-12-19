@@ -358,32 +358,16 @@ void Moving::Place(std::span<const SceneMatrix> joints, std::span<const float> m
 			const auto& submesh = part.submesh;
 			glm::mat4 transform = glm::make_mat4(&instances[part.instance].modelTransform[0][0]);
 			// each corner as WorldPosition places its vertex: morphed, skinned, then by the instance
+			constexpr SkinVertex kUnskinned{};
 			for (size_t cornerIt = 0; cornerIt < submesh.indexCount / 3 * 3; cornerIt++)
 			{
 				uint32_t vertex = impl.indices[submesh.firstIndex + cornerIt];
-				glm::vec3 position = impl.positions[vertex];
+				std::span<const MorphDelta> row;
 				if (submesh.morphTargetCount > 0)
-				{
-					size_t row = submesh.morphDeltaBase + static_cast<size_t>(vertex - submesh.morphFirstVertex) * submesh.morphTargetCount;
-					for (uint32_t targetIt = 0; targetIt < submesh.morphTargetCount; targetIt++)
-						if (float weight = morphWeights[submesh.morphWeightBase + targetIt]; weight != 0.0F)
-							position += weight * glm::make_vec3(impl.morphDeltas[row + targetIt].position);
-				}
-				if (part.jointBase != SHADER_TYPES_NOT_SKINNED)
-				{
-					const auto& skin = impl.skinVertices[vertex];
-					glm::mat4 matrix(0.0F);
-					for (uint32_t jointIt = 0; jointIt < 4; jointIt++)
-					{
-						uint32_t shift = (jointIt % 2) * 16;
-						uint32_t joint = (skin.joints[jointIt / 2] >> shift) & 0xFFFFU;
-						float weight = static_cast<float>((skin.weights[jointIt / 2] >> shift) & 0xFFFFU) / 65535.0F;
-						if (weight > 0.0F)
-							matrix += weight * joints[part.jointBase + joint];
-					}
-					position = glm::vec3(matrix * glm::vec4(position, 1.0F));
-				}
-				position = glm::vec3(transform * glm::vec4(position, 1.0F));
+					row = std::span(impl.morphDeltas)
+							  .subspan(submesh.morphDeltaBase + static_cast<size_t>(vertex - submesh.morphFirstVertex) * submesh.morphTargetCount, submesh.morphTargetCount);
+				const auto& skin = part.jointBase != SHADER_TYPES_NOT_SKINNED ? impl.skinVertices[vertex] : kUnskinned;
+				glm::vec3 position = PlaceVertex(submesh, impl.positions[vertex], row, morphWeights, skin, part.jointBase, joints, transform);
 				impl.corners[part.firstCorner + cornerIt] = tinybvh::bvhvec4(position.x, position.y, position.z, 0.0F);
 			}
 		});
