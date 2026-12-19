@@ -43,6 +43,9 @@ if ($Target -eq 'dxil')
 	$env:PATH = (Join-Path $root "install/$triplet/bin") + [IO.Path]::PathSeparator + $env:PATH
 }
 $shaders = Join-Path $root 'src/gfx/shaders'
+# and src, from which the libraries' modules and the headers they share with C++ are named (gfx.shaders.types,
+# world.shaders, asset.shaders; <world/shaders/air.h>), as ShaderLoader::IncludePaths has it
+$sources = Join-Path $root 'src'
 if (-not $Work)
 {
 	$Work = Join-Path ([IO.Path]::GetTempPath()) "speedo-shadercheck-$PID"
@@ -51,7 +54,7 @@ $out = Join-Path $Work $Target
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 # the client's options (see ShaderLoader::SlangConfiguration and the layouts' configurations)
-$common = @('-I', $shaders, '-D', 'SHADERTYPES_H_GPU_TARGET=true', '-O3', '-matrix-layout-column-major')
+$common = @('-I', $shaders, '-I', $sources, '-D', 'SHADERTYPES_H_GPU_TARGET=true', '-O3', '-matrix-layout-column-major')
 $targetArgs = switch ($Target)
 {
 	'metal' { @('-target', 'metal') }
