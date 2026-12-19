@@ -175,6 +175,8 @@ bool ReflectionBumpy(float packed)
 // the brightest light a pixel takes of a glossy ray's sample (by its weight), in multiples of white at the view's exposure
 // (see ComputeReflectionTrace)
 static const float kReflectionMostWhite = 8.0;
+// and of the emitters' highlights where the surface moves (the stencil's bit, see ComputeReflectionTrace)
+static const float kReflectionMovingHighlightMostWhite = 1.0;
 // what the glossy reflections take a sample as a share of (see Shade) is what the probes and the environment predict
 // along the ray and this much of white at the view's exposure: below it the prediction is too dark for its detail to show,
 // and the share is the sample itself (at night, a lit window met by rays where the sky predicts nothing)
@@ -1885,7 +1887,12 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 			// it) lost most of the emissive window's glossy reflection, whose samples were taken as 8 times white. the
 			// emitters' highlights (TracedPath's: what the ray met of them by the balance heuristic's share, the light
 			// samples the rest) aren't capped, a small bright light's highlight being theirs (the cap had the smooth plate's
-			// image of veach-mis's smallest sphere dark in its center)
+			// image of veach-mis's smallest sphere dark in its center), but where the surface moves, as white at most
+			// (kReflectionMovingHighlightMostWhite): there the history holds a sample for a frame or two
+			// (ComputeReflectionTemporal), and the few of a smooth sea's rays that met a buoy's small lamp showed as squares of
+			// its light, new ones every frame (OceanPier at the user's buoy pose, the waves at 30 frames a second: 2060 and
+			// 2788 pixels popping orange over 30 frames, uncapped 4026 to 4686, at 8 times white 3266 and 3582 with a square
+			// still; the light on the water under the buoy the same within 0.1%)
 			float4 sample = float4(expected, 0.0);
 			if (valid)
 			{
@@ -1893,6 +1900,13 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 				float most = kReflectionMostWhite / max(view.exposure, 1e-6);
 				if (luminance > most)
 					radiance *= most / luminance;
+				if ((gMainStencil.Load(int3(pixel, 0)) & 1u) != 0u)
+				{
+					float lit = Luminance(weight.rgb * highlights / predicted);
+					float mostLit = kReflectionMovingHighlightMostWhite / max(view.exposure, 1e-6);
+					if (lit > mostLit)
+						highlights *= mostLit / lit;
+				}
 				sample = float4(radiance + highlights + own, ReflectionPackDistance(min(t, kTracedMissDistance), moving));
 			}
 			sample.rgb /= predicted;
