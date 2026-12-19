@@ -714,13 +714,18 @@ ImageViewObject* NewImageView(AllocatorObject& allocator, ImageObject* image, co
 	const bool depthStencil = !HasColorComponent(desc.format);
 	auto* view = new d3d12::ImageViewObject{.image = image}; //NOLINT(cppcoreguidelines-owning-memory)
 
-	// a shader's view: sampled, of the levels asked (a depth stencil image's depth or stencil plane as a color format)
+	// a shader's view: sampled, of the levels asked (a depth stencil image's depth or stencil plane as a color format). the
+	// stencil plane's formats (X32_TYPELESS_G8X24_UINT, X24_TYPELESS_G8_UINT) hold the stencil in their second component,
+	// which the view gives as its first, where shaders read it as every backend has it (Vulkan's stencil aspect): read from
+	// the first, the typeless depth's, D3D12's shaders never saw the main stencil's moving bit
 	if ((image->flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) == 0)
 	{
+		const auto first = desc.aspectFlags == ImageAspect::kStencil ? D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_1
+																	 : D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0;
 		D3D12_SHADER_RESOURCE_VIEW_DESC srv{
 			.Format = image::ShaderFormat(desc.format, desc.aspectFlags),
 			.Shader4ComponentMapping = static_cast<UINT>(D3D12_ENCODE_SHADER_4_COMPONENT_MAPPING(
-				image::ToD3D12(desc.components[0], D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_0),
+				image::ToD3D12(desc.components[0], first),
 				image::ToD3D12(desc.components[1], D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_1),
 				image::ToD3D12(desc.components[2], D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_2),
 				image::ToD3D12(desc.components[3], D3D12_SHADER_COMPONENT_MAPPING_FROM_MEMORY_COMPONENT_3)))};
