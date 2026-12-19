@@ -133,7 +133,7 @@ The test sets (Morgan McGuire's Computer Graphics Archive, Khronos glTF-Sample-A
 pwsh -Command '$p = & scripts/fetch-test-assets.ps1 -Quick; & scripts/assettest.ps1 -Preset arm64-osx-clang-profile -Client -Validate -Headless -Work <work dir> @p'
 ```
 
-`-Quick` selects a model or two per feature; without it, the full sets. `scripts/quickcompare.ps1 -Preset <preset> -Captures <work dir>/captures` then compares the quick set's captures with the platform's references in `tests/references`. `scripts/visualtest.ps1 -Preset <preset>` renders scenes repeatably and compares them with `imagecompare` against references, known answers and path traced renders. See [visual testing](docs/visual-testing-plan.md) and [assets](docs/notes/assets.md).
+`-Quick` selects a model or two per feature; without it, the full sets. `scripts/quickcompare.ps1 -Preset <preset> -Captures <work dir>/captures` then compares the quick set's captures with the platform's references in `resources/test-references`. `scripts/visualtest.ps1 -Preset <preset>` renders scenes repeatably and compares them with `imagecompare` against references, known answers and path traced renders. See [visual testing](docs/visual-testing-plan.md) and [assets](docs/notes/assets.md).
 
 CI runs on every push to `master` and on pull requests, on GitHub's hosted runners without GPUs: each platform builds the debug, profile and release configurations and runs the importer checks and the visual checks, on lavapipe (Vulkan) and WARP (D3D12); on Metal, the shaders are compiled alone, as the macOS runner's GPU has no Metal 4. Linux also builds the `sanitize` and `tsan` presets and runs the visual checks under them. See [build](docs/notes/build.md) ("CI").
 
@@ -173,6 +173,5 @@ Debug and profile builds are instrumented with [Tracy](https://github.com/wolfpl
 | `scripts/` | Setup, test, asset, cache, packaging and release scripts (PowerShell), CMake toolchains and vcpkg triplets. |
 | `.github/workflows/` | CI, and the release workflow on `v*` tags. |
 | `ports/` | vcpkg overlay ports: patched dependencies, mesa's Vulkan drivers, FASTBuild's cache plugin. |
-| `resources/` | Fonts, icons, the test assets' manifests and hand-made test models; downloaded test assets go here. |
-| `tests/references/` | The reference captures of the quick tier's visual A/B check, per platform. |
+| `resources/` | Fonts, icons, the test assets' manifests and hand-made test models, and the reference captures of the quick tier's visual A/B check, per platform (`resources/test-references/`); downloaded test assets go here. |
 | `docs/` | The subsystem notes, plans, the environment variables and the screenshots. |

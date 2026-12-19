@@ -5,7 +5,7 @@ The visual A/B check: the quick tier's captures against their references, the fr
 .DESCRIPTION
 scripts/assettest.ps1 -Captures <dir> saves each client run's last frame, pinned to repeat (docs/visual-testing-plan.md,
 "The quick tier's A/B check"), as <dir>/<label>.bmp. This compares each with the reference of its label,
-<references>/<label>.png (-References, default tests/references/quick/<platform>: one set per platform, the label
+<references>/<label>.png (-References, default resources/test-references/quick/<platform>: one set per platform, the label
 naming the graphics api), by build/<preset>/imagecompare: the mean |log2| luminance difference blurred over 8 pixels
 (the lighting's change rather than its noise) and the share of the pixels past 16 levels (a region gone wrong). A
 capture differs past -Blurred (stops, default 0.01: two runs of one build on warm caches differ by up to 0.006, but where they don't repeat) or -Over (percent, default 1: up to 0.8).
@@ -46,7 +46,7 @@ foreach ($tool in $compareExe, $sheetExe)
 	if (!(Test-Path -LiteralPath $tool)) { [Console]::Error.WriteLine("$tool is missing: cmake --preset $Preset && cmake --build build/$Preset"); exit 2 }
 }
 $platform = $IsWindows ? 'windows' : ($IsMacOS ? 'macos' : 'linux')
-if (!$References) { $References = Join-Path $root "tests/references/quick/$platform" }
+if (!$References) { $References = Join-Path $root "resources/test-references/quick/$platform" }
 $captureFiles = @(Get-ChildItem -LiteralPath $Captures -Filter '*.bmp' -File | Sort-Object Name)
 if ($captureFiles.Count -eq 0) { [Console]::Error.WriteLine("no captures in $Captures"); exit 2 }
 
