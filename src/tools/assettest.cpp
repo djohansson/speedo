@@ -2610,64 +2610,78 @@ Report CheckOcean(core::TaskExecutor& executor)
 		}
 	}
 
-	// the sea's specular's reflectance of a uniform environment (gfx::kEnvironmentBrdfSea: the split sum's integral with
-	// Fresnel's own of seawater's index at each facet) against that integral made here. a mirror's row, past its first
-	// entry (0.06 degrees off the surface), against Fresnel's own at the view's cosine, within 0.2%; and entries from
-	// grazing to straight down of a mirror's row, a near sea's and a far one's (roughness 0, 0.29 and 0.61), by 512
-	// stratified samples of the GGX distribution each way, within 1%
+	// the sea's specular's reflectance of a uniform environment, from above and from under the water (gfx::kEnvironmentBrdfSea
+	// and kEnvironmentBrdfSeaBelow: the split sum's integral with Fresnel's own into seawater and out of it at each facet, the
+	// whole past the critical angle) against that integral made here. a mirror's row, past its first entry (0.06 degrees off
+	// the surface), against Fresnel's own at the view's cosine, within 0.2%; and entries from grazing to straight down of a
+	// mirror's row, a near sea's and a far one's (roughness 0, 0.29 and 0.61), by 512 stratified samples of the GGX
+	// distribution each way, within 1%
 	{
-		constexpr double kIndex = gfx::ocean::kSeaWaterIndex;
 		constexpr double kPi = std::numbers::pi;
 		constexpr size_t kSize = gfx::kEnvironmentBrdfSize;
 		constexpr size_t kSampleCount = 512;
 		// (the table's lobes' least alphas: its first row's, and the shading's)
 		constexpr double kMirrorAlpha = 1e-4;
 		constexpr double kLeastAlpha = 1e-3;
-		auto fresnel = [](double cosine)
+		// Fresnel's own at a cosine on the side the light comes from, the index the other side's over this one's
+		auto fresnel = [](double cosine, double index)
 		{
-			double sine = std::sqrt(std::max(1.0 - (cosine * cosine), 0.0)) / kIndex;
+			double sine = std::sqrt(std::max(1.0 - (cosine * cosine), 0.0)) / index;
+			if (sine >= 1.0)
+				return 1.0;
 			double cosineOut = std::sqrt(1.0 - (sine * sine));
-			double s = (cosine - (kIndex * cosineOut)) / (cosine + (kIndex * cosineOut));
-			double p = (cosineOut - (kIndex * cosine)) / (cosineOut + (kIndex * cosine));
+			double s = (cosine - (index * cosineOut)) / (cosine + (index * cosineOut));
+			double p = (cosineOut - (index * cosine)) / (cosineOut + (index * cosine));
 			return 0.5 * ((s * s) + (p * p));
 		};
-		double mirrorOff = 0.0;
-		for (size_t column = 1; column < kSize; column++)
+		struct Table
 		{
-			double cosine = static_cast<double>(column) / (kSize - 1);
-			mirrorOff = std::max(mirrorOff, std::abs((static_cast<double>(gfx::kEnvironmentBrdfSea[column]) / fresnel(cosine)) - 1.0));
-		}
-		double lobeOff = 0.0;
-		for (size_t row : {size_t{0}, size_t{9}, size_t{19}})
-			for (size_t column : {size_t{1}, size_t{5}, size_t{11}, size_t{20}, size_t{31}})
+			const char* name;
+			const std::array<float, kSize * kSize>& values;
+			double index;
+		};
+		for (const Table& table : {Table{"from above", gfx::kEnvironmentBrdfSea, gfx::ocean::kSeaWaterIndex}, Table{"from below", gfx::kEnvironmentBrdfSeaBelow, 1.0 / gfx::ocean::kSeaWaterIndex}})
+		{
+			double mirrorOff = 0.0;
+			for (size_t column = 1; column < kSize; column++)
 			{
-				double roughness = static_cast<double>(row) / (kSize - 1);
-				double alpha2 = std::max(roughness * roughness, row == 0 ? kMirrorAlpha : kLeastAlpha);
-				alpha2 *= alpha2;
-				double nDotV = static_cast<double>(column) / (kSize - 1);
-				double viewAcross = std::sqrt(1.0 - (nDotV * nDotV));
-				double sum = 0.0;
-				for (size_t sampleIt = 0; sampleIt < kSampleCount * kSampleCount; sampleIt++)
-				{
-					double first = (static_cast<double>(sampleIt / kSampleCount) + 0.5) / kSampleCount;
-					double second = (static_cast<double>(sampleIt % kSampleCount) + 0.5) / kSampleCount;
-					double nDotH = std::sqrt((1.0 - first) / (1.0 + ((alpha2 - 1.0) * first)));
-					double vDotH = (viewAcross * std::sqrt(std::max(1.0 - (nDotH * nDotH), 0.0)) * core::Cos(2.0 * kPi * second)) + (nDotV * nDotH);
-					double nDotL = (2.0 * vDotH * nDotH) - nDotV;
-					if (vDotH <= 0.0 || nDotL <= 0.0)
-						continue;
-					double visibility =
-						0.5 / ((nDotL * std::sqrt((nDotV * nDotV * (1.0 - alpha2)) + alpha2)) + (nDotV * std::sqrt((nDotL * nDotL * (1.0 - alpha2)) + alpha2)));
-					sum += fresnel(vDotH) * visibility * 4.0 * vDotH * nDotL / nDotH;
-				}
-				double here = sum / static_cast<double>(kSampleCount * kSampleCount);
-				lobeOff = std::max(lobeOff, std::abs((static_cast<double>(gfx::kEnvironmentBrdfSea[(row * kSize) + column]) / here) - 1.0));
+				double cosine = static_cast<double>(column) / (kSize - 1);
+				mirrorOff = std::max(mirrorOff, std::abs((static_cast<double>(table.values[column]) / fresnel(cosine, table.index)) - 1.0));
 			}
-		report.Info(
-			"the sea's specular's table: a mirror's row within {:.3f}% of Fresnel's own, 15 entries of three rows within {:.2f}% of their integral made here",
-			100.0 * mirrorOff, 100.0 * lobeOff);
-		if (mirrorOff > 0.002 || lobeOff > 0.01)
-			report.Fail("the sea's specular's table is {:.3f}% off Fresnel's own in a mirror's row, {:.2f}% off its integral elsewhere", 100.0 * mirrorOff, 100.0 * lobeOff);
+			double lobeOff = 0.0;
+			for (size_t row : {size_t{0}, size_t{9}, size_t{19}})
+				for (size_t column : {size_t{1}, size_t{5}, size_t{11}, size_t{20}, size_t{31}})
+				{
+					double roughness = static_cast<double>(row) / (kSize - 1);
+					double alpha2 = std::max(roughness * roughness, row == 0 ? kMirrorAlpha : kLeastAlpha);
+					alpha2 *= alpha2;
+					double nDotV = static_cast<double>(column) / (kSize - 1);
+					double viewAcross = std::sqrt(1.0 - (nDotV * nDotV));
+					double sum = 0.0;
+					for (size_t sampleIt = 0; sampleIt < kSampleCount * kSampleCount; sampleIt++)
+					{
+						double first = (static_cast<double>(sampleIt / kSampleCount) + 0.5) / kSampleCount;
+						double second = (static_cast<double>(sampleIt % kSampleCount) + 0.5) / kSampleCount;
+						double nDotH = std::sqrt((1.0 - first) / (1.0 + ((alpha2 - 1.0) * first)));
+						double vDotH = (viewAcross * std::sqrt(std::max(1.0 - (nDotH * nDotH), 0.0)) * core::Cos(2.0 * kPi * second)) + (nDotV * nDotH);
+						double nDotL = (2.0 * vDotH * nDotH) - nDotV;
+						if (vDotH <= 0.0 || nDotL <= 0.0)
+							continue;
+						double visibility =
+							0.5 / ((nDotL * std::sqrt((nDotV * nDotV * (1.0 - alpha2)) + alpha2)) + (nDotV * std::sqrt((nDotL * nDotL * (1.0 - alpha2)) + alpha2)));
+						sum += fresnel(vDotH, table.index) * visibility * 4.0 * vDotH * nDotL / nDotH;
+					}
+					double here = sum / static_cast<double>(kSampleCount * kSampleCount);
+					lobeOff = std::max(lobeOff, std::abs((static_cast<double>(table.values[(row * kSize) + column]) / here) - 1.0));
+				}
+			report.Info(
+				"the sea's specular's table {}: a mirror's row within {:.3f}% of Fresnel's own, 15 entries of three rows within {:.2f}% of their integral made here",
+				table.name, 100.0 * mirrorOff, 100.0 * lobeOff);
+			if (mirrorOff > 0.002 || lobeOff > 0.01)
+				report.Fail(
+					"the sea's specular's table {} is {:.3f}% off Fresnel's own in a mirror's row, {:.2f}% off its integral elsewhere", table.name, 100.0 * mirrorOff,
+					100.0 * lobeOff);
+		}
 	}
 
 	// world's sea on the cpu (world/sea.h), of the default sea at its default time: its first cascade of 16 texels each way

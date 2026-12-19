@@ -157,20 +157,27 @@ float ReflectionDistance(float packed)
 
 // a glossy pixel's weight's alpha: its roughness, 2 more where its normal map turns its normal from the geometry's by more
 // than about 6 degrees (its reflection is its own direction's, which the image of a mirror doesn't follow: see
-// ComputeReflectionTemporal, which takes any in the 3x3 around); -1 where none is traced
-float ReflectionPackRoughness(float roughness, bool bumpy)
+// ComputeReflectionTemporal, which takes any in the 3x3 around), and 4 more where its ray goes through the surface (the
+// sea's seen from under the water, see ShadeSeaBelow: ComputeReflectionTrace starts it on the other side); -1 where none is
+// traced
+float ReflectionPackRoughness(float roughness, bool bumpy, bool through = false)
 {
-	return bumpy ? roughness + 2.0 : roughness;
+	return roughness + (bumpy ? 2.0 : 0.0) + (through ? 4.0 : 0.0);
 }
 
 float ReflectionRoughness(float packed)
 {
-	return packed >= 1.5 ? packed - 2.0 : packed;
+	return packed - 2.0 * floor(0.5 * packed);
 }
 
 bool ReflectionBumpy(float packed)
 {
-	return packed >= 1.5;
+	return (uint(floor(0.5 * packed)) & 1u) != 0u;
+}
+
+bool ReflectionThrough(float packed)
+{
+	return packed >= 4.0;
 }
 // the brightest light a pixel takes of a glossy ray's sample (by its weight), in multiples of white at the view's exposure
 // (see ComputeReflectionTrace)
@@ -1609,6 +1616,20 @@ float3 TracedGlossyDirection(float3 geometryNormal, float3 normal, float3 view, 
 	return TracedAboveGeometry(TracedLobeReflection(normal, view, alpha, TracedRandom(pixel)), geometryNormal);
 }
 
+// a glossy ray's direction through the surface instead (see ShadeSeaBelow): view refracted through a normal of the GGX lobe
+// of the roughness about normal (on view's side), by the normals visible from view, index the index on view's side over the
+// other's; along fallback where that facet reflects all of it
+float3 TracedGlossyRefraction(float3 normal, float3 view, float roughness, float index, float3 fallback, uint2 pixel)
+{
+	float alpha = max(roughness * roughness, 1e-3);
+	float3 tangent = normalize(abs(normal.z) < 0.999 ? cross(float3(0.0, 0.0, 1.0), normal) : cross(float3(1.0, 0.0, 0.0), normal));
+	float3 bitangent = cross(normal, tangent);
+	float3 local = normalize(float3(dot(view, tangent), dot(view, bitangent), max(dot(view, normal), 1e-4)));
+	float3 h = TracedVisibleNormal(local, alpha, TracedRandom(pixel));
+	float3 direction = refract(-view, h.x * tangent + h.y * bitangent + h.z * normal, index);
+	return dot(direction, normal) < 0.0 ? direction : fallback;
+}
+
 // view reflected about a normal of the GGX lobe of alpha about normal, by the normals visible from view
 // (TracedVisibleNormal, u a point of the unit square); the mirror direction where that falls below the surface. the
 // glossy reflections' rays (TracedGlossyDirection) and a reflection's path off a metal (TracedMirror), whose density
@@ -1839,8 +1860,12 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 		// what the pixel takes of the light, for the light samples' Russian roulette
 		float3 expected = isCoat ? float3(0.0) : gRWTextures[SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE][pixel].rgb;
 		float3 predicted = expected + kReflectionPredictionLeast / max(view.exposure, 1e-6);
+		// (a ray through the surface, the sea's seen from under the water (ShadeSeaBelow, ReflectionThrough): it starts off the
+		// surface on its other side, and the lobe's light samples are a reflection's, none)
+		bool through = !isCoat && ReflectionThrough(weight.a);
+		float3 side = through ? -surface.normal : surface.normal;
 		TracedLobe lobe = TracedLobeNone();
-		if (!isCoat)
+		if (!isCoat && !through)
 		{
 			lobe.position = surface.position;
 			lobe.geometryNormal = surface.normal;
@@ -1857,12 +1882,12 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 		float3 highlights;
 		float3 own;
 		float3 radiance = TracedReflection(
-			surface.position, surface.normal, direction, spread, roughness, lobe, take, kTracedGlossyEmitterTracedLeast / max(view.exposure, 1e-6), t,
+			surface.position, side, direction, spread, roughness, lobe, take, kTracedGlossyEmitterTracedLeast / max(view.exposure, 1e-6), t,
 			valid, moving, highlights, own);
 		// through the air between the surface and what the ray met, as if that lay along the eye's ray that much farther
 		// (AerialPerspectiveBetween; the pixel's own light sample isn't along it); a miss has the fog toward the sky
-		// (TracedShade)
-		if (valid && t < kTracedMissDistance)
+		// (TracedShade). (not a ray through the surface, which goes on in the other medium than the eye's ray: none between)
+		if (valid && t < kTracedMissDistance && !through)
 		{
 			float3 airLight;
 			float3 airTransmittance;

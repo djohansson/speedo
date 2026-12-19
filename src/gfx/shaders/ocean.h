@@ -600,6 +600,19 @@ public float OceanFresnelIn(float cosine)
 	return 0.5 * (s * s + p * p);
 }
 
+// and going from the sea into the air (the cosine the water's side's): all of it past the critical angle, where no way out
+// is left (48.3 degrees from the normal)
+public float OceanFresnelOut(float cosine)
+{
+	float sine = sqrt(max(1.0 - cosine * cosine, 0.0)) * kOceanWaterIndex;
+	if (sine >= 1.0)
+		return 1.0;
+	float cosineOut = sqrt(1.0 - sine * sine);
+	float s = (kOceanWaterIndex * cosine - cosineOut) / (kOceanWaterIndex * cosine + cosineOut);
+	float p = (kOceanWaterIndex * cosineOut - cosine) / (kOceanWaterIndex * cosineOut + cosine);
+	return 0.5 * (s * s + p * p);
+}
+
 // pure water's phase function (per steradian) at the scattering angle's cosine: 1 + 0.9249 cos^2, a depolarization of 0.039
 // (Zhang et al. 2009, as Mobley's Ocean Optics Web Book gives it)
 public float OceanPurePhase(float cosine)

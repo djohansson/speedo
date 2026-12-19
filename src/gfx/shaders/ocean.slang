@@ -521,6 +521,10 @@ struct OceanPixel
 // the foam's albedo: whitecaps' reflectance, about 40% and flat across the visible (Dierssen 2019's measurements, which put
 // Whitlock et al. 1982's 55% too high)
 static const float kOceanFoamAlbedo = 0.4;
+// and the share of the light that comes to it it lets through to the other side, as diffuse as what it reflects: what it
+// doesn't reflect, the air and water it is made of absorbing next to nothing over its depth (seen from under the water, see
+// ShadeSeaBelow)
+static const float kOceanFoamThrough = 1.0 - kOceanFoamAlbedo;
 // how much of the foam's light it takes through the mean surface, whichever way its facet faces (Surface::seaFoam): a heap
 // of bubbles the light goes far through, so a wave's side away from the sun is nearly as bright as the one toward it; the
 // rest by its facet

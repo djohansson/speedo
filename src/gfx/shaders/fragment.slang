@@ -386,6 +386,17 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_EMISSIVE)
 		return float4(emissive, color.a);
 
+	// the sea seen from under the water, its back face: the boundary from the water's side (ShadeSeaBelow), the water's lobe
+	// apart from its foam's
+	if (MaterialOcean(material) && !isFrontFace)
+	{
+		surface.roughness = oceanRoughness;
+		if (surface.anisotropy > 0.0)
+			surface.anisotropy = oceanAnisotropy;
+		float3 below = ShadeSeaBelow(surface, view, v.position, oceanFoam);
+		return float4(debugView != SHADER_TYPES_DEBUG_VIEW_NONE ? below : below + emissive, color.a);
+	}
+
 	// a fragment's sharp rays, all traced in one loop (TracedFragmentRays): its reflections (see Shade) and its refraction,
 	// of each color where dispersion spreads them (see TransmittedLight)
 	bool dispersion = transmissionSpread > 0.0;

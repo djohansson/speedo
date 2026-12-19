@@ -606,8 +606,8 @@ struct Scene::Impl
 	std::shared_ptr<ImageView> myLoadedImageView;
 	std::shared_ptr<Image> myBlackTexture;
 	std::shared_ptr<ImageView> myBlackTextureView;
-	// the specular's reflectance of a uniform environment (kEnvironmentBrdf and the sea's, kEnvironmentBrdfSea:
-	// SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE)
+	// the specular's reflectance of a uniform environment (kEnvironmentBrdf and the sea's, kEnvironmentBrdfSea and
+	// kEnvironmentBrdfSeaBelow: SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE)
 	std::shared_ptr<Image> myEnvironmentBrdf;
 	std::shared_ptr<ImageView> myEnvironmentBrdfView;
 	// the diffuse light under the sea's tables (ocean::DiffuseImage: SHADER_TYPES_OCEAN_DIFFUSE_TEXTURE)
@@ -3092,7 +3092,8 @@ struct Scene::Impl
 		myBlackTextureView = blackTextureView;
 
 		// the specular's environment table, uploaded below (as half floats, which every backend filters): the split sum's terms
-		// and the sea's (kEnvironmentBrdf's pairs and kEnvironmentBrdfSea), a texel of four
+		// and the sea's from above and below (kEnvironmentBrdf's pairs, kEnvironmentBrdfSea and kEnvironmentBrdfSeaBelow), a
+		// texel of four
 		myEnvironmentBrdf = std::make_shared<Image>(
 			ImageCreateDesc{
 				device.CreateDeviceObjectCreateDesc("Environment BRDF"),
@@ -3158,7 +3159,7 @@ struct Scene::Impl
 				auto bytes = staging->Map();
 				for (size_t texelIt = 0; texelIt < kEnvironmentBrdfSea.size(); texelIt++)
 				{
-					const std::array<float, kChannelCount> texel{kEnvironmentBrdf[2 * texelIt], kEnvironmentBrdf[(2 * texelIt) + 1], kEnvironmentBrdfSea[texelIt], 0.0F};
+					const std::array<float, kChannelCount> texel{kEnvironmentBrdf[2 * texelIt], kEnvironmentBrdf[(2 * texelIt) + 1], kEnvironmentBrdfSea[texelIt], kEnvironmentBrdfSeaBelow[texelIt]};
 					for (size_t channelIt = 0; channelIt < kChannelCount; channelIt++)
 					{
 						auto half = static_cast<uint16_t>(glm::packHalf1x16(texel[channelIt]));

@@ -33,12 +33,13 @@ float VisibilitySmithGgxCorrelated(float nDotL, float nDotV, float alpha)
 // Mobile"), used before, was a quarter of a stop dark for a glossy metal (0.423 for f0 0.51 at roughness 0.32 and n.v
 // 0.96, where the integral is 0.504) and too bright for a rough one (0.45 for white at roughness 1 and n.v 1, the
 // integral 0.307). and in z the sea's specular's reflectance of it whole, the same integral with Fresnel's own of
-// seawater's index at each facet in Schlick's place (kEnvironmentBrdfSea)
-float3 EnvironmentBrdfTexel(float roughness, float nDotV)
+// seawater's index at each facet in Schlick's place (kEnvironmentBrdfSea), and in w the sea's seen from under the water,
+// Fresnel's own from seawater into air (kEnvironmentBrdfSeaBelow)
+float4 EnvironmentBrdfTexel(float roughness, float nDotV)
 {
 	float scale = float(SHADER_TYPES_ENVIRONMENT_BRDF_SIZE - 1u) / float(SHADER_TYPES_ENVIRONMENT_BRDF_SIZE);
 	float2 at = saturate(float2(nDotV, roughness)) * scale + 0.5 / float(SHADER_TYPES_ENVIRONMENT_BRDF_SIZE);
-	return gTextures[SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], at, 0.0).rgb;
+	return gTextures[SHADER_TYPES_ENVIRONMENT_BRDF_TEXTURE].SampleLevel(gSamplers[SHADER_TYPES_CLAMP_SAMPLER], at, 0.0);
 }
 
 float2 EnvironmentBrdfTerms(float roughness, float nDotV)

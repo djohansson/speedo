@@ -210,7 +210,7 @@ float3 EnvironmentSpecular(Surface surface, float3 view)
 	float nDotV = max(dot(surface.normal, view), 1e-4);
 	if (surface.seaFoam > 0.0)
 	{
-		float3 texel = EnvironmentBrdfTexel(surface.roughness, nDotV);
+		float3 texel = EnvironmentBrdfTexel(surface.roughness, nDotV).rgb;
 		return surface.f90 * texel.z * SpecularEnergyCompensation(surface.f0, texel.xy);
 	}
 	return lerp(EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV), surface.iridescenceFresnel, surface.iridescence);
@@ -706,5 +706,148 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		}
 	}
 
+	return result;
+}
+
+// the sky along direction from position on the sea's surface, as a roughness sees it, through the fog toward it (as
+// ReflectionPredicted's, without the water's environment, which a point on the surface is at the edge of)
+float3 SeaBelowSky(EnvironmentData environment, AerialPerspectiveData aerial, float3 position, float3 direction, float roughness)
+{
+	float3 fogLight;
+	float3 fogTransmittance;
+	FogToSkyFrom(aerial, direction, position, roughness, fogLight, fogTransmittance);
+	return EnvironmentRadiance(environment, direction, roughness) * fogTransmittance + fogLight;
+}
+
+// a direction in the sea's lobe's frame about z (its normal on either side: x along its stretch, Surface::anisotropyT; any
+// way where it is round), for OceanLobeDistribution and OceanLobeSeen
+float3 SeaBelowLocal(Surface surface, float3 z, float3 direction)
+{
+	float along = dot(z, direction);
+	if (surface.anisotropy > 0.0)
+		return float3(dot(surface.anisotropyT, direction), dot(surface.anisotropyB, direction), along);
+	return float3(sqrt(max(1.0 - along * along, 0.0)), 0.0, along);
+}
+
+// the sea's surface seen from under the water (a back face of the sea, surface.normal toward the eye under it; foam: the
+// share of it foam covers): a dielectric's boundary from its denser side, Fresnel's own out of seawater into the air at each
+// facet of the sea's lobe. what the lobe reflects of a uniform environment (the table's fourth channel: all of it past the
+// critical angle, 48 degrees from the normal) is the water's environment under the surface (OceanEnvironmentAt), the rest
+// goes through to the sky: Snell's window, the sky squeezed into the cone within the critical angle, its radiance n^2 the
+// air's (the same light in a solid angle n^2 smaller), blurred by the lobe as refraction spreads it: a facet's tilt turns
+// the way through by n cos_i / cos_t - 1 of it and a reflection by 2, so the sky is sharp straight up and blurs toward the
+// window's edge. what is above takes the glossy ray where it is traced (the visibility buffer's, through the surface:
+// TracedGlossyRefraction). a light above shines through by Walter et al. 2007's transmission through the lobe (Beckmann's
+// with Smith's masking, as BaseLobe's sea), a light under the water is reflected. foam lets no view through: lit by the
+// water's light from below, which it reflects (kOceanFoamAlbedo), and by the sky's and the lights' from above, which it
+// lets through (kOceanFoamThrough), diffuse both ways
+float3 ShadeSeaBelow(Surface surface, float3 view, float3 position, float foam)
+{
+	uint frameIndex = gPushConstants.frameIndex;
+	float3 normal = surface.normal;
+	float3 up = -surface.geometryNormal;
+	float roughness = surface.roughness;
+	float alpha = max(roughness * roughness, 1e-3);
+	float nDotV = max(dot(normal, view), 1e-4);
+	float index2 = kOceanWaterIndex * kOceanWaterIndex;
+	EnvironmentData environment = gEnvironment[0];
+	AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
+	OceanData ocean = gOceanData[frameIndex][0];
+	uint debugView = DebugView();
+	gShadingAway = surface.geometryNormal.xz;
+
+	// the reflection, under the water
+	float reflectedShare = EnvironmentBrdfTexel(roughness, nDotV).w;
+	float3 reflected = OceanEnvironmentAt(ocean, 0.0, DominantDirection(normal, reflect(-view, normal), roughness));
+	// and the way through, as wide as the lobe spreads it (along the surface where the mean facet reflects all of it: the
+	// lobe's facets that let some out there send it low)
+	float throughShare = 1.0 - reflectedShare;
+	float3 through = refract(-view, normal, kOceanWaterIndex);
+	float throughRoughness = 1.0;
+	if (dot(through, normal) < 0.0)
+		throughRoughness = sqrt(min(alpha * 0.5 * (kOceanWaterIndex * nDotV / max(-dot(through, normal), 1e-4) - 1.0), 1.0));
+	else
+		through = normalize(normal * nDotV - view);
+	float3 sky = SeaBelowSky(environment, aerial, position, through, throughRoughness);
+	// with the traced reflections: what is above, the glossy ray through the surface (see Shade's), its share left out of this
+	float tracedShare = 0.0;
+	if (TracedReflectionsOn() && TracedGlossyHere())
+	{
+		bool shown = debugView == SHADER_TYPES_DEBUG_VIEW_NONE || debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT || debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR ||
+					 debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS;
+		float strength = (1.0 - foam) * surface.occlusion * throughShare;
+		tracedShare = shown ? TracedGlossyShare(throughRoughness, strength) : 0.0;
+		if (tracedShare > 0.0)
+		{
+			float3 direction = TracedGlossyRefraction(normal, view, roughness, kOceanWaterIndex, through, gFragmentPixel);
+			float3 expected = SeaBelowSky(environment, aerial, position, direction, throughRoughness);
+			float least = kReflectionPredictionLeast / max(gViewData[frameIndex][gShadingViewId].exposure, 1e-6);
+			float3 weight = (debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS ? tracedShare : strength * index2 * tracedShare) * (sky + least);
+			TracedReflectionRecord(gFragmentPixel, direction, normal, float4(expected, 0.0), float4(weight, ReflectionPackRoughness(throughRoughness, true, true)));
+			sky *= 1.0 - tracedShare;
+		}
+	}
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS)
+		return tracedShare > 0.0 ? float3(0.0) : float3(1.0, 0.0, 1.0);
+	float3 water = (1.0 - foam) * surface.occlusion * (reflectedShare * reflected + throughShare * index2 * sky);
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR)
+		return water;
+	float3 result = water + foam * surface.occlusion * (kOceanFoamAlbedo * OceanEnvironmentAt(ocean, 0.0, -up) + kOceanFoamThrough * EnvironmentIrradiance(environment, up));
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT)
+		return result;
+	if (debugView == SHADER_TYPES_DEBUG_VIEW_DIRECT)
+		result = 0.0;
+
+	// the lights: through the lobe from above, its masking of the light the whole sea's (as BaseLobe's), or reflected
+	float2 alphas = alpha;
+	if (surface.anisotropy > 0.0)
+		alphas.x = lerp(alpha, 1.0, surface.anisotropy * surface.anisotropy);
+	float2 lightAlphas = max(alphas, sqrt(2.0 * ocean.slopeVariance));
+	uint clusterFirst;
+	uint clusterCount;
+	bool clustered = ClusterLights(position, clusterFirst, clusterCount);
+	for (uint clusterIt = 0; clusterIt < clusterCount; clusterIt++)
+	{
+		uint lightIt = clustered ? gClusterLights[frameIndex][clusterFirst + clusterIt] : clusterIt;
+		LightData light = gLights[lightIt];
+		float3 toLight;
+		if (LightFalloff(light, position, toLight) <= 0.0)
+			continue;
+		float3 lit = 0.0;
+		float3 attenuation;
+		if (dot(toLight, up) > 0.0)
+		{
+			attenuation = LightAttenuation(lightIt, light, position, up, toLight);
+			// (the facet that refracts the light to the eye, toward the air: -(i + n o), Walter et al.'s h_t)
+			float3 facet = -(toLight + kOceanWaterIndex * view);
+			facet = normalize(dot(facet, up) < 0.0 ? -facet : facet);
+			float iDotH = dot(toLight, facet);
+			float oDotH = dot(view, facet);
+			if (iDotH > 0.0 && oDotH < 0.0)
+			{
+				float2 seen = float2(OceanLobeSeen(alphas, SeaBelowLocal(surface, up, view)), OceanLobeSeen(lightAlphas, SeaBelowLocal(surface, up, toLight)));
+				float both = seen.x > 0.0 && seen.y > 0.0 ? 1.0 / (1.0 / seen.x + 1.0 / seen.y - 1.0) : 0.0;
+				float denominator = iDotH + kOceanWaterIndex * oDotH;
+				lit = (1.0 - foam) * iDotH * -oDotH / nDotV * index2 * (1.0 - OceanFresnelIn(iDotH)) * both *
+					  OceanLobeDistribution(alphas, SeaBelowLocal(surface, up, facet)) / max(denominator * denominator, 1e-8);
+			}
+			lit += foam * kOceanFoamThrough / kPi * dot(toLight, up);
+		}
+		else
+		{
+			attenuation = LightAttenuationWater(lightIt, light, position, surface.geometryNormal, toLight);
+			float nDotL = dot(normal, toLight);
+			if (nDotL > 0.0)
+			{
+				float3 halfway = normalize(toLight + view);
+				float2 seen = float2(OceanLobeSeen(alphas, SeaBelowLocal(surface, normal, view)), OceanLobeSeen(lightAlphas, SeaBelowLocal(surface, normal, toLight)));
+				float both = seen.x > 0.0 && seen.y > 0.0 ? 1.0 / (1.0 / seen.x + 1.0 / seen.y - 1.0) : 0.0;
+				lit = (1.0 - foam) * OceanFresnelOut(saturate(dot(view, halfway))) * OceanLobeDistribution(alphas, SeaBelowLocal(surface, normal, halfway)) * both /
+					  (4.0 * nDotV);
+			}
+			lit += foam * kOceanFoamAlbedo / kPi * saturate(-dot(toLight, up));
+		}
+		result += lit * light.intensity.rgb * attenuation;
+	}
 	return result;
 }
