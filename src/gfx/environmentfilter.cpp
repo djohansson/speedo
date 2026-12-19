@@ -1,5 +1,6 @@
 #include "environmentfilter.h"
 
+#include <gfx/entrypoints.h>
 #include <gfx/shaderloader.h>
 #include <gfx/shaders/types/frame.h>
 #include <gfx/shaders/types/sky.h>
@@ -21,17 +22,48 @@ using namespace rhi;
 namespace environmentfilter
 {
 
-// the layout's compute entry points, in its order (see ComputePipelineVariant)
-constexpr ComputePipelineVariant kSky{.entryPoint = 0};
-constexpr ComputePipelineVariant kDownsample{.entryPoint = 1};
-constexpr ComputePipelineVariant kCopy{.entryPoint = 2};
-constexpr ComputePipelineVariant kSpecular{.entryPoint = 3};
-constexpr ComputePipelineVariant kSheen{.entryPoint = 4};
-constexpr ComputePipelineVariant kIrradiance{.entryPoint = 5};
-constexpr ComputePipelineVariant kSkyTransmittance{.entryPoint = 6};
-constexpr ComputePipelineVariant kSkyMultipleScattering{.entryPoint = 7};
-constexpr ComputePipelineVariant kSkyView{.entryPoint = 8};
-constexpr ComputePipelineVariant kIrradianceRows{.entryPoint = 9};
+// the layout's compute entry points (see EntryPointName)
+enum class Kernel : uint16_t
+{
+	kSky,
+	kDownsample,
+	kCopy,
+	kSpecular,
+	kSheen,
+	kIrradiance,
+	kSkyTransmittance,
+	kSkyMultipleScattering,
+	kSkyView,
+	kIrradianceRows,
+	kCount
+};
+constexpr auto kKernelNames = std::to_array<EntryPointName<Kernel>>({
+	{Kernel::kSky, "EnvironmentSky"},
+	{Kernel::kDownsample, "EnvironmentDownsample"},
+	{Kernel::kCopy, "EnvironmentCopy"},
+	{Kernel::kSpecular, "EnvironmentSpecular"},
+	{Kernel::kSheen, "EnvironmentSheen"},
+	{Kernel::kIrradiance, "EnvironmentIrradiance"},
+	{Kernel::kSkyTransmittance, "EnvironmentSkyTransmittance"},
+	{Kernel::kSkyMultipleScattering, "EnvironmentSkyMultipleScattering"},
+	{Kernel::kSkyView, "EnvironmentSkyView"},
+	{Kernel::kIrradianceRows, "EnvironmentIrradianceRows"},
+});
+static_assert(InEnumOrder(kKernelNames));
+[[nodiscard]] constexpr ComputePipelineVariant KernelVariant(Kernel kernel)
+{
+	return {.entryPoint = std::to_underlying(kernel)};
+}
+constexpr ComputePipelineVariant kSky = KernelVariant(Kernel::kSky);
+constexpr ComputePipelineVariant kDownsample = KernelVariant(Kernel::kDownsample);
+constexpr ComputePipelineVariant kCopy = KernelVariant(Kernel::kCopy);
+constexpr ComputePipelineVariant kSpecular = KernelVariant(Kernel::kSpecular);
+constexpr ComputePipelineVariant kSheen = KernelVariant(Kernel::kSheen);
+constexpr ComputePipelineVariant kIrradiance = KernelVariant(Kernel::kIrradiance);
+constexpr ComputePipelineVariant kSkyTransmittance = KernelVariant(Kernel::kSkyTransmittance);
+constexpr ComputePipelineVariant kSkyMultipleScattering = KernelVariant(Kernel::kSkyMultipleScattering);
+constexpr ComputePipelineVariant kSkyView = KernelVariant(Kernel::kSkyView);
+constexpr ComputePipelineVariant kIrradianceRows = KernelVariant(Kernel::kIrradianceRows);
 // the irradiance's partials: a column per spherical harmonics coefficient (see EnvironmentIrradianceRows)
 constexpr uint32_t kIrradianceCoefficientCount = 9;
 
@@ -45,21 +77,12 @@ constexpr uint32_t kSet = 1;
 
 ShaderLoader::SlangConfiguration EnvironmentFilter::ShaderConfiguration()
 {
+	std::vector<std::pair<std::string, SlangStage>> entryPoints;
+	for (const auto& kernel : environmentfilter::kKernelNames)
+		entryPoints.emplace_back(kernel.name, SLANG_STAGE_COMPUTE);
 	return {
 		.sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
-		.entryPoints =
-			{
-				{"EnvironmentSky", SLANG_STAGE_COMPUTE},
-				{"EnvironmentDownsample", SLANG_STAGE_COMPUTE},
-				{"EnvironmentCopy", SLANG_STAGE_COMPUTE},
-				{"EnvironmentSpecular", SLANG_STAGE_COMPUTE},
-				{"EnvironmentSheen", SLANG_STAGE_COMPUTE},
-				{"EnvironmentIrradiance", SLANG_STAGE_COMPUTE},
-				{"EnvironmentSkyTransmittance", SLANG_STAGE_COMPUTE},
-				{"EnvironmentSkyMultipleScattering", SLANG_STAGE_COMPUTE},
-				{"EnvironmentSkyView", SLANG_STAGE_COMPUTE},
-				{"EnvironmentIrradianceRows", SLANG_STAGE_COMPUTE},
-			},
+		.entryPoints = std::move(entryPoints),
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,
 	};

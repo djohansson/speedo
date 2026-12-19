@@ -1619,10 +1619,11 @@ private:
 	// the frame's draw lists, per phase
 	bool myTwoPhases = false;
 	std::array<DrawList, 2> myDrawLists;
-	// the main list's opaque draws as the pre-pass draws them (kPrepassFragmentShader; the blended ones left as they are,
-	// for InternalDrawViews to skip): its items, runs and records, so the main list's culled commands draw it
+	// the main list's opaque draws as the pre-pass draws them (MainFragmentShader::kPrepass; the blended ones left as they
+	// are, for InternalDrawViews to skip): its items, runs and records, so the main list's culled commands draw it
 	DrawList myPrepassList;
-	// and the transmissive phase's transmissive draws as its pre-pass draws them (kShadowFragmentShader: depth alone), likewise
+	// and the transmissive phase's transmissive draws as its pre-pass draws them (MainFragmentShader::kShadow: depth alone),
+	// likewise
 	DrawList myTransmissivePrepassList;
 	DrawList myScatterBackDrawList;
 	DrawList myScatterDrawList;

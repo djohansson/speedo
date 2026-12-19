@@ -13,6 +13,7 @@
 #include <gfx/accelerationstructures.h>
 #include <gfx/environment.h>
 #include <gfx/environmentbrdf.h>
+#include <gfx/entrypoints.h>
 #include <gfx/environmentfilter.h>
 #include <gfx/framegraph.h>
 #include <gfx/lens.h>
@@ -441,130 +442,19 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 	if (rayQuery && rayQueryWatch)
 		definitions.emplace_back("HARDWARE_RAY_QUERY_WATCH", "1");
 
-	// the main layout's entry points (the renderer's passes)
+	// the main layout's entry points (the renderer's passes), each stage's in its enum's order (gfx/entrypoints.h); the ray
+	// query replay's kernel, the last, only where the shaders have the watch
+	std::vector<std::pair<std::string, SlangStage>> entryPoints;
+	for (const auto& shader : kMainVertexShaderNames)
+		entryPoints.emplace_back(shader.name, SLANG_STAGE_VERTEX);
+	for (const auto& shader : kMainFragmentShaderNames)
+		entryPoints.emplace_back(shader.name, SLANG_STAGE_FRAGMENT);
+	for (const auto& [entryPoint, name] : kMainKernelNames)
+		if (entryPoint != MainKernel::kRayQueryReplay || (rayQuery && rayQueryWatch))
+			entryPoints.emplace_back(name, SLANG_STAGE_COMPUTE);
 	ShaderLoader::SlangConfiguration mainConfiguration{
 		.sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
-		.entryPoints = {
-			{"VertexMain", SLANG_STAGE_VERTEX},
-			{"FragmentMain", SLANG_STAGE_FRAGMENT},
-			{"FragmentTransparent", SLANG_STAGE_FRAGMENT}, // see kTransparentFragmentShader
-			{"FragmentShadow", SLANG_STAGE_FRAGMENT}, // see kShadowFragmentShader
-			{"FragmentScatter", SLANG_STAGE_FRAGMENT}, // see kScatterFragmentShader
-			{"FragmentPrepass", SLANG_STAGE_FRAGMENT}, // see kPrepassFragmentShader
-			{"FragmentShadowTransmittance", SLANG_STAGE_FRAGMENT}, // see kShadowTransmittanceFragmentShader
-			{"FragmentSpray", SLANG_STAGE_FRAGMENT}, // see kSprayFragmentShader
-			{"FragmentOceanLight", SLANG_STAGE_FRAGMENT}, // see kOceanLightFragmentShader
-			{"VertexOceanLight", SLANG_STAGE_VERTEX}, // see kOceanLightVertexShader
-			{"ComputeMain", SLANG_STAGE_COMPUTE},
-			{"ComputeScatter", SLANG_STAGE_COMPUTE}, // see the Scatter Blur pass
-			{"ComputeScatterDenoise", SLANG_STAGE_COMPUTE}, // see the Scatter Denoise pass
-			{"ComputeUiBlurX", SLANG_STAGE_COMPUTE}, // see the UI Blur passes
-			{"ComputeUiBlurY", SLANG_STAGE_COMPUTE},
-			{"ComputeCull", SLANG_STAGE_COMPUTE}, // see the Cull passes
-			{"ComputeDepthPyramid", SLANG_STAGE_COMPUTE}, // see the Depth Pyramid pass
-			{"ComputeDepthSave", SLANG_STAGE_COMPUTE}, // see the depth reprojection passes
-			{"ComputeDepthReproject", SLANG_STAGE_COMPUTE},
-			{"ComputeGiShift", SLANG_STAGE_COMPUTE}, // see the GI passes
-			{"ComputeGiVoxelize", SLANG_STAGE_COMPUTE},
-			{"ComputeGiLightStatic", SLANG_STAGE_COMPUTE},
-			{"ComputeGiLight", SLANG_STAGE_COMPUTE},
-			{"ComputeGiFlags", SLANG_STAGE_COMPUTE},
-			{"ComputeGiTrace", SLANG_STAGE_COMPUTE},
-			{"ComputeGiProbeUpdate", SLANG_STAGE_COMPUTE},
-			{"ComputeGiResolve", SLANG_STAGE_COMPUTE},
-			{"ComputeGiRestore", SLANG_STAGE_COMPUTE},
-			{"ComputeShadowClassify", SLANG_STAGE_COMPUTE}, // see the Shadow Classify, Trace and Denoise passes
-			{"ComputeShadowTrace", SLANG_STAGE_COMPUTE},
-			{"ComputeShadowDenoiseX", SLANG_STAGE_COMPUTE},
-			{"ComputeShadowDenoiseY", SLANG_STAGE_COMPUTE},
-			{"ComputeGiCacheFilter", SLANG_STAGE_COMPUTE}, // the GI pass's, after the resolve (last: the indices before stay)
-			{"ComputeGiCachePrepare", SLANG_STAGE_COMPUTE}, // and before it: the free pages,
-			{"ComputeGiCacheRelease", SLANG_STAGE_COMPUTE}, // and those of the blocks no longer near a surface
-			{"ComputeGiNear", SLANG_STAGE_COMPUTE}, // see the GI Near passes
-			{"ComputeGiNearX", SLANG_STAGE_COMPUTE},
-			{"ComputeGiNearY", SLANG_STAGE_COMPUTE},
-			{"ComputeGiNearTemporal", SLANG_STAGE_COMPUTE},
-			{"ComputeEmitterSample", SLANG_STAGE_COMPUTE}, // see the Emitter passes
-			{"ComputeEmitterShade", SLANG_STAGE_COMPUTE},
-			{"ComputeEmitterX", SLANG_STAGE_COMPUTE},
-			{"ComputeEmitterY", SLANG_STAGE_COMPUTE},
-			{"ComputeEmitterTemporal", SLANG_STAGE_COMPUTE},
-			{"ComputeUpscalePrepareInputs", SLANG_STAGE_COMPUTE}, // see the Upscale passes (temporal upscaling)
-			{"ComputeUpscaleShadingChangePyramid", SLANG_STAGE_COMPUTE},
-			{"ComputeUpscaleShadingChange", SLANG_STAGE_COMPUTE},
-			{"ComputeUpscalePrepareReactivity", SLANG_STAGE_COMPUTE},
-			{"ComputeUpscaleLumaInstability", SLANG_STAGE_COMPUTE},
-			{"ComputeUpscaleAccumulate", SLANG_STAGE_COMPUTE},
-			{"ComputeSharpen", SLANG_STAGE_COMPUTE},
-			{"ComputeGiResolveTraced", SLANG_STAGE_COMPUTE}, // see the GI Resolve step
-			{"ComputeMainVisibility", SLANG_STAGE_COMPUTE}, // see the Main Visibility pass
-			{"ComputeMainVisibilityClassify", SLANG_STAGE_COMPUTE}, // see the Main Visibility Classify pass
-			{"ComputeReflectionX", SLANG_STAGE_COMPUTE}, // see the Reflection passes (the traced glossy reflections)
-			{"ComputeReflectionY", SLANG_STAGE_COMPUTE},
-			{"ComputeReflectionTemporal", SLANG_STAGE_COMPUTE},
-			{"ComputeTransmissionCopy", SLANG_STAGE_COMPUTE}, // see the Transmission pass
-			{"ComputeCaustics", SLANG_STAGE_COMPUTE}, // see the Caustics pass
-			{"ComputeCausticsResolve", SLANG_STAGE_COMPUTE},
-			{"ComputeReflectionTrace", SLANG_STAGE_COMPUTE}, // see the Reflection Trace pass
-			{"ComputeAerialPerspective", SLANG_STAGE_COMPUTE}, // see the Aerial Perspective pass
-			{"ComputeSkyEyeView", SLANG_STAGE_COMPUTE}, // see the Sky Eye View pass
-			{"ComputeLens", SLANG_STAGE_COMPUTE}, // see the Lens pass
-			{"ComputeBloomDown", SLANG_STAGE_COMPUTE}, // see the Bloom pass
-			{"ComputeBloomUp", SLANG_STAGE_COMPUTE},
-			{"ComputeFlareSources", SLANG_STAGE_COMPUTE}, // see the Flare Sources pass
-			{"ComputeDofTiles", SLANG_STAGE_COMPUTE}, // see the DOF passes
-			{"ComputeDofTilesDilate", SLANG_STAGE_COMPUTE},
-			{"ComputeDofPrepare", SLANG_STAGE_COMPUTE},
-			{"ComputeDofGather", SLANG_STAGE_COMPUTE},
-			{"ComputeDofComposite", SLANG_STAGE_COMPUTE},
-			{"ComputeMotionVelocity", SLANG_STAGE_COMPUTE}, // see the Motion passes
-			{"ComputeMotionTiles", SLANG_STAGE_COMPUTE},
-			{"ComputeMotionTilesDilate", SLANG_STAGE_COMPUTE},
-			{"ComputeMotionBlur", SLANG_STAGE_COMPUTE},
-			{"ComputeFlareTrack", SLANG_STAGE_COMPUTE}, // see the Flare Track pass
-			{"ComputeStarTiles", SLANG_STAGE_COMPUTE}, // see the Starburst pass
-			{"ComputeStarburst", SLANG_STAGE_COMPUTE},
-			{"ComputeFlareSize", SLANG_STAGE_COMPUTE}, // see the Flare Track pass
-			{"ComputeStreakScan", SLANG_STAGE_COMPUTE}, // see the Streak Scan pass
-			{"ComputeEmitterNew", SLANG_STAGE_COMPUTE}, // see the Emitter New pass
-			{"ComputeGiSeen", SLANG_STAGE_COMPUTE}, // see the GI Seen pass
-			{"ComputeGiWorldFold", SLANG_STAGE_COMPUTE}, // see the GI World Fold pass
-			{"ComputeGiWorldFilter", SLANG_STAGE_COMPUTE}, // and its filter, in the same pass
-			{"ComputeGiSides", SLANG_STAGE_COMPUTE}, // see the GI Sides pass
-			{"ComputeEmitterCaustics", SLANG_STAGE_COMPUTE}, // see the Emitter Caustics pass
-			{"ComputeEmitterCausticCells", SLANG_STAGE_COMPUTE}, // see the Emitter Caustic Cells pass
-			{"ComputeEmitterCausticLight", SLANG_STAGE_COMPUTE}, // see the Emitter Caustic Light pass
-			{"ComputeGlassHistory", SLANG_STAGE_COMPUTE}, // see the Glass History pass
-			{"ComputeFogScattering", SLANG_STAGE_COMPUTE}, // see the Fog Cull, Fog Scattering and Fog Integrate passes
-			{"ComputeFogIntegrate", SLANG_STAGE_COMPUTE},
-			{"ComputeFogCull", SLANG_STAGE_COMPUTE},
-			{"ComputeCloudNoise", SLANG_STAGE_COMPUTE}, // see the Cloud Noise, Clouds and Clouds Resolve passes
-			{"ComputeClouds", SLANG_STAGE_COMPUTE},
-			{"ComputeCloudsResolve", SLANG_STAGE_COMPUTE},
-			{"ComputeCloudShadow", SLANG_STAGE_COMPUTE}, // see the Cloud Shadow pass
-			{"ComputeCloudEnvironment", SLANG_STAGE_COMPUTE}, // see the Cloud Environment and Cloud Irradiance passes
-			{"ComputeCloudIrradiance", SLANG_STAGE_COMPUTE},
-			{"ComputeCloudShadowSeam", SLANG_STAGE_COMPUTE}, // see the Cloud Shadow pass
-			{"ComputeGiNearReference", SLANG_STAGE_COMPUTE}, // see the GI Near pass (the path traced reference's view)
-			{"ComputeGiNearReuse", SLANG_STAGE_COMPUTE}, // see the GI Near Reuse pass
-			{"ComputeCloudReference", SLANG_STAGE_COMPUTE}, // see the Cloud Reference pass (the clouds' path traced reference's view)
-			{"ComputeCloudVolume", SLANG_STAGE_COMPUTE}, // see the Cloud Volume pass
-			{"ComputeOceanSpectrum", SLANG_STAGE_COMPUTE}, // see the Ocean Spectrum pass
-			{"ComputeOceanRows", SLANG_STAGE_COMPUTE}, // see the Ocean Rows and Ocean Columns passes
-			{"ComputeOceanColumns", SLANG_STAGE_COMPUTE},
-			{"ComputeOceanFoamRows", SLANG_STAGE_COMPUTE}, // see the Ocean Foam Rows and Ocean Foam Columns passes
-			{"ComputeOceanFoamColumns", SLANG_STAGE_COMPUTE},
-			{"ComputeOceanSpray", SLANG_STAGE_COMPUTE}, // see the Ocean Spray and Ocean Spray Count passes
-			{"ComputeOceanSprayCount", SLANG_STAGE_COMPUTE},
-			{"ComputeOceanReference", SLANG_STAGE_COMPUTE}, // see the Ocean Reference pass (the sea's path traced reference's view)
-			{"ComputeOceanLightTest", SLANG_STAGE_COMPUTE}, // see the Ocean Light Test pass
-			{"ComputeOceanLightGrid", SLANG_STAGE_COMPUTE}, // see the Ocean Light Grid pass
-			{"ComputeOceanLightBlurX", SLANG_STAGE_COMPUTE}, // see the Ocean Light Blur X and Blur Y passes
-			{"ComputeOceanLightBlurY", SLANG_STAGE_COMPUTE},
-			{"ComputeAirProbes", SLANG_STAGE_COMPUTE}, // see the Air Probes pass (SPEEDO_AIR_DUMP)
-			{"ComputeUpscaleCaustics", SLANG_STAGE_COMPUTE}, // see the Upscale Caustics pass
-			{"ComputeOceanEnvironment", SLANG_STAGE_COMPUTE}, // see the Ocean Environment pass
-		},
+		.entryPoints = std::move(entryPoints),
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = kShaderDebugInfoLevel,
 		.preprocessorDefinitions = definitions,
@@ -572,10 +462,6 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 		// and the draw lists' variants), compiled each where the format has no specialization constants (DXIL)
 		.specializations = {SHADER_TYPES_LAYERS_EXTENDED, SHADER_TYPES_LAYERS_GLASS, SHADER_TYPES_LAYERS_EXTENDED | SHADER_TYPES_LAYERS_GLASS},
 	};
-	// diagnostic: the ray query replay's kernel (see gfx/rayquerywatch.h), after the others (the renderer's
-	// kRayQueryReplayEntryPoint), where the shaders have the watch
-	if (rayQuery && rayQueryWatch)
-		mainConfiguration.entryPoints.emplace_back("ComputeRayQueryReplay", SLANG_STAGE_COMPUTE);
 
 	return {
 		{.file = shaderSourceFile,

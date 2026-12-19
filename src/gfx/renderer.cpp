@@ -1,5 +1,6 @@
 #include "renderer.h"
 
+#include <gfx/entrypoints.h>
 #include <gfx/model.h>
 #include <gfx/rayquerywatch.h>
 
@@ -104,135 +105,7 @@ constexpr uint32_t kCloudShadowWindowLeast = 256; // (as the surface cache's ent
 																						 : kCloudShadowWindowMost;
 }
 
-// the gpu's culling: ComputeCull, the Main layout's sixth compute entry point. a job per draw list and view drawing it
-// (the main pass's phases and the scatter passes' lists by the main views, the shadows' by the shadow views), and the
-// views, main then shadow
-constexpr uint8_t kCullEntryPoint = 5;
-constexpr uint8_t kDepthPyramidEntryPoint = 6;
-constexpr uint8_t kDepthSaveEntryPoint = 7;
-constexpr uint8_t kDepthReprojectEntryPoint = 8;
-// the indirect lighting's kernels (see gi.slang), entry points 9 to 17
-constexpr uint8_t kGiShiftEntryPoint = 9;
-constexpr uint8_t kGiVoxelizeEntryPoint = 10;
-constexpr uint8_t kGiLightStaticEntryPoint = 11;
-constexpr uint8_t kGiLightEntryPoint = 12;
-constexpr uint8_t kGiFlagsEntryPoint = 13;
-constexpr uint8_t kGiTraceEntryPoint = 14;
-constexpr uint8_t kGiProbeUpdateEntryPoint = 15;
-constexpr uint8_t kGiResolveEntryPoint = 16;
-constexpr uint8_t kGiRestoreEntryPoint = 17;
-// the traced shadows' (see tracedshadows.slang)
-constexpr uint8_t kShadowClassifyEntryPoint = 18;
-constexpr uint8_t kShadowTraceEntryPoint = 19;
-constexpr uint8_t kShadowDenoiseXEntryPoint = 20;
-constexpr uint8_t kShadowDenoiseYEntryPoint = 21;
-// the surface cache's pooling (see ComputeGiCacheFilter), after the resolve
-constexpr uint8_t kGiCacheFilterEntryPoint = 22;
-// and its storage's, before the resolve (see ComputeGiCachePrepare, ComputeGiCacheRelease)
-constexpr uint8_t kGiCachePrepareEntryPoint = 23;
-constexpr uint8_t kGiCacheReleaseEntryPoint = 24;
-// the near field's (see ginear.slang): its rays, and their filter along rows and columns
-constexpr uint8_t kGiNearEntryPoint = 25;
-constexpr uint8_t kGiNearXEntryPoint = 26;
-constexpr uint8_t kGiNearYEntryPoint = 27;
-constexpr uint8_t kGiNearTemporalEntryPoint = 28;
-// the emitters' (see emitters.slang): the reservoirs, their reuse and shadow rays, the filter and the frames
-constexpr uint8_t kEmitterSampleEntryPoint = 29;
-constexpr uint8_t kEmitterShadeEntryPoint = 30;
-constexpr uint8_t kEmitterXEntryPoint = 31;
-constexpr uint8_t kEmitterYEntryPoint = 32;
-constexpr uint8_t kEmitterTemporalEntryPoint = 33;
-// temporal upscaling (FSR 3.1's, see upscale.slang)
-constexpr uint8_t kUpscalePrepareInputsEntryPoint = 34;
-constexpr uint8_t kUpscaleShadingChangePyramidEntryPoint = 35;
-constexpr uint8_t kUpscaleShadingChangeEntryPoint = 36;
-constexpr uint8_t kUpscalePrepareReactivityEntryPoint = 37;
-constexpr uint8_t kUpscaleLumaInstabilityEntryPoint = 38;
-constexpr uint8_t kUpscaleAccumulateEntryPoint = 39;
-constexpr uint8_t kSharpenEntryPoint = 40;
-constexpr uint8_t kLensEntryPoint = 53;
-// the lens's glare (see lens.slang): the bloom's chain down and up, and the glare's sources
-constexpr uint8_t kBloomDownEntryPoint = 54;
-constexpr uint8_t kBloomUpEntryPoint = 55;
-constexpr uint8_t kFlareSourcesEntryPoint = 56;
-// the depth of field (see dof.slang)
-constexpr uint8_t kDofTilesEntryPoint = 57;
-constexpr uint8_t kDofTilesDilateEntryPoint = 58;
-constexpr uint8_t kDofPrepareEntryPoint = 59;
-constexpr uint8_t kDofGatherEntryPoint = 60;
-constexpr uint8_t kDofCompositeEntryPoint = 61;
-// the motion blur (see motionblur.slang)
-constexpr uint8_t kMotionVelocityEntryPoint = 62;
-constexpr uint8_t kMotionTilesEntryPoint = 63;
-constexpr uint8_t kMotionTilesDilateEntryPoint = 64;
-constexpr uint8_t kMotionBlurEntryPoint = 65;
-// the glare's sources tracked from frame to frame (see ComputeFlareTrack)
-constexpr uint8_t kFlareTrackEntryPoint = 66;
-// the starburst's near field: the tiles' brightest, and every pixel's spikes (see ComputeStarburst)
-constexpr uint8_t kStarTilesEntryPoint = 67;
-constexpr uint8_t kStarburstEntryPoint = 68;
-// the glare's sources' sizes, after they are tracked (see ComputeFlareSize)
-constexpr uint8_t kFlareSizeEntryPoint = 69;
-// an anamorphic lens's streaks' running sums (see ComputeStreakScan)
-constexpr uint8_t kStreakScanEntryPoint = 70;
-// the emitters' samples for what is newly seen (see ComputeEmitterNew)
-constexpr uint8_t kEmitterNewEntryPoint = 71;
-// the surface cache's blocks the frame's pixels will read, before the resolve (see ComputeGiSeen)
-constexpr uint8_t kGiSeenEntryPoint = 72;
-// the world cache's frame of sums folded into its cells' means (see ComputeGiWorldFold)
-constexpr uint8_t kGiWorldFoldEntryPoint = 73;
-// and the cells it added to filtered (see ComputeGiWorldFilter)
-constexpr uint8_t kGiWorldFilterEntryPoint = 74;
-// the lookups' sides (see ComputeGiSides)
-constexpr uint8_t kGiSidesEntryPoint = 75;
-// the emitters' caustics' photons (see ComputeEmitterCaustics), and their cells' frames folded (ComputeEmitterCausticCells)
-constexpr uint8_t kEmitterCausticsEntryPoint = 76;
-constexpr uint8_t kEmitterCausticCellsEntryPoint = 77;
-// and the cells' light at the frame's pixels (ComputeEmitterCausticLight)
-constexpr uint8_t kEmitterCausticLightEntryPoint = 78;
-// the rough glass's light kept for the next frame (see ComputeGlassHistory)
-constexpr uint8_t kGlassHistoryEntryPoint = 79;
-// the fog's near volume: its cells lit, and summed along their rays (see ComputeFogScattering, ComputeFogIntegrate), and
-// how far each's pixels see, first (ComputeFogCull)
-constexpr uint8_t kFogScatteringEntryPoint = 80;
-constexpr uint8_t kFogIntegrateEntryPoint = 81;
-constexpr uint8_t kFogCullEntryPoint = 82;
-// the clouds: their noises and weather, the frame's rays, and their image (see ComputeCloudNoise, ComputeClouds,
-// ComputeCloudsResolve)
-constexpr uint8_t kCloudNoiseEntryPoint = 83;
-constexpr uint8_t kCloudsEntryPoint = 84;
-constexpr uint8_t kCloudsResolveEntryPoint = 85;
-// and their shadow's map (ComputeCloudShadow)
-constexpr uint8_t kCloudShadowEntryPoint = 86;
-// and their map in the environment, and what they change of its irradiance (ComputeCloudEnvironment,
-// ComputeCloudIrradiance)
-constexpr uint8_t kCloudEnvironmentEntryPoint = 87;
-constexpr uint8_t kCloudIrradianceEntryPoint = 88;
-// and their shadow's map's texels that entered at its seams (ComputeCloudShadowSeam)
-constexpr uint8_t kCloudShadowSeamEntryPoint = 89;
-// the resolve where the rays trace the BVHs (see ComputeGiResolveTraced)
-constexpr uint8_t kGiResolveTracedEntryPoint = 41;
-// the visibility buffer's shading (see ComputeMainVisibility)
-constexpr uint8_t kMainVisibilityEntryPoint = 42;
-// and its tiles sorted by the kernel that shades them (see ComputeMainVisibilityClassify)
-constexpr uint8_t kMainVisibilityClassifyEntryPoint = 43;
-// the traced glossy reflections' filter and frames (see ComputeReflectionX, ComputeReflectionTemporal)
-constexpr uint8_t kReflectionXEntryPoint = 44;
-constexpr uint8_t kReflectionYEntryPoint = 45;
-constexpr uint8_t kReflectionTemporalEntryPoint = 46;
-// the opaque scene into the transmission texture's level 0, compressed (see ComputeTransmissionCopy)
-constexpr uint8_t kTransmissionCopyEntryPoint = 47;
-// the caustics' photons through the transmissive surfaces, and their light into the shadow transmittance (see
-// ComputeCaustics, ComputeCausticsResolve)
-constexpr uint8_t kCausticsEntryPoint = 48;
-constexpr uint8_t kCausticsResolveEntryPoint = 49;
-// the visibility buffer's reflection rays, traced (see ComputeReflectionTrace)
-constexpr uint8_t kReflectionTraceEntryPoint = 50;
-// the aerial perspective's volume (see ComputeAerialPerspective)
-constexpr uint8_t kAerialPerspectiveEntryPoint = 51;
-// the sky's views from the eyes (see ComputeSkyEyeView)
-constexpr uint8_t kSkyEyeViewEntryPoint = 52;
-// its images' names (gAerialPerspective's)
+// the aerial perspective's images' names (gAerialPerspective's)
 constexpr std::array<std::string_view, 3> kAerialPerspectiveNames{"Aerial Perspective Light", "Aerial Perspective Transmittance", "Aerial Perspective Air Light"};
 // how much of its history a slice of the volume keeps each frame (see AerialPerspectiveData::historyBlend)
 constexpr float kAerialPerspectiveHistoryBlend = 0.9F;
@@ -249,49 +122,6 @@ constexpr float kFogVolumeVisibility = 10.0F;
 // kVisibilityRecountFrameCount-th frame anyway, to count them again
 constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
-// diagnostic: the ray query replay's (see gfx/rayquerywatch.h), after the others, where the shaders have the watch (it
-// was 53, the lens's, once entry points were added before it, 79, the Glass History's, once that was, and 92 while the
-// GI Near Behind's was 91, as the GI Near Reuse's is, until the Cloud Reference's took 92, 93 until the Cloud Volume's
-// took it, 94 until the ocean's took 94 to 96, 97 until its foam's took 97 and 98, 99 until its spray's took 99 and 100,
-// 101 until its reference's took it, 102 until the Ocean Light volume's took 102 to 104, 105 until the Air Probes'
-// took it, 106 until the volume's test took 102, 107 until the Upscale Caustics' took it, and 108 until the Ocean
-// Environment's took it)
-constexpr uint8_t kRayQueryReplayEntryPoint = 109;
-// the indirect lighting's path traced reference's samples (see ComputeGiNearReference), in GI Near's place while its
-// view shows
-constexpr uint8_t kGiNearReferenceEntryPoint = 90;
-// the final gather's resampled rays' reuse (see ComputeGiNearReuse)
-constexpr uint8_t kGiNearReuseEntryPoint = 91;
-// the clouds' path traced reference (see ComputeCloudReference), in the Clouds and Clouds Resolve passes' place while
-// its view shows
-constexpr uint8_t kCloudReferenceEntryPoint = 92;
-// the clouds' volume about the eye (see ComputeCloudVolume)
-constexpr uint8_t kCloudVolumeEntryPoint = 93;
-// the ocean's spectrum, and its rows' and columns' transforms each frame (see ComputeOceanSpectrum, ComputeOceanRows,
-// ComputeOceanColumns)
-constexpr uint8_t kOceanSpectrumEntryPoint = 94;
-constexpr uint8_t kOceanRowsEntryPoint = 95;
-constexpr uint8_t kOceanColumnsEntryPoint = 96;
-// its foam's steps' rows' and columns' transforms (see ComputeOceanFoamRows, ComputeOceanFoamColumns)
-constexpr uint8_t kOceanFoamRowsEntryPoint = 97;
-constexpr uint8_t kOceanFoamColumnsEntryPoint = 98;
-// its spray's bursts, and their counts and draw (see ComputeOceanSpray, ComputeOceanSprayCount)
-constexpr uint8_t kOceanSprayEntryPoint = 99;
-constexpr uint8_t kOceanSprayCountEntryPoint = 100;
-// the sea's path traced reference (see ComputeOceanReference), after Main Visibility while its view shows
-constexpr uint8_t kOceanReferenceEntryPoint = 101;
-// the Ocean Light volume's test of the air (see ComputeOceanLightTest), and its grid (see ComputeOceanLightGrid)
-constexpr uint8_t kOceanLightTestEntryPoint = 102;
-constexpr uint8_t kOceanLightGridEntryPoint = 103;
-// and its blur (see ComputeOceanLightBlurX, ComputeOceanLightBlurY)
-constexpr uint8_t kOceanLightBlurXEntryPoint = 104;
-constexpr uint8_t kOceanLightBlurYEntryPoint = 105;
-// diagnostic: the gpu's air at world's probes (see ComputeAirProbes, SPEEDO_AIR_DUMP)
-constexpr uint8_t kAirProbesEntryPoint = 106;
-// the caustics put back into temporal upscaling's reconstruction (see ComputeUpscaleCaustics)
-constexpr uint8_t kUpscaleCausticsEntryPoint = 107;
-// the water's environment (see ComputeOceanEnvironment)
-constexpr uint8_t kOceanEnvironmentEntryPoint = 108;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
@@ -405,8 +235,8 @@ std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t e
 	std::vector<ComputePipelineVariant> variants;
 	for (uint32_t entryPointIt = 0; entryPointIt < entryPointCount; entryPointIt++)
 		variants.push_back(ComputePipelineVariant{.entryPoint = static_cast<uint16_t>(entryPointIt)});
-	variants.push_back(ComputePipelineVariant{.entryPoint = kMainVisibilityEntryPoint, .specialization = SHADER_TYPES_LAYERS_EXTENDED});
-	variants.push_back(ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = SHADER_TYPES_LAYERS_GLASS});
+	variants.push_back(KernelVariant(MainKernel::kMainVisibility, SHADER_TYPES_LAYERS_EXTENDED));
+	variants.push_back(KernelVariant(MainKernel::kReflectionTrace, SHADER_TYPES_LAYERS_GLASS));
 	// and without what a frame as it is set leaves unused (myShadingSkipped, myResolveSkipped): every value a frame
 	// may dispatch, so that none is made in the middle of one
 	if (specializationConstants)
@@ -414,7 +244,7 @@ std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t e
 		// (the Reflection Trace pass's without every glass surface's reflection, where it is off: myVisibilityNoGlass. not
 		// compiled as DXIL, whose specializations are SlangConfiguration::specializations: D3D12's kernel checks the
 		// traced word alone)
-		variants.push_back(ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = SHADER_TYPES_LAYERS_GLASS_REFLECTIONS});
+		variants.push_back(KernelVariant(MainKernel::kReflectionTrace, SHADER_TYPES_LAYERS_GLASS_REFLECTIONS));
 		// (each with the clouds' lookups and without them, where there are none: myCloudsSkipped; the main pass's shading
 		// each with the sea's code and without it, where the model doesn't stand on the ocean, SHADER_TYPES_LAYERS_OCEAN, and
 		// with it without its mirror, where the caustics above are off, SHADER_TYPES_LAYERS_OCEAN_MIRROR)
@@ -423,45 +253,42 @@ std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t e
 			for (uint16_t layers : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_EXTENDED}})
 				for (uint16_t ocean : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_OCEAN}, uint16_t{SHADER_TYPES_LAYERS_OCEAN_MIRROR}})
 				{
-					variants.push_back(ComputePipelineVariant{
-						.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | kShadingSkipped | clouds | ocean)});
+					variants.push_back(KernelVariant(MainKernel::kMainVisibility, static_cast<uint16_t>(layers | kShadingSkipped | clouds | ocean)));
 					if (clouds != 0 || ocean != 0)
 						variants.push_back(
-							ComputePipelineVariant{.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(layers | clouds | ocean)});
+							KernelVariant(MainKernel::kMainVisibility, static_cast<uint16_t>(layers | clouds | ocean)));
 				}
 			if (clouds != 0)
 				for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
-					variants.push_back(ComputePipelineVariant{.entryPoint = kReflectionTraceEntryPoint, .specialization = static_cast<uint16_t>(glass | clouds)});
+					variants.push_back(KernelVariant(MainKernel::kReflectionTrace, static_cast<uint16_t>(glass | clouds)));
 		}
 		for (uint16_t skipped : {SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
-			variants.push_back(ComputePipelineVariant{.entryPoint = kGiResolveTracedEntryPoint, .specialization = skipped});
+			variants.push_back(KernelVariant(MainKernel::kGiResolveTraced, skipped));
 		// (and the indirect lighting's trace and traced resolve without the clouds' lookups, where there are none)
-		variants.push_back(ComputePipelineVariant{.entryPoint = kGiTraceEntryPoint, .specialization = SHADER_TYPES_LAYERS_CLOUDS});
+		variants.push_back(KernelVariant(MainKernel::kGiTrace, SHADER_TYPES_LAYERS_CLOUDS));
 		for (uint16_t skipped : {0U, SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
 			variants.push_back(
-				ComputePipelineVariant{.entryPoint = kGiResolveTracedEntryPoint, .specialization = static_cast<uint16_t>(skipped | SHADER_TYPES_LAYERS_CLOUDS)});
+				KernelVariant(MainKernel::kGiResolveTraced, static_cast<uint16_t>(skipped | SHADER_TYPES_LAYERS_CLOUDS)));
 		// and without the hit tests a pass is set to do without (myGiHitSkipped and its like): the same kernels again
 		auto hits = HitTestsSkippedOfPasses();
 		if (hits.gi != 0)
 		{
 			for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
 			{
-				variants.push_back(ComputePipelineVariant{.entryPoint = kGiTraceEntryPoint, .specialization = static_cast<uint16_t>(hits.gi | clouds)});
+				variants.push_back(KernelVariant(MainKernel::kGiTrace, static_cast<uint16_t>(hits.gi | clouds)));
 				for (uint16_t skipped :
 					 {0U, SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
-					variants.push_back(ComputePipelineVariant{
-						.entryPoint = kGiResolveTracedEntryPoint, .specialization = static_cast<uint16_t>(skipped | hits.gi | clouds)});
+					variants.push_back(KernelVariant(MainKernel::kGiResolveTraced, static_cast<uint16_t>(skipped | hits.gi | clouds)));
 			}
 		}
 		// (GI Near's without what the final gather's rays do without too, kGatherHitSkipped)
-		variants.push_back(ComputePipelineVariant{.entryPoint = kGiNearEntryPoint, .specialization = static_cast<uint16_t>(hits.giNear | kGatherHitSkipped)});
+		variants.push_back(KernelVariant(MainKernel::kGiNear, static_cast<uint16_t>(hits.giNear | kGatherHitSkipped)));
 		if (hits.giNear != 0)
-			variants.push_back(ComputePipelineVariant{.entryPoint = kGiNearEntryPoint, .specialization = hits.giNear});
+			variants.push_back(KernelVariant(MainKernel::kGiNear, hits.giNear));
 		if (hits.reflection != 0)
 			for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
 				for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
-					variants.push_back(ComputePipelineVariant{
-						.entryPoint = kReflectionTraceEntryPoint, .specialization = static_cast<uint16_t>(glass | hits.reflection | clouds)});
+					variants.push_back(KernelVariant(MainKernel::kReflectionTrace, static_cast<uint16_t>(glass | hits.reflection | clouds)));
 	}
 	return variants;
 }
@@ -1183,10 +1010,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		auto cmd = context.cmd;
 		auto& binding = bindKernel(context, variant, cullJobBase, depthPyramidLevel, depthPyramidSource, giStep, giClip, prepassImages);
 		// diagnostic (see gfx/rayquerywatch.h): each dispatch a breadcrumb of its own within its pass's, so that a report
-		// tells which kernel was in flight (named by its entry point's index, see the k*EntryPoint constants)
+		// tells which kernel was in flight
 		std::optional<CrashBreadcrumb> breadcrumb;
 		if (RayQueryWatchOn())
-			breadcrumb.emplace(cmd, std::format("compute entry point {} (clip {}, step {})", variant.entryPoint, giClip, giStep));
+			breadcrumb.emplace(cmd, std::format("{} (clip {}, step {})", kMainKernelNames[variant.entryPoint].name, giClip, giStep));
 		CommandEncoder(cmd).DispatchThreads(binding.GetComputeLaunchParameters(variant), width, height);
 	};
 
@@ -1202,7 +1029,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{ builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite)); },
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
-			ComputePipelineVariant variant{.entryPoint = kSkyEyeViewEntryPoint};
+			ComputePipelineVariant variant = KernelVariant(MainKernel::kSkyEyeView);
 			auto& binding = bindKernel(context, variant);
 			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
 			CommandEncoder(context.cmd).DispatchThreads(
@@ -1222,7 +1049,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kOceanSpectrumEntryPoint},
+				KernelVariant(MainKernel::kOceanSpectrum),
 				SHADER_TYPES_OCEAN_SIZE,
 				SHADER_TYPES_OCEAN_SIZE * SHADER_TYPES_OCEAN_CASCADE_COUNT);
 		});
@@ -1238,7 +1065,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// (a group of half a row's threads per row and cascade, and the cut cascade's whitecaps')
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kOceanRowsEntryPoint},
+				KernelVariant(MainKernel::kOceanRows),
 				SHADER_TYPES_OCEAN_SIZE / 2 * SHADER_TYPES_OCEAN_SIZE,
 				SHADER_TYPES_OCEAN_CASCADE_COUNT + (myOceanWhitecapCut < SHADER_TYPES_OCEAN_CASCADE_COUNT ? 1 : 0));
 		});
@@ -1255,7 +1082,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// (a group of half a column's threads per column and cascade, and the cut cascade's whitecaps')
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kOceanColumnsEntryPoint},
+				KernelVariant(MainKernel::kOceanColumns),
 				SHADER_TYPES_OCEAN_SIZE / 2 * SHADER_TYPES_OCEAN_SIZE,
 				SHADER_TYPES_OCEAN_CASCADE_COUNT + (myOceanWhitecapCut < SHADER_TYPES_OCEAN_CASCADE_COUNT ? 1 : 0));
 		});
@@ -1322,7 +1149,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// (a group of half a row's threads per row, cascade and step)
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kOceanFoamRowsEntryPoint},
+				KernelVariant(MainKernel::kOceanFoamRows),
 				SHADER_TYPES_OCEAN_SIZE / 2 * SHADER_TYPES_OCEAN_SIZE,
 				SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT * myOceanFoamStepCount);
 		});
@@ -1340,7 +1167,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// (a group of half a column's threads per column and cascade)
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kOceanFoamColumnsEntryPoint},
+				KernelVariant(MainKernel::kOceanFoamColumns),
 				SHADER_TYPES_OCEAN_SIZE / 2 * SHADER_TYPES_OCEAN_SIZE,
 				SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT);
 		});
@@ -1382,7 +1209,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[bindKernel](FrameGraph::PassContext& context)
 		{
-			ComputePipelineVariant variant{.entryPoint = kOceanEnvironmentEntryPoint};
+			ComputePipelineVariant variant = KernelVariant(MainKernel::kOceanEnvironment);
 			auto& binding = bindKernel(context, variant);
 			CommandEncoder(context.cmd).DispatchThreads(
 				binding.GetComputeLaunchParameters(variant),
@@ -1414,7 +1241,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					PipelineStage::kComputeShader, Access::kShaderWrite, PipelineStage::kComputeShader, Access::kShaderRead);
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kDepthPyramidEntryPoint},
+				KernelVariant(MainKernel::kDepthPyramid),
 				pyramid.LevelExtent(levelIt).width,
 				pyramid.LevelExtent(levelIt).height,
 				0,
@@ -1441,7 +1268,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
-			kernel(context, ComputePipelineVariant{.entryPoint = kDepthReprojectEntryPoint}, myPreviousExtent.width, myPreviousExtent.height);
+			kernel(context, KernelVariant(MainKernel::kDepthReproject), myPreviousExtent.width, myPreviousExtent.height);
 		});
 	myDepthPyramidReprojectedPass = myGraph.AddPass(
 		"Depth Pyramid Reprojected",
@@ -1463,7 +1290,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
-			kernel(context, ComputePipelineVariant{.entryPoint = kCullEntryPoint}, myCullMaxCandidateCount, myCullEarlyJobCount);
+			kernel(context, KernelVariant(MainKernel::kCull), myCullMaxCandidateCount, myCullEarlyJobCount);
 		});
 	myCullPass = myGraph.AddPass(
 		"Cull",
@@ -1476,7 +1303,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
-			kernel(context, ComputePipelineVariant{.entryPoint = kCullEntryPoint}, myCullMaxCandidateCount, myCullEarlyJobCount);
+			kernel(context, KernelVariant(MainKernel::kCull), myCullMaxCandidateCount, myCullEarlyJobCount);
 		});
 	auto useCulled = [this](FrameGraph::PassBuilder& builder)
 	{
@@ -1513,7 +1340,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		// (the shadows' own fragment shader, as its draws': without one named it was the main pass's, FragmentMain, the
 		// largest kernel there is made for a bind no draw used, and on KosmicKrisp the atlas stayed cleared for the minute
 		// or two it took to compile cold)
-		const GraphicsPipelineVariant shadowVariant{.blend = kOpaqueBlend, .fragmentShader = kShadowFragmentShader};
+		const GraphicsPipelineVariant shadowVariant{.blend = kOpaqueBlend, .fragmentShader = std::to_underlying(MainFragmentShader::kShadow)};
 		auto missingCount = InternalRequestDrawListPipelines(context, binding, myShadowDrawList, {&shadowVariant, 1}, inputs.executor);
 		myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
 		// tiles cleared rather than drawn: none of them may be kept (see InternalPlanShadowCache)
@@ -1595,7 +1422,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kCullEntryPoint},
+				KernelVariant(MainKernel::kCull),
 				myCullShadowLateMaxCandidateCount,
 				myCullShadowLateJobCount,
 				myCullShadowLateJobBase);
@@ -1626,7 +1453,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			binding.SetRenderTarget(*context.target);
 			binding.BindLayoutAuto(myFrame.mainLayout, PipelineBindPoint::kGraphics);
 			// drawn once the pipelines it binds exist (see InternalDrawViews), its tiles cleared meanwhile
-			const GraphicsPipelineVariant transmittanceVariant{.blend = kShadowTransmittanceBlend, .fragmentShader = kShadowTransmittanceFragmentShader};
+			const GraphicsPipelineVariant transmittanceVariant{
+				.blend = kShadowTransmittanceBlend, .fragmentShader = std::to_underlying(MainFragmentShader::kShadowTransmittance)};
 			auto missingCount = InternalRequestDrawListPipelines(context, binding, myShadowTransmittanceList, {&transmittanceVariant, 1}, inputs.executor);
 			myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
 			if (missingCount > 0)
@@ -1685,7 +1513,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[kernel](FrameGraph::PassContext& context)
 		{
 			constexpr uint32_t kTestSize = 16; // (ComputeOceanLightTest's points each way, a group of them)
-			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightTestEntryPoint}, kTestSize, kTestSize);
+			kernel(context, KernelVariant(MainKernel::kOceanLightTest), kTestSize, kTestSize);
 		});
 	myOceanLightGridPass = myGraph.AddPass(
 		"Ocean Light Grid",
@@ -1699,7 +1527,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
-			bindKernel(context, ComputePipelineVariant{.entryPoint = kOceanLightGridEntryPoint});
+			bindKernel(context, KernelVariant(MainKernel::kOceanLightGrid));
 			CommandEncoder(context.cmd).DispatchIndirect(context.graph.GetBuffer(myOceanLightArgs), SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID * sizeof(uint32_t));
 		});
 	myOceanLightDrawPass = myGraph.AddPass(
@@ -1724,7 +1552,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
-			bindKernel(context, ComputePipelineVariant{.entryPoint = kOceanLightBlurXEntryPoint});
+			bindKernel(context, KernelVariant(MainKernel::kOceanLightBlurX));
 			CommandEncoder(context.cmd).DispatchIndirect(context.graph.GetBuffer(myOceanLightArgs), SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR * sizeof(uint32_t));
 		});
 	myOceanLightBlurYPass = myGraph.AddPass(
@@ -1739,7 +1567,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			// (a thread two texels side by side)
-			kernel(context, ComputePipelineVariant{.entryPoint = kOceanLightBlurYEntryPoint}, InternalOceanLightWidth() / 2, InternalOceanLightHeight());
+			kernel(context, KernelVariant(MainKernel::kOceanLightBlurY), InternalOceanLightWidth() / 2, InternalOceanLightHeight());
 		});
 	myOceanLightImagesPass = myGraph.AddPass(
 		"Ocean Light Images",
@@ -1780,9 +1608,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
-			auto dispatch = [&](uint8_t entryPoint, uint32_t viewIt, uint32_t threadsPerTexel)
+			auto dispatch = [&](MainKernel entryPoint, uint32_t viewIt, uint32_t threadsPerTexel)
 			{
-				ComputePipelineVariant variant{.entryPoint = entryPoint};
+				ComputePipelineVariant variant = KernelVariant(entryPoint);
 				auto& binding = bindKernel(context, variant);
 				auto pushConstants = myFrame.inputs->pushConstants;
 				pushConstants.shadowView = viewIt;
@@ -1792,10 +1620,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					.DispatchThreads(binding.GetComputeLaunchParameters(variant), texels * threadsPerTexel, texels * threadsPerTexel);
 			};
 			for (auto viewIt : myCausticViews)
-				dispatch(kCausticsEntryPoint, viewIt, SHADER_TYPES_CAUSTIC_PHOTONS_PER_AXIS);
+				dispatch(MainKernel::kCaustics, viewIt, SHADER_TYPES_CAUSTIC_PHOTONS_PER_AXIS);
 			CommandEncoder(context.cmd).Barrier(PipelineStage::kComputeShader, Access::kShaderWrite, PipelineStage::kComputeShader, Access::kShaderRead);
 			for (auto viewIt : myCausticViews)
-				dispatch(kCausticsResolveEntryPoint, viewIt, 1);
+				dispatch(MainKernel::kCausticsResolve, viewIt, 1);
 		});
 
 	// the scattering materials' back faces, depth only: how thick they are where the Scatter pass sees them
@@ -1851,7 +1679,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, scatterKernel](FrameGraph::PassContext& context)
 		{
-			scatterKernel(context, ComputePipelineVariant{.entryPoint = 1});
+			scatterKernel(context, KernelVariant(MainKernel::kScatter));
 		});
 	myScatterDenoisePass = myGraph.AddPass(
 		"Scatter Denoise",
@@ -1863,7 +1691,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, scatterKernel](FrameGraph::PassContext& context)
 		{
-			scatterKernel(context, ComputePipelineVariant{.entryPoint = 2});
+			scatterKernel(context, KernelVariant(MainKernel::kScatterDenoise));
 		});
 
 	// the pre-pass: the main list's opaque draws' depth and geometry normals (the first phase, the draws seen last frame,
@@ -1979,7 +1807,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// each kernel's dispatches in a pass read what the one before wrote: barriers between them
 	// a gi kernel over count threads, in rows (see GiThread)
 	auto giKernel = [kernel](
-						FrameGraph::PassContext& context, uint8_t entryPoint, uint64_t count, uint32_t clip, uint32_t step = 0, uint32_t jobBase = 0,
+						FrameGraph::PassContext& context, MainKernel entryPoint, uint64_t count, uint32_t clip, uint32_t step = 0, uint32_t jobBase = 0,
 						uint16_t specialization = 0)
 	{
 		constexpr uint64_t kRow = SHADER_TYPES_GI_ROW;
@@ -1987,7 +1815,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		ENSUREF(rows <= 65535, "the indirect lighting's {} threads are more than a dispatch takes", count);
 		kernel(
 			context,
-			ComputePipelineVariant{.entryPoint = entryPoint, .specialization = specialization},
+			KernelVariant(entryPoint, specialization),
 			static_cast<uint32_t>(std::min(count, kRow)),
 			static_cast<uint32_t>(std::max<uint64_t>(rows, 1)),
 			jobBase,
@@ -2026,7 +1854,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
-			ComputePipelineVariant variant{.entryPoint = kCloudNoiseEntryPoint};
+			ComputePipelineVariant variant = KernelVariant(MainKernel::kCloudNoise);
 			auto& binding = bindKernel(context, variant);
 			// (z the shape's slices, the detail's, then the weather's one: see ComputeCloudNoise)
 			CommandEncoder(context.cmd).DispatchThreads(
@@ -2054,13 +1882,13 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// the turns rest, myCloudShadowTurns)
 			uint32_t size = myCloudShadowAll ? SHADER_TYPES_CLOUD_SHADOW_SIZE : SHADER_TYPES_CLOUD_SHADOW_SIZE / SHADER_TYPES_CLOUD_SHADOW_TURN;
 			if (myCloudShadowTurns)
-				kernel(context, ComputePipelineVariant{.entryPoint = kCloudShadowEntryPoint}, size * SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT, size);
+				kernel(context, KernelVariant(MainKernel::kCloudShadow), size * SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT, size);
 			// (and the texels that entered each level at its seams: a band either side of each, per level and axis; see
 			// ComputeCloudShadowSeam)
 			if (myCloudShadowBand != 0)
 				kernel(
 					context,
-					ComputePipelineVariant{.entryPoint = kCloudShadowSeamEntryPoint},
+					KernelVariant(MainKernel::kCloudShadowSeam),
 					SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT * 4 * myCloudShadowBand,
 					SHADER_TYPES_CLOUD_SHADOW_SIZE);
 		});
@@ -2078,7 +1906,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.SideEffects();
 		},
 		[kernel](FrameGraph::PassContext& context)
-		{ kernel(context, ComputePipelineVariant{.entryPoint = kAirProbesEntryPoint}, SHADER_TYPES_AIR_PROBE_COUNT, 1); });
+		{ kernel(context, KernelVariant(MainKernel::kAirProbes), SHADER_TYPES_AIR_PROBE_COUNT, 1); });
 	// and their volume about the eye (see ComputeCloudVolume), all of it in the frames that make it again (see Record),
 	// before the passes that light them (Cloud Environment, Clouds)
 	myCloudVolumePass = myGraph.AddPass(
@@ -2095,7 +1923,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// (a thread per column of each level, the levels side by side along x)
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kCloudVolumeEntryPoint},
+				KernelVariant(MainKernel::kCloudVolume),
 				SHADER_TYPES_CLOUD_VOLUME_SIZE * SHADER_TYPES_CLOUD_VOLUME_LEVEL_COUNT,
 				SHADER_TYPES_CLOUD_VOLUME_SIZE);
 		});
@@ -2142,7 +1970,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				[&](uint32_t clip, const gi::Layout& layout)
 				{
 					if (myGiClipJobs[clip].voxelize)
-						giKernel(context, kGiShiftEntryPoint, layout.voxelCount, clip);
+						giKernel(context, MainKernel::kGiShift, layout.voxelCount, clip);
 				});
 		});
 	myGiVoxelizePass = myGraph.AddPass(
@@ -2156,7 +1984,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				{
 					const auto& jobs = myGiClipJobs[clip];
 					if (jobs.voxelize && jobs.count > 0)
-						giKernel(context, kGiVoxelizeEntryPoint, jobs.triangleCount, clip, jobs.count, jobs.base);
+						giKernel(context, MainKernel::kGiVoxelize, jobs.triangleCount, clip, jobs.count, jobs.base);
 				});
 		});
 	// the static voxels kept, and each frame what moves voxelized over a copy of them
@@ -2208,7 +2036,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					if (myGiClipJobs[clip].voxelize || myGiClipClocks[clip].relight)
 					{
 						uint64_t phases = std::max<uint32_t>(myGiClipClocks[clip].relightPhaseCount, 1);
-						giKernel(context, kGiLightStaticEntryPoint, (layout.voxelCount + phases - 1) / phases, clip);
+						giKernel(context, MainKernel::kGiLightStatic, (layout.voxelCount + phases - 1) / phases, clip);
 					}
 				});
 		});
@@ -2223,7 +2051,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, giKernel, clips](FrameGraph::PassContext& context)
 		{
 			// the blocks something moving was in last frame only
-			clips([&](uint32_t clip, const gi::Layout& layout) { giKernel(context, kGiRestoreEntryPoint, layout.flagCount, clip); });
+			clips([&](uint32_t clip, const gi::Layout& layout) { giKernel(context, MainKernel::kGiRestore, layout.flagCount, clip); });
 		});
 	myGiVoxelizeMovingPass = myGraph.AddPass(
 		"GI Voxelize Moving",
@@ -2233,7 +2061,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			clips(
 				[&](uint32_t clip, const gi::Layout&)
-				{ giKernel(context, kGiVoxelizeEntryPoint, myGiMovingTriangleCount, clip, myGiMovingJobCount, myGiMovingJobBase); });
+				{ giKernel(context, MainKernel::kGiVoxelize, myGiMovingTriangleCount, clip, myGiMovingJobCount, myGiMovingJobBase); });
 		});
 	// the voxels lit (by the lights, and by the probes' light of the last frame off them: the light bounces on, a bounce
 	// a frame), their levels, the probes' rays, the probes blended from them, and each voxel's probes, for the shading and
@@ -2272,7 +2100,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kGiSeenEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kGiSeen), extent.width, extent.height);
 		});
 	// the world cache (docs/world-cache-plan.md): the frame's counters emptied, and all of it where it is made anew, before
 	// the GI pass's surface cache rays add their samples to it (see GiWorldAdd)
@@ -2327,41 +2155,41 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// each step skippable by name, to measure it (framegraph::Skipped)
 			using framegraph::Skipped;
 			if (!Skipped("GI Light"))
-				clips([&](uint32_t clip, const gi::Layout& layout) { giKernel(context, kGiLightEntryPoint, layout.voxelCount, clip); });
+				clips([&](uint32_t clip, const gi::Layout& layout) { giKernel(context, MainKernel::kGiLight, layout.voxelCount, clip); });
 			// the flags: the blocks near a surface (by the blocks the lighting stamped), and that spread along each axis
 			// (each step reads the one before's)
 			for (uint32_t stepIt = 0; stepIt < 4 && !Skipped("GI Flags"); stepIt++)
 			{
 				computeBarrier(cmd);
-				clips([&](uint32_t clip, const gi::Layout& layout) { giKernel(context, kGiFlagsEntryPoint, layout.flagCount, clip, stepIt); });
+				clips([&](uint32_t clip, const gi::Layout& layout) { giKernel(context, MainKernel::kGiFlags, layout.flagCount, clip, stepIt); });
 			}
 			computeBarrier(cmd);
 			if (myGiProbes != 0 && !Skipped("GI Trace"))
 				clips([&](uint32_t clip, const gi::Layout& layout)
 					  {
 						  giKernel(
-							  context, kGiTraceEntryPoint, static_cast<uint64_t>(layout.probeCount) * myGiRayCountThisFrame, clip, 0, 0,
+							  context, MainKernel::kGiTrace, static_cast<uint64_t>(layout.probeCount) * myGiRayCountThisFrame, clip, 0, 0,
 							  static_cast<uint16_t>((myGiTraceBvh ? myGiHitSkipped : 0U) | myCloudsSkipped));
 					  });
 			computeBarrier(cmd);
 			constexpr uint64_t kTexelCount = SHADER_TYPES_GI_DEPTH_SIDE * SHADER_TYPES_GI_DEPTH_SIDE;
 			if (myGiProbes != 0 && !Skipped("GI Probe Update"))
 				clips([&](uint32_t clip, const gi::Layout& layout)
-					  { giKernel(context, kGiProbeUpdateEntryPoint, static_cast<uint64_t>(layout.probeCount) * kTexelCount, clip); });
+					  { giKernel(context, MainKernel::kGiProbeUpdate, static_cast<uint64_t>(layout.probeCount) * kTexelCount, clip); });
 			computeBarrier(cmd);
 			// the cache's storage: the free list made or grown, then the pages of the blocks no longer near a surface
 			// freed, before the resolve takes pages for the blocks new to it (see GiCachePopPage)
 			if (myGiSurfaceCacheOn && !Skipped("GI Cache Release"))
 			{
-				giKernel(context, kGiCachePrepareEntryPoint, myGiCachePrepareThreadCount, 0);
+				giKernel(context, MainKernel::kGiCachePrepare, myGiCachePrepareThreadCount, 0);
 				computeBarrier(cmd);
-				clips([&](uint32_t clip, const gi::Layout& layout) { giKernel(context, kGiCacheReleaseEntryPoint, layout.flagCount, clip); });
+				clips([&](uint32_t clip, const gi::Layout& layout) { giKernel(context, MainKernel::kGiCacheRelease, layout.flagCount, clip); });
 				computeBarrier(cmd);
 			}
 			if (!Skipped("GI Resolve"))
 			{
 				// (the traced one without what the frame leaves unused, see myResolveSkipped)
-				uint8_t resolve = myGiTraceBvh ? kGiResolveTracedEntryPoint : kGiResolveEntryPoint;
+				MainKernel resolve = myGiTraceBvh ? MainKernel::kGiResolveTraced : MainKernel::kGiResolve;
 				uint16_t skipped = myGiTraceBvh ? static_cast<uint16_t>(myResolveSkipped | myGiHitSkipped) : uint16_t{0};
 				clips([&](uint32_t clip, const gi::Layout& layout)
 					  { giKernel(context, resolve, static_cast<uint64_t>(layout.flagCount) * SHADER_TYPES_GI_GROUP_SIZE, clip, 0, 0, skipped); });
@@ -2374,7 +2202,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				{
 					computeBarrier(cmd);
 					clips([&](uint32_t clip, const gi::Layout& layout)
-						  { giKernel(context, kGiCacheFilterEntryPoint, static_cast<uint64_t>(layout.flagCount) * SHADER_TYPES_GI_GROUP_SIZE, clip, passIt); });
+						  { giKernel(context, MainKernel::kGiCacheFilter, static_cast<uint64_t>(layout.flagCount) * SHADER_TYPES_GI_GROUP_SIZE, clip, passIt); });
 				}
 			}
 		});
@@ -2389,12 +2217,12 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, giKernel, computeBarrier](FrameGraph::PassContext& context)
 		{
-			giKernel(context, kGiWorldFoldEntryPoint, myGiWorldSlotCount, 0);
+			giKernel(context, MainKernel::kGiWorldFold, myGiWorldSlotCount, 0);
 			computeBarrier(context.cmd);
 			// (its passes a-trous, each reading the one before's: see ComputeGiWorldFilter)
 			for (uint32_t passIt = 0; passIt < 3; passIt++)
 			{
-				giKernel(context, kGiWorldFilterEntryPoint, myGiWorldSlotCount, 0, passIt);
+				giKernel(context, MainKernel::kGiWorldFilter, myGiWorldSlotCount, 0, passIt);
 				computeBarrier(context.cmd);
 			}
 		});
@@ -2408,7 +2236,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			[kernel](FrameGraph::PassContext& context)
 			{
 				kernel(
-					context, ComputePipelineVariant{.entryPoint = kRayQueryReplayEntryPoint}, RayQueryReplayRayCount(),
+					context, KernelVariant(MainKernel::kRayQueryReplay), RayQueryReplayRayCount(),
 					RayQueryReplayRepeatCount());
 			});
 
@@ -2437,7 +2265,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kCullEntryPoint},
+				KernelVariant(MainKernel::kCull),
 				myCullLateMaxCandidateCount,
 				static_cast<uint32_t>(myCullJobs.size()) - myCullMainLateJobBase,
 				myCullMainLateJobBase);
@@ -2446,10 +2274,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 
 	// the traced shadows (see tracedshadows.slang): a ray per pixel and traced light through the BVHs, from the pre-pass's
 	// depth, then filtered over each penumbra's width (rows, then columns), for the main pass's opaque fragments
-	auto screenKernel = [this, kernel](FrameGraph::PassContext& context, uint8_t entryPoint)
+	auto screenKernel = [this, kernel](FrameGraph::PassContext& context, MainKernel entryPoint)
 	{
 		auto extent = myGraph.GetExtent();
-		kernel(context, ComputePipelineVariant{.entryPoint = entryPoint}, extent.width, extent.height);
+		kernel(context, KernelVariant(entryPoint), extent.width, extent.height);
 	};
 	// the pixels the atlas is sure of decided, the others listed (see ComputeShadowClassify), then traced, each by a thread
 	myShadowTraceClearPass = myGraph.AddPass(
@@ -2484,7 +2312,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myShadowRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myShadowBlocker, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[screenKernel](FrameGraph::PassContext& context) { screenKernel(context, kShadowClassifyEntryPoint); });
+		[screenKernel](FrameGraph::PassContext& context) { screenKernel(context, MainKernel::kShadowClassify); });
 	myShadowTracePass = myGraph.AddPass(
 		"Shadow Trace",
 		[this](FrameGraph::PassBuilder& builder)
@@ -2504,7 +2332,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myShadowBlocker, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[kernel](FrameGraph::PassContext& context)
-		{ kernel(context, ComputePipelineVariant{.entryPoint = kShadowTraceEntryPoint}, SHADER_TYPES_SHADOW_TRACE_THREAD_COUNT, 1); });
+		{ kernel(context, KernelVariant(MainKernel::kShadowTrace), SHADER_TYPES_SHADOW_TRACE_THREAD_COUNT, 1); });
 	myShadowDenoiseXPass = myGraph.AddPass(
 		"Shadow Denoise X",
 		[this](FrameGraph::PassBuilder& builder)
@@ -2517,7 +2345,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myShadowTraceTiles, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[screenKernel](FrameGraph::PassContext& context) { screenKernel(context, kShadowDenoiseXEntryPoint); });
+		[screenKernel](FrameGraph::PassContext& context) { screenKernel(context, MainKernel::kShadowDenoiseX); });
 	myShadowDenoiseYPass = myGraph.AddPass(
 		"Shadow Denoise Y",
 		[this](FrameGraph::PassBuilder& builder)
@@ -2530,7 +2358,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myShadowTraceTiles, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowMask, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[screenKernel](FrameGraph::PassContext& context) { screenKernel(context, kShadowDenoiseYEntryPoint); });
+		[screenKernel](FrameGraph::PassContext& context) { screenKernel(context, MainKernel::kShadowDenoiseY); });
 
 	// the indirect lighting's near field (see ginear.slang): a ray from every other pixel each way of the pre-pass's depth
 	// through the BVHs, a few voxels long (the radiance of what it meets, or the volume's light along it from its end),
@@ -2585,21 +2413,20 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			kernel(
 				context,
 				myGiPathReferenceOn
-					? ComputePipelineVariant{.entryPoint = kGiNearReferenceEntryPoint}
-					: ComputePipelineVariant{
-						  .entryPoint = kGiNearEntryPoint,
-						  .specialization =
-							  static_cast<uint16_t>(myGiNearHitSkipped | (myGiGatherOn && mySpecializationConstants ? kGatherHitSkipped : 0U))},
+					? KernelVariant(MainKernel::kGiNearReference)
+					: KernelVariant(
+						  MainKernel::kGiNear,
+						  static_cast<uint16_t>(myGiNearHitSkipped | (myGiGatherOn && mySpecializationConstants ? kGatherHitSkipped : 0U))),
 				(extent.width + myGiNearStride - 1) / myGiNearStride,
 				(extent.height + myGiNearStride - 1) / myGiNearStride);
 		});
 	// the filter at the traced pixels, a thread each (see ComputeGiNearX)
-	auto nearKernel = [this, kernel](FrameGraph::PassContext& context, uint8_t entryPoint)
+	auto nearKernel = [this, kernel](FrameGraph::PassContext& context, MainKernel entryPoint)
 	{
 		auto extent = myGraph.GetExtent();
 		kernel(
 			context,
-			ComputePipelineVariant{.entryPoint = entryPoint},
+			KernelVariant(entryPoint),
 			(extent.width + myGiNearStride - 1) / myGiNearStride,
 			(extent.height + myGiNearStride - 1) / myGiNearStride);
 	};
@@ -2625,7 +2452,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			for (auto image : {myGiNearHistory[0], myGiNearHistory[1], myGiNearHistoryDistance[0], myGiNearHistoryDistance[1]})
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		},
-		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, kGiNearReuseEntryPoint); });
+		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, MainKernel::kGiNearReuse); });
 	myGiNearXPass = myGraph.AddPass(
 		"GI Near X",
 		[this](FrameGraph::PassBuilder& builder)
@@ -2641,7 +2468,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiNearGuideRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiNearGuideShareRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, kGiNearXEntryPoint); });
+		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, MainKernel::kGiNearX); });
 	myGiNearYPass = myGraph.AddPass(
 		"GI Near Y",
 		[this](FrameGraph::PassBuilder& builder)
@@ -2657,7 +2484,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiNearGuide, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiNear, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, kGiNearYEntryPoint); });
+		[nearKernel](FrameGraph::PassContext& context) { nearKernel(context, MainKernel::kGiNearY); });
 	// then per pixel, upsampled from the traced pixels around and accumulated over frames: the last frame's history
 	// reprojected and blended with this frame's (the images the frame's parity says, read and written in the general layout,
 	// see SHADER_TYPES_GI_NEAR_HISTORY_TEXTURE)
@@ -2685,7 +2512,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kGiNearTemporalEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kGiNearTemporal), extent.width, extent.height);
 		});
 	// the lookups' sides at every pixel of the pre-pass's depth (see ComputeGiSides): which voxels around it see its
 	// point, traced where one of them is marked apart, for the main pass's opaque fragments' lookups (a ray query in the
@@ -2707,7 +2534,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kGiSidesEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kGiSides), extent.width, extent.height);
 		});
 
 	// emissive surfaces as lights (see emitters.slang): every stride-th pixel each way of the pre-pass's depth resamples
@@ -2715,11 +2542,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// ray through the BVHs; the light filtered over the traced pixels around on the same surface (rows, then columns), a
 	// texel per traced pixel, then upsampled to every pixel and accumulated over frames there (the images of the frame's
 	// parity), which the main pass's opaque fragments take
-	auto tracedKernel = [this, kernel](FrameGraph::PassContext& context, uint8_t entryPoint)
+	auto tracedKernel = [this, kernel](FrameGraph::PassContext& context, MainKernel entryPoint)
 	{
 		auto extent = myGraph.GetExtent();
 		uint32_t stride = myEmitterStride;
-		kernel(context, ComputePipelineVariant{.entryPoint = entryPoint}, (extent.width + stride - 1) / stride, (extent.height + stride - 1) / stride);
+		kernel(context, KernelVariant(entryPoint), (extent.width + stride - 1) / stride, (extent.height + stride - 1) / stride);
 	};
 	myEmitterSamplePass = myGraph.AddPass(
 		"Emitter Sample",
@@ -2731,7 +2558,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			for (auto image : myEmitterSurfaces)
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		},
-		[tracedKernel](FrameGraph::PassContext& context) { tracedKernel(context, kEmitterSampleEntryPoint); });
+		[tracedKernel](FrameGraph::PassContext& context) { tracedKernel(context, MainKernel::kEmitterSample); });
 	myEmitterShadePass = myGraph.AddPass(
 		"Emitter Shade",
 		[this](FrameGraph::PassBuilder& builder)
@@ -2746,7 +2573,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			for (auto image : myEmitterPixelSurfaces)
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		},
-		[tracedKernel](FrameGraph::PassContext& context) { tracedKernel(context, kEmitterShadeEntryPoint); });
+		[tracedKernel](FrameGraph::PassContext& context) { tracedKernel(context, MainKernel::kEmitterShade); });
 	// more samples where the traced pixels are newly seen (see ComputeEmitterNew): a group of threads per traced pixel
 	myEmitterNewPass = myGraph.AddPass(
 		"Emitter New",
@@ -2762,7 +2589,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			uint32_t stride = myEmitterStride;
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kEmitterNewEntryPoint},
+				KernelVariant(MainKernel::kEmitterNew),
 				((extent.width + stride - 1) / stride) * SHADER_TYPES_EMITTER_NEW_THREAD_COUNT,
 				(extent.height + stride - 1) / stride);
 		});
@@ -2775,7 +2602,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myEmitterRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myEmitterRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[tracedKernel](FrameGraph::PassContext& context) { tracedKernel(context, kEmitterXEntryPoint); });
+		[tracedKernel](FrameGraph::PassContext& context) { tracedKernel(context, MainKernel::kEmitterX); });
 	myEmitterYPass = myGraph.AddPass(
 		"Emitter Y",
 		[this](FrameGraph::PassBuilder& builder)
@@ -2785,7 +2612,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myEmitterRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myEmitterFiltered, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[tracedKernel](FrameGraph::PassContext& context) { tracedKernel(context, kEmitterYEntryPoint); });
+		[tracedKernel](FrameGraph::PassContext& context) { tracedKernel(context, MainKernel::kEmitterY); });
 	// the emitters' caustics (see ComputeEmitterCaustics): the cells of the world the photons land in (see
 	// EmitterCausticCellFind), emptied where they hold nothing of this model's yet: made at a resize, the caustics just
 	// begun, another model
@@ -2805,7 +2632,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassBuilder& builder)
 		{ builder.Use(myEmitterCausticCells, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite)); },
 		[this, kernel](FrameGraph::PassContext& context)
-		{ kernel(context, ComputePipelineVariant{.entryPoint = kEmitterCausticsEntryPoint}, myEmitterCausticsThisFrame, 1); });
+		{ kernel(context, KernelVariant(MainKernel::kEmitterCaustics), myEmitterCausticsThisFrame, 1); });
 	// after them, the frame's share of the cells looked after (see ComputeEmitterCausticCells)
 	myEmitterCausticCellsPass = myGraph.AddPass(
 		"Emitter Caustic Cells",
@@ -2814,7 +2641,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			kernel(
-				context, ComputePipelineVariant{.entryPoint = kEmitterCausticCellsEntryPoint},
+				context, KernelVariant(MainKernel::kEmitterCausticCells),
 				myEmitterCausticCellCount / SHADER_TYPES_EMITTER_CAUSTIC_CELL_SLICE_COUNT, 1);
 		});
 	// and the cells' light at every pixel (see ComputeEmitterCausticLight), which the readers of the emitters' light add
@@ -2831,7 +2658,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kEmitterCausticLightEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kEmitterCausticLight), extent.width, extent.height);
 		});
 	// then per pixel: upsampled from the traced pixels around and accumulated over frames (see ComputeEmitterTemporal)
 	myEmitterTemporalPass = myGraph.AddPass(
@@ -2852,7 +2679,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kEmitterTemporalEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kEmitterTemporal), extent.width, extent.height);
 		});
 
 	// the clouds in the environment (see ComputeCloudEnvironment): their map of the sky from the eye, a share of its first
@@ -2875,7 +2702,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			// (a texel of each block in turn: see ComputeCloudEnvironment)
 			uint32_t size = SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE / myCloudEnvironmentSide;
-			kernel(context, ComputePipelineVariant{.entryPoint = kCloudEnvironmentEntryPoint}, size, size);
+			kernel(context, KernelVariant(MainKernel::kCloudEnvironment), size, size);
 		});
 	myCloudEnvironmentMipsPass = myGraph.AddPass(
 		"Cloud Environment Mips",
@@ -2892,7 +2719,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
-		{ kernel(context, ComputePipelineVariant{.entryPoint = kCloudIrradianceEntryPoint}, SHADER_TYPES_CLOUD_IRRADIANCE_SIZE, SHADER_TYPES_CLOUD_IRRADIANCE_SIZE); });
+		{ kernel(context, KernelVariant(MainKernel::kCloudIrradiance), SHADER_TYPES_CLOUD_IRRADIANCE_SIZE, SHADER_TYPES_CLOUD_IRRADIANCE_SIZE); });
 
 	// the aerial perspective's volume, which ComputeMain applies (see ComputeAerialPerspective): a thread per cell and view,
 	// lit through the sun's shadow views where they cast its light shafts. before the reflections' rays and the main
@@ -2922,7 +2749,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
-			ComputePipelineVariant variant{.entryPoint = kAerialPerspectiveEntryPoint};
+			ComputePipelineVariant variant = KernelVariant(MainKernel::kAerialPerspective);
 			auto& binding = bindKernel(context, variant);
 			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
 			CommandEncoder(context.cmd).DispatchThreads(
@@ -2943,7 +2770,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
-			ComputePipelineVariant variant{.entryPoint = kFogCullEntryPoint};
+			ComputePipelineVariant variant = KernelVariant(MainKernel::kFogCull);
 			auto& binding = bindKernel(context, variant);
 			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
 			CommandEncoder(context.cmd).DispatchThreads(binding.GetComputeLaunchParameters(variant), myFogVolumeSize[0], myFogVolumeSize[1], viewCount);
@@ -2971,7 +2798,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
-			ComputePipelineVariant variant{.entryPoint = kFogScatteringEntryPoint};
+			ComputePipelineVariant variant = KernelVariant(MainKernel::kFogScattering);
 			auto& binding = bindKernel(context, variant);
 			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
 			// (a block wider each way across: the blocks are offset every frame)
@@ -2991,7 +2818,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
-			ComputePipelineVariant variant{.entryPoint = kFogIntegrateEntryPoint};
+			ComputePipelineVariant variant = KernelVariant(MainKernel::kFogIntegrate);
 			auto& binding = bindKernel(context, variant);
 			auto viewCount = std::min<uint32_t>(static_cast<uint32_t>(myFrame.inputs->viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
 			CommandEncoder(context.cmd).DispatchThreads(binding.GetComputeLaunchParameters(variant), myFogVolumeSize[0], myFogVolumeSize[1], viewCount);
@@ -3019,7 +2846,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			auto extent = myGraph.GetExtent();
 			kernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kCloudsEntryPoint},
+				KernelVariant(MainKernel::kClouds),
 				(extent.width + SHADER_TYPES_CLOUD_DOWNSCALE - 1) / SHADER_TYPES_CLOUD_DOWNSCALE,
 				(extent.height + SHADER_TYPES_CLOUD_DOWNSCALE - 1) / SHADER_TYPES_CLOUD_DOWNSCALE);
 		});
@@ -3035,7 +2862,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kCloudsResolveEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kCloudsResolve), extent.width, extent.height);
 		});
 	// and their path traced reference in those two passes' place while its view shows (see ComputeCloudReference): a
 	// path a pixel a frame into their image, the mean of the frames the view holds still
@@ -3058,7 +2885,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kCloudReferenceEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kCloudReference), extent.width, extent.height);
 		});
 
 	// the visibility buffer's shading (see ComputeMainVisibility): the opaque triangles' pixels shaded from what the
@@ -3137,7 +2964,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			bindKernel(
 				context,
-				ComputePipelineVariant{.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(specialization | myShadingSkipped)},
+				KernelVariant(MainKernel::kMainVisibility, static_cast<uint16_t>(specialization | myShadingSkipped)),
 				0, 0, 0, 0, 0, prepassImages(), list);
 			CommandEncoder(context.cmd)
 				.DispatchIndirect(context.graph.GetBuffer(myVisibilityTiles), 3 * (list - SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED) * sizeof(uint32_t));
@@ -3163,7 +2990,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			[this, kernel](FrameGraph::PassContext& context)
 			{
 				auto extent = myGraph.GetExtent();
-				kernel(context, ComputePipelineVariant{.entryPoint = kMainVisibilityClassifyEntryPoint}, extent.width, extent.height);
+				kernel(context, KernelVariant(MainKernel::kMainVisibilityClassify), extent.width, extent.height);
 			});
 		myGraph.AddPass(
 			"Main Visibility",
@@ -3181,8 +3008,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				auto extent = myGraph.GetExtent();
 				kernel(
 					context,
-					ComputePipelineVariant{
-						.entryPoint = kMainVisibilityEntryPoint, .specialization = static_cast<uint16_t>(myVisibilitySpecialization | myShadingSkipped)},
+					KernelVariant(MainKernel::kMainVisibility, static_cast<uint16_t>(myVisibilitySpecialization | myShadingSkipped)),
 					extent.width, extent.height, 0, 0, 0, 0, 0, prepassImages());
 			});
 
@@ -3214,7 +3040,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			[this, kernel](FrameGraph::PassContext& context)
 			{
 				auto extent = myGraph.GetExtent();
-				kernel(context, ComputePipelineVariant{.entryPoint = kOceanReferenceEntryPoint}, extent.width, extent.height);
+				kernel(context, KernelVariant(MainKernel::kOceanReference), extent.width, extent.height);
 			});
 
 		// the reflections' rays the shading recorded, traced (see ComputeReflectionTrace): the glossy ones' samples, and the
@@ -3269,19 +3095,17 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				auto extent = myGraph.GetExtent();
 				kernel(
 					context,
-					ComputePipelineVariant{
-						.entryPoint = kReflectionTraceEntryPoint,
-						.specialization = static_cast<uint16_t>(myVisibilityNoGlass | myReflectionHitSkipped | myCloudsSkipped)},
+					KernelVariant(MainKernel::kReflectionTrace, static_cast<uint16_t>(myVisibilityNoGlass | myReflectionHitSkipped | myCloudsSkipped)),
 					extent.width, extent.height);
 			});
 
 		// the traced glossy reflections' samples (see traced.slang): filtered along rows, then columns, then over frames (the
 		// history the frame's parity says), and added to the main color by the specular's weight, before what draws over it
 		// or reads it (Main's blended surfaces and points, the transmission texture)
-		auto reflectionKernel = [this, kernel](FrameGraph::PassContext& context, uint8_t entryPoint)
+		auto reflectionKernel = [this, kernel](FrameGraph::PassContext& context, MainKernel entryPoint)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = entryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(entryPoint), extent.width, extent.height);
 		};
 		myReflectionXPass = myGraph.AddPass(
 			"Reflection X",
@@ -3293,7 +3117,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myReflectionWeight, ResourceUse::Sampled(PipelineStage::kComputeShader));
 				builder.Use(myReflectionRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			},
-			[reflectionKernel](FrameGraph::PassContext& context) { reflectionKernel(context, kReflectionXEntryPoint); });
+			[reflectionKernel](FrameGraph::PassContext& context) { reflectionKernel(context, MainKernel::kReflectionX); });
 		myReflectionYPass = myGraph.AddPass(
 			"Reflection Y",
 			[this](FrameGraph::PassBuilder& builder)
@@ -3304,7 +3128,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myReflectionWeight, ResourceUse::Sampled(PipelineStage::kComputeShader));
 				builder.Use(myReflectionFiltered, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			},
-			[reflectionKernel](FrameGraph::PassContext& context) { reflectionKernel(context, kReflectionYEntryPoint); });
+			[reflectionKernel](FrameGraph::PassContext& context) { reflectionKernel(context, MainKernel::kReflectionY); });
 		myReflectionTemporalPass = myGraph.AddPass(
 			"Reflection Temporal",
 			[this](FrameGraph::PassBuilder& builder)
@@ -3317,7 +3141,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 				builder.Use(myColor, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			},
-			[reflectionKernel](FrameGraph::PassContext& context) { reflectionKernel(context, kReflectionTemporalEntryPoint); });
+			[reflectionKernel](FrameGraph::PassContext& context) { reflectionKernel(context, MainKernel::kReflectionTemporal); });
 	}
 
 	myMainPass = mainPass(MainPassPhase::kOpaque);
@@ -3348,7 +3172,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kTransmissionCopyEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kTransmissionCopy), extent.width, extent.height);
 		});
 	myTransmissionMipsPass = myGraph.AddPass(
 		"Transmission Mips",
@@ -3384,7 +3208,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kGlassHistoryEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kGlassHistory), extent.width, extent.height);
 		});
 
 	// the frame's depth of what doesn't move, for the next to reproject (see ComputeDepthSave)
@@ -3398,7 +3222,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = myGraph.GetExtent();
-			kernel(context, ComputePipelineVariant{.entryPoint = kDepthSaveEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kDepthSave), extent.width, extent.height);
 		});
 
 	// the sea's spray, where its whitecaps break (see ComputeOceanSpray): its slots' bursts, a thread a slot, each group's
@@ -3427,7 +3251,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myOceanSprayCounts, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[kernel](FrameGraph::PassContext& context)
-		{ kernel(context, ComputePipelineVariant{.entryPoint = kOceanSprayEntryPoint}, SHADER_TYPES_OCEAN_SPRAY_SLOT_COUNT, 1); });
+		{ kernel(context, KernelVariant(MainKernel::kOceanSpray), SHADER_TYPES_OCEAN_SPRAY_SLOT_COUNT, 1); });
 	myOceanSprayCountPass = myGraph.AddPass(
 		"Ocean Spray Count",
 		[this](FrameGraph::PassBuilder& builder)
@@ -3436,7 +3260,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myOceanSprayDraw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[kernel](FrameGraph::PassContext& context)
-		{ kernel(context, ComputePipelineVariant{.entryPoint = kOceanSprayCountEntryPoint}, SHADER_TYPES_OCEAN_SPRAY_GROUP_SIZE, 1); });
+		{ kernel(context, KernelVariant(MainKernel::kOceanSprayCount), SHADER_TYPES_OCEAN_SPRAY_GROUP_SIZE, 1); });
 	myOceanSprayDrawPass = myGraph.AddPass(
 		"Ocean Spray Draw",
 		[this](FrameGraph::PassBuilder& builder)
@@ -3526,7 +3350,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myUiBlurSource, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[this, outputKernel](FrameGraph::PassContext& context)
-		{ outputKernel(context, ComputePipelineVariant{}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
+		{ outputKernel(context, KernelVariant(MainKernel::kMain), GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
 	myCompositePass = myGraph.AddPass(
 		"Composite",
 		[this, &useComposited](FrameGraph::PassBuilder& builder)
@@ -3534,7 +3358,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			useComposited(builder);
 			builder.Use(myComposite, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, outputKernel](FrameGraph::PassContext& context) { outputKernel(context, ComputePipelineVariant{}, myGraph.GetExtent()); });
+		[this, outputKernel](FrameGraph::PassContext& context) { outputKernel(context, KernelVariant(MainKernel::kMain), myGraph.GetExtent()); });
 	// FSR 3.1's passes (see upscale.slang): the reconstructed previous depth cleared to the far plane; the inputs prepared
 	// (the dilated depth and motion, the depth pushed to where the points were, the farthest depth, the luma); the shading
 	// change's pyramid (and the farthest depth's mean) and the shading change; the reactivity (the dilated reactive masks,
@@ -3545,8 +3369,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		for (auto image : images)
 			builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 	};
-	auto upscaleKernel = [this, outputKernel](FrameGraph::PassContext& context, uint8_t entryPoint, Extent2d extent)
-	{ outputKernel(context, ComputePipelineVariant{.entryPoint = entryPoint}, extent); };
+	auto upscaleKernel = [this, outputKernel](FrameGraph::PassContext& context, MainKernel entryPoint, Extent2d extent)
+	{ outputKernel(context, KernelVariant(entryPoint), extent); };
 	auto halfExtent = [this] { return Extent2d{.width = (myGraph.GetExtent().width + 1) / 2, .height = (myGraph.GetExtent().height + 1) / 2}; };
 	myUpscalePasses[0] = myGraph.AddPass(
 		"Upscale Clear",
@@ -3568,7 +3392,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(image, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			useKept(builder, myUpscaleLuma);
 		},
-		[this, upscaleKernel](FrameGraph::PassContext& context) { upscaleKernel(context, kUpscalePrepareInputsEntryPoint, myGraph.GetExtent()); });
+		[this, upscaleKernel](FrameGraph::PassContext& context) { upscaleKernel(context, MainKernel::kUpscalePrepareInputs, myGraph.GetExtent()); });
 	myUpscalePasses[2] = myGraph.AddPass(
 		"Upscale Shading Change Pyramid",
 		[this, useKept](FrameGraph::PassBuilder& builder)
@@ -3581,7 +3405,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myUpscaleFarthestDepthMip, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		// a thread per texel at half the render size (2x2 pixels), a group of 8x8 for 8x8, 4x4 and 2x2 of the levels
-		[upscaleKernel, halfExtent](FrameGraph::PassContext& context) { upscaleKernel(context, kUpscaleShadingChangePyramidEntryPoint, halfExtent()); });
+		[upscaleKernel, halfExtent](FrameGraph::PassContext& context) { upscaleKernel(context, MainKernel::kUpscaleShadingChangePyramid, halfExtent()); });
 	myUpscalePasses[3] = myGraph.AddPass(
 		"Upscale Shading Change",
 		[this](FrameGraph::PassBuilder& builder)
@@ -3603,7 +3427,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myUpscaleShadingChange, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[upscaleKernel, halfExtent](FrameGraph::PassContext& context) { upscaleKernel(context, kUpscaleShadingChangeEntryPoint, halfExtent()); });
+		[upscaleKernel, halfExtent](FrameGraph::PassContext& context) { upscaleKernel(context, MainKernel::kUpscaleShadingChange, halfExtent()); });
 	myUpscalePasses[4] = myGraph.AddPass(
 		"Upscale Prepare Reactivity",
 		[this, useKept](FrameGraph::PassBuilder& builder)
@@ -3617,7 +3441,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			useKept(builder, myUpscaleAccumulation);
 			useKept(builder, std::span(&myUpscaleNewLocks, 1));
 		},
-		[this, upscaleKernel](FrameGraph::PassContext& context) { upscaleKernel(context, kUpscalePrepareReactivityEntryPoint, myGraph.GetExtent()); });
+		[this, upscaleKernel](FrameGraph::PassContext& context) { upscaleKernel(context, MainKernel::kUpscalePrepareReactivity, myGraph.GetExtent()); });
 	myUpscalePasses[5] = myGraph.AddPass(
 		"Upscale Luma Instability",
 		[this, useKept](FrameGraph::PassBuilder& builder)
@@ -3629,7 +3453,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			useKept(builder, myUpscaleLumaHistory);
 			useKept(builder, myUpscaleAccumulation); // the luma's statistics
 		},
-		[this, upscaleKernel](FrameGraph::PassContext& context) { upscaleKernel(context, kUpscaleLumaInstabilityEntryPoint, myGraph.GetExtent()); });
+		[this, upscaleKernel](FrameGraph::PassContext& context) { upscaleKernel(context, MainKernel::kUpscaleLumaInstability, myGraph.GetExtent()); });
 	myUpscalePasses[6] = myGraph.AddPass(
 		"Upscale Accumulate",
 		[this, useKept](FrameGraph::PassBuilder& builder)
@@ -3642,7 +3466,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			useKept(builder, std::span(&myUpscaleNewLocks, 1));
 		},
 		[this, upscaleKernel](FrameGraph::PassContext& context)
-		{ upscaleKernel(context, kUpscaleAccumulateEntryPoint, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
+		{ upscaleKernel(context, MainKernel::kUpscaleAccumulate, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
 	// and the caustics put back into the reconstruction, where the frame kept them apart from its history (see
 	// OceanBeamApart), for the passes after
 	myUpscaleCausticsPass = myGraph.AddPass(
@@ -3660,7 +3484,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myUpscaleCaustics, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[this, upscaleKernel](FrameGraph::PassContext& context)
-		{ upscaleKernel(context, kUpscaleCausticsEntryPoint, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
+		{ upscaleKernel(context, MainKernel::kUpscaleCaustics, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent()); });
 	// the depth of field (see dof.slang): the frame's circles of confusion from the main depth, the largest per tile
 	// (and over its neighbors), the frame at half the output's size with its circles, gathered over each tile's reach,
 	// and the frame recomposed through it, which the Lens pass takes in place of the frame; where a real lens is on
@@ -3672,10 +3496,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		builder.Use(myUpscaleCaustics, ResourceUse::Sampled(PipelineStage::kComputeShader)); // (see UpscaleFrameTexture)
 		builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 	};
-	auto dofKernel = [this, kernel](FrameGraph::PassContext& context, uint8_t entryPoint, FrameGraph::ImageId image)
+	auto dofKernel = [this, kernel](FrameGraph::PassContext& context, MainKernel entryPoint, FrameGraph::ImageId image)
 	{
 		auto extent = context.graph.GetImage(image).GetDesc().extent;
-		kernel(context, ComputePipelineVariant{.entryPoint = entryPoint}, extent.width, extent.height);
+		kernel(context, KernelVariant(entryPoint), extent.width, extent.height);
 	};
 	myDofTilesPass = myGraph.AddPass(
 		"DOF Tiles",
@@ -3684,7 +3508,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			dofFrame(builder);
 			builder.Use(myDofTiles, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, kDofTilesEntryPoint, myDofTiles); });
+		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, MainKernel::kDofTiles, myDofTiles); });
 	myDofTilesDilatePass = myGraph.AddPass(
 		"DOF Tiles Dilate",
 		[this](FrameGraph::PassBuilder& builder)
@@ -3692,7 +3516,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myDofTiles, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myDofTilesDilated, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, kDofTilesDilateEntryPoint, myDofTilesDilated); });
+		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, MainKernel::kDofTilesDilate, myDofTilesDilated); });
 	myDofPreparePass = myGraph.AddPass(
 		"DOF Prepare",
 		[this, dofFrame](FrameGraph::PassBuilder& builder)
@@ -3700,7 +3524,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			dofFrame(builder);
 			builder.Use(myDofHalf, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, kDofPrepareEntryPoint, myDofHalf); });
+		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, MainKernel::kDofPrepare, myDofHalf); });
 	myDofGatherPass = myGraph.AddPass(
 		"DOF Gather",
 		[this](FrameGraph::PassBuilder& builder)
@@ -3709,7 +3533,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myDofTilesDilated, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myDofBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, kDofGatherEntryPoint, myDofBlur); });
+		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, MainKernel::kDofGather, myDofBlur); });
 	myDofCompositePass = myGraph.AddPass(
 		"DOF Composite",
 		[this, dofFrame](FrameGraph::PassBuilder& builder)
@@ -3718,7 +3542,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myDofBlur, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myDofOut, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, kDofCompositeEntryPoint, myDofOut); });
+		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, MainKernel::kDofComposite, myDofOut); });
 	// the motion blur (see motionblur.slang): each pixel's velocity over the shutter from the main depth and the
 	// pre-pass's motion (the temporal upscaling's reprojection), the longest per tile and among its neighbors, and the
 	// frame (through the depth of field) gathered along it, which the Lens pass takes; where a real lens is on
@@ -3730,7 +3554,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myPrepassMotion, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myMotionVelocity, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, kMotionVelocityEntryPoint, myMotionVelocity); });
+		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, MainKernel::kMotionVelocity, myMotionVelocity); });
 	myMotionTilesPass = myGraph.AddPass(
 		"Motion Tiles",
 		[this](FrameGraph::PassBuilder& builder)
@@ -3738,7 +3562,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myMotionVelocity, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myMotionTiles, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, kMotionTilesEntryPoint, myMotionTiles); });
+		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, MainKernel::kMotionTiles, myMotionTiles); });
 	myMotionTilesDilatePass = myGraph.AddPass(
 		"Motion Tiles Dilate",
 		[this](FrameGraph::PassBuilder& builder)
@@ -3746,7 +3570,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myMotionTiles, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myMotionTilesDilated, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, kMotionTilesDilateEntryPoint, myMotionTilesDilated); });
+		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, MainKernel::kMotionTilesDilate, myMotionTilesDilated); });
 	myMotionBlurPass = myGraph.AddPass(
 		"Motion Blur",
 		[this, dofFrame](FrameGraph::PassBuilder& builder)
@@ -3757,7 +3581,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myMotionTilesDilated, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myMotionBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
-		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, kMotionBlurEntryPoint, myMotionBlur); });
+		[this, dofKernel](FrameGraph::PassContext& context) { dofKernel(context, MainKernel::kMotionBlur, myMotionBlur); });
 	// the camera's lens (see LensData, lens.slang): what it makes of the frame at the output's size, reconstructed (the
 	// parity's) or composited at it, or through the depth of field and the motion blur, for the final pass; where the
 	// lens is on
@@ -3776,7 +3600,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, outputKernel](FrameGraph::PassContext& context)
 		{
 			outputKernel(
-				context, ComputePipelineVariant{.entryPoint = kLensEntryPoint}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent());
+				context, KernelVariant(MainKernel::kLens), GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent());
 		});
 	// the lens's glare (see lens.slang, flare.slang): the lens's image blurred over itself (the Bloom pass: the chain's
 	// levels down from it, then each summed back up into the one above, a dispatch each with a barrier between, as the
@@ -3800,13 +3624,13 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					CommandEncoder(context.cmd).Barrier(
 						PipelineStage::kComputeShader, Access::kShaderWrite, PipelineStage::kComputeShader, Access::kShaderRead);
 				kernel(
-					context, ComputePipelineVariant{.entryPoint = kBloomDownEntryPoint}, bloom.LevelExtent(levelIt).width, bloom.LevelExtent(levelIt).height, 0, levelIt);
+					context, KernelVariant(MainKernel::kBloomDown), bloom.LevelExtent(levelIt).width, bloom.LevelExtent(levelIt).height, 0, levelIt);
 			}
 			for (uint32_t levelIt = levelCount - 1; levelIt-- > 0;)
 			{
 				CommandEncoder(context.cmd).Barrier(
 					PipelineStage::kComputeShader, Access::kShaderWrite, PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite);
-				kernel(context, ComputePipelineVariant{.entryPoint = kBloomUpEntryPoint}, bloom.LevelExtent(levelIt).width, bloom.LevelExtent(levelIt).height, 0, levelIt);
+				kernel(context, KernelVariant(MainKernel::kBloomUp), bloom.LevelExtent(levelIt).width, bloom.LevelExtent(levelIt).height, 0, levelIt);
 			}
 		});
 	// the starburst's near field (see ComputeStarburst): the lens's image at half the output's size and each tile's
@@ -3825,7 +3649,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			// a group per tile, a thread per half texel
 			auto extent = context.graph.GetImage(myStarSource).GetDesc().extent;
-			kernel(context, ComputePipelineVariant{.entryPoint = kStarTilesEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kStarTiles), extent.width, extent.height);
 		});
 	// an anamorphic lens's streaks (see ComputeStreakScan): each row's running sum of the image at half the output's size,
 	// a group a row
@@ -3839,7 +3663,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = context.graph.GetImage(myStreakSum).GetDesc().extent;
-			kernel(context, ComputePipelineVariant{.entryPoint = kStreakScanEntryPoint}, SHADER_TYPES_STREAK_SCAN_THREAD_COUNT, extent.height);
+			kernel(context, KernelVariant(MainKernel::kStreakScan), SHADER_TYPES_STREAK_SCAN_THREAD_COUNT, extent.height);
 		});
 	myStarburstPass = myGraph.AddPass(
 		"Starburst",
@@ -3854,7 +3678,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, kernel](FrameGraph::PassContext& context)
 		{
 			auto extent = context.graph.GetImage(myStar).GetDesc().extent;
-			kernel(context, ComputePipelineVariant{.entryPoint = kStarburstEntryPoint}, extent.width, extent.height);
+			kernel(context, KernelVariant(MainKernel::kStarburst), extent.width, extent.height);
 		});
 	myFlareClearPass = myGraph.AddPass(
 		"Flare Clear",
@@ -3891,7 +3715,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// a thread per texel of the chain's third level (see ComputeFlareSources)
 			const auto& bloom = context.graph.GetImage(myBloom).GetDesc();
 			auto level = std::min(2U, bloom.levelCount - 1);
-			kernel(context, ComputePipelineVariant{.entryPoint = kFlareSourcesEntryPoint}, bloom.LevelExtent(level).width, bloom.LevelExtent(level).height);
+			kernel(context, KernelVariant(MainKernel::kFlareSources), bloom.LevelExtent(level).width, bloom.LevelExtent(level).height);
 		});
 	myFlareTrackPass = myGraph.AddPass(
 		"Flare Track",
@@ -3903,11 +3727,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
-			kernel(context, ComputePipelineVariant{.entryPoint = kFlareTrackEntryPoint}, 1, 1);
+			kernel(context, KernelVariant(MainKernel::kFlareTrack), 1, 1);
 			// then each source's size (see ComputeFlareSize): a group of 16x16 threads a source
 			CommandEncoder(context.cmd).Barrier(
 				PipelineStage::kComputeShader, Access::kShaderWrite, PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite);
-			kernel(context, ComputePipelineVariant{.entryPoint = kFlareSizeEntryPoint}, 16 * SHADER_TYPES_LENS_SOURCE_COUNT, 16);
+			kernel(context, KernelVariant(MainKernel::kFlareSize), 16 * SHADER_TYPES_LENS_SOURCE_COUNT, 16);
 		});
 	myFlarePass = myGraph.AddPass(
 		"Flare",
@@ -3937,7 +3761,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this, outputKernel](FrameGraph::PassContext& context)
 		{
 			outputKernel(
-				context, ComputePipelineVariant{.entryPoint = kSharpenEntryPoint}, GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent());
+				context, KernelVariant(MainKernel::kSharpen), GetOutput().GetTarget(myFrame.inputs->outputIndex).GetExtent());
 		});
 
 	// for the host to read the histogram once the frame is done (see UpdateAutoExposure)
@@ -3966,7 +3790,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
-			kernel(context, ComputePipelineVariant{.entryPoint = 3}, myUiBlurThreadsX, 1);
+			kernel(context, KernelVariant(MainKernel::kUiBlurX), myUiBlurThreadsX, 1);
 		});
 	myUiBlurYPass = myGraph.AddPass(
 		"UI Blur Y",
@@ -3978,7 +3802,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
-			kernel(context, ComputePipelineVariant{.entryPoint = 4}, myUiBlurThreadsY, 1);
+			kernel(context, KernelVariant(MainKernel::kUiBlurY), myUiBlurThreadsY, 1);
 		});
 
 	// what ends the frame: the window's ui and present, or an image's hand-off to sampling
@@ -5867,7 +5691,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// transmissive phase's what its own drew (the Transmissive Prepass pass)
 	for (auto& list : myDrawLists)
 		for (auto& item : list.items)
-			if (item.variant.fragmentShader == 0)
+			if (item.variant.fragmentShader == std::to_underlying(MainFragmentShader::kMain))
 				item.variant.depthTest = DepthTest::kEqual;
 	// the shadows: planned for the frame, and written for the shader to read once the frame's previous use of its
 	// buffers is done (the caller waited for it)
@@ -6809,13 +6633,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		// the pre-pass's: the main list's, its opaque draws as the pre-pass's fragments, one pipeline a topology
 		myPrepassList = myDrawLists[std::to_underlying(MainPassPhase::kOpaque)];
 		for (auto& item : myPrepassList.items)
-			if (item.variant.fragmentShader == 0)
-				item.variant = {.topology = item.variant.topology, .blend = kPrepassBlend, .fragmentShader = kPrepassFragmentShader};
+			if (item.variant.fragmentShader == std::to_underlying(MainFragmentShader::kMain))
+				item.variant = {
+					.topology = item.variant.topology, .blend = kPrepassBlend, .fragmentShader = std::to_underlying(MainFragmentShader::kPrepass)};
 		// the transmissive phase's pre-pass's: its list's, its transmissive draws as depth alone, cut out as the shadows'
 		myTransmissivePrepassList = myDrawLists[std::to_underlying(MainPassPhase::kTransmissive)];
 		for (auto& item : myTransmissivePrepassList.items)
-			if (item.variant.fragmentShader == 0)
-				item.variant = {.topology = item.variant.topology, .blend = kOpaqueBlend, .fragmentShader = kShadowFragmentShader};
+			if (item.variant.fragmentShader == std::to_underlying(MainFragmentShader::kMain))
+				item.variant = {.topology = item.variant.topology, .blend = kOpaqueBlend, .fragmentShader = std::to_underlying(MainFragmentShader::kShadow)};
 		// the shadow transmittance's: the transmissive phase's draws, with their records now
 		if (!myShadowTransmittanceList.Empty())
 			myShadowTransmittanceList =
@@ -7415,7 +7240,7 @@ void Renderer::InternalPlanCulling(Pipeline& pipeline, const FrameInputs& frame)
 					.firstIndex = item.firstIndex,
 					.run = runIt,
 					.runFirst = run.first,
-					.late = item.variant.fragmentShader == kTransparentFragmentShader ? 1U : 0U});
+					.late = item.variant.fragmentShader == std::to_underlying(MainFragmentShader::kTransparent) ? 1U : 0U});
 			}
 		}
 	}
@@ -8186,7 +8011,8 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 			uint32_t triangles = 0;
 			for (const auto& item : mainList.items)
 			{
-				if (item.moves != moving || item.variant.topology != PrimitiveTopology::kTriangleList || item.variant.fragmentShader != 0)
+				if (item.moves != moving || item.variant.topology != PrimitiveTopology::kTriangleList ||
+					item.variant.fragmentShader != std::to_underlying(MainFragmentShader::kMain))
 					continue;
 				if (horizon && std::cmp_equal(static_cast<int32_t>(item.materialSlot) - 1, *horizon))
 					continue;
@@ -8666,7 +8492,7 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 	ZoneScopedN("Renderer::drawViews");
 
 	// a pre-pass skips the blended draws (its phase's list's, left as they are in its own)
-	auto prepassed = [](const DrawItem& item) { return item.variant.fragmentShader != kTransparentFragmentShader; };
+	auto prepassed = [](const DrawItem& item) { return item.variant.fragmentShader != std::to_underlying(MainFragmentShader::kTransparent); };
 	// and the main pass, where the visibility buffer's shading shades its opaque triangles, the rest
 	auto unshaded = [](const DrawItem& item) { return renderer::VisibilityUnshaded(item); };
 	std::optional<core::std_extra::function_ref<bool(const DrawItem&)>> include;
@@ -8674,8 +8500,9 @@ void Renderer::InternalDrawViews(FrameGraph::PassContext& context, const FrameIn
 		include = prepassed;
 	else if (listId == ListId::kMain && myVisibilityBuffer)
 		include = unshaded;
-	const GraphicsPipelineVariant oceanVariant = prepass ? GraphicsPipelineVariant{.blend = kPrepassBlend, .fragmentShader = kPrepassFragmentShader}
-														 : GraphicsPipelineVariant{.blend = kOpaqueBlend, .depthTest = DepthTest::kEqual};
+	const GraphicsPipelineVariant oceanVariant =
+		prepass ? GraphicsPipelineVariant{.blend = kPrepassBlend, .fragmentShader = std::to_underlying(MainFragmentShader::kPrepass)}
+				: GraphicsPipelineVariant{.blend = kOpaqueBlend, .depthTest = DepthTest::kEqual};
 	auto oceanVariants = ocean ? std::span<const GraphicsPipelineVariant>(&oceanVariant, 1) : std::span<const GraphicsPipelineVariant>{};
 	// drawn once the pipelines it binds exist, made meanwhile on the executor (a first launch's, cold, take seconds each)
 	if (auto missingCount = InternalRequestDrawListPipelines(context, binding, list, oceanVariants, inputs.executor, include); missingCount > 0)
@@ -8779,7 +8606,7 @@ void Renderer::InternalDrawSpray(FrameGraph::PassContext& context)
 	auto cmd = context.cmd;
 	binding.SetRenderTarget(*context.target);
 	binding.BindLayoutAuto(myFrame.mainLayout, PipelineBindPoint::kGraphics);
-	const GraphicsPipelineVariant variant{.blend = kSprayBlend, .fragmentShader = kSprayFragmentShader};
+	const GraphicsPipelineVariant variant{.blend = kSprayBlend, .fragmentShader = std::to_underlying(MainFragmentShader::kSpray)};
 	if (auto missingCount = InternalRequestDrawListPipelines(context, binding, DrawList{}, {&variant, 1}, inputs.executor); missingCount > 0)
 	{
 		myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
@@ -8826,7 +8653,10 @@ void Renderer::InternalDrawOceanLight(FrameGraph::PassContext& context)
 	auto cmd = context.cmd;
 	binding.SetRenderTarget(*context.target);
 	binding.BindLayoutAuto(myFrame.mainLayout, PipelineBindPoint::kGraphics);
-	const GraphicsPipelineVariant variant{.blend = kOceanLightBlend, .vertexShader = kOceanLightVertexShader, .fragmentShader = kOceanLightFragmentShader};
+	const GraphicsPipelineVariant variant{
+		.blend = kOceanLightBlend,
+		.vertexShader = std::to_underlying(MainVertexShader::kOceanLight),
+		.fragmentShader = std::to_underlying(MainFragmentShader::kOceanLight)};
 	if (auto missingCount = InternalRequestDrawListPipelines(context, binding, DrawList{}, {&variant, 1}, inputs.executor); missingCount > 0)
 	{
 		myMissingGraphicsPipelineCountThisFrame.fetch_add(missingCount, std::memory_order_relaxed);
