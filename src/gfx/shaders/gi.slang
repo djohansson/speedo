@@ -1726,11 +1726,13 @@ void ComputeGiVoxelize(uint3 dispatchId: SV_DispatchThreadID)
 	// the jobs from cullJobBase (what doesn't move, or what does)
 	uint jobBase = gPushConstants.cullJobBase;
 	uint jobCount = gPushConstants.giStep;
-	// past the last job's triangles (the jobs end with the triangle count): none, but the lane stays to help
+	// past the last job's threads (the jobs end with the thread count): none, but the lane stays to help
 	bool valid = threadId.x < gGiJobs[frameIndex][jobBase + jobCount].x;
-	// the job: the last whose first triangle is at most this one
+	// the job: the last whose first thread is at most this one
 	uint4 job = uint4(0u);
 	uint indices[3] = {0u, 0u, 0u};
+	// (what moves: SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS threads a triangle, part the thread's share of its samples)
+	uint part = 0u;
 	if (valid)
 	{
 		uint low = 0;
@@ -1745,6 +1747,11 @@ void ComputeGiVoxelize(uint3 dispatchId: SV_DispatchThreadID)
 		}
 		job = gGiJobs[frameIndex][jobBase + low];
 		uint triangle = threadId.x - job.x;
+		if ((job.w >> 31) != 0u)
+		{
+			part = triangle % SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS;
+			triangle /= SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS;
+		}
 		for (uint cornerIt = 0; cornerIt < 3; cornerIt++)
 			indices[cornerIt] = gIndexBuffer[job.y + triangle * 3 + cornerIt];
 	}
@@ -1877,14 +1884,26 @@ void ComputeGiVoxelize(uint3 dispatchId: SV_DispatchThreadID)
 			voxel.emissionRG = GiPackHalf2(sideEmission.rg);
 			voxel.emissionB = GiPackHalf2(float2(sideEmission.b, 0.0)) | GiVoxelFacings(-facing, sideIt == 1u || doubleSided);
 			float3 shift = facing * (offset * gi.volumeOrigin.w);
-			GiVoxelizeRasterizeTogether(gi, size, rasterize, GiVoxelCoordinate(gi, p0 - shift, 0), GiVoxelCoordinate(gi, p1 - shift, 0),
-										GiVoxelCoordinate(gi, p2 - shift, 0), boxLow, boxHigh, voxel, sideIt, doubleSided, moving);
 			// in voxel coordinates, the samples q = start + edgeA a + edgeB b (GiVoxelizeSample), by the whole wave where they
 			// are many rows (GiVoxelizeSampleTogether)
 			float3 start = GiVoxelCoordinate(gi, p0 - shift, 0);
 			float3 edgeA = (p1 - p0) / (gi.volumeOrigin.w * float(steps));
 			float3 edgeB = (p2 - p0) / (gi.volumeOrigin.w * float(steps));
 			bool sampled = live && !rasterize;
+			// (what moves: the triangle's threads each their share, part, of its samples)
+			if (moving)
+			{
+				if (rasterize)
+					GiVoxelizeRasterize(gi, size, GiVoxelCoordinate(gi, p0 - shift, 0), GiVoxelCoordinate(gi, p1 - shift, 0),
+										GiVoxelCoordinate(gi, p2 - shift, 0), boxLow, boxHigh, voxel, sideIt, doubleSided, true, part,
+										SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS);
+				else if (sampled)
+					GiVoxelizeSample(gi, size, start, edgeA, edgeB, steps, boxLow, boxHigh, voxel, sideIt, doubleSided, true, part,
+									 SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS);
+				continue;
+			}
+			GiVoxelizeRasterizeTogether(gi, size, rasterize, GiVoxelCoordinate(gi, p0 - shift, 0), GiVoxelCoordinate(gi, p1 - shift, 0),
+										GiVoxelCoordinate(gi, p2 - shift, 0), boxLow, boxHigh, voxel, sideIt, doubleSided, moving);
 			bool together = sampled && steps >= kGiVoxelizeTogetherSteps;
 			GiVoxelizeSampleTogether(gi, size, together, start, edgeA, edgeB, steps, boxLow, boxHigh, voxel, sideIt, doubleSided, moving);
 			if (sampled && !together)

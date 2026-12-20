@@ -2078,7 +2078,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			clips(
 				[&](uint32_t clip, const gi::Layout&)
-				{ giKernel(context, MainKernel::kGiVoxelize, myGiMovingTriangleCount, clip, myGiMovingJobCount, myGiMovingJobBase); });
+				{ giKernel(
+					  context, MainKernel::kGiVoxelize, uint64_t{myGiMovingTriangleCount} * SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS, clip, myGiMovingJobCount, myGiMovingJobBase); });
 		});
 	// the voxels lit (by the lights, and by the probes' light of the last frame off them: the light bounces on, a bounce
 	// a frame), their levels, the probes' rays, the probes blended from them, and each voxel's probes, for the shading and
@@ -8061,7 +8062,8 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	myGraph.SetEnabled(myGiVoxelizePass, voxelize);
 	myGraph.SetEnabled(myGiKeepPass, voxelize);
 	{
-		// a job per draw (its first triangle of the run, first index, DrawRecord and instances), the triangle count after:
+		// a job per draw (its first thread of the run, a triangle each but what moves's, SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS a
+		// triangle; first index, DrawRecord and instances), the thread count after:
 		// per clip voxelized, the static draws whose bounds reach it, then what moves, every frame (for every clip)
 		std::vector<uint32_t> jobs;
 		// not the ground plane's horizon (see Model::GetHorizonMaterial): its huge triangles reach every clip, and are drawn alone
@@ -8070,6 +8072,8 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		{
 			auto first = jobs.size();
 			uint32_t triangles = 0;
+			// (and their threads: what moves SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS a triangle, see ComputeGiVoxelize)
+			uint32_t threads = 0;
 			for (const auto& item : mainList.items)
 			{
 				if (item.moves != moving || item.variant.topology != PrimitiveTopology::kTriangleList ||
@@ -8089,15 +8093,16 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 				ENSUREF(item.instanceCount < 0x40000000U, "GI job instance count {} past 2^30", item.instanceCount);
 				jobs.insert(
 					jobs.end(),
-					{triangles,
+					{threads,
 					 item.firstIndex,
 					 item.record,
 					 item.instanceCount | (moving ? 0x80000000U : 0U) | (item.cullMode == CullMode::kNone ? 0x40000000U : 0U)});
 				triangles += item.indexCount / 3;
+				threads += item.indexCount / 3 * (moving ? SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS : 1U);
 			}
 			jobCount = static_cast<uint32_t>((jobs.size() - first) / 4);
 			triangleCount = triangles;
-			jobs.insert(jobs.end(), {triangles, 0U, 0U, 0U});
+			jobs.insert(jobs.end(), {threads, 0U, 0U, 0U});
 		};
 		for (uint32_t clipIt = 0; clipIt < myGiClipmap.clips.size(); clipIt++)
 		{

@@ -17,6 +17,11 @@
 SHADER_CONSTANT(SHADER_TYPES_GI_GROUP_SIZE, 64u);
 // the kernels' threads are dispatched in rows of this many (a dispatch has at most 65535 groups a dimension)
 SHADER_CONSTANT(SHADER_TYPES_GI_ROW, 4096u);
+// the threads a triangle of what moves is voxelized by, each taking its share of its samples (see ComputeGiVoxelize): what
+// moves is a few draws' triangles, few of them long (a boat's hull and cabin, a few dozen triangles across some 10 m), and a
+// thread a triangle left its wave's lanes to share a long one's samples while the other waves had ended, every frame;
+// more parts idle more lanes on what moves as many small triangles (a skinned figure's tens of thousands)
+SHADER_CONSTANT(SHADER_TYPES_GI_VOXELIZE_MOVING_PARTS, 8u);
 // the lights that light the voxels, binned into a grid of cells over the volume (gGiLightCells: a first index and count
 // into gGiLightIndices per cell)
 SHADER_CONSTANT(SHADER_TYPES_GI_LIGHT_GRID, 16u);
