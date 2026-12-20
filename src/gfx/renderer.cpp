@@ -117,8 +117,9 @@ constexpr float kFogHistoryBlend = 0.95F;
 // 2560x1440 there for nothing to show (2.42 before its emitters were sampled by the fog's density)
 constexpr float kFogVolumeVisibility = 10.0F;
 // the share of a frame's tiles with something drawn without a material with an extended layer from which sorting the
-// tiles pays (see ComputeMainVisibilityClassify): it costs 0.21 to 0.25 ms, and the specialized kernel saves 1.9 ms on a
-// frame of them (2.4 at Sponza). below it the generic kernel shades every tile, and sorts them every
+// tiles pays (see ComputeMainVisibilityClassify): at 1080p it costs 0.05 to 0.07 ms, and the specialized kernel saves
+// 0.38 ms on a frame of them (VisibilityTiers, nearly every tile plain). below it the generic kernel shades every tile,
+// and sorts them every
 // kVisibilityRecountFrameCount-th frame anyway, to count them again
 constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
