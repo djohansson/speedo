@@ -87,8 +87,10 @@ int2 GiNearOffset(GiData gi)
 }
 
 // a traced pixel's (this frame's) place in an image that holds the traced pixels alone, packed into its corner: the
-// filter's rows, between its passes (see GiNearFilter). at their pixels, the columns' taps a stride apart each way read a
-// texel in the stride squared of each cache line they brought in: GI Near Y was L2 bound (74-88%) in every scene
+// rays' (the light, the far light and how the rays changed them: GI Near's and the reuse's) and the filter's rows between
+// its passes (see GiNearFilter). at their pixels, the filter's taps a stride apart each way read a texel in the stride
+// squared of each cache line they brought in: GI Near X and Y were L2 bound (74-88%) in every scene. (the filter steps
+// it a tap at a time: its divisions at each tap took 30% of the passes' time)
 int2 GiNearPacked(GiData gi, int2 pixel)
 {
 	return (pixel - GiNearOffset(gi)) / int(max(gi.nearStride, 1u));
@@ -103,20 +105,21 @@ struct GiNearTapSurface
 	float2 last;
 };
 
-// packed, at a stride of 2 or 4 (SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE, GI Near's: GiNearKeepTapSurface), else the
+// at packed, the tap's place among the traced pixels (GiNearPacked), at a stride of 2 or 4
+// (SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE, GI Near's: GiNearKeepTapSurface), else at pixel in the
 // images themselves, which every pixel is traced of. the same values either way: the normal's bytes, the guide in halves
 // as its image holds it. at full size the filter's taps, a stride apart each way, read a texel of their cache lines in the
 // stride squared, three images of it a tap: with the rows packed, GI Near Y was still bound by the L2
-GiNearTapSurface GiNearTapSurfaceAt(GiData gi, int2 pixel)
+GiNearTapSurface GiNearTapSurfaceAt(GiData gi, int2 pixel, int2 packed)
 {
 	GiNearTapSurface tap;
 	if (gi.nearStride > 1u)
 	{
-		float4 packed = gTextures[SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE].Load(int3(GiNearPacked(gi, pixel), 0));
-		uint bytes = uint(packed.y);
-		tap.depth = packed.x;
+		float4 texel = gTextures[SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE].Load(int3(packed, 0));
+		uint bytes = uint(texel.y);
+		tap.depth = texel.x;
 		tap.normal = float3(float(bytes & 255u), float((bytes >> 8u) & 255u), float(bytes >> 16u)) / 255.0;
-		tap.last = packed.zw;
+		tap.last = texel.zw;
 		return tap;
 	}
 	tap.depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r;
@@ -715,10 +718,10 @@ void GiNearAccumulate(GiData gi, int2 pixel, float4 value, float4 valueFar, floa
 	float4 keptFar;
 	float blend;
 	bool has = GiNearKeptLast(gi, pixel, movedPixelCount, kept, keptFar, blend);
-	gRWTextures[SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE][pixel] = has ? kept + blend * (value - kept) : value;
-	gRWTextures[SHADER_TYPES_GI_NEAR_CHANGE_RW_TEXTURE][pixel] = has ? value - kept : float4(value.rgb, value.a + kGiNearNoHistory);
-	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_CHANGE_RW_TEXTURE][pixel] = has ? valueFar - keptFar : float4(valueFar.rgb, valueFar.a + kGiNearNoHistory);
-	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = has ? keptFar + blend * (valueFar - keptFar) : valueFar;
+	gRWTextures[SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE][GiNearPacked(gi, pixel)] = has ? kept + blend * (value - kept) : value;
+	gRWTextures[SHADER_TYPES_GI_NEAR_CHANGE_RW_TEXTURE][GiNearPacked(gi, pixel)] = has ? value - kept : float4(value.rgb, value.a + kGiNearNoHistory);
+	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_CHANGE_RW_TEXTURE][GiNearPacked(gi, pixel)] = has ? valueFar - keptFar : float4(valueFar.rgb, valueFar.a + kGiNearNoHistory);
+	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][GiNearPacked(gi, pixel)] = has ? keptFar + blend * (valueFar - keptFar) : valueFar;
 }
 
 // the final gather's rays resampled (SHADER_TYPES_GI_NEAR_GATHER_RESTIR; ReSTIR GI: Ouyang et al., "ReSTIR GI: Path
@@ -1025,8 +1028,8 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(last, 0.0, 0.0);
 		return;
 	}
-	raw[pixel] = known ? nearTotal / float(rayCount) : kGiNearUnknown;
-	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = known ? farTotal / float(rayCount) : kGiNearUnknown;
+	raw[GiNearPacked(gi, pixel)] = known ? nearTotal / float(rayCount) : kGiNearUnknown;
+	gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][GiNearPacked(gi, pixel)] = known ? farTotal / float(rayCount) : kGiNearUnknown;
 	if (gi.nearGather != 0u)
 		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE][pixel] = float4(last, 0.0, 0.0);
 }
@@ -1054,8 +1057,8 @@ void ComputeGiNearReuse(uint3 dispatchThreadId : SV_DispatchThreadID)
 	ShadowSurface surface;
 	if (info.w < 0.0 || !ViewAt(pixel, view) || !ShadowSurfaceAt(pixel, view, surface))
 	{
-		gRWTextures[SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE][pixel] = kGiNearUnknown;
-		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][pixel] = kGiNearUnknown;
+		gRWTextures[SHADER_TYPES_GI_NEAR_RAW_RW_TEXTURE][GiNearPacked(gi, pixel)] = kGiNearUnknown;
+		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_RW_TEXTURE][GiNearPacked(gi, pixel)] = kGiNearUnknown;
 		return;
 	}
 	uint parity = gi.nearFrame & 1u;
@@ -1297,7 +1300,7 @@ void ComputeGiNearReference(uint3 dispatchThreadId : SV_DispatchThreadID)
 	int2 pixel = int2(dispatchThreadId.xy);
 	if (any(pixel >= int2(extent)))
 		return;
-	raw[pixel] = GiNearPath(pixel);
+	raw[GiNearPacked(GiClip(0), pixel)] = GiNearPath(pixel);
 }
 
 // the lookups' sides at every pixel of the pre-pass's depth (see GiSidesMask), for the main pass's opaque fragments'
@@ -1589,15 +1592,18 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 	// (the frame's of each stride's square, GiNearOffset)
 	int stride = int(max(gi.nearStride, 1u));
 	int first = -farReach + ((farReach - axis + dot(GiNearOffset(gi), step)) % stride + stride) % stride;
+	// (and their places packed, GiNearPacked: a step a tap)
+	int2 packedAt = GiNearPacked(gi, pixel + step * first) - step;
 	[loop]
 	for (int offset = first; offset <= farReach; offset += stride)
 	{
 		int2 at = pixel + step * offset;
+		packedAt += step;
 		if (any(float2(at) < low) || any(float2(at) >= high))
 			continue;
 		bool near = abs(offset) <= reach;
-		// (the rows packed, GiNearPacked)
-		int3 sourceAt = int3(rows ? GiNearPacked(gi, at) : at, 0);
+		// (the rays and the rows packed, GiNearPacked)
+		int3 sourceAt = int3(packedAt, 0);
 		// (every traced pixel past the reach too: every other one, each for itself and the next one out, left a pixel's
 		// neighbours each another half of the far rays, a grid of stripes over the band)
 		float4 far = apart ? farInput.Load(sourceAt) : float4(0.0);
@@ -1606,7 +1612,7 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		float4 value = near ? input.Load(sourceAt) : float4(0.0);
 		if (value.a < 0.0)
 			continue;
-		GiNearTapSurface tap = GiNearTapSurfaceAt(gi, at);
+		GiNearTapSurface tap = GiNearTapSurfaceAt(gi, at, packedAt);
 		float depth = tap.depth;
 		if (depth <= 0.0)
 			continue;
@@ -1903,10 +1909,10 @@ struct GiNearUpsampleTap
 	float facing;
 };
 
-bool GiNearUpsampleTapAt(int2 tap, ShadowSurface surface, ViewData view, float scale, out GiNearUpsampleTap value)
+bool GiNearUpsampleTapAt(int2 tap, int2 packed, ShadowSurface surface, ViewData view, float scale, out GiNearUpsampleTap value)
 {
 	value.now = gTextures[SHADER_TYPES_GI_NEAR_TEXTURE].Load(int3(tap, 0));
-	value.accumulated = gTextures[SHADER_TYPES_GI_NEAR_RAW_TEXTURE].Load(int3(tap, 0));
+	value.accumulated = gTextures[SHADER_TYPES_GI_NEAR_RAW_TEXTURE].Load(int3(packed, 0));
 	value.change = 0.0;
 	value.accumulatedFar = 0.0;
 	value.changeFar = 0.0;
@@ -1917,9 +1923,9 @@ bool GiNearUpsampleTapAt(int2 tap, ShadowSurface surface, ViewData view, float s
 		return false;
 	if (value.accumulated.a >= 0.0)
 	{
-		value.change = gTextures[SHADER_TYPES_GI_NEAR_CHANGE_TEXTURE].Load(int3(tap, 0));
-		value.accumulatedFar = gTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE].Load(int3(tap, 0));
-		value.changeFar = gTextures[SHADER_TYPES_GI_NEAR_FAR_CHANGE_TEXTURE].Load(int3(tap, 0));
+		value.change = gTextures[SHADER_TYPES_GI_NEAR_CHANGE_TEXTURE].Load(int3(packed, 0));
+		value.accumulatedFar = gTextures[SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE].Load(int3(packed, 0));
+		value.changeFar = gTextures[SHADER_TYPES_GI_NEAR_FAR_CHANGE_TEXTURE].Load(int3(packed, 0));
 	}
 	float3 position = ShadowPosition(view, float2(tap), depth);
 	float3 normal = normalize(gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(tap, 0)).xyz * 2.0 - 1.0);
@@ -1965,7 +1971,7 @@ GiNearUpsampled GiNearUpsampleBoth(int2 pixel, ShadowSurface surface, ViewData v
 		int2 offset = int2(corner & 1, corner >> 1);
 		int2 tap = (base + offset) * stride + first;
 		GiNearUpsampleTap value;
-		if (any(float2(tap) < low) || any(float2(tap) >= high) || !GiNearUpsampleTapAt(tap, surface, view, scale, value))
+		if (any(float2(tap) < low) || any(float2(tap) >= high) || !GiNearUpsampleTapAt(tap, base + offset, surface, view, scale, value))
 			continue;
 		GiNearUpsampleAdd(bilinear, value, (offset.x != 0 ? f.x : 1.0 - f.x) * (offset.y != 0 ? f.y : 1.0 - f.y) * value.similar);
 	}
@@ -1982,7 +1988,7 @@ GiNearUpsampled GiNearUpsampleBoth(int2 pixel, ShadowSurface surface, ViewData v
 			{
 				int2 tap = (nearest + int2(x, y)) * stride + first;
 				GiNearUpsampleTap value;
-				if (any(float2(tap) < low) || any(float2(tap) >= high) || !GiNearUpsampleTapAt(tap, surface, view, scale, value))
+				if (any(float2(tap) < low) || any(float2(tap) >= high) || !GiNearUpsampleTapAt(tap, nearest + int2(x, y), surface, view, scale, value))
 					continue;
 				GiNearUpsampleAdd(surfaces, value, value.similar);
 				GiNearUpsampleAdd(normals, value, value.facing + 0.01);

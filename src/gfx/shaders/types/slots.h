@@ -104,7 +104,9 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// GiData::nearStride-th each way: the others hold nothing), what its ray from the surface met within a few voxels (rgb:
 	// its radiance; a: 1 if it met nothing, 0 if it did, -1 where there is nothing to know) (GI Near, ComputeGiNear), that
 	// filtered along rows, and then columns (GI Near X and Y): the light the surface gathers (rgb) and the share of its
-	// rays that met nothing near (a), each written as a storage image in gRWTextures
+	// rays that met nothing near (a), each written as a storage image in gRWTextures. the rays' and the rows' (and the far
+	// light's and the changes' below beside them) packed into the images' corners, each traced pixel at its place among
+	// them (ginear.slang's GiNearPacked); the columns' at the traced pixels themselves
 	SHADER_TYPES_GI_NEAR_RAW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_ROWS_TEXTURE,
 	SHADER_TYPES_GI_NEAR_TEXTURE,
