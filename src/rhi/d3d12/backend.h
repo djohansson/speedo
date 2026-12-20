@@ -517,8 +517,9 @@ void DeleteImageView(AllocatorObject& allocator, ImageViewObject* view) noexcept
 // an image's texture barrier on cmd's list from rhi's layout from to rhi's layout to, as given (nothing is tracked: see
 // ImageLayoutOf), from kUndefined with its contents discarded. rhi's general layout is a queue's own: an image another
 // queue left in it moves to this one by a hand-off first (ReleaseImage, AcquireImage). a compute list takes no render
-// target or depth layout
-void TransitionImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout from, ImageLayout to);
+// target or depth layout. with batch, added to it (see Transition)
+void TransitionImage(
+	CommandBufferObject& cmd, const ImageObject& image, ImageLayout from, ImageLayout to, std::vector<D3D12_TEXTURE_BARRIER>* batch = nullptr);
 
 // an image's hand-off between queues (CommandEncoder::ReleaseOwnership, AcquireOwnership), in rhi's layout, which it
 // keeps: where that is the releasing list's queue's own (rhi's general), the release moves it to the common layout,
@@ -546,9 +547,15 @@ void DrawBlit(
 // layout's, the list's type's alone); from an undefined layout the contents are discarded, once all the list's work
 // before is done (as Vulkan's backend waits for all commands: what used it last, in which layout, isn't tracked).
 // handOff: its common layout side (before or after) is a hand-off's between queues, where no work of the list uses it,
-// so that side waits for none
+// so that side waits for none. with batch, the barrier is added to it for the caller to record with others (but a
+// discard's step through an attachment's layout, recorded at once before it)
 void Transition(
-	CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIER_LAYOUT before, D3D12_BARRIER_LAYOUT after, bool handOff = false);
+	CommandBufferObject& cmd,
+	ID3D12Resource* resource,
+	D3D12_BARRIER_LAYOUT before,
+	D3D12_BARRIER_LAYOUT after,
+	bool handOff = false,
+	std::vector<D3D12_TEXTURE_BARRIER>* batch = nullptr);
 
 // rhi's vocabulary as D3D12's
 [[nodiscard]] DXGI_FORMAT ToD3D12(Format format);

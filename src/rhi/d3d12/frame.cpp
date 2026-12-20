@@ -2,6 +2,7 @@
 // layout (rhi's, which a transition is given: see d3d12::TransitionImage), and its index for the present
 #include <rhi/d3d12/backend.h>
 
+#include <rhi/commandencoder.h>
 #include <rhi/frame.h>
 #include <rhi/rhi.h>
 
@@ -57,16 +58,17 @@ void Frame<kD3D12>::SetLayout(ImageLayout layout, ImageAspect /*aspectFlags*/, u
 
 template <>
 void Frame<kD3D12>::TransitionFrom(
-	CommandBufferHandle<kD3D12> cmd, ImageLayout from, ImageLayout to, ImageAspect /*aspectFlags*/, uint32_t index) const
+	BarrierBatch<kD3D12>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
 {
 	ENSURE(index == 0);
-	d3d12::TransitionImage(*cmd, *GetDesc().images[0], from, to);
+	barriers.images.push_back({.image = GetDesc().images[0], .from = from, .to = to, .aspect = aspectFlags});
 }
 
 template <>
 void Frame<kD3D12>::Transition(CommandBufferHandle<kD3D12> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index)
 {
-	TransitionFrom(cmd, myImageLayout, layout, aspectFlags, index);
+	ENSURE(index == 0);
+	d3d12::TransitionImage(*cmd, *GetDesc().images[0], myImageLayout, layout);
 	SetLayout(layout, aspectFlags, index);
 }
 

@@ -1,3 +1,4 @@
+#include <rhi/commandencoder.h>
 #include <rhi/frame.h>
 #include <rhi/rhi.h>
 #include <rhi/rendertarget.h>
@@ -53,21 +54,23 @@ void Frame<kVk>::SetLayout(ImageLayout layout, ImageAspect /*aspectFlags*/, uint
 
 template <>
 void Frame<kVk>::TransitionFrom(
-	CommandBufferHandle<kVk> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
+	BarrierBatch<kVk>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
 {
-	ZoneScopedN("Frame::TransitionColor");
-
 	ENSURE(index == 0);
 
 	if (from != to)
-		TransitionImageLayout(
-			cmd, GetDesc().images[index], vk::ToVk(GetDesc().imageFormats[index]), vk::ToVk(from), vk::ToVk(to), 1, vk::ToVk(aspectFlags));
+		barriers.images.push_back({.image = GetDesc().images[index], .from = from, .to = to, .aspect = aspectFlags, .levelCount = 1});
 }
 
 template <>
 void Frame<kVk>::Transition(CommandBufferHandle<kVk> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index)
 {
-	TransitionFrom(cmd, myImageLayout, layout, aspectFlags, index);
+	ZoneScopedN("Frame::Transition");
+
+	ENSURE(index == 0);
+
+	if (myImageLayout != layout)
+		TransitionImageLayout(cmd, GetDesc().images[index], vk::ToVk(myImageLayout), vk::ToVk(layout), 0, 1, vk::ToVk(aspectFlags));
 	SetLayout(layout, aspectFlags, index);
 }
 

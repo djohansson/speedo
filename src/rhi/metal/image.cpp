@@ -181,16 +181,18 @@ static MTL::Texture* CreateUploadedTexture(
 // in its old, as Vulkan's image barrier does (the frame graph adds no barrier of its own beside one): a barrier in
 // the open encoder (a new encoder begins after the queue's work, see CommandBufferObject::ComputeEncoder)
 template <>
-void Image<kMetal>::TransitionFrom(CommandBufferHandle<kMetal> cmd, ImageLayout from, ImageLayout to, ImageAspect /*aspectFlags*/) const
+void Image<kMetal>::TransitionFrom(BarrierBatch<kMetal>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags) const
 {
-	if (cmd != nullptr && from != to)
-		CommandEncoder<kMetal>(cmd).Barrier(PipelineStage::kAllCommands, Access::kNone, PipelineStage::kAllCommands, Access::kNone);
+	// (a barrier in the open encoder: see CommandEncoder::Barrier)
+	if (from != to)
+		barriers.images.push_back({.image = std::get<0>(myImage), .from = from, .to = to, .aspect = aspectFlags});
 }
 
 template <>
 void Image<kMetal>::Transition(CommandBufferHandle<kMetal> cmd, ImageLayout layout, ImageAspect aspectFlags)
 {
-	TransitionFrom(cmd, GetDesc().layout, layout, aspectFlags);
+	if (cmd != nullptr && GetDesc().layout != layout)
+		CommandEncoder<kMetal>(cmd).Barrier(PipelineStage::kAllCommands, Access::kNone, PipelineStage::kAllCommands, Access::kNone);
 	SetLayout(layout, aspectFlags);
 }
 

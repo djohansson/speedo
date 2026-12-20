@@ -1,3 +1,4 @@
+#include <rhi/commandencoder.h>
 #include <rhi/device.h>
 #include <rhi/image.h>
 #include <rhi/rhi.h>
@@ -115,15 +116,14 @@ void Image<kVk>::Transition(CommandBufferHandle<kVk> cmd, ImageLayout layout, Im
 }
 
 template <>
-void Image<kVk>::TransitionFrom(CommandBufferHandle<kVk> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags) const
+void Image<kVk>::TransitionFrom(BarrierBatch<kVk>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags) const
 {
-	ZoneScopedN("Image::TransitionFrom");
-
 	if (aspectFlags == ImageAspect::kNone)
 		aspectFlags = AspectOf(GetDesc().format);
 
 	if (from != to)
-		TransitionImageLayout(cmd, *this, vk::ToVk(from), vk::ToVk(to), 0, GetDesc().levelCount, vk::ToVk(aspectFlags));
+		barriers.images.push_back(
+			{.image = *this, .from = from, .to = to, .aspect = aspectFlags, .levelCount = GetDesc().levelCount});
 }
 
 template <>

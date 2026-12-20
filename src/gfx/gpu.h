@@ -47,6 +47,7 @@ using RenderImageSet = rhi::RenderImageSet<kGraphicsApi>;
 using SamplerVector = rhi::SamplerVector<kGraphicsApi>;
 using SamplerVectorCreateDesc = rhi::SamplerVectorCreateDesc<kGraphicsApi>;
 using CommandEncoder = rhi::CommandEncoder<kGraphicsApi>;
+using BarrierBatch = rhi::BarrierBatch<kGraphicsApi>;
 using CommandBufferHandle = ::CommandBufferHandle<kGraphicsApi>;
 using SemaphoreHandle = ::SemaphoreHandle<kGraphicsApi>;
 using PipelineLayoutHandle = ::PipelineLayoutHandle<kGraphicsApi>;

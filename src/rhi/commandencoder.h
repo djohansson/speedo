@@ -27,6 +27,32 @@ class AccelerationStructure;
 template <GraphicsApi G>
 class QueryPool;
 
+// an image's move between layouts in a BarrierBatch, as Image::TransitionFrom and IRenderTarget::TransitionFrom add it
+template <GraphicsApi G>
+struct ImageTransition
+{
+	ImageHandle<G> image{};
+	ImageLayout from = ImageLayout::kUndefined;
+	ImageLayout to = ImageLayout::kUndefined;
+	ImageAspect aspect = ImageAspect::kNone;
+	uint32_t levelCount = 1; // every level from the first
+};
+
+// barriers recorded together, by CommandEncoder::Barrier: the work before made visible to the work after, and images'
+// moves between layouts. a backend records them in as few commands as it takes: each in a command of its own, NVIDIA's
+// Vulkan driver waited for the gpu to idle at every one (a frame graph step's memory barrier and its moves, one after
+// another)
+template <GraphicsApi G>
+struct BarrierBatch
+{
+	// (none: no memory barrier, the moves alone)
+	PipelineStage srcStages = PipelineStage::kNone;
+	Access srcAccess = Access::kNone;
+	PipelineStage dstStages = PipelineStage::kNone;
+	Access dstAccess = Access::kNone;
+	std::vector<ImageTransition<G>> images;
+};
+
 // records commands into a command buffer, in rhi's neutral terms. it doesn't own the command buffer: construct one
 // wherever a command buffer is at hand.
 template <GraphicsApi G>
@@ -82,6 +108,8 @@ public:
 	// makes the memory accesses (srcAccess) of the commands before, in srcStages, visible to the accesses (dstAccess) of
 	// the commands after, in dstStages, which wait for them
 	void Barrier(PipelineStage srcStages, Access srcAccess, PipelineStage dstStages, Access dstAccess) const;
+	// the same, and the images' moves with it (see BarrierBatch); nothing where the batch holds neither
+	void Barrier(const BarrierBatch<G>& batch) const;
 	// builds structure of geometries (as AccelerationStructure::GetSizes was given them, with flags), with scratch memory
 	// at scratchAddress (aligned to DeviceLimits::accelerationStructureScratchAlignment, of the sizes' buildScratchSize, or
 	// updateScratchSize to update): an update refits the structure, last built with kAllowUpdate of geometries of the same

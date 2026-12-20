@@ -15,6 +15,9 @@ namespace rhi
 {
 
 template <GraphicsApi G>
+struct BarrierBatch;
+
+template <GraphicsApi G>
 struct ImageCreateDesc final : DeviceObjectCreateDesc<G>
 {
 	// level 0's, the image's: a depth above 1 makes it a 3D image (a volume), whose views are 3D
@@ -125,10 +128,11 @@ public:
 	// in the order it is recorded in. what is recorded in another order than the layouts change in (gfx's FrameGraph,
 	// whose passes record apart) tracks them ahead of the recording instead: SetLayout says where the image is once
 	// everything decided so far has run, with no commands, and the commands take the layouts they need as arguments
-	// (TransitionFrom, Clear, GenerateMips), neither reading nor changing what the image tracks
+	// (TransitionFrom, Clear, GenerateMips), neither reading nor changing what the image tracks. TransitionFrom adds the
+	// move to barriers, which CommandEncoder::Barrier records with the rest of the batch
 	void Transition(CommandBufferHandle<G> cmd, ImageLayout layout, ImageAspect aspectFlags = {});
 	void SetLayout(ImageLayout layout, ImageAspect aspectFlags = {}) noexcept;
-	void TransitionFrom(CommandBufferHandle<G> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags = {}) const;
+	void TransitionFrom(BarrierBatch<G>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags = {}) const;
 	// clears the image, in layout (kTransferDestination, or kGeneral)
 	void Clear(
 		CommandBufferHandle<G> cmd,

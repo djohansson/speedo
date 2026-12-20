@@ -193,7 +193,17 @@ void ForgetComputeOnly(std::span<const VkCommandBuffer> handles);
 // such a queue's shaders are
 void ComputeOnlyStages(VkPipelineStageFlags2& stages, VkAccessFlags2& access);
 
-// (on a compute family's command buffer, its stages and accesses as ComputeOnlyStages makes them)
+// the barrier of an image's move between layouts, levelCount mip levels from baseMipLevel, on commandBuffer (a compute
+// family's takes its stages and accesses as ComputeOnlyStages makes them)
+[[nodiscard]] VkImageMemoryBarrier2 ImageLayoutBarrier(
+	VkCommandBuffer commandBuffer,
+	VkImage image,
+	VkImageLayout oldLayout,
+	VkImageLayout newLayout,
+	uint32_t baseMipLevel,
+	uint32_t levelCount,
+	VkImageAspectFlags aspectFlags);
+// that barrier recorded alone
 void TransitionImageLayout(
 	VkCommandBuffer commandBuffer,
 	VkImage image,

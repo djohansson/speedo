@@ -162,9 +162,9 @@ void Swapchain<kD3D12>::SetLayout(ImageLayout layout, ImageAspect aspectFlags, u
 
 template <>
 void Swapchain<kD3D12>::TransitionFrom(
-	CommandBufferHandle<kD3D12> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
+	BarrierBatch<kD3D12>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
 {
-	myFrames[myFrameIndex].TransitionFrom(cmd, from, to, aspectFlags, index);
+	myFrames[myFrameIndex].TransitionFrom(barriers, from, to, aspectFlags, index);
 }
 
 template <>

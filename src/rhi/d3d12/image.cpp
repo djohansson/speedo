@@ -8,6 +8,7 @@
 #include <rhi/d3d12/backend.h>
 
 #include <rhi/buffer.h>
+#include <rhi/commandencoder.h>
 #include <rhi/device.h>
 #include <rhi/image.h>
 #include <rhi/memory.h>
@@ -274,7 +275,13 @@ namespace d3d12
 // see SideOf); from an undefined layout the contents are discarded, once all the list's work before is done (the debug
 // layer refuses a discard that waits for nothing where the resource was used before: error 1417, a swapchain's image,
 // last a present's copy source, which its frame transitions from undefined each frame as Vulkan's swapchain images are)
-void Transition(CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIER_LAYOUT before, D3D12_BARRIER_LAYOUT after, bool handOff)
+void Transition(
+	CommandBufferObject& cmd,
+	ID3D12Resource* resource,
+	D3D12_BARRIER_LAYOUT before,
+	D3D12_BARRIER_LAYOUT after,
+	bool handOff,
+	std::vector<D3D12_TEXTURE_BARRIER>* batch)
 {
 	// (in the layouts that take unordered access, a barrier between the writes and what reads them all the same)
 	if (before == after && before != D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS && before != D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON &&
@@ -330,6 +337,11 @@ void Transition(CommandBufferObject& cmd, ID3D12Resource* resource, D3D12_BARRIE
 		.pResource = resource,
 		.Subresources = {.IndexOrFirstMipLevel = 0xFFFFFFFF, .NumMipLevels = 0, .FirstArraySlice = 0, .NumArraySlices = 0, .FirstPlane = 0, .NumPlanes = 0},
 		.Flags = before == D3D12_BARRIER_LAYOUT_UNDEFINED ? D3D12_TEXTURE_BARRIER_FLAG_DISCARD : D3D12_TEXTURE_BARRIER_FLAG_NONE};
+	if (batch != nullptr)
+	{
+		batch->push_back(barrier);
+		return;
+	}
 	const D3D12_BARRIER_GROUP group{.Type = D3D12_BARRIER_TYPE_TEXTURE, .NumBarriers = 1, .pTextureBarriers = &barrier};
 	cmd.list->Barrier(1, &group);
 }
@@ -366,7 +378,7 @@ D3D12_BARRIER_LAYOUT ImageLayoutOf(const ImageObject& image, ImageLayout layout,
 	return (image.flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) == 0 ? D3D12_BARRIER_LAYOUT_SHADER_RESOURCE : image::OwnCommon(type);
 }
 
-void TransitionImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout from, ImageLayout to)
+void TransitionImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout from, ImageLayout to, std::vector<D3D12_TEXTURE_BARRIER>* batch)
 {
 	ENSUREF(to != ImageLayout::kUndefined, "{}: a transition to the undefined layout", GetName(image.resource));
 	const auto before = ImageLayoutOf(image, from, cmd.type);
@@ -379,7 +391,7 @@ void TransitionImage(CommandBufferObject& cmd, const ImageObject& image, ImageLa
 		GetName(image.resource),
 		static_cast<int>(before),
 		static_cast<int>(after));
-	Transition(cmd, image.resource, before, after);
+	Transition(cmd, image.resource, before, after, false, batch);
 }
 
 void ReleaseImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayout layout)
@@ -405,15 +417,16 @@ void AcquireImage(CommandBufferObject& cmd, const ImageObject& image, ImageLayou
 } // namespace d3d12
 
 template <>
-void Image<kD3D12>::TransitionFrom(CommandBufferHandle<kD3D12> cmd, ImageLayout from, ImageLayout to, ImageAspect /*aspectFlags*/) const
+void Image<kD3D12>::TransitionFrom(BarrierBatch<kD3D12>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags) const
 {
-	d3d12::TransitionImage(*cmd, *std::get<0>(myImage), from, to);
+	// (whatever the layouts: one that takes unordered access takes a barrier between its writes and reads, see Transition)
+	barriers.images.push_back({.image = std::get<0>(myImage), .from = from, .to = to, .aspect = aspectFlags});
 }
 
 template <>
 void Image<kD3D12>::Transition(CommandBufferHandle<kD3D12> cmd, ImageLayout layout, ImageAspect aspectFlags)
 {
-	TransitionFrom(cmd, GetDesc().layout, layout, aspectFlags);
+	d3d12::TransitionImage(*cmd, *std::get<0>(myImage), GetDesc().layout, layout);
 	SetLayout(layout, aspectFlags);
 }
 

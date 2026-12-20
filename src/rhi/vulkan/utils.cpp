@@ -621,7 +621,7 @@ void ComputeOnlyStages(VkPipelineStageFlags2& stages, VkAccessFlags2& access)
 		access = VK_ACCESS_2_NONE;
 }
 
-void TransitionImageLayout(
+VkImageMemoryBarrier2 ImageLayoutBarrier(
 	VkCommandBuffer commandBuffer,
 	VkImage image,
 	VkImageLayout oldLayout,
@@ -630,7 +630,7 @@ void TransitionImageLayout(
 	uint32_t levelCount,
 	VkImageAspectFlags aspectFlags)
 {
-	VkImageMemoryBarrier2KHR imageBarrier{.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+	VkImageMemoryBarrier2 imageBarrier{.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
 
 	SetDefaultAccessAndStageMasks(oldLayout, imageBarrier.srcAccessMask, imageBarrier.srcStageMask);
 	SetDefaultAccessAndStageMasks(newLayout, imageBarrier.dstAccessMask, imageBarrier.dstStageMask);
@@ -658,8 +658,20 @@ void TransitionImageLayout(
 	imageBarrier.subresourceRange.levelCount = levelCount;
 	imageBarrier.subresourceRange.baseArrayLayer = 0UL;
 	imageBarrier.subresourceRange.layerCount = 1;
+	return imageBarrier;
+}
 
-	VkDependencyInfoKHR dependencyInfo{.sType=VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+void TransitionImageLayout(
+	VkCommandBuffer commandBuffer,
+	VkImage image,
+	VkImageLayout oldLayout,
+	VkImageLayout newLayout,
+	uint32_t baseMipLevel,
+	uint32_t levelCount,
+	VkImageAspectFlags aspectFlags)
+{
+	const auto imageBarrier = ImageLayoutBarrier(commandBuffer, image, oldLayout, newLayout, baseMipLevel, levelCount, aspectFlags);
+	VkDependencyInfo dependencyInfo{.sType=VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
 	dependencyInfo.imageMemoryBarrierCount = 1;
 	dependencyInfo.pImageMemoryBarriers = &imageBarrier;
 

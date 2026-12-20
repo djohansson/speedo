@@ -11,6 +11,9 @@ namespace rhi
 {
 
 template <GraphicsApi G>
+struct BarrierBatch;
+
+template <GraphicsApi G>
 struct RenderTargetCreateDesc : DeviceObjectCreateDesc<G>
 {
 	Extent2d extent{};
@@ -92,7 +95,7 @@ struct IRenderTarget
 		uint32_t index) = 0;
 	virtual void SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint32_t index) = 0;
 	virtual void TransitionFrom(
-		CommandBufferHandle<G> cmd,
+		BarrierBatch<G>& barriers,
 		ImageLayout from,
 		ImageLayout to,
 		ImageAspect aspectFlags,

@@ -165,9 +165,9 @@ void Swapchain<kMetal>::SetLayout(ImageLayout layout, ImageAspect aspectFlags, u
 
 template <>
 void Swapchain<kMetal>::TransitionFrom(
-	CommandBufferHandle<kMetal> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
+	BarrierBatch<kMetal>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
 {
-	myFrames[myFrameIndex].TransitionFrom(cmd, from, to, aspectFlags, index);
+	myFrames[myFrameIndex].TransitionFrom(barriers, from, to, aspectFlags, index);
 }
 
 template <>

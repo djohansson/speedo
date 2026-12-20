@@ -119,9 +119,9 @@ void RenderImageSet<G>::SetLayout(ImageLayout layout, ImageAspect aspectFlags, u
 
 template <GraphicsApi G>
 void RenderImageSet<G>::TransitionFrom(
-	CommandBufferHandle<G> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
+	BarrierBatch<G>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
 {
-	myImages[index]->TransitionFrom(cmd, from, to, aspectFlags);
+	myImages[index]->TransitionFrom(barriers, from, to, aspectFlags);
 }
 
 } // namespace rhi

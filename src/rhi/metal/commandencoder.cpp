@@ -409,4 +409,12 @@ void CommandEncoder<kMetal>::Barrier(PipelineStage /*srcStages*/, Access /*srcAc
 			MTL::StageVertex | MTL::StageFragment, MTL::StageVertex | MTL::StageFragment, MTL4::VisibilityOptionDevice);
 }
 
+template <>
+void CommandEncoder<kMetal>::Barrier(const BarrierBatch<kMetal>& batch) const
+{
+	// (an image's move is a barrier alone: one for all of it)
+	if (batch.srcStages != PipelineStage::kNone || batch.dstStages != PipelineStage::kNone || !batch.images.empty())
+		Barrier(batch.srcStages, batch.srcAccess, batch.dstStages, batch.dstAccess);
+}
+
 } // namespace rhi

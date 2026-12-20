@@ -185,9 +185,9 @@ void Swapchain<kVk>::SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint
 
 template <>
 void Swapchain<kVk>::TransitionFrom(
-	CommandBufferHandle<kVk> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
+	BarrierBatch<kVk>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const
 {
-	myFrames[myFrameIndex].TransitionFrom(cmd, from, to, aspectFlags, index);
+	myFrames[myFrameIndex].TransitionFrom(barriers, from, to, aspectFlags, index);
 }
 
 template <>

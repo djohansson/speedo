@@ -65,7 +65,7 @@ void Frame<kMetal>::SetLayout(ImageLayout layout, ImageAspect /*aspectFlags*/, u
 // (no layouts in Metal, and a drawable's uses are its render pass's alone: nothing to record)
 template <>
 void Frame<kMetal>::TransitionFrom(
-	CommandBufferHandle<kMetal> /*cmd*/, ImageLayout /*from*/, ImageLayout /*to*/, ImageAspect /*aspectFlags*/, uint32_t index) const
+	BarrierBatch<kMetal>& /*barriers*/, ImageLayout /*from*/, ImageLayout /*to*/, ImageAspect /*aspectFlags*/, uint32_t index) const
 {
 	ENSURE(index == 0);
 }

@@ -201,6 +201,45 @@ void CommandEncoder<kVk>::Barrier(PipelineStage srcStages, Access srcAccess, Pip
 		myCmd, static_cast<VkPipelineStageFlags>(src), static_cast<VkPipelineStageFlags>(dst), 0, 1, &barrier, 0, nullptr, 0, nullptr);
 }
 
+template <>
+void CommandEncoder<kVk>::Barrier(const BarrierBatch<kVk>& batch) const
+{
+	// one command for all of it: the driver waits for the gpu to idle at each (see BarrierBatch)
+	VkMemoryBarrier2 memory{
+		.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+		.srcStageMask = vk::ToVk(batch.srcStages),
+		.srcAccessMask = vk::ToVk(batch.srcAccess),
+		.dstStageMask = vk::ToVk(batch.dstStages),
+		.dstAccessMask = vk::ToVk(batch.dstAccess)};
+	// (a compute family's command buffer takes no graphics stages, see ComputeOnlyStages)
+	if (IsComputeOnly(myCmd))
+	{
+		ComputeOnlyStages(memory.srcStageMask, memory.srcAccessMask);
+		ComputeOnlyStages(memory.dstStageMask, memory.dstAccessMask);
+	}
+	const bool memoryBarrier = memory.srcStageMask != VK_PIPELINE_STAGE_2_NONE || memory.dstStageMask != VK_PIPELINE_STAGE_2_NONE;
+	std::vector<VkImageMemoryBarrier2> images;
+	images.reserve(batch.images.size());
+	for (const auto& transition : batch.images)
+		images.push_back(ImageLayoutBarrier(
+			myCmd,
+			transition.image,
+			vk::ToVk(transition.from),
+			vk::ToVk(transition.to),
+			0,
+			transition.levelCount,
+			vk::ToVk(transition.aspect)));
+	if (!memoryBarrier && images.empty())
+		return;
+	const VkDependencyInfo dependency{
+		.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+		.memoryBarrierCount = memoryBarrier ? 1U : 0U,
+		.pMemoryBarriers = &memory,
+		.imageMemoryBarrierCount = static_cast<uint32_t>(images.size()),
+		.pImageMemoryBarriers = images.data()};
+	vkCmdPipelineBarrier2(myCmd, &dependency);
+}
+
 namespace commandencoder
 {
 

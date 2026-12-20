@@ -16,8 +16,10 @@
 #include <core/profiling.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <utility>
+#include <vector>
 
 namespace rhi
 {
@@ -152,6 +154,29 @@ static void EnsureUnrestrictedCopies(ID3D12Device* device)
 			   options.UnrestrictedBufferTextureCopyPitchSupported;
 	}();
 	ENSUREF(unrestricted, "the device copies between buffers and images only with rows 256 bytes apart (no unrestricted pitches): update the driver");
+}
+
+// a global barrier (every buffer's and image's memory; an image's layout changes are its own, see Image::Transition),
+// false where neither side has work to wait for or before (none: the host's, the top of the pipe), which takes no access
+static bool GlobalBarrier(
+	D3D12_COMMAND_LIST_TYPE type, PipelineStage srcStages, Access srcAccess, PipelineStage dstStages, Access dstAccess, D3D12_GLOBAL_BARRIER& barrier)
+{
+	// the attachments' accesses are their layouts' in D3D12, which a global barrier doesn't change (the debug layer's error
+	// 1331): left out, the stages kept (a render target's writes are ordered within a queue)
+	constexpr auto kLayoutAccess = D3D12_BARRIER_ACCESS_RENDER_TARGET | D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ |
+								   D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE | D3D12_BARRIER_ACCESS_RESOLVE_SOURCE |
+								   D3D12_BARRIER_ACCESS_RESOLVE_DEST;
+	auto global = [](D3D12_BARRIER_ACCESS access)
+	{
+		if (access == D3D12_BARRIER_ACCESS_COMMON || access == D3D12_BARRIER_ACCESS_NO_ACCESS)
+			return access;
+		const auto rest = static_cast<D3D12_BARRIER_ACCESS>(access & ~kLayoutAccess);
+		return rest != D3D12_BARRIER_ACCESS_COMMON ? rest : D3D12_BARRIER_ACCESS_NO_ACCESS;
+	};
+	auto [syncBefore, accessBefore] = ForList(d3d12::ToD3D12Sync(srcStages), global(d3d12::ToD3D12Access(srcAccess)), type);
+	auto [syncAfter, accessAfter] = ForList(d3d12::ToD3D12Sync(dstStages), global(d3d12::ToD3D12Access(dstAccess)), type);
+	barrier = {.SyncBefore = syncBefore, .SyncAfter = syncAfter, .AccessBefore = accessBefore, .AccessAfter = accessAfter};
+	return syncBefore != D3D12_BARRIER_SYNC_NONE || syncAfter != D3D12_BARRIER_SYNC_NONE;
 }
 
 } // namespace commandencoder
@@ -486,27 +511,31 @@ void CommandEncoder<kD3D12>::Dispatch(uint32_t groupCountX, uint32_t groupCountY
 template <>
 void CommandEncoder<kD3D12>::Barrier(PipelineStage srcStages, Access srcAccess, PipelineStage dstStages, Access dstAccess) const
 {
-	// a global barrier (every buffer's and image's memory; an image's layout changes are its own, see Image::Transition).
-	// a side without work to wait for or before (none: the host's, the top of the pipe) takes no access
-	// the attachments' accesses are their layouts' in D3D12, which a global barrier doesn't change (the debug layer's error
-	// 1331): left out, the stages kept (a render target's writes are ordered within a queue)
-	constexpr auto kLayoutAccess = D3D12_BARRIER_ACCESS_RENDER_TARGET | D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ |
-								   D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE | D3D12_BARRIER_ACCESS_RESOLVE_SOURCE |
-								   D3D12_BARRIER_ACCESS_RESOLVE_DEST;
-	auto global = [](D3D12_BARRIER_ACCESS access)
-	{
-		if (access == D3D12_BARRIER_ACCESS_COMMON || access == D3D12_BARRIER_ACCESS_NO_ACCESS)
-			return access;
-		const auto rest = static_cast<D3D12_BARRIER_ACCESS>(access & ~kLayoutAccess);
-		return rest != D3D12_BARRIER_ACCESS_COMMON ? rest : D3D12_BARRIER_ACCESS_NO_ACCESS;
-	};
-	auto [syncBefore, accessBefore] = commandencoder::ForList(d3d12::ToD3D12Sync(srcStages), global(d3d12::ToD3D12Access(srcAccess)), myCmd->type);
-	auto [syncAfter, accessAfter] = commandencoder::ForList(d3d12::ToD3D12Sync(dstStages), global(d3d12::ToD3D12Access(dstAccess)), myCmd->type);
-	if (syncBefore == D3D12_BARRIER_SYNC_NONE && syncAfter == D3D12_BARRIER_SYNC_NONE)
+	D3D12_GLOBAL_BARRIER barrier{};
+	if (!commandencoder::GlobalBarrier(myCmd->type, srcStages, srcAccess, dstStages, dstAccess, barrier))
 		return;
-	D3D12_GLOBAL_BARRIER barrier{.SyncBefore = syncBefore, .SyncAfter = syncAfter, .AccessBefore = accessBefore, .AccessAfter = accessAfter};
 	const D3D12_BARRIER_GROUP group{.Type = D3D12_BARRIER_TYPE_GLOBAL, .NumBarriers = 1, .pGlobalBarriers = &barrier};
 	myCmd->list->Barrier(1, &group);
+}
+
+template <>
+void CommandEncoder<kD3D12>::Barrier(const BarrierBatch<kD3D12>& batch) const
+{
+	// one call for all of it (see BarrierBatch): the global barrier's group and the textures'
+	std::vector<D3D12_TEXTURE_BARRIER> textures;
+	textures.reserve(batch.images.size());
+	for (const auto& transition : batch.images)
+		d3d12::TransitionImage(*myCmd, *transition.image, transition.from, transition.to, &textures);
+	std::array<D3D12_BARRIER_GROUP, 2> groups{};
+	uint32_t groupCount = 0;
+	D3D12_GLOBAL_BARRIER global{};
+	if (commandencoder::GlobalBarrier(myCmd->type, batch.srcStages, batch.srcAccess, batch.dstStages, batch.dstAccess, global))
+		groups[groupCount++] = {.Type = D3D12_BARRIER_TYPE_GLOBAL, .NumBarriers = 1, .pGlobalBarriers = &global};
+	if (!textures.empty())
+		groups[groupCount++] = {
+			.Type = D3D12_BARRIER_TYPE_TEXTURE, .NumBarriers = static_cast<UINT32>(textures.size()), .pTextureBarriers = textures.data()};
+	if (groupCount > 0)
+		myCmd->list->Barrier(groupCount, groups.data());
 }
 
 } // namespace rhi

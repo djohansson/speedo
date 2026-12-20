@@ -892,8 +892,11 @@ void FrameGraph::InternalPlanBarriers(Step& step, const Pass& pass, QueueIndex q
 void FrameGraph::InternalRecordBarriers(const Step& step, CommandBufferHandle cmd) const
 {
 	CommandEncoder encoder(cmd);
-	if (step.srcStages != PipelineStage::kNone)
-		encoder.Barrier(step.srcStages, step.srcAccess, step.dstStages, step.dstAccess);
+	// the step's memory barrier and its images' moves recorded together, in one command where the backend can (see
+	// rhi::BarrierBatch)
+	BarrierBatch barriers{.srcStages = step.srcStages, .srcAccess = step.srcAccess, .dstStages = step.dstStages, .dstAccess = step.dstAccess};
+	if (step.srcStages == PipelineStage::kNone)
+		barriers.dstStages = PipelineStage::kNone;
 	// the hand-offs in the general layout, which they keep (see Resource::generalHolder): the acquires before the
 	// transitions (a pass's, out of the layout it was acquired in), the releases after (the graphics queue's before a
 	// compute submission, of what its moves left in the layout)
@@ -908,16 +911,19 @@ void FrameGraph::InternalRecordBarriers(const Step& step, CommandBufferHandle cm
 				myQueueFamilies[step.queue],
 				handOff.stages,
 				handOff.access);
-	for (const auto& transition : std::span(myPlannedTransitions).subspan(step.firstTransition, step.transitionCount))
+	auto transitions = std::span(myPlannedTransitions).subspan(step.firstTransition, step.transitionCount);
+	barriers.images.reserve(transitions.size());
+	for (const auto& transition : transitions)
 	{
 		const auto& resource = myResources[transition.resource];
 		if (!resource.imported)
-			resource.transientImage->TransitionFrom(cmd, transition.from, transition.to, resource.imageDesc.aspect);
+			resource.transientImage->TransitionFrom(barriers, transition.from, transition.to, resource.imageDesc.aspect);
 		else if (const auto* bound = std::get_if<std::pair<IRenderTarget*, uint32_t>>(&resource.boundImage))
-			bound->first->TransitionFrom(cmd, transition.from, transition.to, resource.imageDesc.aspect, bound->second);
+			bound->first->TransitionFrom(barriers, transition.from, transition.to, resource.imageDesc.aspect, bound->second);
 		else
-			std::get<Image*>(resource.boundImage)->TransitionFrom(cmd, transition.from, transition.to, resource.imageDesc.aspect);
+			std::get<Image*>(resource.boundImage)->TransitionFrom(barriers, transition.from, transition.to, resource.imageDesc.aspect);
 	}
+	encoder.Barrier(barriers);
 	for (const auto& handOff : handOffs)
 		if (!handOff.acquire)
 			encoder.ReleaseOwnership(

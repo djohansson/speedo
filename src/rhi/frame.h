@@ -50,7 +50,7 @@ public:
 
 	void Transition(CommandBufferHandle<G> cmd, ImageLayout layout, ImageAspect aspectFlags, uint32_t index) final;
 	void SetLayout(ImageLayout layout, ImageAspect aspectFlags, uint32_t index) final;
-	void TransitionFrom(CommandBufferHandle<G> cmd, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const final;
+	void TransitionFrom(BarrierBatch<G>& barriers, ImageLayout from, ImageLayout to, ImageAspect aspectFlags, uint32_t index) const final;
 
 	[[nodiscard]] QueuePresentInfo<G> PreparePresent();
 
