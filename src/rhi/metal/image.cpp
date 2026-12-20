@@ -212,6 +212,14 @@ void Image<kMetal>::GenerateMips(CommandBufferHandle<kMetal> cmd, ImageLayout /*
 }
 
 template <>
+void Image<kMetal>::GenerateMips(CommandBufferHandle<kMetal> cmd, std::span<const Image* const> images, ImageLayout layout)
+{
+	// (each image's at once, in the open encoder: no barriers between)
+	for (const auto* image : images)
+		image->GenerateMips(cmd, layout);
+}
+
+template <>
 void Image<kMetal>::Clear(
 	CommandBufferHandle<kMetal> cmd,
 	const ClearValue& value,

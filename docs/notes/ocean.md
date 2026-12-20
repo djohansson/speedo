@@ -62,7 +62,7 @@ in C++ and slang); C++ includes them by their paths from `src` (`<world/shaders/
   results take (-1)^(x+y) (`OceanResolve`).
 - **Images.** The storage image slots (`gRWTextures`) are nearly all taken, so `ComputeOceanColumns` writes each cascade's three images'
   texels as half floats into buffers (`gOceanImages`). The Ocean Images pass copies them into the images
-  (`SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE` and after) and makes their mips. The displacement has two images by the
+  (`SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE` and after) and makes their mips, all the images' together, a level at a time (`Image::GenerateMips` of a list: a barrier a level for them all; an image at a time, a barrier each level of each, left the gpu idle). The displacement has two images by the
   frame's parity, the last frame's kept for the motion vectors. The slopes' moments are kept besides the slopes, and the
   displacement's w is its divergence squared, so the mips average them into the slopes' and the divergence's variances.
 - **On the cpu.** `world::ocean::Sea` (`world/sea.h`) makes the same surface for what rides it, on the server too: the

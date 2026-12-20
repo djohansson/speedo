@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -146,6 +147,10 @@ public:
 	// kTransferDestination (as BlitFrom leaves them: the caller's to see to). leaves them in layout, which the caller
 	// tracks (SetLayout)
 	void GenerateMips(CommandBufferHandle<G> cmd, ImageLayout layout) const;
+	// the same for each of images, a level of all of them at a time: one barrier a level for them all, the blits between
+	// side by side (a barrier each level of each image left the gpu idle, a mip chain after another: 0.4 ms of the sea's
+	// 13 images of 256 texels a frame)
+	static void GenerateMips(CommandBufferHandle<G> cmd, std::span<const Image* const> images, ImageLayout layout);
 
 private:
 	Image( // copies buffer in initialData (byteCount bytes) into the target. initialData buffer gets automatically garbage

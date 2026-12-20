@@ -1099,6 +1099,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this](FrameGraph::PassContext& context)
 		{
+			// the copies, then all the images' mips together (see Image::GenerateMips)
+			std::array<const Image*, (SHADER_TYPES_OCEAN_CASCADE_COUNT * SHADER_TYPES_OCEAN_IMAGE_COUNT) + 1> images{};
+			uint32_t imageCount = 0;
 			for (uint32_t cascadeIt = 0; cascadeIt < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascadeIt++)
 				for (uint32_t imageIt = 0; imageIt < SHADER_TYPES_OCEAN_IMAGE_COUNT; imageIt++)
 				{
@@ -1109,15 +1112,16 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 						context.graph.GetBuffer(myOceanTexels[(cascadeIt * SHADER_TYPES_OCEAN_IMAGE_COUNT) + imageIt]),
 						image,
 						Rect{.width = SHADER_TYPES_OCEAN_SIZE, .height = SHADER_TYPES_OCEAN_SIZE});
-					image.GenerateMips(context.cmd, ImageLayout::kTransferDestination);
+					images[imageCount++] = &image;
 				}
 			if (myOceanWhitecapCut < SHADER_TYPES_OCEAN_CASCADE_COUNT)
 			{
 				const auto& image = context.graph.GetImage(myOceanImages.back());
 				CommandEncoder(context.cmd).CopyBufferToImage(
 					context.graph.GetBuffer(myOceanTexels.back()), image, Rect{.width = SHADER_TYPES_OCEAN_SIZE, .height = SHADER_TYPES_OCEAN_SIZE});
-				image.GenerateMips(context.cmd, ImageLayout::kTransferDestination);
+				images[imageCount++] = &image;
 			}
+			Image::GenerateMips(context.cmd, std::span(images.data(), imageCount), ImageLayout::kTransferDestination);
 			if (!myOceanDumpBuffers.empty())
 			{
 				// (after the last frame's copies, which wrote them too)
@@ -1184,13 +1188,16 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this](FrameGraph::PassContext& context)
 		{
+			// (the copies, then their mips together)
+			std::array<const Image*, SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT> images{};
 			for (uint32_t cascadeIt = 0; cascadeIt < myOceanFoamCascadeCount; cascadeIt++)
 			{
 				const auto& image = context.graph.GetImage(myOceanFoamImages[cascadeIt]);
 				CommandEncoder(context.cmd).CopyBufferToImage(
 					context.graph.GetBuffer(myOceanFoamTexels[cascadeIt]), image, Rect{.width = SHADER_TYPES_OCEAN_SIZE, .height = SHADER_TYPES_OCEAN_SIZE});
-				image.GenerateMips(context.cmd, ImageLayout::kTransferDestination);
+				images[cascadeIt] = &image;
 			}
+			Image::GenerateMips(context.cmd, std::span(images.data(), myOceanFoamCascadeCount), ImageLayout::kTransferDestination);
 		});
 	// the water's environment (see ComputeOceanEnvironment), each frame the scene stands on the sea: what meets nothing
 	// under it looks it up in the sky's place (OceanEnvironmentAt), each such pass declaring it beside the sky's views; and

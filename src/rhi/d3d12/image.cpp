@@ -24,6 +24,7 @@
 #include <span>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace rhi
 {
@@ -440,11 +441,11 @@ namespace image
 {
 
 // a level's texture barrier (GenerateMips': its levels' layouts apart while they're made)
-static void TransitionLevel(d3d12::CommandBufferObject& cmd, ID3D12Resource* resource, uint32_t level, D3D12_BARRIER_LAYOUT before, D3D12_BARRIER_LAYOUT after)
+static D3D12_TEXTURE_BARRIER LevelBarrier(d3d12::CommandBufferObject& cmd, ID3D12Resource* resource, uint32_t level, D3D12_BARRIER_LAYOUT before, D3D12_BARRIER_LAYOUT after)
 {
 	const auto from = SideOf(before, cmd.type);
 	const auto to = SideOf(after, cmd.type);
-	const D3D12_TEXTURE_BARRIER barrier{
+	return D3D12_TEXTURE_BARRIER{
 		.SyncBefore = from.sync,
 		.SyncAfter = to.sync,
 		.AccessBefore = from.access,
@@ -454,52 +455,89 @@ static void TransitionLevel(d3d12::CommandBufferObject& cmd, ID3D12Resource* res
 		.pResource = resource,
 		.Subresources = {.IndexOrFirstMipLevel = level, .NumMipLevels = 1, .FirstArraySlice = 0, .NumArraySlices = 1, .FirstPlane = 0, .NumPlanes = 1},
 		.Flags = D3D12_TEXTURE_BARRIER_FLAG_NONE};
-	const D3D12_BARRIER_GROUP group{.Type = D3D12_BARRIER_TYPE_TEXTURE, .NumBarriers = 1, .pTextureBarriers = &barrier};
+}
+
+// records the texture barriers gathered, in one call
+static void Flush(d3d12::CommandBufferObject& cmd, std::vector<D3D12_TEXTURE_BARRIER>& barriers)
+{
+	if (barriers.empty())
+		return;
+	const D3D12_BARRIER_GROUP group{.Type = D3D12_BARRIER_TYPE_TEXTURE, .NumBarriers = static_cast<UINT32>(barriers.size()), .pTextureBarriers = barriers.data()};
 	cmd.list->Barrier(1, &group);
+	barriers.clear();
 }
 
 } // namespace image
 
 template <>
-void Image<kD3D12>::GenerateMips(CommandBufferHandle<kD3D12> cmd, ImageLayout layout) const
+void Image<kD3D12>::GenerateMips(CommandBufferHandle<kD3D12> cmd, std::span<const Image* const> images, ImageLayout layout)
 {
 	ZoneScopedN("Image::GenerateMips");
 
 	// each level a draw of the one above (the scaled blit's, linear: D3D12 has no blits), as Vulkan's backend blits them
 	// from level 0, all levels in a transfer's destination (the caller's to see to, as there): the levels render targets,
-	// each a shader resource once it's written and read from, then all in layout
-	auto* object = std::get<0>(myImage);
-	const auto& desc = GetDesc();
-	ENSUREF(
-		object->dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && (object->flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) != 0 &&
-			HasColorComponent(desc.format) && desc.format != Format::kR32G32Uint,
-		"{}: the D3D12 backend generates mips of 2D images it can render to, of floats (a draw each)",
-		GetName());
-	ENSUREF(cmd->type == D3D12_COMMAND_LIST_TYPE_DIRECT, "{}: mips generated on a list that doesn't draw (a direct list's)", GetName());
-	if (desc.levelCount == 1)
+	// each a shader resource once it's written and read from, then all in layout. a level of every image at a time, its
+	// barriers in one call
+	ENSUREF(cmd->type == D3D12_COMMAND_LIST_TYPE_DIRECT, "mips generated on a list that doesn't draw (a direct list's)");
+	std::vector<D3D12_TEXTURE_BARRIER> barriers;
+	uint32_t levelCount = 0;
+	for (const auto* image : images)
 	{
-		d3d12::TransitionImage(*cmd, *object, ImageLayout::kTransferDestination, layout);
-		return;
+		auto* object = std::get<0>(image->myImage);
+		const auto& desc = image->GetDesc();
+		ENSUREF(
+			object->dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && (object->flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) != 0 &&
+				HasColorComponent(desc.format) && desc.format != Format::kR32G32Uint,
+			"{}: the D3D12 backend generates mips of 2D images it can render to, of floats (a draw each)",
+			image->GetName());
+		d3d12::TransitionImage(*cmd, *object, ImageLayout::kTransferDestination, desc.levelCount == 1 ? layout : ImageLayout::kColorAttachment, &barriers);
+		levelCount = std::max(levelCount, desc.levelCount);
 	}
-	d3d12::TransitionImage(*cmd, *object, ImageLayout::kTransferDestination, ImageLayout::kColorAttachment);
-	for (uint32_t level = 1; level < desc.levelCount; level++)
+	image::Flush(*cmd, barriers);
+	for (uint32_t level = 1; level < levelCount; level++)
 	{
-		image::TransitionLevel(*cmd, object->resource, level - 1, D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE);
-		const auto source = desc.LevelExtent(level - 1);
-		const auto destination = desc.LevelExtent(level);
-		d3d12::DrawBlit(
-			*cmd,
-			*object,
-			level - 1,
-			{.width = source.width, .height = source.height},
-			*object,
-			level,
-			{.width = destination.width, .height = destination.height},
-			desc.format,
-			Filter::kLinear);
+		for (const auto* image : images)
+			if (level < image->GetDesc().levelCount)
+				barriers.push_back(image::LevelBarrier(
+					*cmd, std::get<0>(image->myImage)->resource, level - 1, D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE));
+		image::Flush(*cmd, barriers);
+		for (const auto* image : images)
+		{
+			const auto& desc = image->GetDesc();
+			if (level >= desc.levelCount)
+				continue;
+			auto* object = std::get<0>(image->myImage);
+			const auto source = desc.LevelExtent(level - 1);
+			const auto destination = desc.LevelExtent(level);
+			d3d12::DrawBlit(
+				*cmd,
+				*object,
+				level - 1,
+				{.width = source.width, .height = source.height},
+				*object,
+				level,
+				{.width = destination.width, .height = destination.height},
+				desc.format,
+				Filter::kLinear);
+		}
 	}
-	image::TransitionLevel(*cmd, object->resource, desc.levelCount - 1, D3D12_BARRIER_LAYOUT_RENDER_TARGET, D3D12_BARRIER_LAYOUT_SHADER_RESOURCE);
-	d3d12::TransitionImage(*cmd, *object, ImageLayout::kShaderReadOnly, layout);
+	for (const auto* image : images)
+		if (image->GetDesc().levelCount > 1)
+			barriers.push_back(image::LevelBarrier(
+				*cmd, std::get<0>(image->myImage)->resource, image->GetDesc().levelCount - 1, D3D12_BARRIER_LAYOUT_RENDER_TARGET,
+				D3D12_BARRIER_LAYOUT_SHADER_RESOURCE));
+	image::Flush(*cmd, barriers);
+	for (const auto* image : images)
+		if (image->GetDesc().levelCount > 1)
+			d3d12::TransitionImage(*cmd, *std::get<0>(image->myImage), ImageLayout::kShaderReadOnly, layout, &barriers);
+	image::Flush(*cmd, barriers);
+}
+
+template <>
+void Image<kD3D12>::GenerateMips(CommandBufferHandle<kD3D12> cmd, ImageLayout layout) const
+{
+	const Image* image = this;
+	GenerateMips(cmd, std::span(&image, 1), layout);
 }
 
 template <>

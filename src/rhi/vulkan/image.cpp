@@ -4,6 +4,8 @@
 #include <rhi/rhi.h>
 #include <rhi/vulkan/utils.h>
 
+#include <algorithm>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -144,31 +146,66 @@ void Image<kVk>::BlitFrom(CommandBufferHandle<kVk> cmd, const Image& source)
 }
 
 template <>
-void Image<kVk>::GenerateMips(CommandBufferHandle<kVk> cmd, ImageLayout layout) const
+void Image<kVk>::GenerateMips(CommandBufferHandle<kVk> cmd, std::span<const Image* const> images, ImageLayout layout)
 {
 	ZoneScopedN("Image::GenerateMips");
 
-	auto levelCount = GetDesc().levelCount;
+	// records the barriers gathered, in one command
+	std::vector<VkImageMemoryBarrier2> barriers;
+	auto flush = [&]
+	{
+		if (barriers.empty())
+			return;
+		const VkDependencyInfo dependency{
+			.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+			.imageMemoryBarrierCount = static_cast<uint32_t>(barriers.size()),
+			.pImageMemoryBarriers = barriers.data()};
+		vkCmdPipelineBarrier2(cmd, &dependency);
+		barriers.clear();
+	};
+	uint32_t levelCount = 0;
+	for (const auto* image : images)
+		levelCount = std::max(levelCount, image->GetDesc().levelCount);
 	for (uint32_t level = 1; level < levelCount; level++)
 	{
-		// the level above becomes the source
-		TransitionImageLayout(
-			cmd, *this, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, level - 1, 1, VK_IMAGE_ASPECT_COLOR_BIT);
-		VkImageBlit blit{
-			.srcSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = level - 1, .baseArrayLayer = 0, .layerCount = 1},
-			.srcOffsets = {{0, 0, 0}, LevelEnd(GetDesc(), level - 1)},
-			.dstSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = level, .baseArrayLayer = 0, .layerCount = 1},
-			.dstOffsets = {{0, 0, 0}, LevelEnd(GetDesc(), level)}};
-		vkCmdBlitImage(
-			cmd, *this, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, *this, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+		// the level above becomes the source, of every image that has this level
+		for (const auto* image : images)
+			if (level < image->GetDesc().levelCount)
+				barriers.push_back(ImageLayoutBarrier(
+					cmd, *image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, level - 1, 1, VK_IMAGE_ASPECT_COLOR_BIT));
+		flush();
+		for (const auto* image : images)
+		{
+			if (level >= image->GetDesc().levelCount)
+				continue;
+			VkImageBlit blit{
+				.srcSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = level - 1, .baseArrayLayer = 0, .layerCount = 1},
+				.srcOffsets = {{0, 0, 0}, LevelEnd(image->GetDesc(), level - 1)},
+				.dstSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = level, .baseArrayLayer = 0, .layerCount = 1},
+				.dstOffsets = {{0, 0, 0}, LevelEnd(image->GetDesc(), level)}};
+			vkCmdBlitImage(
+				cmd, *image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, *image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+		}
 	}
-	// all but the last are sources now
-	if (levelCount > 1)
-		TransitionImageLayout(
-			cmd, *this, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk::ToVk(layout), 0, levelCount - 1, VK_IMAGE_ASPECT_COLOR_BIT);
-	if (layout != ImageLayout::kTransferDestination)
-		TransitionImageLayout(
-			cmd, *this, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, vk::ToVk(layout), levelCount - 1, 1, VK_IMAGE_ASPECT_COLOR_BIT);
+	// all but the last level are sources now
+	for (const auto* image : images)
+	{
+		auto count = image->GetDesc().levelCount;
+		if (count > 1)
+			barriers.push_back(ImageLayoutBarrier(
+				cmd, *image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk::ToVk(layout), 0, count - 1, VK_IMAGE_ASPECT_COLOR_BIT));
+		if (layout != ImageLayout::kTransferDestination)
+			barriers.push_back(ImageLayoutBarrier(
+				cmd, *image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, vk::ToVk(layout), count - 1, 1, VK_IMAGE_ASPECT_COLOR_BIT));
+	}
+	flush();
+}
+
+template <>
+void Image<kVk>::GenerateMips(CommandBufferHandle<kVk> cmd, ImageLayout layout) const
+{
+	const Image* image = this;
+	GenerateMips(cmd, std::span(&image, 1), layout);
 }
 
 template <>
