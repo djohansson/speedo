@@ -384,8 +384,8 @@ public:
 		// window's Ground plane, SPEEDO_GROUND_PLANE=0 off: the wish, which the client loads by; SceneState::ground is
 		// what the installed one stands on), and the plane's pattern (a GroundPattern, SPEEDO_GROUND_PATTERN), which
 		// the installed model's plane follows at once
-		// (off and the zigzag by default, the user's picks: the scene starts on the ocean, ocean::kDefaultOcean)
-		std::atomic<bool> groundPlane = false;
+		// (on and the zigzag by default, the user's picks: the scene starts off the ocean, ocean::kDefaultOcean)
+		std::atomic<bool> groundPlane = true;
 		std::atomic<uint8_t> groundPattern = std::to_underlying(GroundPattern::kZigzag);
 		// the ocean's waves (docs/ocean-plan.md, see gfx/ocean.h; ocean::Waves', SPEEDO_OCEAN_*), where the scene stands on
 		// the ocean (SceneState::ground: SPEEDO_OCEAN), under the wind (windSpeed)

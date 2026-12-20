@@ -275,6 +275,10 @@ struct ImportOptions
 // look through as it opens), cheaply: the client opens it with the pinhole lens, at the camera's field of view
 [[nodiscard]] bool HasCameras(const std::filesystem::path& path);
 
+// whether a model file is made for the sea (a gltf file's scene names its water line: Mesh::waterLine), cheaply: the
+// client opens it on the ocean
+[[nodiscard]] bool HasWaterLine(const std::filesystem::path& path);
+
 // the other files an import of path reads, which a change to must reimport it: an obj file's material files and diffuse
 // textures (their headers, for the materials' alpha test), a gltf file's external buffers (images are loaded separately)
 [[nodiscard]] std::vector<std::filesystem::path> Dependencies(const std::filesystem::path& path);

@@ -37,6 +37,10 @@ namespace asset::gltf
 // can't be parsed
 [[nodiscard]] bool HasCameras(const std::filesystem::path& path);
 
+// whether a gltf file's scenes say where the sea's mean surface is ({"extras": {"waterLine": <y>}} on any scene, see
+// Mesh::waterLine), from its json alone; false if it can't be parsed
+[[nodiscard]] bool HasWaterLine(const std::filesystem::path& path);
+
 // the bytes of an image a gltf file embeds (in a buffer, or as a data uri) by its index (see TextureRef::embeddedImage),
 // or why they can't be read
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string> EmbeddedImage(const std::filesystem::path& path, uint32_t index);

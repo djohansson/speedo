@@ -252,8 +252,8 @@ struct ModelConditions
 	// a variable's value, or null where they don't name it
 	[[nodiscard]] const char* Get(std::string_view name) const;
 };
-// a model file's conditions, where its folder has them (the file's reasons printed where it can't be read) or it has a
-// camera
+// a model file's conditions, where its folder has them (the file's reasons printed where it can't be read), or it has a
+// camera or a water line
 [[nodiscard]] std::optional<ModelConditions> ReadModelConditions(const std::filesystem::path& model);
 // applies a model's conditions as it is opened (File > Open..., Open Recent, the file browser): the settings they name
 // (see ui::ApplyPoseSettings) and their environment, loaded now; none that the process's environment names, which

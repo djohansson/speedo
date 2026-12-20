@@ -3043,6 +3043,14 @@ bool HasCameras(const std::filesystem::path& path)
 	return parsed && std::ranges::any_of(std::span((**parsed).nodes, (**parsed).nodes_count), [](const cgltf_node& node) { return node.camera != nullptr; });
 }
 
+bool HasWaterLine(const std::filesystem::path& path)
+{
+	auto parsed = detail::Parse(path);
+	return parsed && std::ranges::any_of(
+						 std::span((**parsed).scenes, (**parsed).scenes_count),
+						 [](const cgltf_scene& scene) { return scene.extras.data != nullptr && detail::JsonValue(scene.extras.data, "waterLine").has_value(); });
+}
+
 std::vector<std::filesystem::path> BufferFiles(const std::filesystem::path& path)
 {
 	std::vector<std::filesystem::path> files;

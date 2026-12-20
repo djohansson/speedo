@@ -82,7 +82,9 @@ in C++ and slang); C++ includes them by their paths from `src` (`<world/shaders/
 ## The surface
 
 The sea is the scene's, not a model's: drawn with a model installed or with none (`FrameInputs::ocean`,
-`Scene::SetGround`). Under a model it is where the ground plane would be (`ModelGround::kOcean`: the model gets no ground
+`Scene::SetGround`), where it is asked for (`SPEEDO_OCEAN=1`, the Environment window's Ocean) or a model is made for it
+(its glTF scene names its water line: the client's conditions for it, `ReadModelConditions`); else the ground plane, the
+default. Under a model it is where the ground plane would be (`ModelGround::kOcean`: the model gets no ground
 triangles), at its water line where it says where the sea is (`ModelDesc::waterLine`, a glTF scene's extras'
 `waterLine`, as OceanPier.gltf's 0, its posts going down 6 m to its floor), else under its lowest point, which is then its
 floor (`ModelDesc::floor`), as the sea level; alone, at the origin's height. Its material is

@@ -160,18 +160,32 @@ std::optional<ModelConditions> ReadModelConditions(const std::filesystem::path& 
 {
 	if (auto conditions = ReadReferenceConditions(model))
 		return conditions;
+	ModelConditions conditions;
 	// a model that brings its own camera opens looking through it (see gfx::Views::SetScene), at its field of view: the
 	// pinhole lens, which a prime would pin its own in place of (the user's call: a lens chosen otherwise is for the models
 	// without a camera of their own)
 	if (mesh::HasCameras(model))
-		return ModelConditions{.variables = {{"SPEEDO_LENS", "pinhole"}}};
-	return std::nullopt;
+		conditions.variables.emplace_back("SPEEDO_LENS", "pinhole");
+	// a model made for the sea (its scene names its water line) stands on it, where any other stands on the ground plane
+	// (the user's call: the ocean is no default)
+	if (mesh::HasWaterLine(model))
+		conditions.variables.emplace_back("SPEEDO_OCEAN", "1");
+	if (conditions.variables.empty())
+		return std::nullopt;
+	return conditions;
 }
 
 ModelGround WishedGround()
 {
 	auto& scene = App().GetScene();
-	if (scene.GetScenes().Read().Get().ground == ModelGround::kOcean)
+	// (the ocean the scene stands on, chosen in the Environment window, kept for the next model; not the one a model made
+	// for the sea brought, see ReadModelConditions)
+	auto [ground, filePath] = [&scene]
+	{
+		auto scenes = scene.GetScenes().Read();
+		return std::pair(scenes.Get().ground, scenes.Get().filePath);
+	}();
+	if (ground == ModelGround::kOcean && !mesh::HasWaterLine(filePath))
 		return ModelGround::kOcean;
 	return scene.GetSettings().groundPlane.load(std::memory_order_relaxed) ? ModelGround::kPlane : ModelGround::kNone;
 }
@@ -187,6 +201,10 @@ void LoadAndInstallModel(RHI& rhi, std::string_view filePath, std::atomic_uint8_
 			if (const char* off = found->Get("SPEEDO_GROUND_PLANE"); off != nullptr && std::string_view(off) == "0")
 				if (const char* plane = std::getenv("SPEEDO_GROUND_PLANE"); plane == nullptr)
 					ground = ModelGround::kNone;
+			// (a model made for the sea's: the ocean)
+			if (const char* ocean = found->Get("SPEEDO_OCEAN"); ocean != nullptr && std::string_view(ocean) == "1")
+				if (const char* set = std::getenv("SPEEDO_OCEAN"); set == nullptr || *set == '\0')
+					ground = ModelGround::kOcean;
 		}
 
 	if (choice == LoadChoice::kAsk)

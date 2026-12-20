@@ -112,6 +112,11 @@ bool HasCameras(const std::filesystem::path& path)
 	return detail::FormatOf(path) == detail::Format::kGltf && gltf::HasCameras(path);
 }
 
+bool HasWaterLine(const std::filesystem::path& path)
+{
+	return detail::FormatOf(path) == detail::Format::kGltf && gltf::HasWaterLine(path);
+}
+
 std::vector<std::filesystem::path> Dependencies(const std::filesystem::path& path)
 {
 	switch (detail::FormatOf(path))

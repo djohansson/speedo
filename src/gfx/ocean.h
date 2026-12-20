@@ -18,8 +18,9 @@
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE::ocean
 {
 
-// whether the scene starts on the ocean (SPEEDO_OCEAN=0 off, the Environment window's Ocean): on, the user's call
-constexpr bool kDefaultOcean = true;
+// whether the scene starts on the ocean (SPEEDO_OCEAN=1 on, the Environment window's Ocean): off, the user's call; a model
+// made for the sea (its water line, ModelDesc::waterLine) opens on it all the same (the client's conditions for it)
+constexpr bool kDefaultOcean = false;
 // the sea's level over the model's floor (m; the Environment window's Ocean's Sea level, SPEEDO_OCEAN_SEA_LEVEL): its water
 // line where it has one (ModelDesc::waterLine), else where the ground plane would be by default, and as much higher as
 // asked, so that what the model holds under it is under the water

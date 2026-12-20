@@ -1067,8 +1067,9 @@ static std::optional<std::string> gPastedPose;
 }
 
 // what an autoload's or a pasted pose's scene stands on, by the variables its lookup gives: the ocean (a model on it, or
-// none) unless SPEEDO_OCEAN=0 (gfx::ocean::kDefaultOcean), else the ground plane (under a model, or alone) where
-// SPEEDO_GROUND_PLANE says, or by default (Scene::Settings::groundPlane's: off)
+// none) where SPEEDO_OCEAN=1 says, or the model's conditions for a model made for the sea (gfx::ocean::kDefaultOcean: off),
+// else the ground plane (under a model, or alone) where SPEEDO_GROUND_PLANE says, or by default
+// (Scene::Settings::groundPlane's: on)
 [[nodiscard]] ModelGround AutoLoadGround(core::std_extra::function_ref<const char*(const char*)> lookup)
 {
 	static const gfx::Scene::Settings kDefaults;
@@ -1290,7 +1291,7 @@ void ApplyModelConditions(const ModelConditions& conditions, std::atomic_uint8_t
 	std::string list;
 	for (const auto& [name, value] : conditions.variables)
 		list += std::format(" {}={}", name, value);
-	std::println("the model's conditions (its conversion.yaml, or its camera):{}", list);
+	std::println("the model's conditions (its conversion.yaml, or its camera and water line):{}", list);
 	// the variables set (not empty, see the autoload's lookup) keep theirs
 	auto lookup = [&conditions](const char* name) -> const char*
 	{
@@ -1482,19 +1483,20 @@ void WindowedApplication::InternalCopyScene()
 		if (scenes.Get().variant)
 			text += std::format(" SPEEDO_AUTOLOAD_VARIANT={}", *scenes.Get().variant);
 	}
-	// what it stands on (a model or none), where it isn't the default: off the ocean (on by default), on the ground plane
-	// (off by default: the plane the model open stands on where it isn't on the ocean, else the Ground plane's wish), and
-	// the plane's pattern
+	// what it stands on (a model or none), where it isn't the default: the ocean or not (off by default, on for a model
+	// made for the sea, as its conditions have it: see ReadModelConditions), the ground plane or not (on by default: the
+	// plane the model open stands on where it isn't on the ocean, else the Ground plane's wish), and the plane's pattern
 	{
 		static const gfx::Scene::Settings kDefaults;
-		auto [ground, modelOpen] = [&scene]
+		auto [ground, filePath] = [&scene]
 		{
 			auto scenes = scene.GetScenes().Read();
-			return std::pair(scenes.Get().ground, !scenes.Get().filePath.empty());
+			return std::pair(scenes.Get().ground, scenes.Get().filePath);
 		}();
+		bool modelOpen = !filePath.empty();
 		bool ocean = ground == ModelGround::kOcean;
 		bool plane = modelOpen && !ocean ? ground == ModelGround::kPlane : settings.groundPlane.load(std::memory_order_relaxed);
-		if (ocean != gfx::ocean::kDefaultOcean)
+		if (ocean != (gfx::ocean::kDefaultOcean || (modelOpen && mesh::HasWaterLine(filePath))))
 			text += std::format(" SPEEDO_OCEAN={}", ocean ? 1 : 0);
 		if (plane != kDefaults.groundPlane.load(std::memory_order_relaxed))
 			text += std::format(" SPEEDO_GROUND_PLANE={}", plane ? 1 : 0);
@@ -4475,7 +4477,7 @@ void WindowedApplication::PrepareDraw()
 			std::string list;
 			for (const auto& [name, value] : autoConditions->variables)
 				list += std::format(" {}={}", name, value);
-			std::println("the model's conditions (its conversion.yaml, or its camera), under the variables set:{}", list);
+			std::println("the model's conditions (its conversion.yaml, or its camera and water line), under the variables set:{}", list);
 		}
 		// a variable set empty is unset, as everywhere the client reads them (PowerShell's Start-Process hands a child the
 		// variables its script cleared as empty ones: visualtest.ps1's research checks lost their conditions' environment
@@ -4486,8 +4488,8 @@ void WindowedApplication::PrepareDraw()
 				return value;
 			return autoConditions ? autoConditions->Get(name) : nullptr;
 		};
-		// what it stands on (see ModelGround, ui::AutoLoadGround): the ocean unless SPEEDO_OCEAN=0, else the ground plane
-		// with SPEEDO_GROUND_PLANE=1
+		// what it stands on (see ModelGround, ui::AutoLoadGround): the ocean with SPEEDO_OCEAN=1 or for a model made for
+		// the sea, else the ground plane unless SPEEDO_GROUND_PLANE=0
 		auto autoLoadGround = ui::AutoLoadGround(autoLookup);
 		// SPEEDO_AUTOLOAD_VARIANTS=<all|indices and default, comma separated>: its models' variants laid out (see
 		// ui::LoadAutoModel and ui::ParseVariants: a model file's, several files', or a folder's or a zip archive's), one
