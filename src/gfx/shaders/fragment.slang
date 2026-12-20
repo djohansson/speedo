@@ -730,36 +730,82 @@ uint VisibilityTileFirst(uint list)
 	return 6u + (list - SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED) * tiles.x * tiles.y;
 }
 
-groupshared uint gsVisibilityDrawn;
+static const uint kVisibilityClassifyTileCount = SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT * SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT;
+groupshared uint gsVisibilityDrawn[kVisibilityClassifyTileCount];
 
 // the tiles of a frame with materials that have an extended layer, sorted (the Main Visibility Classify pass): a tile with
 // a pixel of those to the generic kernel's list, the others to the specialized kernel's (gVisibilityTiles), each counted
 // in its list's indirect dispatch, and the tiles with something drawn counted by kind (gVisibilityStatistics). in the
 // shading kernel itself, the check and its barriers cost 0.45 ms even in frames that skipped them, at Sponza and San
-// Miguel (the compiler's, not the check's); here it costs 0.21 to 0.25 ms (at SheenChair and CarConcept, with one
-// load a pixel or four)
+// Miguel (the compiler's, not the check's). a group sorts SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT tiles each way, a
+// thread a pixel of each, and adds its tiles to each list with one atomic: with a group a tile, the lists' counts' atomics
+// (32,400 groups at 1080p, all on two words) held the pass up, 0.7 ms at the classroom and bathroom2, 0.07 ms so. the
+// counts are scalars a list: as vectors indexed by the list (the atomic's old value into one), Vulkan's lists came out
+// wrong, most tiles unshaded
 [shader("compute")]
 [numthreads(SHADER_TYPES_VISIBILITY_TILE_SIZE, SHADER_TYPES_VISIBILITY_TILE_SIZE, 1)]
-void ComputeMainVisibilityClassify(uint3 threadId: SV_DispatchThreadID, uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIndex)
+void ComputeMainVisibilityClassify(uint3 groupId: SV_GroupID, uint3 localId: SV_GroupThreadID, uint groupIndex: SV_GroupIndex)
 {
-	if (groupIndex == 0u)
-		gsVisibilityDrawn = 0u;
+	if (groupIndex < kVisibilityClassifyTileCount)
+		gsVisibilityDrawn[groupIndex] = 0u;
 	GroupMemoryBarrierWithGroupSync();
-	uint drawn = VisibilityDrawn(int2(threadId.xy));
-	if (drawn != 0u)
-		InterlockedOr(gsVisibilityDrawn, drawn);
-	GroupMemoryBarrierWithGroupSync();
-	if (groupIndex == 0u)
+	uint2 firstTile = groupId.xy * SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT;
+	for (uint tileIt = 0; tileIt < kVisibilityClassifyTileCount; tileIt++)
 	{
-		bool extended = (gsVisibilityDrawn & 2u) != 0u;
-		uint list = extended ? SHADER_TYPES_VISIBILITY_TILES_GENERIC : SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED;
-		uint tile;
-		InterlockedAdd(gVisibilityTiles[3u * (list - SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED)], 1u, tile);
-		gVisibilityTiles[VisibilityTileFirst(list) + tile] = groupId.x | (groupId.y << 16);
-		if (gsVisibilityDrawn != 0u)
-			InterlockedAdd(
-				gVisibilityStatistics[gPushConstants.frameIndex][extended ? SHADER_TYPES_VISIBILITY_STATISTIC_EXTENDED : SHADER_TYPES_VISIBILITY_STATISTIC_PLAIN], 1u);
+		uint2 tile = firstTile + uint2(tileIt % SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT, tileIt / SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT);
+		uint drawn = VisibilityDrawn(int2(tile * SHADER_TYPES_VISIBILITY_TILE_SIZE + localId.xy));
+		if (drawn != 0u)
+			InterlockedOr(gsVisibilityDrawn[tileIt], drawn);
 	}
+	GroupMemoryBarrierWithGroupSync();
+	if (groupIndex != 0u)
+		return;
+	// (the tiles in the image, each to its list: how many each list takes, then where they go)
+	uint2 extent;
+	gMainColor.GetDimensions(extent.x, extent.y);
+	uint2 tiles = (extent + SHADER_TYPES_VISIBILITY_TILE_SIZE - 1u) / SHADER_TYPES_VISIBILITY_TILE_SIZE;
+	uint plainCount = 0u, extendedCount = 0u; // (the specialized list's tiles, the generic's)
+	uint plainDrawnCount = 0u, extendedDrawnCount = 0u; // (of those, with something drawn)
+	for (uint tileIt = 0; tileIt < kVisibilityClassifyTileCount; tileIt++)
+	{
+		uint2 tile = firstTile + uint2(tileIt % SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT, tileIt / SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT);
+		if (any(tile >= tiles))
+			continue;
+		uint drawn = gsVisibilityDrawn[tileIt];
+		if ((drawn & 2u) != 0u)
+		{
+			extendedCount++;
+			extendedDrawnCount++;
+		}
+		else
+		{
+			plainCount++;
+			plainDrawnCount += drawn;
+		}
+	}
+	uint plainNext = 0u, extendedNext = 0u;
+	if (plainCount != 0u)
+		InterlockedAdd(gVisibilityTiles[0], plainCount, plainNext);
+	if (extendedCount != 0u)
+		InterlockedAdd(gVisibilityTiles[3], extendedCount, extendedNext);
+	plainNext += VisibilityTileFirst(SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED);
+	extendedNext += VisibilityTileFirst(SHADER_TYPES_VISIBILITY_TILES_GENERIC);
+	for (uint tileIt = 0; tileIt < kVisibilityClassifyTileCount; tileIt++)
+	{
+		uint2 tile = firstTile + uint2(tileIt % SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT, tileIt / SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT);
+		if (any(tile >= tiles))
+			continue;
+		uint index;
+		if ((gsVisibilityDrawn[tileIt] & 2u) != 0u)
+			index = extendedNext++;
+		else
+			index = plainNext++;
+		gVisibilityTiles[index] = tile.x | (tile.y << 16);
+	}
+	if (plainDrawnCount != 0u)
+		InterlockedAdd(gVisibilityStatistics[gPushConstants.frameIndex][SHADER_TYPES_VISIBILITY_STATISTIC_PLAIN], plainDrawnCount);
+	if (extendedDrawnCount != 0u)
+		InterlockedAdd(gVisibilityStatistics[gPushConstants.frameIndex][SHADER_TYPES_VISIBILITY_STATISTIC_EXTENDED], extendedDrawnCount);
 }
 
 // the visibility buffer's shading (the Main Visibility pass, in place of Main's opaque triangles, so that they aren't

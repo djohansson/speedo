@@ -52,6 +52,9 @@ SHADER_CONSTANT(SHADER_TYPES_DRAW_FLAG_SEABED, 32u);
 // the visibility buffer's shading's tiles, of this many pixels a side (its kernels' thread groups): one with a pixel of a
 // material with an extended layer is left to the generic kernel (see gVisibilityTiles)
 SHADER_CONSTANT(SHADER_TYPES_VISIBILITY_TILE_SIZE, 8u);
+// the tiles a thread group of the Main Visibility Classify pass sorts, this many each way (see
+// ComputeMainVisibilityClassify)
+SHADER_CONSTANT(SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT, 4u);
 
 // an indexed indirect draw's command (VkDrawIndexedIndirectCommand's layout)
 SHADER_PUBLIC struct DrawIndexedIndirectCommand

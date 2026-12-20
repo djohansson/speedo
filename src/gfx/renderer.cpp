@@ -3003,8 +3003,17 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			},
 			[this, kernel](FrameGraph::PassContext& context)
 			{
+				// (a group's threads a pixel of each of its tiles: SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT times fewer
+				// each way)
 				auto extent = myGraph.GetExtent();
-				kernel(context, KernelVariant(MainKernel::kMainVisibilityClassify), extent.width, extent.height);
+				constexpr uint32_t kTileCount = SHADER_TYPES_VISIBILITY_CLASSIFY_TILE_COUNT;
+				kernel(
+					context,
+					KernelVariant(MainKernel::kMainVisibilityClassify),
+					(extent.width + (kTileCount * SHADER_TYPES_VISIBILITY_TILE_SIZE) - 1) / (kTileCount * SHADER_TYPES_VISIBILITY_TILE_SIZE) *
+						SHADER_TYPES_VISIBILITY_TILE_SIZE,
+					(extent.height + (kTileCount * SHADER_TYPES_VISIBILITY_TILE_SIZE) - 1) / (kTileCount * SHADER_TYPES_VISIBILITY_TILE_SIZE) *
+						SHADER_TYPES_VISIBILITY_TILE_SIZE);
 			});
 		myGraph.AddPass(
 			"Main Visibility",
