@@ -536,6 +536,7 @@ private:
 	FrameGraph::ImageId myGiNearGuideRows;
 	FrameGraph::ImageId myGiNearGuideShareRows;
 	FrameGraph::ImageId myGiNearGuideLast;
+	FrameGraph::ImageId myGiNearSurface; // (see SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE)
 	// the indirect lighting's lookups' sides (see SHADER_TYPES_GI_SIDES_TEXTURE)
 	FrameGraph::ImageId myGiSides;
 	FrameGraph::ImageId myTransmission;

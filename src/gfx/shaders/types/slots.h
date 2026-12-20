@@ -128,6 +128,10 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE,
 	SHADER_TYPES_GI_NEAR_GUIDE_ROWS_TEXTURE,
 	SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_TEXTURE,
+	// what the filter's passes read of each traced pixel's surface at their taps, packed (ginear.slang's GiNearPacked: at a
+	// stride of 2 or 4; at 1 the pre-pass's images and SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE are it): its depth, its
+	// normal's bytes (the pre-pass's, r + 256 g + 65536 b) and the last frame's guide there (GI Near, RGBA32F, half size)
+	SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE,
 	// the near field upsampled to every pixel and accumulated over frames (GI Near Temporal, ComputeGiNearTemporal): two of
 	// each, the frame's written while the last frame's is read, by the frame's parity (GiData::nearFrame): the light and
 	// share as SHADER_TYPES_GI_NEAR_TEXTURE's, which the main pass's opaque fragments take near other surfaces (see
@@ -370,6 +374,7 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE,
 	SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE,
+	SHADER_TYPES_GI_NEAR_SURFACE_RW_TEXTURE,
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_HISTORY_DISTANCE_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_GI_NEAR_SHOWN_RW_TEXTURE, 2u),

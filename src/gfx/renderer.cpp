@@ -349,6 +349,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiNearGuideShareRows = myGraph.CreateImage({.name = "GI Near Guide Share Rows", .format = Format::kR16Sfloat});
 	// (and with the rays resampled, how far what moves moved and the share of the rays known, for the reuse pass)
 	myGiNearGuideLast = myGraph.CreateImage({.name = "GI Near Guide Last", .format = Format::kR16G16B16A16Sfloat});
+	// what the filter reads at its taps, packed at a stride of 2 or 4 (see SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE)
+	myGiNearSurface = myGraph.CreateImage({.name = "GI Near Surface", .format = Format::kR32G32B32A32Sfloat, .downscale = 2});
 	// the resampled rays' reservoirs, a texel a square of traced pixels (at a stride of 2 or 4: see GiNearRestir)
 	for (uint32_t reservoirIt = 0; reservoirIt < myGiNearReservoir.size(); reservoirIt++)
 		myGiNearReservoir[reservoirIt] = myGraph.CreateImage(
@@ -2399,6 +2401,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// (the last frame's filter's guide, where each traced pixel's surface was then: see GiNearGuideLast)
 			builder.Use(myGiNearGuide, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearGuideLast, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myGiNearSurface, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite)); // (for the filter's taps)
 			// (the final gather's rays are blended into its histories first, see GiNearAccumulated: what the last frame
 			// showed, for the light around a pixel, the far light's history, how the rays changed both, and the clouds'
 			// shadow for how far a ray is blended in, GiNearLeastBlend)
@@ -2477,6 +2480,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiNearRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearFarRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearGuideLast, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearSurface, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiNearFarRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiNearFarShareRows, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
@@ -2496,6 +2500,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiNearGuideRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearGuideShareRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearGuideLast, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(myGiNearSurface, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myGiNearGuide, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiNear, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
@@ -4818,6 +4823,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearGuideLast, SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE},
 			 std::pair{myGiNearGuideRows, SHADER_TYPES_GI_NEAR_GUIDE_ROWS_TEXTURE},
 			 std::pair{myGiNearGuideShareRows, SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_TEXTURE},
+			 std::pair{myGiNearSurface, SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_TEXTURE},
 			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_TEXTURE},
@@ -4908,6 +4914,7 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{myGiNearGuideLast, SHADER_TYPES_GI_NEAR_GUIDE_LAST_RW_TEXTURE},
 			 std::pair{myGiNearGuideRows, SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE},
 			 std::pair{myGiNearGuideShareRows, SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE},
+			 std::pair{myGiNearSurface, SHADER_TYPES_GI_NEAR_SURFACE_RW_TEXTURE},
 			 std::pair{myGiSides, SHADER_TYPES_GI_SIDES_RW_TEXTURE},
 			 std::pair{myTransmissionSurface, SHADER_TYPES_TRANSMISSION_SURFACE_RW_TEXTURE},
 			 std::pair{myEmitterRaw, SHADER_TYPES_EMITTER_RAW_RW_TEXTURE},

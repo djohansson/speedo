@@ -94,6 +94,48 @@ int2 GiNearPacked(GiData gi, int2 pixel)
 	return (pixel - GiNearOffset(gi)) / int(max(gi.nearStride, 1u));
 }
 
+// what the filter reads of a traced pixel's surface at its taps (see GiNearFilter): the pre-pass's depth and normal there
+// (as it holds it, each in 0 to 1) and the last frame's guide where its surface was then (GiNearGuideLast's r and g)
+struct GiNearTapSurface
+{
+	float depth;
+	float3 normal;
+	float2 last;
+};
+
+// packed, at a stride of 2 or 4 (SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE, GI Near's: GiNearKeepTapSurface), else the
+// images themselves, which every pixel is traced of. the same values either way: the normal's bytes, the guide in halves
+// as its image holds it. at full size the filter's taps, a stride apart each way, read a texel of their cache lines in the
+// stride squared, three images of it a tap: with the rows packed, GI Near Y was still bound by the L2
+GiNearTapSurface GiNearTapSurfaceAt(GiData gi, int2 pixel)
+{
+	GiNearTapSurface tap;
+	if (gi.nearStride > 1u)
+	{
+		float4 packed = gTextures[SHADER_TYPES_GI_NEAR_SURFACE_TEXTURE].Load(int3(GiNearPacked(gi, pixel), 0));
+		uint bytes = uint(packed.y);
+		tap.depth = packed.x;
+		tap.normal = float3(float(bytes & 255u), float((bytes >> 8u) & 255u), float(bytes >> 16u)) / 255.0;
+		tap.last = packed.zw;
+		return tap;
+	}
+	tap.depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r;
+	tap.normal = gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(pixel, 0)).xyz;
+	tap.last = gTextures[SHADER_TYPES_GI_NEAR_GUIDE_LAST_TEXTURE].Load(int3(pixel, 0)).rg;
+	return tap;
+}
+
+// and GI Near's for it, at a traced pixel: last, what it keeps in GiNearGuideLast's r and g
+void GiNearKeepTapSurface(GiData gi, int2 pixel, float2 last)
+{
+	if (gi.nearStride <= 1u)
+		return;
+	float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(pixel, 0)).r;
+	uint3 bytes = uint3(round(gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(pixel, 0)).xyz * 255.0));
+	gRWTextures[SHADER_TYPES_GI_NEAR_SURFACE_RW_TEXTURE][GiNearPacked(gi, pixel)] =
+		float4(depth, float(bytes.x | (bytes.y << 8u) | (bytes.z << 16u)), f16tof32(f32tof16(last)));
+}
+
 // a pixel's ray (see ComputeGiNear): rgb its radiance, a 0 where it met something nearer than a contact
 // (GiData::nearContact), else how far the volume's lookup at the pixel is to be taken (GiLookupTrust), -1 where there is
 // nothing to know (no surface, outside the clips, or the volume's lookup at its end saw no probe). the filter and the
@@ -899,6 +941,7 @@ void ComputeGiNear(uint3 dispatchThreadId : SV_DispatchThreadID)
 		return;
 	float movedPixelCount = 0.0;
 	float2 last = gi.nearGather != 0u ? GiNearGuideLast(gi, pixel, movedPixelCount) : float2(-1.0, 0.0);
+	GiNearKeepTapSurface(gi, pixel, last); // (for the filter's taps)
 	// (what moves: as many rays as make up for the frames its history can't hold, GiNearMovingRayCount, their mean
 	// the pixel's; and how many it wanted counted, for the frames after to keep them within their share, see
 	// GiData::nearMovingRayCount)
@@ -1563,17 +1606,18 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		float4 value = near ? input.Load(sourceAt) : float4(0.0);
 		if (value.a < 0.0)
 			continue;
-		float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(at, 0)).r;
+		GiNearTapSurface tap = GiNearTapSurfaceAt(gi, at);
+		float depth = tap.depth;
 		if (depth <= 0.0)
 			continue;
 		float3 position = ShadowPosition(view, float2(at), depth);
-		float3 normal = gTextures[SHADER_TYPES_PREPASS_NORMAL_TEXTURE].Load(int3(at, 0)).xyz * 2.0 - 1.0;
+		float3 normal = tap.normal * 2.0 - 1.0;
 		float plane = abs(dot(position - center.position, center.normal)) / (2.0 * center.metersPerPixel);
 		float facing = saturate(dot(normal, center.normal) * rsqrt(max(dot(normal, normal), 1e-8)));
 		float surface = exp(-plane / planeScale) * pow(facing, facingPower);
 		if (accumulated)
 		{
-			float held = rows ? farShareInput.Load(sourceAt).g : max(guide.Load(int3(at, 0)).g - 1.0, 0.0) + 1.0;
+			float held = rows ? farShareInput.Load(sourceAt).g : max(tap.last.y - 1.0, 0.0) + 1.0;
 			float tapFrames = clamp(held, 0.02, kGiNearTapFrameCount);
 			if (near)
 			{
@@ -1604,7 +1648,7 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		}
 		if (guided)
 		{
-			float there = guide.Load(int3(at, 0)).r;
+			float there = tap.last.x;
 			if (there >= 0.0)
 			{
 				float stops = (log2(there + guideDark) - guideHere) / guideStops;
