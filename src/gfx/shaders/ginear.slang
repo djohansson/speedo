@@ -86,6 +86,14 @@ int2 GiNearOffset(GiData gi)
 	return GiNearOffset(gi, gi.nearFrame);
 }
 
+// a traced pixel's (this frame's) place in an image that holds the traced pixels alone, packed into its corner: the
+// filter's rows, between its passes (see GiNearFilter). at their pixels, the columns' taps a stride apart each way read a
+// texel in the stride squared of each cache line they brought in: GI Near Y was L2 bound (74-88%) in every scene
+int2 GiNearPacked(GiData gi, int2 pixel)
+{
+	return (pixel - GiNearOffset(gi)) / int(max(gi.nearStride, 1u));
+}
+
 // a pixel's ray (see ComputeGiNear): rgb its radiance, a 0 where it met something nearer than a contact
 // (GiData::nearContact), else how far the volume's lookup at the pixel is to be taken (GiLookupTrust), -1 where there is
 // nothing to know (no surface, outside the clips, or the volume's lookup at its end saw no probe). the filter and the
@@ -1545,12 +1553,14 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		if (any(float2(at) < low) || any(float2(at) >= high))
 			continue;
 		bool near = abs(offset) <= reach;
+		// (the rows packed, GiNearPacked)
+		int3 sourceAt = int3(rows ? GiNearPacked(gi, at) : at, 0);
 		// (every traced pixel past the reach too: every other one, each for itself and the next one out, left a pixel's
 		// neighbours each another half of the far rays, a grid of stripes over the band)
-		float4 far = apart ? farInput.Load(int3(at, 0)) : float4(0.0);
+		float4 far = apart ? farInput.Load(sourceAt) : float4(0.0);
 		if (far.a < 0.0)
 			continue;
-		float4 value = near ? input.Load(int3(at, 0)) : float4(0.0);
+		float4 value = near ? input.Load(sourceAt) : float4(0.0);
 		if (value.a < 0.0)
 			continue;
 		float depth = gTextures[SHADER_TYPES_MAIN_DEPTH_TEXTURE].Load(int3(at, 0)).r;
@@ -1563,7 +1573,7 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		float surface = exp(-plane / planeScale) * pow(facing, facingPower);
 		if (accumulated)
 		{
-			float held = rows ? farShareInput.Load(int3(at, 0)).g : max(guide.Load(int3(at, 0)).g - 1.0, 0.0) + 1.0;
+			float held = rows ? farShareInput.Load(sourceAt).g : max(guide.Load(int3(at, 0)).g - 1.0, 0.0) + 1.0;
 			float tapFrames = clamp(held, 0.02, kGiNearTapFrameCount);
 			if (near)
 			{
@@ -1577,13 +1587,13 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 		float farTent = float(farReach + 1) - abs(float(offset));
 		if (kept)
 		{
-			float4 plain = rows ? guideRows.Load(int3(at, 0)) : float4(Luminance(value.rgb), value.a, Luminance(far.rgb), far.a);
+			float4 plain = rows ? guideRows.Load(sourceAt) : float4(Luminance(value.rgb), value.a, Luminance(far.rgb), far.a);
 			if (near)
 			{
 				float w = surface * nearTent;
 				plainTotal.xy += w * plain.xy;
 				plainWeights += w;
-				plainFarShare += w * (rows ? guideShareRows.Load(int3(at, 0)).r : far.a);
+				plainFarShare += w * (rows ? guideShareRows.Load(sourceAt).r : far.a);
 			}
 			if (apart)
 			{
@@ -1607,7 +1617,7 @@ GiNearFiltered GiNearFilter(int2 pixel, int2 step, uint source, uint farSource, 
 			total += w * value;
 			weights += w;
 			if (apart)
-				farShare += w * (rows ? farShareInput.Load(int3(at, 0)).r : far.a);
+				farShare += w * (rows ? farShareInput.Load(sourceAt).r : far.a);
 		}
 		if (apart)
 		{
@@ -1644,19 +1654,21 @@ void GiNearFilterRows(GiData gi, int2 pixel)
 {
 	GiNearFiltered filtered = GiNearFilter(
 		pixel, int2(1, 0), SHADER_TYPES_GI_NEAR_RAW_TEXTURE, SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE, SHADER_TYPES_GI_NEAR_FAR_RAW_TEXTURE, false);
-	gRWTextures[SHADER_TYPES_GI_NEAR_ROWS_RW_TEXTURE][pixel] = filtered.near;
+	// (packed: GiNearPacked)
+	int2 packed = GiNearPacked(gi, pixel);
+	gRWTextures[SHADER_TYPES_GI_NEAR_ROWS_RW_TEXTURE][packed] = filtered.near;
 	if (GiNearAccumulated(gi)) // (and the taps' frames beside it)
-		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE][pixel] = float4(filtered.farShare, filtered.frames, 0.0, 0.0);
+		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE][packed] = float4(filtered.farShare, filtered.frames, 0.0, 0.0);
 	if (GiNearFarApart(gi))
 	{
-		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_ROWS_RW_TEXTURE][pixel] = filtered.far;
+		gRWTextures[SHADER_TYPES_GI_NEAR_FAR_ROWS_RW_TEXTURE][packed] = filtered.far;
 		if (!GiNearAccumulated(gi))
-			gRWTextures[SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE][pixel] = float4(filtered.farShare, 0.0, 0.0, 0.0);
+			gRWTextures[SHADER_TYPES_GI_NEAR_FAR_SHARE_ROWS_RW_TEXTURE][packed] = float4(filtered.farShare, 0.0, 0.0, 0.0);
 	}
 	if (GiNearGuideKept(gi))
 	{
-		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE][pixel] = filtered.plain;
-		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE][pixel] = float4(filtered.plainFarShare, 0.0, 0.0, 0.0);
+		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_ROWS_RW_TEXTURE][packed] = filtered.plain;
+		gRWTextures[SHADER_TYPES_GI_NEAR_GUIDE_SHARE_ROWS_RW_TEXTURE][packed] = float4(filtered.plainFarShare, 0.0, 0.0, 0.0);
 	}
 }
 
