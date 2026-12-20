@@ -1516,6 +1516,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto image : myOceanImages) // the waves' over the views' eyes (see OceanEyeDepthAt)
+				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myOceanLightArgs, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[kernel](FrameGraph::PassContext& context)
@@ -1544,7 +1546,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			builder.ColorAttachment(myOceanLightDrawn, LoadOp::kClear, StoreOp::kStore, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}});
 			builder.Use(myOceanLightGrid, ResourceUse::Storage(PipelineStage::kVertexShader, Access::kShaderRead));
-			builder.Use(myOceanLightArgs, ResourceUse::Indirect());
+			// (the draw's arguments, and how deep its slices are read, see OceanLightSliceUnread)
+			builder.Use(
+				myOceanLightArgs,
+				{.stages = PipelineStage::kDrawIndirect | PipelineStage::kVertexShader, .access = Access::kIndirectCommandRead | Access::kShaderRead});
 		},
 		[this](FrameGraph::PassContext& context) { InternalDrawOceanLight(context); });
 	// (and blurred, along x and then y, by each slice's light's disk and what the water spreads, see OceanData::lightBlurs;
@@ -1556,7 +1561,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			builder.Use(myOceanLightDrawn, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myOceanLightBlur, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
-			builder.Use(myOceanLightArgs, ResourceUse::Indirect());
+			builder.Use(
+				myOceanLightArgs,
+				{.stages = PipelineStage::kDrawIndirect | PipelineStage::kComputeShader, .access = Access::kIndirectCommandRead | Access::kShaderRead});
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
@@ -6207,6 +6214,10 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 						floorDepth = seabedDepth;
 					else if (frame.model != nullptr)
 						floorDepth = std::max(seaLevel - frame.sceneBounds.GetMin().y, 0.0F) * metersPerUnit;
+					// (as deep under the surface as what it lights can be: that floor, under a crest as high as the waves
+					// reach; the volume's slices past it hold nothing anyone reads where no eye is under the waves, see
+					// ComputeOceanLightTest)
+					data.lightReach[0] = floorDepth + data.seaHeight;
 					// (and how high its top is over the sea: the model's, none without one: negative)
 					float ceilingHeight = -1.0F;
 					if (frame.model != nullptr)

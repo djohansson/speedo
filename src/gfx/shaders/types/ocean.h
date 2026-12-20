@@ -89,12 +89,14 @@ SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_MARGIN, 16u);
 // what its test (ComputeOceanLightTest) leaves for its passes in gOceanLightArgs, by the words they start at: the grid's
 // and Blur X's thread groups (indirect dispatches' three words), the beams' draw (an indexed indirect draw's five), and
 // whether the air lets enough of the light through to the sea about the eye for a beam to speak of (1, else 0: the
-// passes have none of the work then, and Blur Y writes the mean)
+// passes have none of the work then, and Blur Y writes the mean), and how deep under the surface anything reads the
+// volume this frame (a float's bits, m: see OceanLightSliceUnread)
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_GRID, 0u);
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_BLUR, 3u);
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW, 6u);
 SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_LIT, 11u);
-SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_WORD_COUNT, 12u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_DEPTH, 12u);
+SHADER_CONSTANT(SHADER_TYPES_OCEAN_LIGHT_ARGS_WORD_COUNT, 13u);
 // the ocean's surface (docs/ocean-plan.md, step 2; see OceanPlaceVertex): a clipmap about each view's eye, levels of quads
 // SHADER_TYPES_OCEAN_GRID_SIZE each way, each level twice as coarse as the one inside it, whose middle it leaves out; its two
 // draws' vertex counts: the finest level whole, and each coarser level's ring (three quarters of its quads)
@@ -241,6 +243,10 @@ SHADER_PUBLIC struct OceanData
 	// moves too (casterMax's w: 1)
 	alignas(16) FLOAT4(lightCasterMin);
 	alignas(16) FLOAT4(lightCasterMax);
+	// how deep under the surface what its under side lights can be where no view's eye is under the waves (x, m: the
+	// scene's floor under the mean level and the waves' reach over it; yzw unused), past which no lookup goes then (see
+	// ComputeOceanLightTest)
+	alignas(16) FLOAT4(lightReach);
 	// the water's optics at each of its type's wavelengths (see SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT, ocean::WaterOpticsAt),
 	// for the reference's paths through it: x its attenuation (1/m: its absorption and its scattering), y its albedo (the
 	// scattering's share of that), z pure water's share of the scattering (the rest the particles'), w unused; and the

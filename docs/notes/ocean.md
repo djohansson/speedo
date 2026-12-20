@@ -425,7 +425,12 @@ Made each frame from the sea's state alone, without history, as the sea is:
   the outermost level, at the sea level. Where none has 1% of it (an overcast sky, thick fog), what so little light lights
   under the water takes no pattern from the waves: the passes after have no work, by the indirect arguments it leaves
   (`gOceanLightArgs`: no thread groups for the grid and Blur X, no instances for the beams), and Blur Y writes the mean.
-  The test is on the gpu, where the clouds' shadow is, so nothing waits on a readback.
+  The test is on the gpu, where the clouds' shadow is, so nothing waits on a readback. It also leaves how deep anything
+  reads the volume this frame: what the under side lights can be no deeper than the scene's floor under the mean level
+  and the waves' reach over it (`OceanData::lightReach`), unless a view's eye is under the waves (`OceanEyeDepthAt`, the
+  near volume's own test), whose water is lit down every slice. A slice whose slice before it is deeper than that
+  (`OceanLightSliceUnread`) has its beams' triangles culled at the vertex, no blur, and the mean: a model whose lowest
+  point is at the sea level has no floor, so its slices go as deep as they can, and an eye in it drew them all.
 - **Ocean Light Grid** (`ComputeOceanLightGrid`): a grid a level of the surface's points at its texels' spacing, a margin
   past the slices for the beams that land inside from outside, each displaced by the cascades at the mips whose texels
   are that spacing (the waves the grid can't hold averaged out, as the surface's levels do). At each, the light refracted

@@ -2009,6 +2009,30 @@ void ComputeOceanLightTest(uint3 threadId: SV_DispatchThreadID, uint threadIndex
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 3u] = 0u;
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DRAW + 4u] = 0u;
 	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_LIT] = lit;
+	// (and how deep under the surface anything reads it: what its under side lights (OceanData::lightReach), but where a
+	// view's eye is under the waves, as OceanEyeDepthAt has it for the near volume's water too (see OceanWaterInVolume),
+	// as deep as it goes, that water lit down its slices)
+	float reach = ocean.lightReach.x;
+	for (uint view = 0u; view < gPushConstants.viewCount; view++)
+		if (OceanEyeDepthAt(ocean, gViewData[gPushConstants.frameIndex][view].eyePosition.xyz) > 0.0)
+			reach = asfloat(0x7f7fffffu); // (the largest float)
+	gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DEPTH] = asuint(reach);
+}
+
+// whether nothing reads a slice of the volume this frame (instance: the beams' instance of it, its tile's place in the
+// image): one of the under side's whose slice before it is deeper than anything reads it (ComputeOceanLightTest's
+// SHADER_TYPES_OCEAN_LIGHT_ARGS_DEPTH; a point between the two slices about it is read off both). its beams are left
+// undrawn and unblurred, and it holds the mean. a model on the sea whose lowest point is at its level, which has no
+// floor and so the slices as deep as they go, drew them all from an eye in it: 2.11 ms of the classroom's Ocean Light
+// Draw at 1080p, 0.55 ms so
+bool OceanLightSliceUnread(OceanData ocean, uint instance)
+{
+	uint level = instance / ocean.lightSliceCount;
+	uint slice = instance % ocean.lightSliceCount;
+	if (level >= ocean.lightLevelCount || slice == 0u)
+		return false;
+	float4 shape = gOceanData[gPushConstants.frameIndex][0].lightLevels[level];
+	return OceanLightDepth(shape, float(slice - 1u), ocean.lightSliceCount) > asfloat(gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_DEPTH]);
 }
 
 // the volume's grids (see gOceanLightGrid): a thread a point, OceanLightGridSize each way from
@@ -2154,6 +2178,16 @@ OceanLightInterpolants VertexOceanLight(OceanLightInputStream input)
 	uint gridSize = OceanLightGridSize(ocean);
 	uint level = instance / sliceCount;
 	uint slice = instance % sliceCount;
+	OceanLightInterpolants output;
+	// (none of a slice nothing reads: outside the image, every corner of its triangles, culled before they are rasterized)
+	if (OceanLightSliceUnread(ocean, instance))
+	{
+		output.hPos = float4(-2.0, -2.0, 0.0, 1.0);
+		output.place = 0.0;
+		output.light = 0.0;
+		output.tile = 0u;
+		return output;
+	}
 	bool mirror = level >= ocean.lightLevelCount;
 	uint first = level * gridSize * gridSize;
 	uint node = first + vertexId;
@@ -2195,7 +2229,6 @@ OceanLightInterpolants VertexOceanLight(OceanLightInputStream input)
 	float2 pixel = float2(tile * ocean.lightSize) + landed / shape.z;
 	float2 clip = pixel * (2.0 / float2(OceanLightImageWidth(ocean), OceanLightImageHeight(ocean))) - 1.0;
 
-	OceanLightInterpolants output;
 	output.hPos = ClipSpace(float4(clip, 0.0, 1.0));
 	output.place = grid.xz;
 	output.light = share * through;
@@ -2243,6 +2276,8 @@ void ComputeOceanLightBlurX(uint3 threadId: SV_DispatchThreadID)
 	if (texel.x >= width || texel.y >= OceanLightImageHeight(ocean))
 		return;
 	uint2 tile = texel / size;
+	if (OceanLightSliceUnread(ocean, tile.y * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT + tile.x))
+		return;
 	float2 deviations = gOceanData[gPushConstants.frameIndex][0].lightBlurs[tile.y * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT + tile.x].xy;
 	float2 spreads = -0.5 / max(deviations * deviations, 1e-6);
 	int first = int(tile.x * size);
@@ -2323,7 +2358,8 @@ float2 OceanLightMeansAfter(OceanData ocean, uint2 texel, inout float2 lights)
 
 // and along y, a thread two texels side by side (a gOceanLightTexels word each: the light, then its mean over the waves'
 // time, OceanLightMeansAfter): both Gaussians' sums, the beam the sharp part's by its share and the halo's by the rest. the
-// mean where the air lets no beam through (ComputeOceanLightTest), the other passes' work none
+// mean where the air lets no beam through (ComputeOceanLightTest), the other passes' work none, and in a slice nothing reads
+// (OceanLightSliceUnread)
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void ComputeOceanLightBlurY(uint3 threadId: SV_DispatchThreadID)
@@ -2335,9 +2371,9 @@ void ComputeOceanLightBlurY(uint3 threadId: SV_DispatchThreadID)
 	if (texel.x >= width || texel.y >= OceanLightImageHeight(ocean))
 		return;
 	float2 beams = 1.0;
-	if (gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_LIT] != 0u)
+	uint2 tile = texel / size;
+	if (gOceanLightArgs[SHADER_TYPES_OCEAN_LIGHT_ARGS_LIT] != 0u && !OceanLightSliceUnread(ocean, tile.y * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT + tile.x))
 	{
-		uint2 tile = texel / size;
 		float4 blur = gOceanData[gPushConstants.frameIndex][0].lightBlurs[tile.y * SHADER_TYPES_OCEAN_LIGHT_TILE_COUNT + tile.x];
 		float2 spreads = -0.5 / max(blur.xy * blur.xy, 1e-6);
 		int first = int(tile.y * size);
