@@ -482,6 +482,19 @@ struct ClearValue
 	uint32_t stencil = 0;
 };
 
+// what of the frame runs on the compute queue by default, beside the graphics queue's work, where the device runs one
+// apart (DeviceLimits::asyncComputeWork): of the sets measured on the platform's gpus, the one that gave the shortest
+// frame (docs/backends-plan.md, "Async compute")
+enum class AsyncComputeWork : uint8_t
+{
+	// the volumes' march and its resolve (gfx's Clouds and Clouds Resolve passes): PC's gpus, every vendor's (measured on
+	// NVIDIA's with Vulkan; the others' the user's call)
+	kVolumes,
+	// the indirect lighting's kernels and the traced shadows' (gfx's GI pass and the shadows' chain): Apple's (measured
+	// on Metal)
+	kTracing,
+};
+
 // the device limits (and optional features) the code above rhi needs
 struct DeviceLimits
 {
@@ -521,6 +534,9 @@ struct DeviceLimits
 	// are shared by its families at once where its compute family is apart (see Device::GetSharedQueueFamilies; elsewhere
 	// its compute queue is the graphics queue)
 	bool asyncCompute = false;
+	// what of the frame runs on the compute queue there by default (see AsyncComputeWork): the platform's gpus', by their
+	// vendor (rhi's AsyncComputeWorkOf)
+	AsyncComputeWork asyncComputeWork = AsyncComputeWork::kVolumes;
 	// images have layouts, which a transition changes in memory (Vulkan, D3D12): to another queue, it is a write. Metal's
 	// have none (an image's layout is rhi's bookkeeping, its transition a barrier in its own queue's work)
 	bool imageLayouts = true;

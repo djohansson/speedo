@@ -309,6 +309,7 @@ DeviceLimits Device<kD3D12>::GetLimits() const
 		.rayQuery = myAllocator->rayQuery,
 		.accelerationStructureScratchAlignment = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT,
 		.asyncCompute = GetDesc().asyncCompute,
+		.asyncComputeWork = GetDesc().asyncComputeWork,
 		.generalLayoutShared = false,
 		// (measured on NVIDIA's driver alone: a hang costs more than the overlap gains, see docs/notes/rhi.md, "Queues")
 		.asyncLargeLocalMemory = false};

@@ -800,6 +800,9 @@ private:
 	// see GetRequestedGraphicsPipelines
 	core::ConcurrentAccess<std::vector<RequestedGraphicsPipeline>> myRequestedGraphicsPipelines;
 	bool myCountEmulated = false;
+	// what of the frame asks for the compute queue (the GI pass and the traced shadows' chain, or Clouds and Clouds Resolve):
+	// DeviceLimits::asyncComputeWork, by the gpu's vendor
+	rhi::AsyncComputeWork myAsyncComputeWork = rhi::AsyncComputeWork::kVolumes;
 	FrameGraph::ImageId myDepthPyramid;
 	std::vector<std::unique_ptr<ImageView>> myDepthPyramidViews; // a storage view per level
 	FrameGraph::BufferId myCullVisibility;

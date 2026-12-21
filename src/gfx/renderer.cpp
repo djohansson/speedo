@@ -299,6 +299,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 {
 	using namespace renderer;
 
+	// (read before the passes, which ask for the compute queue by it)
+	myAsyncComputeWork = device.GetLimits().asyncComputeWork;
+
 	// linear: shading and blending happen in linear space, and ComputeMain applies the srgb curve when it copies the
 	// result to the swapchain
 	myColor = myGraph.CreateImage({.name = "Main Color", .format = Format::kR16G16B16A16Sfloat});
@@ -2134,11 +2137,13 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"GI",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			// on the compute queue where the device runs one apart: its work overlaps the graphics queue's passes up to the
-			// first that uses what it wrote. with it the traced shadows' chain (Shadow Classify to Shadow Denoise Y): what
-			// gains is the two queues' work in balance, and of the sets measured on Metal this one gave the shortest frame
-			// where the frame is long; more chains beside them gave it back (docs/backends-plan.md, "Async compute")
-			builder.AsyncCompute();
+			// on the compute queue where the device runs one apart and its gpus gain from this work there (Apple's,
+			// AsyncComputeWork::kTracing): its work overlaps the graphics queue's passes up to the first that uses what it
+			// wrote. with it the traced shadows' chain (Shadow Classify to Shadow Denoise Y): what gains is the two queues'
+			// work in balance, and of the sets measured on Metal this one gave the shortest frame where the frame is long;
+			// more chains beside them gave it back (docs/backends-plan.md, "Async compute")
+			if (myAsyncComputeWork == AsyncComputeWork::kTracing)
+				builder.AsyncCompute();
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
@@ -2315,7 +2320,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Shadow Classify",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.AsyncCompute(); // the traced shadows' chain, beside the GI pass (see there)
+			if (myAsyncComputeWork == AsyncComputeWork::kTracing) // the traced shadows' chain, beside the GI pass (see there)
+				builder.AsyncCompute();
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -2335,7 +2341,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Shadow Trace",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.AsyncCompute(); // (see Shadow Classify)
+			if (myAsyncComputeWork == AsyncComputeWork::kTracing) // (see Shadow Classify)
+				builder.AsyncCompute();
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -2355,7 +2362,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Shadow Denoise X",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.AsyncCompute(); // (see Shadow Classify)
+			if (myAsyncComputeWork == AsyncComputeWork::kTracing) // (see Shadow Classify)
+				builder.AsyncCompute();
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowRaw, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -2368,7 +2376,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Shadow Denoise Y",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.AsyncCompute(); // (see Shadow Classify)
+			if (myAsyncComputeWork == AsyncComputeWork::kTracing) // (see Shadow Classify)
+				builder.AsyncCompute();
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowRows, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -2858,6 +2867,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Clouds",
 		[this](FrameGraph::PassBuilder& builder)
 		{
+			// both on the compute queue where the device runs one apart and its gpus gain from this work there (PC's,
+			// AsyncComputeWork::kVolumes): of the sets measured on NVIDIA's with Vulkan, these two took the most off the
+			// frame (Bistro at 2560x1440 0.48 ms; docs/backends-plan.md, "Async compute")
+			if (myAsyncComputeWork == AsyncComputeWork::kVolumes)
+				builder.AsyncCompute();
 			for (auto noise : myCloudNoise)
 				builder.Use(noise, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myCloudWeather, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -2882,6 +2896,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"Clouds Resolve",
 		[this](FrameGraph::PassBuilder& builder)
 		{
+			if (myAsyncComputeWork == AsyncComputeWork::kVolumes) // (see Clouds)
+				builder.AsyncCompute();
 			for (auto rays : myCloudRays)
 				builder.Use(rays, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto clouds : myClouds) // the last frame's read (through its storage view), the frame's written

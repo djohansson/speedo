@@ -57,6 +57,7 @@ static std::vector<Device<kMetal>> DetectAndCreateDevices(Instance<kMetal>& inst
 			},
 			physicalDevices.front(),
 			asyncCompute,
+			AsyncComputeWork::kTracing, // (Apple's gpus: AsyncComputeWorkOf)
 		},
 		instance);
 	return devices;

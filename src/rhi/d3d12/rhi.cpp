@@ -43,7 +43,7 @@ RHIRegistration<kD3D12>::~RHIRegistration()
 
 // the device everything draws on: the instance's first adapter (the highest performance one, see Instance), running async
 // compute where asked for and the gpu gains from it, or always (see RHIInitializationData::asyncCompute)
-static std::vector<Device<kD3D12>> DetectAndCreateDevices(Instance<kD3D12>& instance, bool asyncCompute, bool asyncComputeAlways)
+static std::vector<Device<kD3D12>> DetectAndCreateDevices(Instance<kD3D12>& instance, bool asyncCompute)
 {
 	const auto& physicalDevices = instance.GetPhysicalDevices();
 	REQUIREF(
@@ -64,7 +64,8 @@ static std::vector<Device<kD3D12>> DetectAndCreateDevices(Instance<kD3D12>& inst
 				.name = "Device 0",
 			},
 			physicalDevices.front(),
-			asyncCompute && (asyncComputeAlways || AsyncComputeGains(adapterDesc.VendorId)),
+			asyncCompute,
+			AsyncComputeWorkOf(adapterDesc.VendorId),
 		},
 		instance);
 	return devices;
@@ -110,7 +111,7 @@ RHI<kD3D12>* GetRHI<kD3D12>() noexcept
 template <>
 RHI<kD3D12>::RHI(RHIInitializationData&& initData, SurfaceHandle<kD3D12> surface)
 	: myInstance(InstanceCreateDesc<kD3D12>{std::string(initData.name), "speedo", initData.window != 0})
-	, myDevices{detail::DetectAndCreateDevices(myInstance, initData.asyncCompute, initData.asyncComputeAlways)}
+	, myDevices{detail::DetectAndCreateDevices(myInstance, initData.asyncCompute)}
 {
 	// device objects find their Device through GetRHI<kD3D12>(), so these come once the devices are registered
 	for (auto& device : myDevices)

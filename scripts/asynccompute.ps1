@@ -12,9 +12,10 @@ the sets. A run of 300 frames first, not counted, warms the scene's caches and p
 
 The sets (-Sets names them; without it, all):
 
-  default        the renderer's (the variable unset: the GI pass and the traced shadows' chain on Apple's and AMD's
-                 gpus, none on NVIDIA's and others')
+  default        the renderer's (the variable unset: the GI pass and the traced shadows' chain on Apple's gpus,
+                 Clouds and Clouds Resolve on the others')
   none           nothing on the compute queue
+  clouds         the clouds' march and resolve (the default on PC)
   gi             the GI pass
   gi+sky         and the aerial perspective and the clouds
   gi+shadow      and the traced shadows' chain (classify, trace, denoise)
@@ -119,6 +120,7 @@ $post = 'Upscale Prepare Inputs;Upscale Shading Change Pyramid;Upscale Shading C
 $setTable = @(
 	@{ Name = 'default'; Value = $null }
 	@{ Name = 'none'; Value = ';' }
+	@{ Name = 'clouds'; Value = 'Clouds;Clouds Resolve' }
 	@{ Name = 'gi'; Value = 'GI' }
 	@{ Name = 'gi+sky'; Value = "GI;$sky" }
 	@{ Name = 'gi+shadow'; Value = "GI;$shadow" }

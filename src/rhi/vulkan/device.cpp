@@ -86,7 +86,8 @@ DeviceLimits Device<kVk>::GetLimits() const
 		// where asked for (DeviceCreateDesc::asyncCompute) and the compute queue is a family apart (KosmicKrisp has one queue:
 		// its compute queue is the graphics queue's): its resources shared by the families (see the constructor), its
 		// barriers' stages the family's (vk::IsComputeOnly)
-		.asyncCompute = GetDesc().asyncCompute};
+		.asyncCompute = GetDesc().asyncCompute,
+		.asyncComputeWork = GetDesc().asyncComputeWork};
 }
 
 template <>
