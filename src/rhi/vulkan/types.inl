@@ -62,6 +62,8 @@ struct BackendTypes<kVk>
 	// the extensions' (not core in kVulkanApiVersion)
 	using PhysicalDevicePresentIdFeatures = VkPhysicalDevicePresentIdFeaturesKHR;
 	using PhysicalDevicePresentWaitFeatures = VkPhysicalDevicePresentWaitFeaturesKHR;
+	using PhysicalDevicePresentId2Features = VkPhysicalDevicePresentId2FeaturesKHR;
+	using PhysicalDevicePresentWait2Features = VkPhysicalDevicePresentWait2FeaturesKHR;
 	using PhysicalDeviceSwapchainMaintenance1Features = VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR;
 	// crash reports' (see rhi/vulkan/crashreport.h)
 	using PhysicalDeviceFaultFeatures = VkPhysicalDeviceFaultFeaturesEXT;

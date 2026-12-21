@@ -147,6 +147,10 @@ bool Device<kVk>::SupportsFeature(StructureType<kVk> feature, const Instance<kVk
 			{
 				[&supported](const auto& featureVariant) {},
 				[&supported](const VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR& featureVariant) { supported = featureVariant.swapchainMaintenance1; },
+				[&supported](const VkPhysicalDevicePresentIdFeaturesKHR& featureVariant) { supported = featureVariant.presentId; },
+				[&supported](const VkPhysicalDevicePresentWaitFeaturesKHR& featureVariant) { supported = featureVariant.presentWait; },
+				[&supported](const VkPhysicalDevicePresentId2FeaturesKHR& featureVariant) { supported = featureVariant.presentId2; },
+				[&supported](const VkPhysicalDevicePresentWait2FeaturesKHR& featureVariant) { supported = featureVariant.presentWait2; },
 				[&supported](const VkPhysicalDevicePipelineBinaryFeaturesKHR& featureVariant) { supported = featureVariant.pipelineBinaries; }
 			},
 			*featureIt);
@@ -309,11 +313,18 @@ Device<kVk>::Device(CreateDescType&& desc, const Instance<kVk>& instance)
 		desiredExtensions.emplace_back(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
 #endif
 
-	if (instance.GetConfig().presentation && SupportsExtension(VK_KHR_PRESENT_ID_EXTENSION_NAME, GetDesc().physicalDevice))
-		desiredExtensions.emplace_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
-
-	if (instance.GetConfig().presentation && SupportsExtension(VK_KHR_PRESENT_WAIT_EXTENSION_NAME, GetDesc().physicalDevice))
-		desiredExtensions.emplace_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
+	// present ids and waits (see Swapchain::WaitPresent), whose features the instance chained where the device presents
+	// (GetPhysicalDeviceInfo2): the second versions' too where it has them, which each swapchain takes as its surface
+	// supports them (the first's promise every surface, which not every window system keeps)
+	for (const char* extensionName : {VK_KHR_PRESENT_ID_EXTENSION_NAME, VK_KHR_PRESENT_WAIT_EXTENSION_NAME, VK_KHR_PRESENT_ID_2_EXTENSION_NAME, VK_KHR_PRESENT_WAIT_2_EXTENSION_NAME})
+		if (instance.GetConfig().presentation && SupportsExtension(extensionName, GetDesc().physicalDevice))
+			desiredExtensions.emplace_back(extensionName);
+	if (instance.GetConfig().presentation)
+		std::println(
+			"present waits: {}",
+			SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_2_FEATURES_KHR, instance) ? VK_KHR_PRESENT_WAIT_2_EXTENSION_NAME " where the surface has it"
+			: SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR, instance)	? VK_KHR_PRESENT_WAIT_EXTENSION_NAME
+																										: "no");
 
 	// swapchain maintenance (present fences, see Queue::Present), where the instance chained its features (see
 	// GetPhysicalDeviceInfo2: the device has it, KHR's or EXT's, and the instance the surface's): KHR's where it has it

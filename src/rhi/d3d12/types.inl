@@ -92,6 +92,8 @@ struct PhysicalDeviceFeatures13Ex {};
 struct PhysicalDeviceFeatures14Ex {};
 struct PhysicalDevicePresentIdFeatures {};
 struct PhysicalDevicePresentWaitFeatures {};
+struct PhysicalDevicePresentId2Features {};
+struct PhysicalDevicePresentWait2Features {};
 struct PhysicalDeviceSwapchainMaintenance1Features {};
 struct PhysicalDeviceFaultFeatures {};
 struct PhysicalDeviceAddressBindingReportFeatures {};
@@ -215,6 +217,8 @@ struct BackendTypes<kD3D12>
 	using PhysicalDeviceFeatures14Ex = rhi::d3d12::PhysicalDeviceFeatures14Ex;
 	using PhysicalDevicePresentIdFeatures = rhi::d3d12::PhysicalDevicePresentIdFeatures;
 	using PhysicalDevicePresentWaitFeatures = rhi::d3d12::PhysicalDevicePresentWaitFeatures;
+	using PhysicalDevicePresentId2Features = rhi::d3d12::PhysicalDevicePresentId2Features;
+	using PhysicalDevicePresentWait2Features = rhi::d3d12::PhysicalDevicePresentWait2Features;
 	using PhysicalDeviceSwapchainMaintenance1Features = rhi::d3d12::PhysicalDeviceSwapchainMaintenance1Features;
 	using PhysicalDeviceFaultFeatures = rhi::d3d12::PhysicalDeviceFaultFeatures;
 	using PhysicalDeviceAddressBindingReportFeatures = rhi::d3d12::PhysicalDeviceAddressBindingReportFeatures;

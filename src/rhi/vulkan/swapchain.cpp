@@ -62,6 +62,26 @@ const FullScreenExclusive& GetFullScreenExclusive(VkDevice device, VkPhysicalDev
 }
 #endif
 
+// whether presents take their ids by VK_KHR_present_id2 (VkPresentId2KHR, a swapchain's where its surface supports them,
+// see CreateSwapchain), else by VK_KHR_present_id (VkPresentIdKHR, every swapchain's) where the device has it
+bool PresentIds2(const Device<kVk>& device, const Instance<kVk>& instance)
+{
+	static const bool gPresentIds2 = device.SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR, instance);
+	return gPresentIds2;
+}
+bool PresentIds(const Device<kVk>& device, const Instance<kVk>& instance)
+{
+	static const bool gPresentIds = device.SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR, instance);
+	return gPresentIds;
+}
+
+// VK_KHR_present_wait2's wait, where the device enabled it (see Device)
+PFN_vkWaitForPresent2KHR GetWaitForPresent2(VkDevice device)
+{
+	static const auto gFunction = reinterpret_cast<PFN_vkWaitForPresent2KHR>(vkGetDeviceProcAddr(device, "vkWaitForPresent2KHR"));
+	return gFunction;
+}
+
 } // namespace swapchain
 
 IMPLEMENT_OBJECT_GETINSTANCE(Swapchain<kVk>);
@@ -278,16 +298,17 @@ QueuePresentInfo<kVk> Swapchain<kVk>::PreparePresent()
 	presentInfo.swapchains.push_back(mySwapchain);
 	myHasPresented = true;
 
-	// from 1: a present id of 0 is none
-	// a device extension (it was looked for among the instance's, so presents never had ids)
-	static bool gSupportsPresentId = SupportsExtension(VK_KHR_PRESENT_ID_EXTENSION_NAME, GetDevice().GetPhysicalDevice());
+	// from 1: a present id of 0 is none (by VK_KHR_present_id2, a swapchain's whose surface doesn't support them: see
+	// swapchain::PresentIds2). device extensions (they were looked for among the instance's, so presents never had ids)
 	static uint64_t gPresentId = 1ULL;
-	if (gSupportsPresentId)
+	bool ids2 = swapchain::PresentIds2(GetDevice(), GetInstance());
+	if (ids2 || swapchain::PresentIds(GetDevice(), GetInstance()))
 	{
 		presentInfo.presentIds.resize(presentInfo.swapchains.size());
-		for (size_t i = 0; i < presentInfo.swapchains.size(); ++i)
-			presentInfo.presentIds[i] = gPresentId++;
-		myLastPresentId = presentInfo.presentIds.back();
+		for (auto& presentId : presentInfo.presentIds)
+			presentId = !ids2 || myPresentId2 ? gPresentId++ : 0;
+		if (presentInfo.presentIds.back() != 0)
+			myLastPresentId = presentInfo.presentIds.back();
 	}
 
 	return presentInfo;
@@ -298,10 +319,24 @@ bool Swapchain<kVk>::WaitPresent(uint64_t presentId, uint64_t timeout) const
 {
 	ZoneScopedN("Swapchain::WaitPresent");
 
-	ENSURE(gVkWaitForPresentKHR != nullptr);
+	// by VK_KHR_present_wait2 where the swapchain was made with it (see CreateSwapchain), else by VK_KHR_present_wait where
+	// the presents' ids are VK_KHR_present_id's (see PreparePresent): none else
+	VkResult result = VK_SUCCESS;
+	if (myPresentWait2)
+	{
+		VkPresentWait2InfoKHR info{.sType = VK_STRUCTURE_TYPE_PRESENT_WAIT_2_INFO_KHR, .presentId = presentId, .timeout = timeout};
+		result = swapchain::GetWaitForPresent2(GetDevice())(GetDevice(), mySwapchain, &info);
+	}
+	else if (
+		!swapchain::PresentIds2(GetDevice(), GetInstance()) && swapchain::PresentIds(GetDevice(), GetInstance()) &&
+		GetDevice().SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR, GetInstance()))
+	{
+		ENSURE(gVkWaitForPresentKHR != nullptr);
+		result = gVkWaitForPresentKHR(GetDevice(), mySwapchain, presentId, timeout);
+	}
+	else
+		return false;
 
-	auto result = gVkWaitForPresentKHR(GetDevice(), mySwapchain, presentId, timeout);
-	
 	if (result == VK_TIMEOUT)
 		return false;
 
@@ -320,7 +355,7 @@ bool Swapchain<kVk>::WaitPresented(uint64_t timeout) const
 	ZoneScopedN("Swapchain::WaitPresented");
 
 	// none presented since it was made (or it was released, see Release: nothing left to show)
-	if (mySwapchain == nullptr || myLastPresentId == 0 || gVkWaitForPresentKHR == nullptr)
+	if (mySwapchain == nullptr || myLastPresentId == 0)
 		return false;
 
 	return WaitPresent(myLastPresentId, timeout);
@@ -429,6 +464,23 @@ bool Swapchain<kVk>::CreateSwapchain()
 	if (capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max())
 		InternalGetDesc().extent = vk::FromVk(capabilities.currentExtent);
 
+	// present ids and waits by the second versions where the device has them and the surface supports them (see
+	// WaitPresent), a wait only with ids
+	myPresentId2 = false;
+	myPresentWait2 = false;
+	if (swapchain::PresentIds2(device, GetInstance()))
+	{
+		bool wait2 = device.SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_2_FEATURES_KHR, GetInstance());
+		VkSurfaceCapabilitiesPresentWait2KHR wait2Capabilities{.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_WAIT_2_KHR};
+		VkSurfaceCapabilitiesPresentId2KHR id2Capabilities{
+			.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_ID_2_KHR, .pNext = wait2 ? &wait2Capabilities : nullptr};
+		VkSurfaceCapabilities2KHR capabilities2{.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR, .pNext = &id2Capabilities};
+		VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR, .surface = mySurface};
+		VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilities2KHR(device.GetPhysicalDevice(), &surfaceInfo, &capabilities2));
+		myPresentId2 = id2Capabilities.presentId2Supported == VK_TRUE;
+		myPresentWait2 = myPresentId2 && wait2 && wait2Capabilities.presentWait2Supported == VK_TRUE;
+	}
+
 #if defined(_WIN32)
 	// released while previous is still current: it is retired once the new one is made from it, and a retired swapchain's
 	// exclusive mode mustn't be released (VUID-vkReleaseFullScreenExclusiveModeEXT-swapchain-02677)
@@ -464,6 +516,7 @@ bool Swapchain<kVk>::CreateSwapchain()
 	info.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 	info.presentMode = GetDesc().presentMode;
 	info.clipped = VK_TRUE;
+	info.flags = (myPresentId2 ? VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR : 0U) | (myPresentWait2 ? VK_SWAPCHAIN_CREATE_PRESENT_WAIT_2_BIT_KHR : 0U);
 
 	// made from previous, which is then destroyed (its acquire fences waited for: they reference it)
 	auto make = [&]
@@ -592,6 +645,8 @@ void Swapchain<kVk>::Swap(Swapchain& rhs) noexcept
 	std::swap(myAcquireFences, rhs.myAcquireFences);
 	std::swap(myNeedsRecreate, rhs.myNeedsRecreate);
 	std::swap(myLastPresentId, rhs.myLastPresentId);
+	std::swap(myPresentId2, rhs.myPresentId2);
+	std::swap(myPresentWait2, rhs.myPresentWait2);
 	std::swap(myHasPresented, rhs.myHasPresented);
 	std::swap(myExclusiveWindow, rhs.myExclusiveWindow);
 	std::swap(myExclusiveAcquired, rhs.myExclusiveAcquired);

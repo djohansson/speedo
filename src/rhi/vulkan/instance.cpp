@@ -85,6 +85,7 @@ void GetPhysicalDeviceInfo2(
 	PhysicalDeviceInfo<kVk>& deviceInfo,
 	InstanceHandle<kVk> instance,
 	PhysicalDeviceHandle<kVk> device,
+	bool presentation,
 	bool surfaceMaintenance1)
 {
 	// the core versions' structs where the device has them: a struct of a version it lacks mustn't be chained
@@ -110,18 +111,34 @@ void GetPhysicalDeviceInfo2(
 			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR,
 		});
 	}
-	if (SupportsExtension(VK_KHR_PRESENT_ID_EXTENSION_NAME, device))
+	// present ids and waits (see Swapchain::WaitPresent) where the device has their extensions and presents (it enables
+	// them then, see Device::Device): the second versions' as each surface supports them, the first's for every surface
+	if (presentation && SupportsExtension(VK_KHR_PRESENT_ID_EXTENSION_NAME, device))
 	{
 		deviceFeatureParams.emplace(VkPhysicalDevicePresentIdFeaturesKHR
 		{
 			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR,
 		});
 	}
-	if (SupportsExtension(VK_KHR_PRESENT_WAIT_EXTENSION_NAME, device))
+	if (presentation && SupportsExtension(VK_KHR_PRESENT_WAIT_EXTENSION_NAME, device))
 	{
 		deviceFeatureParams.emplace(VkPhysicalDevicePresentWaitFeaturesKHR
 		{
 			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR,
+		});
+	}
+	if (presentation && SupportsExtension(VK_KHR_PRESENT_ID_2_EXTENSION_NAME, device))
+	{
+		deviceFeatureParams.emplace(VkPhysicalDevicePresentId2FeaturesKHR
+		{
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR,
+		});
+	}
+	if (presentation && SupportsExtension(VK_KHR_PRESENT_WAIT_2_EXTENSION_NAME, device))
+	{
+		deviceFeatureParams.emplace(VkPhysicalDevicePresentWait2FeaturesKHR
+		{
+			.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_2_FEATURES_KHR,
 		});
 	}
 	// crash reports' (see crashreport.h: the device enables each of these extensions where it has it)
@@ -702,7 +719,7 @@ Instance<kVk>::Instance(InstanceCreateDesc<kVk>&& desc)
 	{
 		auto infoInsertNode = myPhysicalDeviceInfos.emplace(
 			physicalDevice, std::make_unique<PhysicalDeviceInfo<kVk>>());
-		GetPhysicalDeviceInfo2(*infoInsertNode.first->second, myInstance, physicalDevice, surfaceMaintenance1);
+		GetPhysicalDeviceInfo2(*infoInsertNode.first->second, myInstance, physicalDevice, myConfig.presentation, surfaceMaintenance1);
 
 		TrackInstance(
 			VK_OBJECT_TYPE_PHYSICAL_DEVICE,

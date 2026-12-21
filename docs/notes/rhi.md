@@ -153,6 +153,7 @@ With the Crash Diagnostic Layer loaded, no breadcrumbs are recorded and the repo
 The instance asks for Vulkan 1.4 (`kVulkanApiVersion`, `rhi/vulkan/utils.h`) and only devices that support it are candidates (`DetectAndCreateDevices`). What 1.1 to 1.4 made core (dynamic rendering, synchronization2, dynamic cull mode, shader draw parameters, push descriptors, tooling info) is called as core, not through extensions.
 
 - Features come in `PhysicalDeviceInfo`'s version structs (`deviceFeatures11Ex` to `deviceFeatures14Ex`), then the extensions' (`deviceFeatureParams`). The device is made with the whole chain, so it enables every feature it has; `Device` checks by name the optional ones the renderer needs.
+- Present ids and waits (`Swapchain::WaitPresented`): VK_KHR_present_id2 and VK_KHR_present_wait2 where the device has them, each swapchain taking them as its surface supports them (`VkSurfaceCapabilitiesPresentId2KHR`, ...: made with their flags, its presents with a `VkPresentId2KHR`, its waits `vkWaitForPresent2KHR`), and none for a swapchain whose surface lacks them; the first versions only on a device without the second, as they promise every surface, which not every window system keeps. Their features are chained, and their extensions enabled, only where the device presents.
 - On macOS, KosmicKrisp must report 1.4, or no device is a candidate.
 - A driver or device short of 1.4 or of a needed feature or extension ends the client with a message saying so (see "A device that can't run a backend").
 

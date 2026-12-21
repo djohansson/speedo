@@ -94,6 +94,10 @@ using PhysicalDevicePresentIdFeatures = typename BackendTypes<G>::PhysicalDevice
 template <GraphicsApi G>
 using PhysicalDevicePresentWaitFeatures = typename BackendTypes<G>::PhysicalDevicePresentWaitFeatures;
 template <GraphicsApi G>
+using PhysicalDevicePresentId2Features = typename BackendTypes<G>::PhysicalDevicePresentId2Features;
+template <GraphicsApi G>
+using PhysicalDevicePresentWait2Features = typename BackendTypes<G>::PhysicalDevicePresentWait2Features;
+template <GraphicsApi G>
 using PhysicalDeviceSwapchainMaintenance1Features = typename BackendTypes<G>::PhysicalDeviceSwapchainMaintenance1Features;
 template <GraphicsApi G>
 using PhysicalDeviceFaultFeatures = typename BackendTypes<G>::PhysicalDeviceFaultFeatures;

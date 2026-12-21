@@ -208,7 +208,9 @@ QueueHostSyncInfo<kVk> Queue<kVk>::InternalPresent(PresentResult* presentResult)
 	ZoneScopedN("Queue::Present");
 
 	static bool gSupportsPresentFence = GetDevice().SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR, GetInstance());
-	static bool gSupportsPresentId = SupportsExtension(VK_KHR_PRESENT_ID_EXTENSION_NAME, GetDevice().GetPhysicalDevice());
+	// the presents' ids (see Swapchain::PreparePresent): VK_KHR_present_id2's where the device has it, else VK_KHR_present_id's
+	static bool gSupportsPresentId2 = GetDevice().SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR, GetInstance());
+	static bool gSupportsPresentId = gSupportsPresentId2 || GetDevice().SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR, GetInstance());
 
 	const auto swapchainCount = static_cast<uint32_t>(myPendingPresent.swapchains.size());
 	ENSURE(swapchainCount > 0);
@@ -247,6 +249,22 @@ QueueHostSyncInfo<kVk> Queue<kVk>::InternalPresent(PresentResult* presentResult)
 		gSupportsPresentId ?
 			reinterpret_cast<void*>(&presentId) :
 			nullptr;
+
+	// a VkPresentId2KHR only where they have ids, which each swapchain has where its surface supports them: none or all
+	// (VUID-VkPresentId2KHR-None-10820)
+	VkPresentId2KHR presentId2{.sType = VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR};
+	if (gSupportsPresentId2)
+	{
+		auto withIds = static_cast<uint32_t>(std::ranges::count_if(myPendingPresent.presentIds, [](uint64_t id) { return id != 0; }));
+		ENSUREF(
+			withIds == 0 || withIds == swapchainCount,
+			"a present of {} swapchains, {} of them with present ids: their surfaces differ in VK_KHR_present_id2's support",
+			swapchainCount, withIds);
+		presentId2.pNext = presentFenceInfoPtr;
+		presentId2.swapchainCount = swapchainCount;
+		presentId2.pPresentIds = myPendingPresent.presentIds.data();
+		presentIdPtr = withIds != 0 ? reinterpret_cast<void*>(&presentId2) : nullptr;
+	}
 
 	VkPresentInfoKHR presentInfo{.sType=VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
 	presentInfo.pNext = (presentIdPtr != nullptr) ? presentIdPtr : presentFenceInfoPtr;

@@ -97,6 +97,8 @@ struct PhysicalDeviceFeatures13Ex {};
 struct PhysicalDeviceFeatures14Ex {};
 struct PhysicalDevicePresentIdFeatures {};
 struct PhysicalDevicePresentWaitFeatures {};
+struct PhysicalDevicePresentId2Features {};
+struct PhysicalDevicePresentWait2Features {};
 struct PhysicalDeviceSwapchainMaintenance1Features {};
 struct PhysicalDeviceFaultFeatures {};
 struct PhysicalDeviceAddressBindingReportFeatures {};
@@ -220,6 +222,8 @@ struct BackendTypes<kMetal>
 	using PhysicalDeviceFeatures14Ex = rhi::metal::PhysicalDeviceFeatures14Ex;
 	using PhysicalDevicePresentIdFeatures = rhi::metal::PhysicalDevicePresentIdFeatures;
 	using PhysicalDevicePresentWaitFeatures = rhi::metal::PhysicalDevicePresentWaitFeatures;
+	using PhysicalDevicePresentId2Features = rhi::metal::PhysicalDevicePresentId2Features;
+	using PhysicalDevicePresentWait2Features = rhi::metal::PhysicalDevicePresentWait2Features;
 	using PhysicalDeviceSwapchainMaintenance1Features = rhi::metal::PhysicalDeviceSwapchainMaintenance1Features;
 	using PhysicalDeviceFaultFeatures = rhi::metal::PhysicalDeviceFaultFeatures;
 	using PhysicalDeviceAddressBindingReportFeatures = rhi::metal::PhysicalDeviceAddressBindingReportFeatures;

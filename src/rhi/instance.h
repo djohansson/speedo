@@ -44,6 +44,8 @@ template <GraphicsApi G>
 using PhysicalDeviceFeatureParams = std::variant<
 	PhysicalDevicePresentIdFeatures<G>,
 	PhysicalDevicePresentWaitFeatures<G>,
+	PhysicalDevicePresentId2Features<G>,
+	PhysicalDevicePresentWait2Features<G>,
 	PhysicalDeviceSwapchainMaintenance1Features<G>,
 	PhysicalDeviceFaultFeatures<G>,
 	PhysicalDeviceAddressBindingReportFeatures<G>,

@@ -119,8 +119,8 @@ public:
 	[[maybe_unused]] bool WaitPresent(uint64_t presentId, uint64_t timeout = UINT64_MAX) const; //NOLINT(modernize-use-nodiscard)
 	// waits (up to timeout, in nanoseconds) until the last frame presented has been shown: before the window changes how
 	// it is shown (fullscreen), when fifo may have frames queued for the coming vertical blanks, which a display mode
-	// change leaves unshown (see client::WindowedApplication::Draw). false if it timed out, or can't tell (no
-	// VK_KHR_present_wait)
+	// change leaves unshown (see client::WindowedApplication::Draw). false if it timed out, or can't tell (on Vulkan, neither
+	// VK_KHR_present_wait2 for its surface nor VK_KHR_present_wait)
 	[[maybe_unused]] bool WaitPresented(uint64_t timeout) const; //NOLINT(modernize-use-nodiscard)
 	// whether it has presented since it was made (a released one hasn't)
 	[[nodiscard]] bool HasPresented() const noexcept { return myHasPresented; }
@@ -173,6 +173,8 @@ private:
 	std::vector<Fence<G>> myAcquireFences;
 	bool myNeedsRecreate{};
 	uint64_t myLastPresentId{}; // 0: none (see PreparePresent)
+	bool myPresentId2{}; // made with VK_KHR_present_id2's ids, its surface supporting them (see CreateSwapchain)
+	bool myPresentWait2{}; // and VK_KHR_present_wait2's waits
 	bool myHasPresented{};
 	WindowHandle myExclusiveWindow{}; // see SetExclusiveFullscreen
 	bool myExclusiveAcquired{}; // vkAcquireFullScreenExclusiveModeEXT succeeded on mySwapchain
