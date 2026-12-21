@@ -233,7 +233,9 @@ float4 ShadeFragment(VertexOutput input, bool isFrontFace, bool scatterPass = fa
 	float transmissionIor = 1.0;
 	float transmissionSpread = 0.0; // KHR_materials_dispersion: each color refracted by its own ior, spread around it
 	gShadingTransmissive = false;
-	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION))
+	// (none in the visibility buffer's kernel, TracedGlossyHere's: it shades the main pass's first phase, which holds no
+	// transmissive material, see BuildDrawList)
+	if (Layer(material, SHADER_TYPES_MATERIAL_FLAG_TRANSMISSION) && !TracedGlossyHere())
 	{
 		transmission = material.transmission.x;
 		gShadingTransmissive = transmission > 0.0;
