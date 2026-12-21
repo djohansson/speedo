@@ -267,6 +267,11 @@ SHADER_CONSTANT(SHADER_TYPES_LENS_MOTION_BLUR, 4u);
 SHADER_CONSTANT(SHADER_TYPES_VISIBILITY_TILES_ALL, 0u);
 SHADER_CONSTANT(SHADER_TYPES_VISIBILITY_TILES_SPECIALIZED, 1u);
 SHADER_CONSTANT(SHADER_TYPES_VISIBILITY_TILES_GENERIC, 2u);
+// gReflectionList (see ComputeReflectionList): the Reflection Trace pass's indirect dispatch (its thread group counts) in
+// words 0 to 2, the pixels listed in this word, then the pixels from this one; and the trace's threads a group
+SHADER_CONSTANT(SHADER_TYPES_REFLECTION_LIST_PIXEL_COUNT_WORD, 3u);
+SHADER_CONSTANT(SHADER_TYPES_REFLECTION_LIST_FIRST_PIXEL_WORD, 4u);
+SHADER_CONSTANT(SHADER_TYPES_REFLECTION_TRACE_GROUP_THREAD_COUNT, 64u);
 // PushConstants::traced: the reflections of the surfaces smooth enough are traced (TracedReflection; the visibility
 // buffer's, glossy, filtered: TracedGlossyReflection), and the light through transmissive ones (TracedRefraction); whether
 // the glossy reflections' history holds the last frame's (the Reflection passes ran, at this size); whether nothing but

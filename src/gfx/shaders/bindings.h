@@ -18,6 +18,7 @@
 #define gBvhNodes gSetGlobalBuffers.gBvhNodes
 #define gBvhTriangles gSetGlobalBuffers.gBvhTriangles
 #define gVisibilityTiles gSetGlobalBuffers.gVisibilityTiles
+#define gReflectionList gSetGlobalBuffers.gReflectionList
 #define gLensSourceCount gSetGlobalBuffers.gLensSourceCount
 #define gLensSources gSetGlobalBuffers.gLensSources
 #define gOceanBeam gSetGlobalBuffers.gOceanBeam

@@ -376,6 +376,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		// the direction and the lobe's normal, octahedral at 32 bits (see TracedReflectionRecord)
 		myReflectionRay = myGraph.CreateImage({.name = "Reflection Ray", .format = Format::kR32G32B32A32Sfloat});
 		myReflectionCoat = myGraph.CreateImage({.name = "Reflection Coat", .format = Format::kR16G16B16A16Sfloat});
+		// the pixels the Reflection Trace pass traces (gReflectionList, see ComputeReflectionList): at most every pixel, at
+		// a ray every pixel
+		myReflectionList = myGraph.CreateBuffer(
+			{.name = "Reflection List",
+			 .sizeOf = [](Extent2d extent) { return (SHADER_TYPES_REFLECTION_LIST_FIRST_PIXEL_WORD + PixelCount(extent)) * sizeof(uint32_t); }});
 		for (uint32_t historyIt = 0; historyIt < 2; historyIt++)
 		{
 			myReflectionHistory[historyIt] = myGraph.ImportImage(std::format("Reflection History {}", historyIt));
@@ -3096,6 +3101,32 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				kernel(context, KernelVariant(MainKernel::kOceanReference), extent.width, extent.height);
 			});
 
+		// the pixels with a ray the shading recorded, listed for the Reflection Trace pass (see ComputeReflectionList), the
+		// list emptied first: no pixels, and thread group counts of 0, 1 and 1
+		myReflectionListClearPass = myGraph.AddPass(
+			"Reflection List Clear",
+			[this](FrameGraph::PassBuilder& builder) { builder.Use(myReflectionList, ResourceUse::TransferDestination()); },
+			[this](FrameGraph::PassContext& context)
+			{
+				constexpr std::array<uint32_t, SHADER_TYPES_REFLECTION_LIST_FIRST_PIXEL_WORD> kEmpty{0, 1, 1, 0};
+				CommandEncoder(context.cmd).UpdateBuffer(context.graph.GetBuffer(myReflectionList), 0, std::as_bytes(std::span(kEmpty)));
+			});
+		myReflectionListPass = myGraph.AddPass(
+			"Reflection List",
+			[this](FrameGraph::PassBuilder& builder)
+			{
+				builder.Use(myReflectionWeight, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				builder.Use(myReflectionCoat, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				builder.Use(myReflectionList, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+			},
+			[this, kernel](FrameGraph::PassContext& context)
+			{
+				// a thread per pixel traced this frame: each stride's square's one (see ReflectionStride)
+				auto extent = myGraph.GetExtent();
+				uint32_t stride = 1U << ((myFrame.inputs->pushConstants.traced >> SHADER_TYPES_TRACED_STRIDE_SHIFT) & 3U);
+				kernel(context, KernelVariant(MainKernel::kReflectionList), (extent.width + stride - 1) / stride, (extent.height + stride - 1) / stride);
+			});
+
 		// the reflections' rays the shading recorded, traced (see ComputeReflectionTrace): the glossy ones' samples, and the
 		// clearcoat's difference added to the main color. a kernel of its own, so that the shading's has no ray queries
 		// (each of its copies of a hit's shading took KosmicKrisp a minute to compile), specialized without the glass
@@ -3109,6 +3140,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myReflectionWeight, ResourceUse::Sampled(PipelineStage::kComputeShader));
 				builder.Use(myReflectionRay, ResourceUse::Sampled(PipelineStage::kComputeShader));
 				builder.Use(myReflectionCoat, ResourceUse::Sampled(PipelineStage::kComputeShader));
+				// the pixels listed, and the dispatch's thread group counts (see ComputeReflectionList)
+				builder.Use(
+					myReflectionList,
+					{.stages = PipelineStage::kDrawIndirect | PipelineStage::kComputeShader, .access = Access::kIndirectCommandRead | Access::kShaderRead});
 				builder.Use(myReflectionRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 				builder.Use(myColor, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 				// what a hit's shading reads (see TracedHitRadiance), the air between the surface and the hit, and the sky
@@ -3143,13 +3178,12 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			},
-			[this, kernel](FrameGraph::PassContext& context)
+			[this, bindKernel](FrameGraph::PassContext& context)
 			{
-				auto extent = myGraph.GetExtent();
-				kernel(
+				bindKernel(
 					context,
-					KernelVariant(MainKernel::kReflectionTrace, static_cast<uint16_t>(myVisibilityNoGlass | myReflectionHitSkipped | myCloudsSkipped)),
-					extent.width, extent.height);
+					KernelVariant(MainKernel::kReflectionTrace, static_cast<uint16_t>(myVisibilityNoGlass | myReflectionHitSkipped | myCloudsSkipped)));
+				CommandEncoder(context.cmd).DispatchIndirect(context.graph.GetBuffer(myReflectionList), 0);
 			});
 
 		// the traced glossy reflections' samples (see traced.slang): filtered along rows, then columns, then over frames (the
@@ -5360,8 +5394,9 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		pipeline.SetDescriptorData(
 			mainLayout, name, BufferBinding{.buffer = myGraph.GetBuffer(buffer), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 	if (myVisibilityBuffer)
-		pipeline.SetDescriptorData(
-			mainLayout, "gVisibilityTiles", BufferBinding{.buffer = myGraph.GetBuffer(myVisibilityTiles), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
+		for (auto [name, buffer] : std::array{std::pair{"gVisibilityTiles", myVisibilityTiles}, std::pair{"gReflectionList", myReflectionList}})
+			pipeline.SetDescriptorData(
+				mainLayout, name, BufferBinding{.buffer = myGraph.GetBuffer(buffer), .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 	pipeline.SetDescriptorData(mainLayout, "gLensSourceCount", BufferBinding{.buffer = *myLensSourceCountBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 	pipeline.SetDescriptorData(mainLayout, "gLensSources", BufferBinding{.buffer = *myLensSourceBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_BUFFERS);
 	pipeline.SetDescriptorData(
@@ -6559,7 +6594,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	if (myVisibilityBuffer)
 	{
 		bool reflections = (frame.pushConstants.traced & SHADER_TYPES_TRACED_REFLECTIONS) != 0U;
-		for (auto pass : {myReflectionTracePass, myReflectionXPass, myReflectionYPass, myReflectionTemporalPass})
+		for (auto pass : {myReflectionListClearPass, myReflectionListPass, myReflectionTracePass, myReflectionXPass, myReflectionYPass, myReflectionTemporalPass})
 			myGraph.SetEnabled(pass, reflections);
 		if (reflections)
 		{

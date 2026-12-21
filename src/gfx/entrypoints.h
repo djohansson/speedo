@@ -151,6 +151,8 @@ enum class MainKernel : uint16_t
 	// the caustics' photons through the transmissive surfaces, and their light into the shadow transmittance
 	kCaustics,
 	kCausticsResolve,
+	// the pixels whose reflection rays are traced, listed
+	kReflectionList,
 	// the visibility buffer's reflection rays, traced
 	kReflectionTrace,
 	// the aerial perspective's volume
@@ -298,6 +300,7 @@ constexpr auto kMainKernelNames = std::to_array<EntryPointName<MainKernel>>({
 	{MainKernel::kTransmissionCopy, "ComputeTransmissionCopy"},
 	{MainKernel::kCaustics, "ComputeCaustics"},
 	{MainKernel::kCausticsResolve, "ComputeCausticsResolve"},
+	{MainKernel::kReflectionList, "ComputeReflectionList"},
 	{MainKernel::kReflectionTrace, "ComputeReflectionTrace"},
 	{MainKernel::kAerialPerspective, "ComputeAerialPerspective"},
 	{MainKernel::kSkyEyeView, "ComputeSkyEyeView"},

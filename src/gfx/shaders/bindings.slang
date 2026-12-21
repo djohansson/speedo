@@ -85,6 +85,9 @@ struct GlobalBuffersSet
 	// specialized kernel's indirect dispatch (its thread group counts, x the tiles), the generic kernel's, then each one's
 	// tiles (VisibilityTileFirst), x and y in 16 bits each
 	RWStructuredBuffer<uint> gVisibilityTiles;
+	// the pixels whose recorded reflection rays the Reflection Trace pass traces (see ComputeReflectionList): its indirect
+	// dispatch, how many, then the pixels, x and y in 16 bits each (SHADER_TYPES_REFLECTION_LIST_*)
+	RWStructuredBuffer<uint> gReflectionList;
 	// the glare's sources this frame (see ComputeFlareSources, LensSource): how many, then the sources
 	RWStructuredBuffer<uint> gLensSourceCount;
 	RWStructuredBuffer<LensSource> gLensSources;

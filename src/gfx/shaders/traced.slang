@@ -1813,6 +1813,43 @@ void TracedFragmentRays(
 	}
 }
 
+// the Reflection List pass: the pixels whose reflection rays the Reflection Trace pass traces (gReflectionList, see
+// SHADER_TYPES_REFLECTION_LIST_FIRST_PIXEL_WORD), a thread per pixel traced this frame: on a budget (ReflectionStride) each
+// stride's square's pixel of the frame (the filter fills the pixels between), and of them those with a ray recorded,
+// the glossy one or the clearcoat's (whose sharp ray, its light going straight to the main color, is recorded at every
+// pixel's stride alone: see Shade). a wave's listed together (one atomic), its indirect dispatch's group count raised to
+// take them. a thread per pixel of the frame, the trace's lanes waited on the few of their warps that had a ray: three
+// quarters of its groups at a ray every 2nd pixel each way had none in reach, and of the warps with any, 64% of their lanes
+// were busy in Bistro at night and 32% in San Miguel
+[shader("compute")]
+[numthreads(8, 8, 1)]
+void ComputeReflectionList(uint3 dispatchThreadId: SV_DispatchThreadID)
+{
+	uint2 extent;
+	gTextures[SHADER_TYPES_REFLECTION_WEIGHT_TEXTURE].GetDimensions(extent.x, extent.y);
+	int2 pixel = int2(dispatchThreadId.xy) * int(ReflectionStride()) + int2(ReflectionOffset());
+	bool listed = false;
+	if (all(pixel < int2(extent)))
+		listed = gTextures[SHADER_TYPES_REFLECTION_WEIGHT_TEXTURE].Load(int3(pixel, 0)).a >= 0.0 ||
+				 gTextures[SHADER_TYPES_REFLECTION_COAT_TEXTURE].Load(int3(pixel, 0)).w > 0.0;
+	// (the lanes listed below this one: WavePrefixCountBits, which slang's Metal target doesn't have, as GiVoxelizeSampleTogether)
+	uint below = WavePrefixSum(listed ? 1u : 0u);
+	uint count = WaveActiveSum(listed ? 1u : 0u);
+	if (count == 0u)
+		return;
+	uint first = 0u;
+	if (WaveIsFirstLane())
+	{
+		InterlockedAdd(gReflectionList[SHADER_TYPES_REFLECTION_LIST_PIXEL_COUNT_WORD], count, first);
+		InterlockedMax(
+			gReflectionList[0],
+			(first + count + SHADER_TYPES_REFLECTION_TRACE_GROUP_THREAD_COUNT - 1u) / SHADER_TYPES_REFLECTION_TRACE_GROUP_THREAD_COUNT);
+	}
+	first = WaveReadLaneFirst(first);
+	if (listed)
+		gReflectionList[SHADER_TYPES_REFLECTION_LIST_FIRST_PIXEL_WORD + first + below] = uint(pixel.x) | (uint(pixel.y) << 16u);
+}
+
 // the visibility buffer's reflections, traced (the Reflection Trace pass, after Main Visibility, whose shading records
 // their rays: see TracedReflectionRecord, TracedCoatRecord), from each pixel's point (its depth) off its geometry (the
 // pre-pass's normal): the glossy ray's radiance as a share of what was predicted along it (the prediction itself where
@@ -1821,20 +1858,15 @@ void TracedFragmentRays(
 // through one call in a loop the compiler doesn't unroll, so that what shades a hit (TracedPath: the glass, the hit's
 // lights and their shadow rays, the probes, the near field's rays) is in the kernel once: traced in the shading itself, a
 // copy for each ray made the visibility buffer's generic kernel 31.5 MB of Metal source on KosmicKrisp, which took two
-// minutes to compile
+// minutes to compile. a thread per pixel the Reflection List pass listed (see ComputeReflectionList)
 [shader("compute")]
-[numthreads(8, 8, 1)]
+[numthreads(SHADER_TYPES_REFLECTION_TRACE_GROUP_THREAD_COUNT, 1, 1)]
 void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 {
-	uint2 extent;
-	gRWTextures[SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE].GetDimensions(extent.x, extent.y);
-	// a thread per traced pixel: on a budget (ReflectionStride) the frame's pixel of each stride's square, so that the
-	// threads that trace fill their groups (a thread per pixel, most of them idle, cost Bistro at night 15 ms at a 16th
-	// of the rays where every pixel's cost 64); the filter fills the pixels between. the coat's sharp ray, whose light
-	// goes straight to the main color, is recorded at every pixel's stride alone (see Shade)
-	int2 pixel = int2(dispatchThreadId.xy) * int(ReflectionStride()) + int2(ReflectionOffset());
-	if (any(pixel >= int2(extent)))
+	if (dispatchThreadId.x >= gReflectionList[SHADER_TYPES_REFLECTION_LIST_PIXEL_COUNT_WORD])
 		return;
+	uint packed = gReflectionList[SHADER_TYPES_REFLECTION_LIST_FIRST_PIXEL_WORD + dispatchThreadId.x];
+	int2 pixel = int2(packed & 0xffffu, packed >> 16u);
 	float4 weight = gTextures[SHADER_TYPES_REFLECTION_WEIGHT_TEXTURE].Load(int3(pixel, 0));
 	bool glossy = weight.a >= 0.0;
 	float4 coat = gTextures[SHADER_TYPES_REFLECTION_COAT_TEXTURE].Load(int3(pixel, 0));

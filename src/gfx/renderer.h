@@ -1182,6 +1182,11 @@ private:
 	// the glossy one's, and the clearcoat's
 	FrameGraph::ImageId myReflectionRay;
 	FrameGraph::ImageId myReflectionCoat;
+	// the pixels with a ray recorded, which the Reflection Trace pass traces (see gReflectionList), and the passes that empty
+	// and fill the list
+	FrameGraph::BufferId myReflectionList;
+	FrameGraph::PassId myReflectionListClearPass;
+	FrameGraph::PassId myReflectionListPass;
 	FrameGraph::PassId myReflectionTracePass;
 	std::array<FrameGraph::ImageId, 2> myReflectionHistory{};
 	std::array<FrameGraph::ImageId, 2> myReflectionSurface{};
