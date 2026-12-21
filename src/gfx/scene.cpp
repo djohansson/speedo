@@ -1213,7 +1213,9 @@ struct Scene::Impl
 			const auto& sceneLight = sceneLights[lightIt];
 			auto& light = lights[lightIt];
 			std::copy_n(glm::value_ptr(sceneLight.position), 3, light.positionRange);
-			light.positionRange[3] = sceneLight.range;
+			// (a point or spot light's alone, as KHR_lights_punctual has it: the shaders take a range for a light's end, see
+			// LightOutOfRange)
+			light.positionRange[3] = sceneLight.type == SceneLight::Type::kDirectional ? 0.0F : sceneLight.range;
 			std::copy_n(glm::value_ptr(sceneLight.direction), 3, light.direction);
 			auto intensity = sceneLight.color * sceneLight.intensity;
 			std::copy_n(glm::value_ptr(intensity), 3, light.intensity);

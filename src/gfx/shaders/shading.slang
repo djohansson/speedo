@@ -653,6 +653,8 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	for (uint clusterIt = 0; clusterIt < clusterCount; clusterIt++)
 	{
 		uint lightIt = clustered ? gClusterLights[gPushConstants.frameIndex][clusterFirst + clusterIt] : clusterIt;
+		if (LightOutOfRange(lightIt, position))
+			continue;
 		LightData light = gLights[lightIt];
 		float3 toLight;
 		// (under the sea: what it lets through, the light bent; the sea's own surface, its foam too, is lit as it is above
