@@ -273,19 +273,39 @@ float3 ReflectionPredicted(
 	EnvironmentData environment, AerialPerspectiveData aerial, float3 position, float3 direction, float roughness, GiSample gi,
 	float3 indirect, float seen, float giTrust)
 {
+	return ReflectionPredictedFrom(
+		ReflectionPredictedEnvironment(environment, aerial, position, direction, roughness), roughness,
+		ReflectionPredictedIndirect(gi, indirect, seen, giTrust, direction));
+}
+
+// its parts: the environment's through the fog (under the sea the water's in its place, where water), what a glossy ray's
+// prediction needs of the shading's lookup (its light around the direction, and in a how much of the environment it
+// sees: -1 where it doesn't cover the point), and the two put together. apart, so that the shading records the lookup's
+// part alone and the Reflection Trace pass adds the environment's for the pixels it traces (see ComputeReflectionTrace):
+// the shading's took Bistro's Main Visibility from 1.42 to 1.69 ms at 2560x1440, at every pixel with a glossy share,
+// where the pass traces one in each stride's square
+float3 ReflectionPredictedEnvironment(
+	EnvironmentData environment, AerialPerspectiveData aerial, float3 position, float3 direction, float roughness, bool water = true)
+{
 	float3 predicted = EnvironmentRadiance(environment, direction, roughness);
 	float3 fogLight;
 	float3 fogTransmittance;
 	FogToSkyFrom(aerial, direction, position, roughness, fogLight, fogTransmittance);
 	predicted = predicted * fogTransmittance + fogLight;
-	{
-		float3 water;
-		if (EnvironmentUnderWater(environment, position, direction, water))
-			predicted = water;
-	}
-	if (indirect.x >= 0.0)
-		predicted = lerp(predicted * seen, lerp(indirect, GiEvaluate(gi, direction), giTrust), smoothstep(0.2, 0.9, roughness));
+	float3 under;
+	if (water && EnvironmentUnderWater(environment, position, direction, under))
+		predicted = under;
 	return predicted;
+}
+
+float4 ReflectionPredictedIndirect(GiSample gi, float3 indirect, float seen, float giTrust, float3 direction)
+{
+	return indirect.x >= 0.0 ? float4(lerp(indirect, GiEvaluate(gi, direction), giTrust), seen) : float4(0.0, 0.0, 0.0, -1.0);
+}
+
+float3 ReflectionPredictedFrom(float3 environmentPart, float roughness, float4 indirectPart)
+{
+	return indirectPart.a >= 0.0 ? lerp(environmentPart * indirectPart.a, indirectPart.rgb, smoothstep(0.2, 0.9, roughness)) : environmentPart;
 }
 
 // the sharp reflections a fragment traces (see Shade, TracedFragmentRays): the base's and the clearcoat's, along their
@@ -486,7 +506,8 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 				float glossyRoughness = coat ? surface.clearcoatRoughness : roughness;
 				float3 glossyNormal = coat ? surface.clearcoatNormal : normal;
 				float3 direction = TracedGlossyDirection(surface.geometryNormal, glossyNormal, view, glossyRoughness, gFragmentPixel);
-				float3 expected = ReflectionPredicted(environment, aerial, position, direction, glossyRoughness, gi, indirect, seen, giTrust);
+				// (its environment's part the pass adds, see ReflectionPredictedEnvironment)
+				float4 expected = ReflectionPredictedIndirect(gi, indirect, seen, giTrust, direction);
 				// and what is predicted along the pixel's own reflection (the base's: environmentRadiance), by the specular's
 				// share of it (the coat's: its strength)
 				float3 own = coat ? ReflectionPredicted(environment, aerial, position, coatReflected, glossyRoughness, gi, indirect, seen, giTrust)
@@ -495,7 +516,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 				float least = kReflectionPredictionLeast / max(gViewData[gPushConstants.frameIndex][gShadingViewId].exposure, 1e-6);
 				float3 weight = (debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS ? float3(share) : specular * share) * (own + least);
 				TracedReflectionRecord(
-					gFragmentPixel, direction, glossyNormal, float4(expected, 0.0),
+					gFragmentPixel, direction, glossyNormal, expected,
 					float4(weight, ReflectionPackRoughness(glossyRoughness, dot(glossyNormal, surface.geometryNormal) < 0.995)));
 				if (coat)
 				{
@@ -713,10 +734,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 // ReflectionPredicted's, without the water's environment, which a point on the surface is at the edge of)
 float3 SeaBelowSky(EnvironmentData environment, AerialPerspectiveData aerial, float3 position, float3 direction, float roughness)
 {
-	float3 fogLight;
-	float3 fogTransmittance;
-	FogToSkyFrom(aerial, direction, position, roughness, fogLight, fogTransmittance);
-	return EnvironmentRadiance(environment, direction, roughness) * fogTransmittance + fogLight;
+	return ReflectionPredictedEnvironment(environment, aerial, position, direction, roughness, false);
 }
 
 // a direction in the sea's lobe's frame about z (its normal on either side: x along its stretch, Surface::anisotropyT; any
@@ -780,10 +798,11 @@ float3 ShadeSeaBelow(Surface surface, float3 view, float3 position, float foam)
 		if (tracedShare > 0.0)
 		{
 			float3 direction = TracedGlossyRefraction(normal, view, roughness, kOceanWaterIndex, through, gFragmentPixel);
-			float3 expected = SeaBelowSky(environment, aerial, position, direction, throughRoughness);
 			float least = kReflectionPredictionLeast / max(gViewData[frameIndex][gShadingViewId].exposure, 1e-6);
 			float3 weight = (debugView == SHADER_TYPES_DEBUG_VIEW_TRACED_REFLECTIONS ? tracedShare : strength * index2 * tracedShare) * (sky + least);
-			TracedReflectionRecord(gFragmentPixel, direction, normal, float4(expected, 0.0), float4(weight, ReflectionPackRoughness(throughRoughness, true, true)));
+			// (what is predicted along it the sky's alone, SeaBelowSky's, which the pass adds: no lookup's part)
+			TracedReflectionRecord(
+				gFragmentPixel, direction, normal, float4(0.0, 0.0, 0.0, -1.0), float4(weight, ReflectionPackRoughness(throughRoughness, true, true)));
 			sky *= 1.0 - tracedShare;
 		}
 	}

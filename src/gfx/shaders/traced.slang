@@ -302,8 +302,9 @@ bool TracedGlossyHere()
 // the visibility buffer's shading's glossy reflection at a pixel, which the Reflection Trace pass traces (see
 // ComputeReflectionTrace): the ray's direction and the normal its lobe is about (octahedral, 32 bits each: the light
 // sample's weight against the ray takes the lobe's density, which a mirror's narrow lobe makes sensitive to a normal's
-// rounding, see TracedGlossyEmitters), and what the probes and the environment predict along it (expected, where the
-// trace writes the ray's radiance as a share of it and its hit distance), and the specular's weight of the pixel's own
+// rounding, see TracedGlossyEmitters), and the indirect lighting's part of what is predicted along it (expected:
+// ReflectionPredictedIndirect's, the trace adding the environment's; where it then writes the ray's radiance as a share
+// of the prediction and its hit distance), and the specular's weight of the pixel's own
 // prediction with the surface's roughness (see Shade; ComputeReflectionTemporal adds the filtered share's product with it
 // to the main color); kReflectionUnknown in both where none is traced. in compute only: a fragment shader's storage
 // writes turn its early depth test off, even on a path never taken (see GiMarch's cap)
@@ -1887,14 +1888,21 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 		// the glossy ray's cone widens by its lobe (as its alpha); the coat's is a mirror's, as a fragment's sharp one
 		float roughness = isCoat ? 0.0 : ReflectionRoughness(weight.a);
 		float spread = isCoat ? 0.0 : max(roughness * roughness, 1e-3);
-		// what was predicted along the glossy ray (see Shade), which its sample is a share of (below); the lobe it was
-		// drawn from, the pixel's, whose light sample is the path's first (TracedPath; the coat's is a mirror's, none); and
-		// what the pixel takes of the light, for the light samples' Russian roulette
-		float3 expected = isCoat ? float3(0.0) : gRWTextures[SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE][pixel].rgb;
-		float3 predicted = expected + kReflectionPredictionLeast / max(view.exposure, 1e-6);
 		// (a ray through the surface, the sea's seen from under the water (ShadeSeaBelow, ReflectionThrough): it starts off the
 		// surface on its other side, and the lobe's light samples are a reflection's, none)
 		bool through = !isCoat && ReflectionThrough(weight.a);
+		// what was predicted along the glossy ray (see Shade), which its sample is a share of (below): the environment's
+		// through the fog, and the lookup's part the shading recorded (ReflectionPredicted's parts; a ray through the sea's
+		// surface the sky's alone, SeaBelowSky's); the lobe it was drawn from, the pixel's, whose light sample is the path's
+		// first (TracedPath; the coat's is a mirror's, none); and what the pixel takes of the light, for the light samples'
+		// Russian roulette
+		float3 expected = 0.0;
+		if (!isCoat)
+			expected = ReflectionPredictedFrom(
+				ReflectionPredictedEnvironment(
+					gEnvironment[0], gAerialPerspectiveData[gPushConstants.frameIndex][0], surface.position, direction, roughness, !through),
+				roughness, gRWTextures[SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE][pixel]);
+		float3 predicted = expected + kReflectionPredictionLeast / max(view.exposure, 1e-6);
 		float3 side = through ? -surface.normal : surface.normal;
 		TracedLobe lobe = TracedLobeNone();
 		if (!isCoat && !through)
