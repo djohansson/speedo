@@ -276,21 +276,23 @@ float3 ShadowTransmittance(ShadowMapPlace place, bool receives)
 
 // how much of a light reaches a point: the traced shadows' where the fragment takes them (filtered over the penumbra's
 // width, see ComputeShadowDenoiseY), else its shadow views' (see PlaceInShadowMap, ShadowMapSoft): 1 without any. and
-// tinted by what transmissive surfaces let through (ShadowTransmittance), where any are drawn in the views
+// tinted by what transmissive surfaces let through (ShadowTransmittance), where any are drawn in the views and the
+// shadow lets some light through: the tint scales the shadow, so a point in the umbra is spared it, its place in the
+// shadow views too where the traced shadow is the fragment's (Bistro by day, a few windows of glass: the sun's tint at
+// every pixel cost Main Visibility 0.175 of its 1.41 ms, of which the shadowed pixels' 0.08 to 0.09)
 float3 ShadowFactor(uint lightIndex, LightData light, float3 position, float3 geometryNormal, float3 toLight)
 {
 	if (gPushConstants.shadows == 0u)
 		return 1.0;
 	bool transmittance = (gPushConstants.shadows & SHADER_TYPES_SHADOWS_TRANSMITTANCE) != 0u;
 	int slot = gFragmentShadowMask ? TracedShadowSlot(lightIndex) : -1;
-	if (slot >= 0 && !transmittance)
-		return gTextures[SHADER_TYPES_SHADOW_MASK_TEXTURE].Load(int3(int2(gFragmentPixel), 0))[slot];
+	float shadow = slot >= 0 ? gTextures[SHADER_TYPES_SHADOW_MASK_TEXTURE].Load(int3(int2(gFragmentPixel), 0))[slot] : 1.0;
+	if (slot >= 0 && (!transmittance || shadow <= 0.0))
+		return shadow;
 	ShadowMapPlace place;
-	bool placed = PlaceInShadowMap(lightIndex, light, position, geometryNormal, toLight, place) == kShadowMapPlaced;
-	float3 tint = placed && transmittance ? ShadowTransmittance(place, !gShadingTransmissive) : float3(1.0);
-	if (slot >= 0)
-		return gTextures[SHADER_TYPES_SHADOW_MASK_TEXTURE].Load(int3(int2(gFragmentPixel), 0))[slot] * tint;
-	if (!placed)
-		return 1.0;
-	return ShadowMapSoft(place, light, position, geometryNormal) * tint;
+	if (PlaceInShadowMap(lightIndex, light, position, geometryNormal, toLight, place) != kShadowMapPlaced)
+		return shadow;
+	if (slot < 0)
+		shadow = ShadowMapSoft(place, light, position, geometryNormal);
+	return transmittance && shadow > 0.0 ? shadow * ShadowTransmittance(place, !gShadingTransmissive) : float3(shadow);
 }
