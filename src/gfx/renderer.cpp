@@ -5822,9 +5822,14 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// the shadows: planned for the frame, and written for the shader to read once the frame's previous use of its
 	// buffers is done (the caller waited for it)
 	ENSURE(frame.lights.size() <= SHADER_TYPES_LIGHT_COUNT); // see Scene::UpdateLights
-	myShadowPlan = frame.shadows && frame.model != nullptr
-		? shadows::Plan(frame.lights, frame.cameras, frame.sceneBounds)
-		: shadows::ShadowPlan{};
+	// (none where the model casts none, the ground plane alone or glass: nothing draws the atlas then, whose tiles no pass
+	// has cleared either, and what the views' readers found there was whatever its memory held: the fog's shafts, dark in
+	// the cascades' square about the view over the empty ground on Apple's gpus. nothing for the rays to find then either)
+	myShadowDrawList = frame.shadows && frame.model != nullptr ? BuildShadowDrawList(*frame.model, frame.transmissive) : DrawList{};
+	bool casters = !myShadowDrawList.Empty();
+	myShadowPlan = casters ? shadows::Plan(frame.lights, frame.cameras, frame.sceneBounds) : shadows::ShadowPlan{};
+	if (myShadowPlan.views.empty())
+		myShadowDrawList = {};
 	myShadowPlan.lightShadows.resize(SHADER_TYPES_LIGHT_COUNT, SHADER_TYPES_NO_SHADOW);
 	ENSURE(myShadowPlan.views.size() <= SHADER_TYPES_SHADOW_VIEW_COUNT);
 	{
@@ -5847,7 +5852,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		ShadowTraceData trace{};
 		std::ranges::fill(trace.lights, SHADER_TYPES_NO_SHADOW);
 		bool hasBvh = frame.model != nullptr && frame.model->HasBvh();
-		if (frame.tracedShadows && frame.shadows && hasBvh)
+		if (frame.tracedShadows && casters && hasBvh)
 		{
 			std::vector<glm::vec3> eyes;
 			for (const auto& camera : frame.cameras)
@@ -6621,9 +6626,6 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		lights.cascadeSets = std::max<uint32_t>(static_cast<uint32_t>(frame.cameras.size()), 1U);
 		lights.sceneBounds = frame.sceneBounds;
 	}
-	myShadowDrawList = !myShadowPlan.views.empty()
-		? BuildShadowDrawList(*frame.model, frame.transmissive)
-		: DrawList{};
 	bool shadowsDrawn = !myShadowDrawList.Empty();
 	frame.pushConstants.shadows = shadowsDrawn || myShadowsTraced ? 1U : 0U;
 	// what transmissive surfaces let through of the lights, where any are drawn (their records written below)
