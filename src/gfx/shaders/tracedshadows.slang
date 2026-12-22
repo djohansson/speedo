@@ -233,13 +233,21 @@ float ShadowMapClassify(uint lightIndex, LightData light, ShadowSurface surface,
 		float radius = 24.0 * pow((float(tapIt) + 0.5) / 24.0, 1.5);
 		float angle = float(tapIt) * kGoldenAngle + turn;
 		float2 uv = clamp(place.uv + radius * float2(cos(angle), sin(angle)) * texel, low, high);
-		float stored = atlas.Load(int3(int2(uv * atlasSize), 0)).r;
 		float plane = place.depth + dot(gradient, uv - place.uv);
 		float reach = length((uv - place.uv) * atlasSize) * texelSize;
+		// (a texel out of reach of what it could say not read: a blocker's penumbra widens with its distance before the
+		// plane, the most at the view's near plane, nearer than which no texel is; a shadowed pixel's reach is its own.
+		// Shadow Classify 0.54 -> 0.50 ms in ThousandsOfLights, 0.48 -> 0.44 in Bistro: a point light's near plane is
+		// near it, so a blocker there could cast a wide penumbra, and few taps are past it)
+		float tapDistance = ShadowViewDistance(place.view, plane);
+		float most = filtered >= 1.0 ? ShadowPenumbraHalfWidth(light, max(tapDistance - place.view.params.z, 0.0), toLightDistance) : ownReach;
+		if (reach > most + margin)
+			continue;
+		float stored = atlas.Load(int3(int2(uv * atlasSize), 0)).r;
 		bool blocks = stored > plane + slack;
 		if (filtered >= 1.0 && blocks)
 		{
-			float d = max(ShadowViewDistance(place.view, plane) - ShadowViewDistance(place.view, stored), 0.0);
+			float d = max(tapDistance - ShadowViewDistance(place.view, stored), 0.0);
 			if (reach <= ShadowPenumbraHalfWidth(light, d, toLightDistance) + margin)
 				return -1.0;
 		}
