@@ -371,7 +371,7 @@ public OceanTiles OceanTilesAt(float2 place, uint cascade, float size)
 	float3 weights;
 	float3 gradientsX;
 	float3 gradientsZ;
-	[unroll]
+	[ForceUnroll]
 	for (uint corner = 0u; corner < 3u; corner++)
 	{
 		float2 lattice = float2(tiles.corners[corner]);

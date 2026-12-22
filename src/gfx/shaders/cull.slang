@@ -25,7 +25,7 @@ float PyramidTexel(uint pyramid, uint level, uint2 texel)
 // whether a box is entirely outside one of a view's planes (as gfx::Frustum::Excludes)
 bool CullExcludes(CullView view, float3 boundsMin, float3 boundsMax)
 {
-	[unroll]
+	[ForceUnroll]
 	for (uint planeIt = 0; planeIt < 6; planeIt++)
 	{
 		float4 plane = view.planes[planeIt];
@@ -48,7 +48,7 @@ bool CullOccluded(CullView view, float3 boundsMin, float3 boundsMax)
 	float2 screenMin = float2(1.0e30);
 	float2 screenMax = float2(-1.0e30);
 	float nearest = 0.0; // depth reversed: the nearest is the largest
-	[unroll]
+	[ForceUnroll]
 	for (uint cornerIt = 0; cornerIt < 8; cornerIt++)
 	{
 		float3 corner = float3(

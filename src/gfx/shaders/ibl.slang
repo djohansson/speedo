@@ -381,6 +381,8 @@ float3 OceanBeamSeen(OceanData ocean, float3 toLight, float through, float depth
 	float up = direction.y;
 	float reach = up > 0.0 ? depth / up : 0.0;
 	float3 light = 0.0;
+	// ([unroll], not [ForceUnroll]: a long loop over the water's samples in a buffer, faster rolled in the kernels that call it;
+	// it indexes nothing local by its counter, see docs/notes/core.md, "Shader loops")
 	[unroll]
 	for (uint it = 0u; it < SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT; it++)
 	{
@@ -413,6 +415,8 @@ float3 OceanScatteredAfter(OceanData ocean, float cosine, float length)
 	float pure = OceanPurePhase(cosine);
 	float particles = OceanParticlePhaseAt(cosine) / (1.0 - kOceanParticleConeShare);
 	float3 light = 0.0;
+	// ([unroll], not [ForceUnroll]: a long loop over the water's samples in a buffer, faster rolled in the kernels that call it;
+	// it indexes nothing local by its counter, see docs/notes/core.md, "Shader loops")
 	[unroll]
 	for (uint it = 0u; it < SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT; it++)
 	{
@@ -486,7 +490,7 @@ float3 OceanWaterEnvironment(OceanData ocean, EnvironmentData environment, float
 	float spread = sqrt(2.0 * ocean.slopeVariance);
 	float angle = acos(saturate(up));
 	float letOut = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (int side = -1; side <= 1; side++)
 	{
 		float sine = sin(clamp(angle + float(side) * spread, 0.0, 0.5 * kPi)) * kOceanWaterIndex;

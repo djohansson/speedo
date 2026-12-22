@@ -155,9 +155,9 @@ void ComputeDofPrepare(uint3 dispatchThreadId : SV_DispatchThreadID)
 	bool inView = DofViewAt(float2(2u * texel), outputSize, lens, view, viewport, mmPerPixel);
 	float3 color = 0.0;
 	float circle = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint y = 0; y < 2; y++)
-		[unroll]
+		[ForceUnroll]
 		for (uint x = 0; x < 2; x++)
 		{
 			uint2 pixel = min(2u * texel + uint2(x, y), outputSize - 1u);

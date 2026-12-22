@@ -305,7 +305,7 @@ void ComputeCloudVolume(uint3 id : SV_DispatchThreadID)
 	float band = data.clouds.z / float(bandCount);
 	float densities[bandCount];
 	float sum = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint bandIt = 0; bandIt < bandCount; bandIt++)
 	{
 		float r = bottom + (float(bandIt) + 0.5) * band;
@@ -314,7 +314,7 @@ void ComputeCloudVolume(uint3 id : SV_DispatchThreadID)
 		sum += densities[bandIt];
 	}
 	float under = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint bandIt = 0; bandIt < bandCount; bandIt++)
 	{
 		float within = 0.5 * densities[bandIt] * band;

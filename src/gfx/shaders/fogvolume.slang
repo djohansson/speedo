@@ -175,14 +175,8 @@ float3 OceanBackdropFromEye(AerialPerspectiveData data, float2 local, uint viewI
 // between them
 float3 OceanWaterSpan(float3 near, float3 far, float span)
 {
-	float3 sum;
-	[unroll]
-	for (uint it = 0u; it < 3u; it++)
-	{
-		float rate = log(max(near[it], 1e-30) / max(far[it], 1e-30)) / max(span, 1e-6);
-		sum[it] = rate * span > 1e-4 ? (near[it] - far[it]) / rate : near[it] * span;
-	}
-	return sum;
+	float3 rate = log(max(near, 1e-30) / max(far, 1e-30)) / max(span, 1e-6);
+	return select(rate * span > 1e-4, (near - far) / rate, near * span);
 }
 
 // how far the pixels of a cell of the near volume see (gFogScatteringImages[AerialPerspectiveData::historySlot]'s first

@@ -1303,7 +1303,7 @@ void ComputeUpscaleCaustics(uint3 dispatchThreadId : SV_DispatchThreadID)
 		float luma = Luminance(color.rgb);
 		int2 renderPixel = clamp(int2(at), int2(0), renderSize - 1);
 		float closest = kUpscaleFp32Max;
-		[unroll]
+		[ForceUnroll]
 		for (int it = 0; it < 4; it++)
 		{
 			int2 pixel = clamp(first + int2(it & 1, it >> 1), int2(0), renderSize - 1);
@@ -1362,7 +1362,7 @@ float SharpenGrainHash(uint2 at, uint frame, uint channel)
 float3 SharpenGrainNoise(int2 at, uint frame)
 {
 	float3 noise = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint stepIt = 0; stepIt < 3; stepIt++)
 		noise += float3(
 			SharpenGrainHash(uint2(at), frame, 3u * stepIt), SharpenGrainHash(uint2(at), frame, 3u * stepIt + 1u), SharpenGrainHash(uint2(at), frame, 3u * stepIt + 2u));

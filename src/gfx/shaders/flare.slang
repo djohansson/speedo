@@ -92,7 +92,7 @@ float3 FlareGhost(LensData lens, LensGhost ghost, LensSource source, float2 sens
 	float2 angle = source.position.xy / max(lens.focalLength, 1e-3);
 	float toRadiance = FlareIrradianceToRadiance(lens);
 	float3 color = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint channel = 0; channel < 3; channel++)
 	{
 		float4 m = ghost.sensor[channel]; // a, b (to the sensor), as, bs (to the stop)
@@ -245,7 +245,7 @@ FlareVertexOutput FlareVertex(uint vertexId, uint instanceId)
 		center = 0.5 * (low + high);
 		extent = 0.5 * (high - low);
 		float gain = 0.0;
-		[unroll]
+		[ForceUnroll]
 		for (uint channel = 0; channel < 3; channel++)
 			gain = max(gain, ghost.reflectance[channel] / max(ghost.sensor[channel].x * ghost.sensor[channel].x, 1e-6));
 		if (Luminance(source.flux.rgb) * exposure * gain * FlareIrradianceToRadiance(lens) < kFlareLeastVisible)

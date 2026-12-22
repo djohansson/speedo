@@ -20,6 +20,7 @@ Speedo is a real-time physically based renderer in C++26 (sources under `src/`).
 - [Portable by default, measured on one](#portable-by-default-measured-on-one)
 - [Math: glm, not arrays](#math-glm-not-arrays)
 - [Floating point: the same on every platform](#floating-point-the-same-on-every-platform)
+- [Shader loops: `[ForceUnroll]`, not `[unroll]`](#shader-loops-forceunroll-not-unroll)
 - [Other core facilities](#other-core-facilities)
 
 ## Application lifecycle: create and destroy while registered in `gApplication`
@@ -138,6 +139,12 @@ Floating point behaves identically everywhere: consistency over speed.
 Package code and the cpu copies of the environment kernels (slang's C++ prelude calls `::sinf` and the rest) still use the platform's functions.
 
 On the gpu, shaders compile with Metal's relaxed math, in the Metal backend and KosmicKrisp (ports/mesa's 0003 patch). It keeps infinities and NaNs, as Vulkan drivers do, where fast math assumes none. Fast functions and reassociation remain: Vulkan leaves their exactness, fusing and denormals to the driver, so gpus never agree bit for bit, and safe math or precise functions cost a large share of the frame.
+
+## Shader loops: `[ForceUnroll]`, not `[unroll]`
+
+A shader loop meant to unroll says `[ForceUnroll]`, which slang unrolls in its own IR for every target. `[unroll]` is a hint: DXC unrolls such a loop itself for DXIL, but slang leaves it rolled in spir-v (an Unroll loop control), so a Vulkan driver gets the loop with its counter indexing local arrays and vector components, code D3D12's driver never sees. NVIDIA's Vulkan compiler (driver 621.47) miscompiles such loops in the large kernels: the sea's stochastic tiling and foam noise came out in 8-pixel blocks of the wrong copies, with seams along the tiling's edges and a flicker over the frame slots, which unrelated edits hid or brought back, though spirv-val accepts the spir-v. Unrolled by slang, both backends' drivers get the same code.
+
+Two kinds of loop keep `[unroll]`, each with a comment saying why: one slang can't unroll for HLSL (breaking out with a texture read in its body fails with E56019, an opaque value in mutable local storage), and a long one that measures faster rolled (the water's samples, read from a buffer, in the kernels that light the water many times a thread). Neither may index a local array or a vector's components by its counter: a per-channel loop is written with vectors instead (`select` for its branch).
 
 ## Other core facilities
 

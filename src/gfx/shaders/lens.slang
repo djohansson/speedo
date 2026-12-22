@@ -71,7 +71,7 @@ float3 LensSample(Texture2D source, SamplerState linear, LensData lens, float4 v
 	// the source, the frame rendered: its radius over the margin, per channel over its image's scale
 	float3 scales = float3(lens.redScale, 1.0, lens.blueScale) * lens.margin;
 	float3 color;
-	[unroll]
+	[ForceUnroll]
 	for (uint channel = 0; channel < 3; channel++)
 	{
 		float radius = ideal / max(scales[channel], 1e-3);
@@ -113,7 +113,7 @@ float2 LensFrameToSensor(LensData lens, float4 viewport, float2 frame)
 	float2 idealVector = (frame - (viewport.xy + 0.5 * viewport.zw)) * toSensor / max(halfDiagonalPixels, 1.0) * lens.margin;
 	float ideal = length(idealVector);
 	float distorted = ideal;
-	[unroll]
+	[ForceUnroll]
 	for (uint stepIt = 0; stepIt < 4; stepIt++)
 	{
 		float error = distorted * (1.0 - lens.distortion * distorted * distorted) - ideal;
@@ -225,7 +225,7 @@ void ComputeBloomDown(uint3 dispatchThreadId : SV_DispatchThreadID)
 			float2(-2.0, 0.0), float2(0.0, 0.0), float2(2.0, 0.0),
 			float2(-2.0, 2.0), float2(0.0, 2.0), float2(2.0, 2.0),
 			float2(-1.0, -1.0), float2(1.0, -1.0), float2(-1.0, 1.0), float2(1.0, 1.0)};
-		[unroll]
+		[ForceUnroll]
 		for (uint tapIt = 0; tapIt < 13; tapIt++)
 			taps[tapIt] = max(source.SampleLevel(linear, uv + kOffsets[tapIt] * texel, 0.0).rgb, 0.0);
 		result = taps[4] * 0.125 + (taps[0] + taps[2] + taps[6] + taps[8]) * 0.03125 + (taps[1] + taps[3] + taps[5] + taps[7]) * 0.0625 +
@@ -241,9 +241,9 @@ void ComputeBloomDown(uint3 dispatchThreadId : SV_DispatchThreadID)
 		int2 base = int2(2u * pixel);
 		const float kWeights[4] = {1.0, 3.0, 3.0, 1.0};
 		result = 0.0;
-		[unroll]
+		[ForceUnroll]
 		for (int y = -1; y <= 2; y++)
-			[unroll]
+			[ForceUnroll]
 			for (int x = -1; x <= 2; x++)
 			{
 				int2 at = clamp(base + int2(x, y), int2(0, 0), int2(sourceSize) - 1);
@@ -280,9 +280,9 @@ void ComputeBloomUp(uint3 dispatchThreadId : SV_DispatchThreadID)
 	int2 first = int2(pixel / 2u) - 2 + odd;
 	float3 sum = 0.0;
 	const float kWeights[4] = {1.0, 5.0, 7.0, 3.0};
-	[unroll]
+	[ForceUnroll]
 	for (int y = 0; y < 4; y++)
-		[unroll]
+		[ForceUnroll]
 		for (int x = 0; x < 4; x++)
 		{
 			int2 at = clamp(first + int2(x, y), int2(0, 0), int2(sourceSize) - 1);
@@ -596,9 +596,9 @@ void ComputeStarTiles(uint3 dispatchThreadId : SV_DispatchThreadID, uint3 groupT
 	ViewData view;
 	if (all(pixel < outputSize) && UpscaleViewAtUv((float2(pixel) + 1.0) / float2(outputSize), view))
 	{
-		[unroll]
+		[ForceUnroll]
 		for (uint y = 0; y < 2; y++)
-			[unroll]
+			[ForceUnroll]
 			for (uint x = 0; x < 2; x++)
 			{
 				uint2 at = min(pixel + uint2(x, y), outputSize - 1u);

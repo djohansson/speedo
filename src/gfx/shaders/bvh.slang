@@ -145,7 +145,7 @@ uint BvhChildHits(
 	float4 enter = max(max(max(mad(loX, scale.x, offset.x), mad(loY, scale.y, offset.y)), mad(loZ, scale.z, offset.z)), 0.0);
 	float4 leave = min(min(min(mad(hiX, scale.x, offset.x), mad(hiY, scale.y, offset.y)), mad(hiZ, scale.z, offset.z)), tmax);
 	uint hits = 0;
-	[unroll]
+	[ForceUnroll]
 	for (uint childIt = 0; childIt < 4; childIt++)
 		if (enter[childIt] <= leave[childIt])
 			hits |= ((childBits >> (childIt * 8u)) & 255u) << ((bitIndex >> (childIt * 8u)) & 31u);

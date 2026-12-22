@@ -32,11 +32,11 @@ uint OceanTransform<let kFieldCount : uint>(uint thread)
 {
 	const uint size = SHADER_TYPES_OCEAN_SIZE;
 	uint source = 0u;
-	[unroll]
+	[ForceUnroll]
 	for (uint span = 1u; span < size; span <<= 1u)
 	{
 		uint destination = OceanButterflyDestination(thread, span);
-		[unroll]
+		[ForceUnroll]
 		for (uint fieldIt = 0u; fieldIt < kFieldCount; fieldIt++)
 		{
 			float2 first;
@@ -69,7 +69,7 @@ void ComputeOceanRows(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThreadI
 	if (cascade >= SHADER_TYPES_OCEAN_CASCADE_COUNT)
 		return;
 	float patchSize = ocean.waves.cascadeSizes[cascade];
-	[unroll]
+	[ForceUnroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint2 texel = uint2(threadId.x + halfIt * (size / 2u), row);
@@ -84,7 +84,7 @@ void ComputeOceanRows(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThreadI
 		}
 		else
 		{
-			[unroll]
+			[ForceUnroll]
 			for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
 				gOceanRows[0][fieldIt][texel.x] = fields.fields[fieldIt];
 		}
@@ -92,11 +92,11 @@ void ComputeOceanRows(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThreadI
 	GroupMemoryBarrierWithGroupSync();
 	uint fieldCount = whitecaps ? SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT : SHADER_TYPES_OCEAN_FIELD_COUNT;
 	uint result = whitecaps ? OceanTransform<SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT>(threadId.x) : OceanTransform<SHADER_TYPES_OCEAN_FIELD_COUNT>(threadId.x);
-	[unroll]
+	[ForceUnroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint x = threadId.x + halfIt * (size / 2u);
-		[unroll]
+		[ForceUnroll]
 		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
 			if (fieldIt < fieldCount)
 				gOceanFft[((block * SHADER_TYPES_OCEAN_FIELD_COUNT + fieldIt) * size + row) * size + x] = gOceanRows[result][fieldIt][x];
@@ -129,24 +129,24 @@ void ComputeOceanColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThre
 	if (cascade >= SHADER_TYPES_OCEAN_CASCADE_COUNT)
 		return;
 	uint fieldCount = whitecaps ? SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT : SHADER_TYPES_OCEAN_FIELD_COUNT;
-	[unroll]
+	[ForceUnroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint y = threadId.x + halfIt * (size / 2u);
-		[unroll]
+		[ForceUnroll]
 		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
 			if (fieldIt < fieldCount)
 				gOceanRows[0][fieldIt][y] = gOceanFft[((block * SHADER_TYPES_OCEAN_FIELD_COUNT + fieldIt) * size + y) * size + column];
 	}
 	GroupMemoryBarrierWithGroupSync();
 	uint result = whitecaps ? OceanTransform<SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT>(threadId.x) : OceanTransform<SHADER_TYPES_OCEAN_FIELD_COUNT>(threadId.x);
-	[unroll]
+	[ForceUnroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint2 texel = uint2(column, threadId.x + halfIt * (size / 2u));
 		uint texelIndex = texel.y * size + texel.x;
 		OceanFields fft;
-		[unroll]
+		[ForceUnroll]
 		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_FIELD_COUNT; fieldIt++)
 			fft.fields[fieldIt] = gOceanRows[result][fieldIt][texel.y];
 		if (whitecaps)
@@ -192,7 +192,7 @@ void ComputeOceanFoamRows(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThr
 	ocean.waves.timeSteps = (ocean.foamFirstStep + step) & (SHADER_TYPES_OCEAN_TIME_STEPS - 1u);
 	ocean.waves.timeRest = 0.0;
 	float patchSize = ocean.waves.cascadeSizes[cascade];
-	[unroll]
+	[ForceUnroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint2 texel = uint2(threadId.x + halfIt * (size / 2u), row);
@@ -205,11 +205,11 @@ void ComputeOceanFoamRows(uint3 groupId: SV_GroupID, uint3 threadId: SV_GroupThr
 	}
 	GroupMemoryBarrierWithGroupSync();
 	uint result = OceanTransform<SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT>(threadId.x);
-	[unroll]
+	[ForceUnroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint x = threadId.x + halfIt * (size / 2u);
-		[unroll]
+		[ForceUnroll]
 		for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT; fieldIt++)
 			gOceanFft[(((step * SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT + cascade) * SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT + fieldIt) * size + row) * size + x] =
 				gOceanRows[result][fieldIt][x];
@@ -257,7 +257,7 @@ void ComputeOceanFoamColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_Group
 	uint steps[2];
 	uint runs[2];
 	uint priors[2];
-	[unroll]
+	[ForceUnroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint kept = ocean.foamReset != 0u ? OceanBreakPack(SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS, 0u, SHADER_TYPES_OCEAN_FOAM_LIFE_STEPS)
@@ -270,18 +270,18 @@ void ComputeOceanFoamColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_Group
 	{
 		// (each thread's texels' fields where it read the last step's results: the transform's sources are read only after
 		// the barrier)
-		[unroll]
+		[ForceUnroll]
 		for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 		{
 			uint y = threadId.x + halfIt * (size / 2u);
-			[unroll]
+			[ForceUnroll]
 			for (uint fieldIt = 0u; fieldIt < SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT; fieldIt++)
 				gOceanRows[0][fieldIt][y] =
 					gOceanFft[(((step * SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT + cascade) * SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT + fieldIt) * size + y) * size + column];
 		}
 		GroupMemoryBarrierWithGroupSync();
 		uint result = OceanTransform<SHADER_TYPES_OCEAN_WHITECAP_FIELD_COUNT>(threadId.x);
-		[unroll]
+		[ForceUnroll]
 		for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 		{
 			uint2 texel = uint2(column, threadId.x + halfIt * (size / 2u));
@@ -314,7 +314,7 @@ void ComputeOceanFoamColumns(uint3 groupId: SV_GroupID, uint3 threadId: SV_Group
 	// once, ahead of the front; arriving, it follows the front across the texel)
 	float rest = ocean.foamAge * kOceanStepsPerSecond;
 	float arrival = max(ocean.waves.cascadeSizes[cascade] * kOceanStepsPerSecond / (float(size) * max(ocean.breakingSpeeds[cascade], 1e-3)), 1.0);
-	[unroll]
+	[ForceUnroll]
 	for (uint halfIt = 0u; halfIt < 2u; halfIt++)
 	{
 		uint texelIndex = (threadId.x + halfIt * (size / 2u)) * size + column;
@@ -451,13 +451,13 @@ VertexOutput OceanPlaceVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 	float3 lastDisplacement = 0.0;
 	float4 slopes = 0.0;
 	float dxz = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
 	{
 		float size = ocean.waves.cascadeSizes[cascade];
 		float lod = max(log2(spacing * (1.0 + morph) * float(SHADER_TYPES_OCEAN_SIZE) / size), 0.0);
 		OceanTiles tiles = OceanTilesAt(place, cascade, size);
-		[unroll]
+		[ForceUnroll]
 		for (uint corner = 0u; corner < 3u; corner++)
 		{
 			// (a copy out of its corner's reach, its weight and gradient 0, not sampled but in the vertex stage, whose vertices
@@ -619,7 +619,7 @@ OceanSmooth OceanSmoothAt(OceanData ocean, float2 place, float wide)
 	OceanSmooth smooth;
 	smooth.covariance = 0.5 * ocean.surface.z * (1.0 - ocean.surface.w) * float3(1.0, 1.0, 0.0) +
 						ocean.surface.z * ocean.surface.w * float3(wind.x * wind.x, wind.y * wind.y, wind.x * wind.y);
-	[unroll]
+	[ForceUnroll]
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
 	{
 		float size = ocean.waves.cascadeSizes[cascade];
@@ -632,7 +632,7 @@ OceanSmooth OceanSmoothAt(OceanData ocean, float2 place, float wide)
 		float lod = max(log2(texelsWide), 0.0);
 		float texels = saturate(texelsWide - 1.0);
 		OceanTiles tiles = OceanTilesAt(place, cascade, size);
-		[unroll]
+		[ForceUnroll]
 		for (uint corner = 0u; corner < 3u; corner++)
 		{
 			float weight = tiles.weights[corner];
@@ -695,7 +695,7 @@ OceanPixel OceanPixelAt(float2 place)
 	float2 ragged = OceanFoamRagged(place);
 	uint current = SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + ocean.parity * SHADER_TYPES_OCEAN_CASCADE_COUNT;
 	uint cut = OceanWhitecapCut(ocean);
-	[unroll]
+	[ForceUnroll]
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
 	{
 		float size = ocean.waves.cascadeSizes[cascade];
@@ -739,7 +739,7 @@ OceanPixel OceanPixelAt(float2 place)
 		const float blur = kOceanWhitecapBlur / float(SHADER_TYPES_OCEAN_SIZE);
 		float2 blurX = dx * max(1.0, blur / max(length(dx), 1e-12));
 		float2 blurY = dy * max(1.0, blur / max(length(dy), 1e-12));
-		[unroll]
+		[ForceUnroll]
 		for (uint corner = 0u; corner < 3u; corner++)
 		{
 			float weight = tiles.weights[corner];
@@ -1037,7 +1037,7 @@ float3 OceanSprayDisplacement(OceanData ocean, float2 place, float spacing, uint
 	SamplerState wrap = gSamplers[SHADER_TYPES_DEFAULT_SAMPLER];
 	uint current = SHADER_TYPES_OCEAN_DISPLACEMENT_TEXTURE + ocean.parity * SHADER_TYPES_OCEAN_CASCADE_COUNT;
 	float3 displacement = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
 	{
 		if (cascade >= cascadeCount)
@@ -1045,7 +1045,7 @@ float3 OceanSprayDisplacement(OceanData ocean, float2 place, float spacing, uint
 		float size = ocean.waves.cascadeSizes[cascade];
 		float lod = max(log2(spacing * float(SHADER_TYPES_OCEAN_SIZE) / size), 0.0);
 		OceanTiles tiles = OceanTilesAt(place, cascade, size);
-		[unroll]
+		[ForceUnroll]
 		for (uint corner = 0u; corner < 3u; corner++)
 			if (tiles.weights[corner] > 0.0)
 				displacement += tiles.weights[corner] * gTextures[current + cascade].SampleLevel(wrap, place / size + tiles.offsets[corner], lod).xyz;
@@ -1129,7 +1129,7 @@ bool OceanSprayInView(OceanData ocean, float3 position, float2 place, float3 lau
 		float4x4 m = gViewData[frameIndex][viewIt].viewProjection;
 		float4 planes[5] = { m[3], m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1] };
 		bool outside = false;
-		[unroll]
+		[ForceUnroll]
 		for (uint planeIt = 0u; planeIt < 5u; planeIt++)
 		{
 			float3 corner = select(planes[planeIt].xyz >= 0.0, high, low);
@@ -1192,7 +1192,7 @@ bool OceanSprayBurstAt(OceanData ocean, uint slot, out OceanSprayBurst burst)
 	uint broke = SHADER_TYPES_OCEAN_CASCADE_COUNT;
 	float steps = 0.0;
 	float paced = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_FOAM_CASCADE_COUNT; cascade++)
 	{
 		if (broke < SHADER_TYPES_OCEAN_CASCADE_COUNT || !OceanBreaks(ocean, cascade))
@@ -1472,7 +1472,7 @@ VertexOutput OceanSprayVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 		float2 moved = spot;
 		bool done = false;
 		velocity = 0.0;
-		[unroll]
+		[ForceUnroll]
 		for (uint hop = 0u; hop <= kOceanSprayBounces; hop++)
 		{
 			if (done)
@@ -1630,6 +1630,8 @@ VertexOutput OceanSprayVertex(DrawRecord draw, uint drawRecord, uint vertexId, u
 	if (coverage > 0.0 && clip.w > 0.0)
 	{
 		bool hidden = true;
+		// ([unroll], not [ForceUnroll]: slang can't unroll for HLSL a loop that breaks out with a texture read in it, E56019; it
+		// indexes nothing by its counter, see docs/notes/core.md, "Shader loops")
 		[unroll]
 		for (uint cornerIt = 0u; cornerIt < 5u; cornerIt++)
 		{
@@ -1936,13 +1938,13 @@ float3 OceanSurfaceAt(OceanData ocean, float2 place, float spacing, out float3 n
 	float3 displacement = 0.0;
 	float4 slopes = 0.0;
 	float dxz = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint cascade = 0u; cascade < SHADER_TYPES_OCEAN_CASCADE_COUNT; cascade++)
 	{
 		float size = ocean.waves.cascadeSizes[cascade];
 		float lod = max(log2(spacing * float(SHADER_TYPES_OCEAN_SIZE) / size), 0.0);
 		OceanTiles tiles = OceanTilesAt(place, cascade, size);
-		[unroll]
+		[ForceUnroll]
 		for (uint corner = 0u; corner < 3u; corner++)
 		{
 			float weight = tiles.weights[corner];
@@ -2339,7 +2341,7 @@ float2 OceanLightMeansAfter(OceanData ocean, uint2 texel, inout float2 lights)
 	float follow = 1.0 - exp(-ocean.timeStep / kOceanLightFollowTime);
 	Texture2D image = gTextures[SHADER_TYPES_OCEAN_LIGHT_TEXTURE];
 	float2 means = lights;
-	[unroll]
+	[ForceUnroll]
 	for (int it = 0; it < 2; it++)
 	{
 		int2 from = at + int2(it, 0);
@@ -2426,7 +2428,7 @@ float OceanLightHeld(OceanData ocean, uint lightIndex, uint side, float2 place, 
 	if (lightIndex != ocean.light)
 		return 0.0;
 	float held = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint level = 0u; level < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT; level++)
 	{
 		float2 at;
@@ -2453,7 +2455,7 @@ float2 OceanLightLevelAt(OceanData ocean, uint side, uint level, float2 at, floa
 	SamplerState clamped = gSamplers[SHADER_TYPES_CLAMP_SAMPLER];
 	float2 image = float2(OceanLightImageWidth(ocean), OceanLightImageHeight(ocean));
 	float2 focusings[2];
-	[unroll]
+	[ForceUnroll]
 	for (uint it = 0u; it < 2u; it++)
 	{
 		uint instance = (side * ocean.lightLevelCount + level) * sliceCount + first + it;
@@ -2480,7 +2482,7 @@ float OceanLightFocusing(OceanData ocean, uint lightIndex, uint side, float2 pla
 		return 1.0;
 	float helds[SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT];
 	float2 ats[SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT];
-	[unroll]
+	[ForceUnroll]
 	for (uint level = 0u; level < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT; level++)
 	{
 		helds[level] = 0.0;
@@ -2492,7 +2494,7 @@ float OceanLightFocusing(OceanData ocean, uint lightIndex, uint side, float2 pla
 		}
 	}
 	float2 light = 1.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint it = 0u; it < SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT; it++)
 	{
 		uint level = SHADER_TYPES_OCEAN_LIGHT_LEVEL_COUNT - 1u - it;

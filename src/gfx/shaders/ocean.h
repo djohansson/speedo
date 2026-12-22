@@ -205,7 +205,7 @@ public float2 OceanFoamNoise(float2 at, uint seed, float swirl, uint timeSteps, 
 	int2 corner = int2(cell);
 	float2 blend = local * local * local * (local * (local * 6.0 - 15.0) + 10.0);
 	float2 values[4];
-	[unroll]
+	[ForceUnroll]
 	for (uint cornerIt = 0u; cornerIt < 4u; cornerIt++)
 	{
 		int2 offset = int2(int(cornerIt & 1u), int(cornerIt >> 1u));
@@ -271,7 +271,7 @@ public float2 OceanFoamDetail(float2 at, float footprint)
 	float amplitude = 1.0;
 	float sum = 0.0;
 	float faded = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint octave = 0u; octave < kOceanFoamDetailOctaveCount; octave++)
 	{
 		float kept = saturate(2.0 - 4.0 * footprint / size);
@@ -352,7 +352,7 @@ public float OceanLace(float2 at, float2 detail, float share, float2 look, float
 		float sum = 0.0;
 		float faded = 0.0;
 		float amplitude = 1.0;
-		[unroll]
+		[ForceUnroll]
 		for (uint row = 0u; row < 2u; row++)
 		{
 			float size = kOceanWindrows[row];
@@ -372,7 +372,7 @@ public float OceanLace(float2 at, float2 detail, float share, float2 look, float
 	float widen = clamp(share / (all * densest), 1.0, kOceanLaceWidest);
 	float softness = look.x * (kOceanLaceSoftness + kOceanStreakBlur * drawn * (1.0 - saturate(share / (all * densest))));
 	float bare = 1.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint octave = 0u; octave < 2u; octave++)
 	{
 		float size = kOceanLaceCells[octave];
@@ -710,6 +710,8 @@ public float3 OceanSeenOptics(float3 optics)
 public float3 OceanWaterLeft(OceanData ocean, float length)
 {
 	float3 left = 0.0;
+	// ([unroll], not [ForceUnroll]: a long loop over the water's samples in a buffer, faster rolled in the kernels that call it;
+	// it indexes nothing local by its counter, see docs/notes/core.md, "Shader loops")
 	[unroll]
 	for (uint it = 0u; it < SHADER_TYPES_OCEAN_WATER_SAMPLE_COUNT; it++)
 		left += ocean.waterRgb[it].rgb * exp(-OceanSeenOptics(ocean.waterOptics[it].xyz).x * length);
@@ -863,7 +865,7 @@ public float3 OceanWaterLit(float3 pure, float3 many, float3 normal, float3 into
 	float3 seen = OceanSeen(normal, into, view, seenUp);
 	float3 sum = 0.0;
 	float shares = 0.0;
-	[unroll]
+	[ForceUnroll]
 	for (uint node = 0u; node < kOceanWaterLitCount; node++)
 	{
 		// (a facet whose surface rises toward the light by the node's slope leans away from it)
