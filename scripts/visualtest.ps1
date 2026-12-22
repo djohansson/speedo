@@ -10,6 +10,9 @@ it past the check's thresholds. A check fails too where a client does (its log i
 differences image are kept under <work>/<check>. Prints each check's result and how long it took: no time budget is set
 yet, it is measured first (the user's call, 2026-11-11).
 
+A consecutive check renders once and saves its last frames (Consecutive: their count, SPEEDO_CAPTURE_COUNT), each
+compared against the next, the check failing on any pair: what should hold still from frame to frame.
+
 The research checks render once: a scene of the glTF research set in its own conditions, against its path tracer's
 reference image, scaled to the capture's size (imagecompare --fit, kept as reference.bmp): what the renderer
 approximates, held where it is (docs/research-scenes-plan.md, step 10).
@@ -331,6 +334,26 @@ $checks = @(
 		Thresholds = @('--over', '16:0.1', '--log-blurred', '0.005', '--ratio', '0.005')
 		NeedsRayQueries = $true
 	}
+	[ordered]@{
+		# the sea standing still (the time stopped, upscaling's history off), each of the last frames against the next:
+		# they differ by the frame's noise alone. one run (Consecutive: its last n frames, the frame slots' 4 and one).
+		# OceanPier at its pier, the foam and the glints the near water shows. it holds what a driver miscompiling the
+		# sea's loops broke (docs/notes/core.md, "Shader loops": the foam and the tiling in 8-pixel blocks, flickering over
+		# the frame slots). measured 2026-12-22 at 640x360 on the RTX 4070 Ti SUPER, the worst of the 4 pairs: Vulkan
+		# 0.0069% of the pixels past 16 levels, 0.0060 stops blurred; D3D12 0.0052%, 0.0056; lavapipe (Windows', validated,
+		# 182 s) 0.0074%, 0.0061; with the loops [unroll] on driver 621.47's Vulkan (before de445ad7) every pair failed,
+		# 2.7 to 8.0% past 16 levels, 0.045 to 0.170 blurred
+		Name = 'sea-stability'
+		Model = 'test-models/gltf/OceanPier.gltf'
+		Frames = 48
+		Consecutive = 5
+		Variables = @{
+			SPEEDO_OCEAN = '1'; SPEEDO_GROUND_PLANE = '0'; SPEEDO_UPSCALING = 'off'; SPEEDO_OCEAN_TIME = '1835.335'; SPEEDO_EXPOSURE = '1'
+			SPEEDO_CAMERA = '3.1291,9.6638,18.8111,28.195,14.800'; SPEEDO_FOCAL_LENGTH = '24.84'
+		}
+		Capture = @{}
+		Thresholds = @('--over', '16:0.1', '--log-blurred', '0.02')
+	}
 	# the research checks: a scene of the glTF research set (research-files.txt's, which the quick tier names) against
 	# its path tracer's reference (Image: Blender Cycles', thousands of samples a pixel), scaled to the capture's size
 	# (imagecompare --fit), in the conditions of its conversion.yaml, which the client reads (Conditions: the exposure
@@ -399,6 +422,7 @@ function Start-Capture($Run, [string] $User)
 	$check = $Run.Entry.Check
 	$log = $Run.Log
 	Remove-Item -LiteralPath $Run.Capture -ErrorAction SilentlyContinue
+	Remove-Item -Path ($Run.Capture -replace '\.bmp$', '-*.bmp') -ErrorAction SilentlyContinue
 	$set = [ordered]@{}
 	foreach ($name in $pinned.Keys) { $set[$name] = $pinned[$name] }
 	# a research check's model in its own conditions: its exposure its conversion.yaml's (set variables come first)
@@ -407,6 +431,7 @@ function Start-Capture($Run, [string] $User)
 	$set.SPEEDO_AUTOLOAD_MODEL = Resolve-Asset $check.Model
 	$set.SPEEDO_AUTOLOAD_EXIT = "$($check.Frames)"
 	$set.SPEEDO_CAPTURE = $Run.Capture
+	if ($check.Consecutive) { $set.SPEEDO_CAPTURE_COUNT = "$($check.Consecutive)" }
 	if ($check.Environment) { $set.SPEEDO_AUTOLOAD_ENVIRONMENT = Resolve-Asset $check.Environment }
 	# the scene's own settings (both runs'), then the side's
 	if ($check.Variables) { foreach ($name in $check.Variables.Keys) { $set[$name] = $check.Variables[$name] } }
@@ -507,6 +532,40 @@ function Complete-Check($Entry)
 		$script:ran--
 		return
 	}
+	# a run's consecutive frames: each against the next, the check failing on any pair, the worst pair's measures said
+	if ($check.Consecutive)
+	{
+		$frames = @(Get-ChildItem -Path (Join-Path $directory 'capture-*.bmp') | Sort-Object Name)
+		if ($frames.Count -ne $check.Consecutive)
+		{
+			$lines.Add("FAIL $($check.Name) ($seconds s): $($frames.Count) frames captured, not $($check.Consecutive)")
+			$script:failed++
+			return
+		}
+		$pairFailed = $false
+		$worst = $null
+		$worstBlurred = -1.0
+		$report = [System.Collections.Generic.List[string]]::new()
+		for ($it = 1; $it -lt $frames.Count; $it++)
+		{
+			$output = & $compareExe $frames[$it - 1].FullName $frames[$it].FullName '--diff' (Join-Path $directory "differences-$it.bmp") @($check.Thresholds)
+			if ($LASTEXITCODE -ne 0) { $pairFailed = $true }
+			$report.Add("$($frames[$it - 1].Name) against $($frames[$it].Name):")
+			$output | ForEach-Object { $report.Add($_) }
+			# (the worst by the blurred mean |log2| luminance difference)
+			$blurred = $null
+			foreach ($line in $output) { if ($line -match '([0-9.]+) blurred over') { $blurred = [double]$Matches[1] } }
+			if ($null -ne $blurred -and $blurred -gt $worstBlurred)
+			{
+				$worstBlurred = $blurred
+				$worst = "$($frames[$it - 1].BaseName) to $($frames[$it].BaseName): " + (($output | Where-Object { $_ -match 'pixels past 16 levels|^mean \|log2\||^FAIL' }) -join '; ')
+			}
+		}
+		$report | Set-Content -LiteralPath (Join-Path $directory 'compare.txt')
+		$lines.Add("$(if ($pairFailed) { 'FAIL' } else { 'PASS' }) $($check.Name) ($seconds s): the worst pair, $worst")
+		if ($pairFailed) { $script:failed++ }
+		return
+	}
 	$arguments = @((Join-Path $directory 'reference.bmp'), (Join-Path $directory 'capture.bmp'), '--diff', (Join-Path $directory 'differences.bmp')) + $check.Thresholds
 	# the image scaled to the capture's size, kept as reference.bmp
 	if ($check.Image)
@@ -589,8 +648,8 @@ foreach ($check in $checks)
 		Check = $check; Directory = $directory; Runs = @(); Start = $null; End = $null; Done = $false
 		Lines = [System.Collections.Generic.List[string]]::new()
 	}
-	# a research check's reference is its image, the others' a run of their own
-	$entry.Runs = @(if (-not $check.Image) { New-Capture $entry 'reference' $check.Reference }) + @(New-Capture $entry 'capture' $check.Capture)
+	# a research check's reference is its image, a consecutive check's its own frames, the others' a run of their own
+	$entry.Runs = @(if (-not $check.Image -and -not $check.Consecutive) { New-Capture $entry 'reference' $check.Reference }) + @(New-Capture $entry 'capture' $check.Capture)
 	$entries.Add($entry)
 	foreach ($run in $entry.Runs) { $queue.Add($run) }
 }
