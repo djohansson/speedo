@@ -11,7 +11,7 @@
 // stayed, 240 to 460 MB in the GI experiments' profile slots), and loading and saving it cost every run 1.3 s at 458 MB.
 // here each pipeline's binaries are a file of their own in a directory, named by the pipeline's key (vkGetPipelineKeyKHR,
 // what its create info makes), and a file's time is when a pipeline was last made from it, so that the least recently
-// used go once the directory holds more than kPipelineCacheByteCount (Evict). the backend's own (not part of rhi's api)
+// used go once the directory holds more than kPipelineFilesByteCount (Evict). the backend's own (not part of rhi's api)
 namespace rhi::pipeline
 {
 

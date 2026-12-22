@@ -1,3 +1,4 @@
+#include <rhi/pipelinefiles.h>
 #include <rhi/vulkan/pipelinebinaries.h>
 
 #include <core/assert.h>
@@ -5,10 +6,8 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstring>
 #include <format>
-#include <random>
 #include <span>
 #include <string>
 #include <system_error>
@@ -49,20 +48,6 @@ std::string Hex(std::span<const uint8_t> bytes)
 	for (uint8_t byte : bytes)
 		text += std::format("{:02x}", byte);
 	return text;
-}
-
-// written beside path and renamed into place: another thread or process never reads half of it
-void WriteReplacing(const std::filesystem::path& path, std::span<const std::byte> bytes)
-{
-	std::random_device random;
-	auto temporary = path;
-	temporary += std::format(".{:08x}", random());
-	if (!core::file::Write(temporary, bytes))
-		return;
-	std::error_code error;
-	std::filesystem::rename(temporary, path, error);
-	if (error)
-		std::filesystem::remove(temporary, error);
 }
 
 } // namespace binarystore
@@ -156,9 +141,7 @@ VkPipeline BinaryStore::InternalCreate(CreateInfo& info, CreateFn create) const
 					gVkDestroyPipelineBinaryKHR(myDevice, binary, myAllocator);
 				if (result == VK_SUCCESS)
 				{
-					// (its time: its last use, which Evict goes by)
-					std::error_code error;
-					std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), error);
+					NoteUse(path);
 					return pipeline;
 				}
 				pipeline = VK_NULL_HANDLE;
@@ -219,46 +202,7 @@ VkPipeline BinaryStore::InternalCreate(CreateInfo& info, CreateFn create) const
 
 uint64_t BinaryStore::Evict(uint64_t byteCount) const
 {
-	struct Entry
-	{
-		std::filesystem::path path;
-		uint64_t size = 0;
-		std::filesystem::file_time_type time;
-	};
-	std::vector<Entry> entries;
-	uint64_t total = 0;
-	std::error_code error;
-	const auto now = std::filesystem::file_time_type::clock::now();
-	for (auto it = std::filesystem::directory_iterator(myDirectory, error); !error && it != std::filesystem::directory_iterator(); it.increment(error))
-	{
-		std::error_code entryError;
-		if (!it->is_regular_file(entryError))
-			continue;
-		auto size = it->file_size(entryError);
-		auto time = it->last_write_time(entryError);
-		if (entryError)
-			continue;
-		// a write that didn't finish (one in flight, another thread's or process's, is younger)
-		if (it->path().extension() != ".bin")
-		{
-			if (now - time > std::chrono::minutes(10))
-				std::filesystem::remove(it->path(), entryError);
-			continue;
-		}
-		entries.push_back({.path = it->path(), .size = size, .time = time});
-		total += size;
-	}
-	if (total <= byteCount)
-		return total;
-	std::ranges::sort(entries, {}, &Entry::time);
-	for (const auto& entry : entries)
-	{
-		if (total <= byteCount / 4 * 3)
-			break;
-		if (std::filesystem::remove(entry.path, error))
-			total -= entry.size;
-	}
-	return total;
+	return EvictLeastRecentlyUsed(myDirectory, ".bin", byteCount);
 }
 
 } // namespace rhi::pipeline

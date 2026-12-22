@@ -92,10 +92,6 @@ private:
 	PipelineLayoutHandle<G> myLayout{};
 };
 
-template <GraphicsApi G>
-struct PipelineCacheHeader
-{};
-
 // the graphics state a pipeline is made from, in the backend's terms (its shader stages, the render target's formats,
 // the fixed function state): set by BindLayoutAuto and SetRenderTarget, copied into a snapshot for each pipeline made,
 // read by the backend alone. each backend's in its pipelinestate.inl, included below
@@ -115,19 +111,16 @@ struct PipelineGraphicsState;
 namespace rhi
 {
 
-// the most a pipeline cache keeps on disk (the user's calls: 256 MB, 2026-11-22, and 512 since 2026-11-27): each
-// backend's kept only grew (a pipeline once made stayed), 240 to 460 MB in the GI experiments' profile slots after a
-// day's shader variants, loaded and saved by every run (1.3 s a run at 458 MB). past it a backend keeps what the run
-// used (D3D12's library, made again from them) or the most recently used (Vulkan's pipeline binaries), else starts over
-// (Vulkan's pipeline cache). at 256 MB the quick tier's Vulkan profiles on KosmicKrisp started over within a run (299
-// and 301 MB), and the clients after compiled every kernel cold again, the forward fragment ones minutes each
+// the most a pipeline cache loaded and saved whole keeps on disk (the user's calls: 256 MB, 2026-11-22, and 512 since
+// 2026-11-27), D3D12's library: a pipeline once made stays in it, so past this it is made again from what the run used.
+// Vulkan keeps a file per pipeline (kPipelineFilesByteCount, rhi/pipelinefiles.h)
 inline constexpr uint64_t kPipelineCacheByteCount = 512ULL << 20U;
 
 template <GraphicsApi G>
 struct PipelineCreateDesc final : DeviceObjectCreateDesc<G>
 {
-	// the backend's pipeline cache's file (or, with Vulkan's pipeline binaries, its directory beside it: see
-	// rhi/vulkan/pipelinebinaries.h); empty, none
+	// the pipeline cache's file (D3D12's), or what Vulkan's directory of a file per pipeline is named after (.binaries or
+	// .caches in place of its extension); Metal has none. empty, none
 	std::string cachePath;
 	std::vector<DescriptorPoolSize> descriptorPoolSizes; // of the descriptor pool its descriptor sets come from
 };
@@ -353,28 +346,14 @@ private:
 	};
 	std::unique_ptr<PipelineMapSync> myPipelineMapSync = std::make_unique<PipelineMapSync>();
 	PipelineCacheHandle<G> myCache{};
-	// a backend's store of its pipelines' binaries, where it keeps them so (Vulkan's: see rhi/vulkan/pipelinebinaries.h),
-	// in place of myCache
-	std::shared_ptr<void> myBinaryStore;
-	// the version of the shaders the layouts hold: a hash of each layout's shaders (by its name, as CreateLayout,
-	// ReplaceShaders and ReplaceLayout were given them), and of all of them together, in hex. a backend whose pipeline
-	// cache only grows keeps a file per version (InternalSetCacheVersion; Vulkan's, see rhi/vulkan/pipelinecache.h)
-	std::vector<std::pair<std::string, uint64_t>> myLayoutShaderHashes;
-	std::string myCacheVersion;
-	void InternalNoteLayoutShaders(std::string_view name, const ShaderSet& shaderSet);
-	void InternalUpdateCacheVersion();
-	// the layouts' shaders are of another version: the backend's cache is that version's from here on. no pipeline is
-	// being created by then, or it waits for them
-	void InternalSetCacheVersion(const std::string& version);
-	// (Vulkan's: its cache's data to its version's file)
-	void InternalSaveCache();
-	// the cache to create a pipeline in: read under the pipelines' lock, since a change of the shaders' version puts
-	// another in its place (which waits for the pipelines being created: theirs is this one until they are)
-	[[nodiscard]] PipelineCacheHandle<G> InternalCacheNow() const
-	{
-		std::scoped_lock lock(myPipelineMapSync->mutex);
-		return myCache;
-	}
+	// a backend's store of its pipelines on disk, a file each (see rhi/pipelinefiles.h), in place of myCache
+	std::shared_ptr<void> myStore;
+	// a hash of each of the layouts' shader modules' code (under myPipelineMapSync's mutex), noted as its layout is made or
+	// its shaders replaced: what names a pipeline's file from one run to the next, which a module's handle can't
+	core::UnorderedMap<ShaderModuleHandle<G>, uint64_t> myShaderHashes;
+	void InternalNoteShaders(const PipelineLayout<G>& layout);
+	// a module's code and the entry point run of it, hashed onto seed. any thread
+	[[nodiscard]] uint64_t InternalHashShader(ShaderModuleHandle<G> shaderModule, std::string_view entryPoint, uint64_t seed) const;
 
 	// the pipeline's layouts, by handle and by name; and how often they changed (a layout made, its shaders or itself
 	// replaced), which tells a binding that what it keeps of its layout is of before (see Binding)

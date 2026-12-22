@@ -437,45 +437,32 @@ PipelineLayoutHandle<G> Pipeline<G>::CreateLayout(std::string_view name, const S
 	auto handle = static_cast<PipelineLayoutHandle<G>>(*layoutIt);
 	InternalPrepareDescriptorSets(*layoutIt);
 	myLayoutNames.emplace(std::string(name), handle);
-	InternalNoteLayoutShaders(name, shaderSet);
-	InternalUpdateCacheVersion();
+	InternalNoteShaders(*layoutIt);
 	myLayoutGeneration->fetch_add(1, std::memory_order_acq_rel);
 	return handle;
 }
 
 template <GraphicsApi G>
-void Pipeline<G>::InternalNoteLayoutShaders(std::string_view name, const ShaderSet& shaderSet)
+void Pipeline<G>::InternalNoteShaders(const PipelineLayout<G>& layout)
 {
-	// the layout's: its shaders' code and entry points' names, and the code of their specializations
-	uint64_t hash = 0;
-	for (const auto& [code, entryPoint] : shaderSet.shaders)
+	std::scoped_lock lock(myPipelineMapSync->mutex);
+	for (const auto& shaderModule : layout.GetShaderModules())
 	{
-		hash = XXH3_64bits_withSeed(code.data(), code.size(), hash);
-		const auto& entryName = std::get<0>(entryPoint);
-		hash = XXH3_64bits_withSeed(entryName.data(), entryName.size(), hash);
+		const auto& code = std::get<0>(shaderModule.GetDesc().shader);
+		// (a handle may be that of a module gone since: its hash is this one's from here on)
+		myShaderHashes.insert_or_assign(static_cast<ShaderModuleHandle<G>>(shaderModule), XXH3_64bits(code.data(), code.size()));
 	}
-	for (const auto& specialization : shaderSet.specializations)
-		hash = XXH3_64bits_withSeed(specialization.code.data(), specialization.code.size(), hash);
-	auto noted = std::ranges::find(myLayoutShaderHashes, name, [](const auto& entry) { return std::string_view(entry.first); });
-	if (noted != myLayoutShaderHashes.end())
-		noted->second = hash;
-	else
-		myLayoutShaderHashes.emplace_back(std::string(name), hash);
 }
 
 template <GraphicsApi G>
-void Pipeline<G>::InternalUpdateCacheVersion()
+uint64_t Pipeline<G>::InternalHashShader(ShaderModuleHandle<G> shaderModule, std::string_view entryPoint, uint64_t seed) const
 {
-	// every layout's together, whatever order they were made in
-	auto sorted = myLayoutShaderHashes;
-	std::ranges::sort(sorted);
-	uint64_t version = 0;
-	for (const auto& [layoutName, layoutHash] : sorted)
+	uint64_t codeHash = 0;
 	{
-		version = XXH3_64bits_withSeed(layoutName.data(), layoutName.size(), version);
-		version = XXH3_64bits_withSeed(&layoutHash, sizeof(layoutHash), version);
+		std::scoped_lock lock(myPipelineMapSync->mutex);
+		codeHash = myShaderHashes.at(shaderModule);
 	}
-	InternalSetCacheVersion(std::format("{:016x}", version));
+	return XXH3_64bits_withSeed(entryPoint.data(), entryPoint.size(), XXH3_64bits_withSeed(&codeHash, sizeof(codeHash), seed));
 }
 
 template <GraphicsApi G>
@@ -494,9 +481,8 @@ bool Pipeline<G>::ReplaceShaders(std::span<const std::pair<std::string, ShaderSe
 		ENSURE(layoutIt != myPipelineLayouts.end());
 		// (the set's elements are hashed and compared by the layout's handle, which this keeps)
 		const_cast<PipelineLayout<G>&>(*layoutIt).ReplaceShaders(shaderSet);
-		InternalNoteLayoutShaders(name, shaderSet);
+		InternalNoteShaders(*layoutIt);
 	}
-	InternalUpdateCacheVersion();
 	// (a binding's stages name the old modules: its next bind of the layout makes them again)
 	myLayoutGeneration->fetch_add(1, std::memory_order_acq_rel);
 	return true;
@@ -517,6 +503,7 @@ bool Pipeline<G>::ReplaceLayout(std::string_view name, const ShaderSet& shaderSe
 	ENSURE(inserted);
 	auto newHandle = static_cast<PipelineLayoutHandle<G>>(*newLayoutIt);
 	InternalPrepareDescriptorSets(*newLayoutIt);
+	InternalNoteShaders(*newLayoutIt);
 
 	auto oldLayoutIt = myPipelineLayouts.find(oldHandle);
 	ENSURE(oldLayoutIt != myPipelineLayouts.end());
@@ -569,8 +556,6 @@ bool Pipeline<G>::ReplaceLayout(std::string_view name, const ShaderSet& shaderSe
 	}
 	myPipelineLayouts.erase(oldLayoutIt);
 	myLayoutNames[std::string(name)] = newHandle;
-	InternalNoteLayoutShaders(name, shaderSet);
-	InternalUpdateCacheVersion();
 	// (a binding's layout may be the one gone, its sets' states with it: its next bind finds what there is)
 	myLayoutGeneration->fetch_add(1, std::memory_order_acq_rel);
 	return true;
@@ -595,9 +580,8 @@ void Pipeline<G>::Swap(Pipeline& rhs) noexcept
 	std::swap(myPipelineMapSync, rhs.myPipelineMapSync);
 	std::swap(myGraphicsSpecializations, rhs.myGraphicsSpecializations);
 	std::swap(myCache, rhs.myCache);
-	std::swap(myBinaryStore, rhs.myBinaryStore);
-	std::swap(myLayoutShaderHashes, rhs.myLayoutShaderHashes);
-	std::swap(myCacheVersion, rhs.myCacheVersion);
+	std::swap(myStore, rhs.myStore);
+	std::swap(myShaderHashes, rhs.myShaderHashes);
 	std::swap(myPipelineLayouts, rhs.myPipelineLayouts);
 	std::swap(myLayoutNames, rhs.myLayoutNames);
 	std::swap(myLayoutGeneration, rhs.myLayoutGeneration);

@@ -561,6 +561,7 @@ add_dependencies(shadercompileworker shadercompiler)
 ###############################################################################
 
 set(RHI_SOURCE_FILES
+	${SPEEDO_SOURCE_DIR}/rhi/pipelinefiles.cpp
 	${SPEEDO_SOURCE_DIR}/rhi/unsupported.cpp
 	${SPEEDO_SOURCE_DIR}/rhi/vulkan/accelerationstructure.cpp
 	${SPEEDO_SOURCE_DIR}/rhi/vulkan/buffer.cpp

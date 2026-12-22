@@ -17,6 +17,7 @@
 #include <rhi/buffer.h>
 #include <rhi/commandencoder.h>
 #include <rhi/image.h>
+#include <rhi/pipelinefiles.h>
 #include <rhi/queue.h>
 #include <rhi/renderimageset.h>
 #include <rhi/rhi.h>
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -1027,6 +1029,30 @@ bool CheckEnvironment(const char* backend, const std::vector<EnvironmentOutput>&
 	return passed;
 }
 
+// the pipelines' files (rhi/pipelinefiles.h): past the size, the least recently used go, down to three quarters of it. three
+// of 40 bytes against 100, the oldest used again since: the second goes, and the 80 left are more than 75, so the third too
+bool CheckPipelineFiles(const std::filesystem::path& profile)
+{
+	const auto directory = profile / "pipelinefiles";
+	std::filesystem::remove_all(directory);
+	std::filesystem::create_directories(directory);
+	const std::array<std::byte, 40> bytes{};
+	std::array<std::filesystem::path, 3> files;
+	for (uint32_t fileIt = 0; fileIt < files.size(); fileIt++)
+	{
+		files[fileIt] = directory / rhi::pipeline::PipelineFileName(fileIt, ".cache");
+		rhi::pipeline::WriteReplacing(files[fileIt], bytes);
+		std::filesystem::last_write_time(files[fileIt], std::filesystem::file_time_type::clock::now() - std::chrono::hours(3 - fileIt));
+	}
+	rhi::pipeline::NoteUse(files[0]);
+	const auto under = rhi::pipeline::EvictLeastRecentlyUsed(directory, ".cache", 120);
+	const auto over = rhi::pipeline::EvictLeastRecentlyUsed(directory, ".cache", 100);
+	const bool passed = under == 120 && over == 40 && std::filesystem::exists(files[0]) && !std::filesystem::exists(files[1]) && !std::filesystem::exists(files[2]);
+	std::println("{} pipeline files: {} bytes kept of 120, {} of 100", passed ? "PASS" : "FAIL", under, over);
+	std::filesystem::remove_all(directory);
+	return passed;
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -1047,6 +1073,9 @@ int main(int argc, char** argv)
 	core::Environment env;
 	env.variables["UserProfilePath"] = profile;
 	auto app = core::CreateApplication<TestApplication>("rhitest", std::move(env));
+
+	if (!CheckPipelineFiles(profile))
+		return 1;
 
 	// the kernel compiled to MSL has the layouts spir-v's has (the shader compiler reflects the spir-v target for both,
 	// see shadercompiler.cpp): a set, a binding, a buffer, and the push constants

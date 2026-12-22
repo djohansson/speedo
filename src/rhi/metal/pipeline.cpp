@@ -369,13 +369,6 @@ void Pipeline<kMetal>::InternalDestroyPipelines()
 	myPipelineMapSync->requested.clear();
 }
 
-// (Metal keeps what it compiled itself: there is no cache of the pipeline's to keep a file of per version)
-template <>
-void Pipeline<kMetal>::InternalSetCacheVersion(const std::string& version)
-{
-	myCacheVersion = version;
-}
-
 template <>
 Pipeline<kMetal>::~Pipeline()
 {

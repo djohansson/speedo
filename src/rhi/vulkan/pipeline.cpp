@@ -1,5 +1,6 @@
 #include <rhi/crashreport.h>
 #include <rhi/pipeline.h>
+#include <rhi/pipelinefiles.h>
 #include <rhi/rhi.h>
 #include <rhi/vulkan/convert.h>
 #include <rhi/vulkan/pipelinebinaries.h>
@@ -10,6 +11,7 @@
 #include <core/runtimings.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -19,6 +21,7 @@
 #include <print>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace rhi
@@ -29,11 +32,59 @@ namespace rhi
 namespace pipeline
 {
 
-// whether the pipelines are kept as their binaries (see rhi/vulkan/pipelinebinaries.h) rather than in a pipeline cache's
-// file: where the device enables VK_KHR_pipeline_binary, and there is a file to keep them beside
-static bool KeepsBinaries(const Device<kVk>& device, const Instance<kVk>& instance, const std::string& cachePath)
+// a pipeline's store (Pipeline::myStore), a file per pipeline: its binaries (see rhi/vulkan/pipelinebinaries.h) where the
+// device enables VK_KHR_pipeline_binary, else its cache's data (see rhi/vulkan/pipelinecache.h)
+struct Store
 {
-	return !cachePath.empty() && device.SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR, instance);
+	std::variant<BinaryStore, CacheStore> files;
+
+	// a pipeline of info, made by create (vkCreate*Pipelines with info, in the cache it is given); key names its file
+	// where the driver doesn't (a cache's)
+	template <typename CreateInfo, typename CreateFn>
+	[[nodiscard]] VkPipeline Create(uint64_t key, CreateInfo& info, CreateFn create) const
+	{
+		if (const auto* binaries = std::get_if<BinaryStore>(&files))
+			return binaries->Create(info);
+		return std::get<CacheStore>(files).Create(key, create);
+	}
+};
+
+// the store of the pipelines of cachePath's (none without one), in a directory beside it: pipeline.cache's are in
+// pipeline.binaries or pipeline.caches
+static std::shared_ptr<Store> OpenStore(const Device<kVk>& device, const Instance<kVk>& instance, const std::string& cachePath)
+{
+	if (cachePath.empty())
+		return {};
+	std::filesystem::path directory(cachePath);
+	const auto* allocator = &instance.GetHostAllocationCallbacks();
+	const auto& properties = instance.GetPhysicalDeviceInfo(device.GetPhysicalDevice()).deviceProperties.properties;
+	if (device.SupportsFeature(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR, instance))
+		return std::make_shared<Store>(BinaryStore(directory.replace_extension(".binaries"), device, allocator, properties));
+	return std::make_shared<Store>(CacheStore(directory.replace_extension(".caches"), device, allocator, properties));
+}
+
+// the files of one cache for all pipelines from before a file per pipeline (<stem>.cache, and <stem>.<16 hex
+// digits>.cache per version of the shaders), read no more: removed, hundreds of MB each
+static void RemoveWholeCaches(const std::filesystem::path& cachePath)
+{
+	const auto stem = cachePath.stem().string();
+	const auto extension = cachePath.extension().string();
+	constexpr size_t kVersionLength = 16;
+	std::vector<std::filesystem::path> files;
+	std::error_code error;
+	for (const auto& file : std::filesystem::directory_iterator(cachePath.parent_path(), error))
+	{
+		const auto name = file.path().filename().string();
+		if (!name.starts_with(stem) || !name.ends_with(extension) || !file.is_regular_file(error))
+			continue;
+		const auto middle = std::string_view(name).substr(stem.size(), name.size() - std::min(name.size(), stem.size() + extension.size()));
+		if (middle.empty() ||
+			(middle.size() == kVersionLength + 1 && middle.front() == '.' && middle.find_first_not_of("0123456789abcdef", 1) == std::string_view::npos))
+			files.push_back(file.path());
+	}
+	for (const auto& file : files)
+		if (auto size = std::filesystem::file_size(file, error); !error && std::filesystem::remove(file, error))
+			std::println("Removed the pipeline cache {} ({} MB): each pipeline is kept in a file of its own", file.string(), size >> 20U);
 }
 
 // held by a graphics pipeline's creation where the device creates them one at a time (DeviceLimits::
@@ -429,6 +480,24 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateGraphicsPipeline(
 	pipelineInfo.basePipelineHandle = VK_NULL_HANDLE;
 	pipelineInfo.basePipelineIndex = -1;
 
+	// what names its file from one run to the next (see pipeline::CacheStore): its shaders' code, its variant and its render
+	// target's formats. the rest of its state is the same for all (InternalResetGraphicsState)
+	uint64_t fileKey = XXH3_64bits(&variant, sizeof(variant));
+	for (const auto& stage : stages)
+		fileKey = InternalHashShader(stage.module, stage.pName, fileKey);
+	if (const auto& rendering = graphicsState.dynamicRendering)
+	{
+		fileKey = XXH3_64bits_withSeed(rendering->pColorAttachmentFormats, rendering->colorAttachmentCount * sizeof(VkFormat), fileKey);
+		const std::array depthStencilFormats{rendering->depthAttachmentFormat, rendering->stencilAttachmentFormat};
+		fileKey = XXH3_64bits_withSeed(depthStencilFormats.data(), sizeof(depthStencilFormats), fileKey);
+	}
+	auto create = [&](VkPipelineCache cache)
+	{
+		VkPipeline created = VK_NULL_HANDLE;
+		VK_CHECK(vkCreateGraphicsPipelines(GetDevice(), cache, 1, &pipelineInfo, &GetInstance().GetHostAllocationCallbacks(), &created));
+		return created;
+	};
+
 	VkPipeline pipelineHandle;
 	std::unique_lock<std::mutex> serial(pipeline::gGraphicsCreationMutex, std::defer_lock);
 	if (GetDevice().GetLimits().graphicsPipelinesSerial)
@@ -437,18 +506,12 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateGraphicsPipeline(
 	if (pipeline::CapturesStatistics())
 	{
 		pipelineInfo.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
-		VK_CHECK(vkCreateGraphicsPipelines(GetDevice(), VK_NULL_HANDLE, 1, &pipelineInfo, &GetInstance().GetHostAllocationCallbacks(), &pipelineHandle));
+		pipelineHandle = create(VK_NULL_HANDLE);
 	}
-	else if (const auto* binaries = static_cast<const pipeline::BinaryStore*>(myBinaryStore.get()))
-		pipelineHandle = binaries->Create(pipelineInfo);
+	else if (const auto* store = static_cast<const pipeline::Store*>(myStore.get()))
+		pipelineHandle = store->Create(fileKey, pipelineInfo, create);
 	else
-		VK_CHECK(vkCreateGraphicsPipelines(
-			GetDevice(),
-			InternalCacheNow(),
-			1,
-			&pipelineInfo,
-			&GetInstance().GetHostAllocationCallbacks(),
-			&pipelineHandle));
+		pipelineHandle = create(VK_NULL_HANDLE);
 	auto fragmentStage = std::ranges::find_if(stages, [](const auto& stage) { return stage.stage == VK_SHADER_STAGE_FRAGMENT_BIT; });
 	const char* fragmentName = fragmentStage != stages.end() ? fragmentStage->pName : "(no fragment stage)";
 	pipeline::LogCreation("graphics", fragmentName, variant.specialization, creationStart);
@@ -479,23 +542,26 @@ PipelineHandle<kVk> Pipeline<kVk>::InternalCreateComputePipeline(
 	pipelineInfo.basePipelineHandle = VK_NULL_HANDLE;
 	pipelineInfo.basePipelineIndex = -1;
 
+	// (its file's name, as a graphics pipeline's: its entry point by its name rather than its place in the layout)
+	const uint64_t fileKey = InternalHashShader(stage.module, stage.pName, variant.specialization);
+	auto create = [&](VkPipelineCache cache)
+	{
+		VkPipeline created = VK_NULL_HANDLE;
+		VK_CHECK(vkCreateComputePipelines(GetDevice(), cache, 1, &pipelineInfo, &GetInstance().GetHostAllocationCallbacks(), &created));
+		return created;
+	};
+
 	VkPipeline pipelineHandle;
 	auto creationStart = std::chrono::steady_clock::now();
 	if (pipeline::CapturesStatistics())
 	{
 		pipelineInfo.flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
-		VK_CHECK(vkCreateComputePipelines(GetDevice(), VK_NULL_HANDLE, 1, &pipelineInfo, &GetInstance().GetHostAllocationCallbacks(), &pipelineHandle));
+		pipelineHandle = create(VK_NULL_HANDLE);
 	}
-	else if (const auto* binaries = static_cast<const pipeline::BinaryStore*>(myBinaryStore.get()))
-		pipelineHandle = binaries->Create(pipelineInfo);
+	else if (const auto* store = static_cast<const pipeline::Store*>(myStore.get()))
+		pipelineHandle = store->Create(fileKey, pipelineInfo, create);
 	else
-		VK_CHECK(vkCreateComputePipelines(
-			GetDevice(),
-			InternalCacheNow(),
-			1,
-			&pipelineInfo,
-			&GetInstance().GetHostAllocationCallbacks(),
-			&pipelineHandle));
+		pipelineHandle = create(VK_NULL_HANDLE);
 	pipeline::LogCreation("compute", pipelineInfo.stage.pName, variant.specialization, creationStart);
 	if (pipeline::CapturesStatistics())
 		pipeline::PrintStatistics(GetDevice(), pipelineHandle, "compute", pipelineInfo.stage.pName, variant.specialization);
@@ -643,36 +709,10 @@ Pipeline<kVk>::Pipeline(CreateDescType&& desc)
 
 			return outDescriptorPool;
 		}())
-	// none where the pipelines are kept as their binaries (pipeline creation with them takes none); else empty until the
-	// layouts' shaders are known, whose version's file it then holds (InternalSetCacheVersion)
-	, myCache(
-		  pipeline::KeepsBinaries(GetDevice(), GetInstance(), GetDesc().cachePath)
-			  ? VK_NULL_HANDLE
-			  : pipeline::LoadPipelineCache({}, GetDevice(), GetInstance()))
+	, myStore(pipeline::OpenStore(GetDevice(), GetInstance(), GetDesc().cachePath))
 {
-	if (myCache != VK_NULL_HANDLE)
-	{
-		Track(GetDevice(), VK_OBJECT_TYPE_PIPELINE_CACHE, myCache, std::format("{} PipelineCache", GetName()));
-		// the one file of every version from before the files per version, read no more: removed (hundreds of MB)
-		std::error_code error;
-		if (const std::filesystem::path cachePath(GetDesc().cachePath); !cachePath.empty())
-			if (auto size = std::filesystem::file_size(cachePath, error); !error && std::filesystem::remove(cachePath, error))
-				std::println("Removed the pipeline cache {} ({} MB): a file per version of the shaders is kept beside it", cachePath.string(), size >> 20U);
-		return;
-	}
-	if (GetDesc().cachePath.empty())
-		return;
-	// the binaries' directory beside the cache's file (pipeline.cache's: pipeline.binaries), and the file, from before or
-	// from a device without them, read no more: removed (hundreds of MB in a profile used for shader work)
-	const std::filesystem::path cachePath(GetDesc().cachePath);
-	auto directory = cachePath;
-	directory.replace_extension(".binaries");
-	myBinaryStore = std::make_shared<pipeline::BinaryStore>(
-		directory, GetDevice(), &GetInstance().GetHostAllocationCallbacks(),
-		GetInstance().GetPhysicalDeviceInfo(GetDevice().GetPhysicalDevice()).deviceProperties.properties);
-	std::error_code error;
-	if (auto size = std::filesystem::file_size(cachePath, error); !error && std::filesystem::remove(cachePath, error))
-		std::println("Removed the pipeline cache {} ({} MB): pipelines are kept as their binaries in {}", cachePath.string(), size >> 20U, directory.string());
+	if (myStore != nullptr)
+		pipeline::RemoveWholeCaches(GetDesc().cachePath);
 }
 
 // (Swap and the moves are every backend's, in pipeline.inl)
@@ -695,89 +735,25 @@ void Pipeline<kVk>::InternalDestroyPipelines()
 	myPipelineMapSync->requested.clear();
 }
 
-// the cache's data to its version's file (see rhi/vulkan/pipelinecache.h), where it has a version and holds anything: a
-// cache no pipeline was made with has a header alone, and the layouts made one after the other at a start each name a
-// version on the way to the one with all of them
-template <>
-void Pipeline<kVk>::InternalSaveCache()
-{
-	constexpr size_t kEmptyCacheByteCount = 4096;
-	if (myCache == VK_NULL_HANDLE || GetDesc().cachePath.empty() || myCacheVersion.empty() ||
-		pipeline::PipelineCacheByteCount(GetDevice(), myCache) <= kEmptyCacheByteCount)
-		return;
-	if (auto fileInfo = pipeline::SavePipelineCache(
-			pipeline::VersionedPipelineCachePath(GetDesc().cachePath, myCacheVersion),
-			GetDevice(),
-			GetInstance().GetPhysicalDeviceInfo(GetDevice().GetPhysicalDevice()).deviceProperties,
-			myCache);
-		fileInfo)
-	{
-		std::println("Saved pipeline cache to {}", fileInfo.value().path);
-		core::RunTiming(std::format("rhi: the pipeline cache saved ({})", std::filesystem::path(fileInfo.value().path).filename().string()));
-	}
-	else
-	{
-		std::println("Failed to save pipeline cache, error: {}", fileInfo.error().message());
-	}
-}
-
-// the layouts' shaders are of another version: the cache as it is goes to the file of the version it was of, and the
-// file of the new one is loaded in its place (none yet: empty). with the pipelines being created done first, which name
-// the cache they are created in (InternalCreateGraphicsPipeline, InternalCreateComputePipeline, under the same lock)
-template <>
-void Pipeline<kVk>::InternalSetCacheVersion(const std::string& version)
-{
-	if (version == myCacheVersion)
-		return;
-	if (myCache == VK_NULL_HANDLE || GetDesc().cachePath.empty())
-	{
-		myCacheVersion = version;
-		return;
-	}
-	auto& sync = *myPipelineMapSync;
-	std::unique_lock lock(sync.mutex);
-	sync.created.wait(lock, [this] { return std::ranges::none_of(myPipelineMap, [](const auto& entry) { return entry.second == VK_NULL_HANDLE; }); });
-	InternalSaveCache();
-	Untrack(VK_OBJECT_TYPE_PIPELINE_CACHE, myCache);
-	vkDestroyPipelineCache(GetDevice(), myCache, &GetInstance().GetHostAllocationCallbacks());
-	myCacheVersion = version;
-	myCache = pipeline::LoadPipelineCache(pipeline::VersionedPipelineCachePath(GetDesc().cachePath, version), GetDevice(), GetInstance());
-	Track(GetDevice(), VK_OBJECT_TYPE_PIPELINE_CACHE, myCache, std::format("{} PipelineCache", GetName()));
-}
-
 template <>
 Pipeline<kVk>::~Pipeline()
 {
 	if (!IsValid())
 		return;
 
-	// the binaries' least recently used gone past kPipelineCacheByteCount; else the cache's file saved
-	if (const auto* binaries = static_cast<const pipeline::BinaryStore*>(myBinaryStore.get()))
-	{
-		auto byteCount = binaries->Evict(kPipelineCacheByteCount);
-		std::println("Pipeline binaries in {}: {} MB", binaries->GetDirectory().string(), byteCount >> 20U);
-		core::RunTiming(std::format("rhi: the pipeline binaries kept ({})", binaries->GetDirectory().filename().string()));
-	}
-	else
-	{
-		// its version's file saved, and the versions least recently written gone past kPipelineCacheByteCount
-		InternalSaveCache();
-		if (!GetDesc().cachePath.empty() && !myCacheVersion.empty())
-			pipeline::EvictPipelineCaches(
-				GetDesc().cachePath, kPipelineCacheByteCount, pipeline::VersionedPipelineCachePath(GetDesc().cachePath, myCacheVersion));
-	}
+	// the pipelines' least recently used files gone past kPipelineFilesByteCount
+	if (const auto* store = static_cast<const pipeline::Store*>(myStore.get()))
+		std::visit(
+			[](const auto& files)
+			{
+				auto byteCount = files.Evict(pipeline::kPipelineFilesByteCount);
+				std::println("Pipelines kept in {}: {} MB", files.GetDirectory().string(), byteCount >> 20U);
+				core::RunTiming(std::format("rhi: the pipelines kept ({})", files.GetDirectory().filename().string()));
+			},
+			store->files);
 
 	InternalDestroyPipelines();
 	core::RunTiming("rhi: the pipelines destroyed");
-
-	if (myCache != VK_NULL_HANDLE)
-	{
-		Untrack(VK_OBJECT_TYPE_PIPELINE_CACHE, myCache);
-		vkDestroyPipelineCache(
-			GetDevice(),
-			myCache,
-			&GetInstance().GetHostAllocationCallbacks());
-	}
 
 	myDescriptorMap.clear();
 
