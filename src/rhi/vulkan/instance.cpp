@@ -1,4 +1,7 @@
 #include <rhi/instance.h>
+#if defined(__APPLE__)
+#include <rhi/metal/cache.h>
+#endif
 #include <rhi/unsupported.h>
 #include <rhi/vulkan/crashreport.h>
 #include <rhi/vulkan/utils.h>
@@ -521,8 +524,8 @@ Instance<kVk>::Instance(InstanceCreateDesc<kVk>&& desc)
 
 	// before the drivers are loaded for the instance
 	ConfigureDriverCache(myConfig.driverCachePath);
-
 #if defined(__APPLE__)
+	metal::ConfigureCache(); // (KosmicKrisp's, which compiles through Metal)
 	// KosmicKrisp has ray queries behind its experimental flags (MESA_KK_EXPERIMENTAL=ray_query), which it reads once, as
 	// its instance is created: asked for where ray queries are wanted (unless SPEEDO_RAY_QUERY=0, see
 	// RayQueriesEnabled) and the flags aren't set (an empty value: none). no other driver reads them

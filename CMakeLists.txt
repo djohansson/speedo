@@ -598,6 +598,7 @@ if(APPLE)
 	list(APPEND RHI_SOURCE_FILES
 		${SPEEDO_SOURCE_DIR}/rhi/metal/accelerationstructure.cpp
 		${SPEEDO_SOURCE_DIR}/rhi/metal/buffer.cpp
+		${SPEEDO_SOURCE_DIR}/rhi/metal/cache.cpp
 		${SPEEDO_SOURCE_DIR}/rhi/metal/command.cpp
 		${SPEEDO_SOURCE_DIR}/rhi/metal/commandencoder.cpp
 		${SPEEDO_SOURCE_DIR}/rhi/metal/descriptorset.cpp

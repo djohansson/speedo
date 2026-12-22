@@ -463,3 +463,4 @@ The debug views, by name (and number): `base-color` (1), `normal` (2), `geometry
 | `VK_LOADER_DEBUG` | The loader's logging (`all`, `error`, ...). A debug build prints it, `VK_LAYER_PATH` and `VK_DRIVER_FILES` at startup. |
 | `MESA_KK_EXPERIMENTAL` | KosmicKrisp's experimental features; the client sets `ray_query` where ray queries are on (macOS). |
 | `__GL_SHADER_DISK_CACHE_PATH`, `__GL_SHADER_DISK_CACHE_SIZE` | NVIDIA's compiled pipeline cache location and size in bytes. The client sets them unless set: the profile's `driver-cache`, 10 GB ([layering](notes/layering.md)). |
+| `DIRHELPER_USER_DIR_SUFFIX` | macOS: the subfolder of the user's cache folder the process uses, which holds what Metal compiled. The client sets it to `speedo` unless set ([rhi](notes/rhi.md), "Pipeline caches"). |

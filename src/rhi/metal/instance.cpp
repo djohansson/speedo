@@ -1,6 +1,7 @@
 // the Metal backend's instance: Metal has none, so it holds the devices (each a physical device's handle, an MTL::Device
 // it retains), the system's default device first
 #include <rhi/instance.h>
+#include <rhi/metal/cache.h>
 
 #include <Metal/Metal.hpp>
 
@@ -31,6 +32,7 @@ template <>
 Instance<kMetal>::Instance(InstanceCreateDesc<kMetal>&& desc)
 	: myConfig(std::forward<InstanceCreateDesc<kMetal>>(desc))
 {
+	metal::ConfigureCache();
 	MTL::Device* defaultDevice = MTL::CreateSystemDefaultDevice(); // retained (a create)
 	NS::Array* devices = MTL::CopyAllDevices();
 	auto add = [this](MTL::Device* device)
