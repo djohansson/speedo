@@ -536,7 +536,10 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	// along the horizon's ray (horizonRay: the ray raised in its vertical plane until it grazes the planet,
 	// kAerialPerspectiveGraze over its surface), the air a far point just over the horizon is seen through, as far as the
 	// rays of the cells about it reach (marchReach, the farthest of the 3x3's: a lookup filters between neighbouring
-	// cells), and ends there, the slices past it holding what reached the eye from there. nothing drawn is past the surface
+	// cells, which for a cell the air's coarser volume keeps are that volume's, airScale apart: by the next cells alone, a
+	// pixel's just under the horizon had the air's light only to where the kept cell's ray meets the surface, and what
+	// lets through to its ground tens of kilometres off, next to nothing, AerialPerspectiveAirAt: a dark line along the
+	// ground plane's horizon), and ends there, the slices past it holding what reached the eye from there. nothing drawn is past the surface
 	// but where its distance's rounding puts it (the scene's ground is the surface's tangent plane, which a ray meets
 	// first): the slices past it are what the pixels over the horizon next to the cell read of what they see far off. ended
 	// at the surface, they held the air up to it alone, and a far cloud or model over the horizon took up to half of that
@@ -545,16 +548,20 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	// altitudes, with no sun (the planet is in the way of every point under its surface): a saturated, dark fog, a dark
 	// band over the ground plane's horizon
 	const float kNoGround = SHADER_TYPES_AERIAL_PERSPECTIVE_FAR * 2.0;
+	// (the air's light alone in its coarser volume, from the cells it keeps: see SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE)
+	const uint airScale = SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE;
+	bool airCell = all(id.xy % airScale == 0u);
 	float groundDistance = SkySphere(origin, ray, SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS);
 	float groundReach = groundDistance >= 0.0 ? groundDistance * 1e3 : kNoGround;
 	float marchReach = groundReach;
 	float3 horizonRay = ray;
 	if (groundDistance >= 0.0)
 	{
+		int apart = airCell ? int(airScale) : 1;
 		for (int y = -1; y <= 1; y++)
 			for (int x = -1; x <= 1; x++)
 			{
-				float2 aboutNdc = (float2(int2(id.xy) + int2(x, y)) + 0.5) / float2(SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT) * 2.0 - 1.0;
+				float2 aboutNdc = (float2(int2(id.xy) + int2(x, y) * apart) + 0.5) / float2(SHADER_TYPES_AERIAL_PERSPECTIVE_WIDTH, SHADER_TYPES_AERIAL_PERSPECTIVE_HEIGHT) * 2.0 - 1.0;
 				float aboutGround = SkySphere(origin, ViewRay(view, aboutNdc), SHADER_TYPES_ATMOSPHERE_BOTTOM_RADIUS);
 				marchReach = max(marchReach, aboutGround >= 0.0 ? aboutGround * 1e3 : kNoGround);
 			}
@@ -580,9 +587,6 @@ void ComputeAerialPerspective(uint3 id : SV_DispatchThreadID)
 	Texture3D<float4> history = gAerialPerspectiveHistory[data.historySlot ^ 1u];
 	RWTexture3D<float4> historyImage = gAerialPerspectiveHistoryImages[data.historySlot];
 
-	// (the air's light alone in its coarser volume, from the cells it keeps: see SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE)
-	const uint airScale = SHADER_TYPES_AERIAL_PERSPECTIVE_AIR_SCALE;
-	bool airCell = all(id.xy % airScale == 0u);
 	uint airFirst = id.z * (SHADER_TYPES_AERIAL_PERSPECTIVE_SLICE_COUNT / airScale);
 	gAerialPerspectiveLightImages[0].Store(uint3(id.xy, first), float4(0.0, 0.0, 0.0, 0.0));
 	gAerialPerspectiveTransmittanceImage[uint3(id.xy, first)] = float4(1.0, 1.0, 1.0, 1.0);
