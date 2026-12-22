@@ -1415,12 +1415,19 @@ private:
 	glm::vec3 myCloudShadowLight{0.0F, 1.0F, 0.0F};
 	glm::dvec2 myCloudShadowEye{0.0}; // the first view's eye in the clouds' frame the frame before (km across the ground)
 	uint32_t myCloudShadowBand = 0; // the texels either side of a level's seam made this frame (ComputeCloudShadowSeam)
-	// the frames in a row whose turns' texels were made for the light as it is (as many as a round of turns once every
-	// texel is), the last of them (AerialPerspectiveData::frame), and whether this frame's turn is made: not once every
-	// texel holds what a turn would make again (see Record's clouds)
-	uint32_t myCloudShadowLightFrameCount = 0;
+	// each level's turns (see Record's clouds): how many it took (its next's number, CloudShadowTurn), how far what it
+	// holds changed since its last (its texels), and how many it owes since the last change (a round's: every texel made
+	// for the clouds and the light as they are); the frame they were last counted in (AerialPerspectiveData::frame), the
+	// levels whose turn is made this frame (AerialPerspectiveData::cloudShadowTurns) and how many, and the light's way
+	// through the layer the frame before (CloudShadowDirection's xz over its y) and the billows' rise (km)
+	std::array<uint32_t, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT> myCloudShadowTurnNumbers{};
+	std::array<double, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT> myCloudShadowChanges{};
+	std::array<uint32_t, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT> myCloudShadowOwed{};
 	uint32_t myCloudShadowTurnFrame = 0;
-	bool myCloudShadowTurns = true;
+	std::array<uint32_t, 4> myCloudShadowTurnLevels{};
+	uint32_t myCloudShadowTurnCount = 0;
+	glm::dvec2 myCloudShadowSlant{0.0};
+	double myCloudShadowRise = 0.0;
 	// how fast the shadow changes near the eye: the mean change a frame of what the layer lets through of the air's light
 	// over the ground about the eye, as the kernel counted it a few frames ago (see ComputeCloudShadow's count,
 	// SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW); 0 without the shadow
@@ -1428,7 +1435,6 @@ private:
 	// where the wind had taken the clouds the frame before (FrameInputs::cloudDrift), and how far it takes them a
 	// frame (km)
 	glm::dvec3 myCloudDriftLast{0.0};
-	double myCloudRiseLast = 0.0; // and how far their billows had risen through them (FrameInputs::cloudRise)
 	float myCloudSpeed = 0.0F; // (a running mean of the frames': their usual pace)
 	bool myCloudFollow = false; // whether what keeps the clouds over frames follows their drift (cloudMotion's w)
 	// the clouds in the environment (see ComputeCloudEnvironment): their map of the sky with its mips, its first level's

@@ -1903,11 +1903,12 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{
-			// (a texel of each block in turn, or all of them, the levels side by side: see ComputeCloudShadow; none while
-			// the turns rest, myCloudShadowTurns)
+			// (a texel of each block of the levels whose turn it is, or all of every level's, the levels side by side: see
+			// ComputeCloudShadow; none while the turns rest, myCloudShadowTurnCount)
 			uint32_t size = myCloudShadowAll ? SHADER_TYPES_CLOUD_SHADOW_SIZE : SHADER_TYPES_CLOUD_SHADOW_SIZE / SHADER_TYPES_CLOUD_SHADOW_TURN;
-			if (myCloudShadowTurns)
-				kernel(context, KernelVariant(MainKernel::kCloudShadow), size * SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT, size);
+			uint32_t levels = myCloudShadowAll ? SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT : myCloudShadowTurnCount;
+			if (levels > 0)
+				kernel(context, KernelVariant(MainKernel::kCloudShadow), size * levels, size);
 			// (and the texels that entered each level at its seams: a band either side of each, per level and axis; see
 			// ComputeCloudShadowSeam)
 			if (myCloudShadowBand != 0)
@@ -6005,12 +6006,9 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		bool cloudHistory = clouds && myCloudHistoryValid && cloudSettings == myCloudSettings && cloudReference == myCloudReferenceOn &&
 			myGraph.IsPersistentValid(myClouds[(myFrameCount & 1) ^ 1]);
 		// (with how far their billows have risen through them as their place's height, which the weather doesn't read: the
-		// noises' lookups take it with the drift; and whether they rose since the last frame, which changes what keeps
-		// them as the wind does)
+		// noises' lookups take it with the drift)
 		glm::dvec3 cloudPlace(frame.cloudDrift.x, frame.cloudRise, frame.cloudDrift.z);
 		std::copy_n(glm::value_ptr(glm::vec4(glm::vec3(cloudPlace), cloudHistory ? 1.0F : 0.0F)), 4, data.cloudPlace);
-		bool cloudRising = clouds && frame.cloudRise != myCloudRiseLast;
-		myCloudRiseLast = frame.cloudRise;
 		myCloudReferenceFrameCount = cloudReference && cloudHistory ? myCloudReferenceFrameCount + 1 : 0;
 		myCloudReferenceOn = cloudReference;
 		data.cloudReferenceFrameCount = myCloudReferenceFrameCount;
@@ -6089,25 +6087,51 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 				myCloudVolumeRise = frame.cloudRise;
 			}
 			std::copy_n(glm::value_ptr(glm::vec4(glm::vec2(myCloudVolumeMiddle), 0.0F, 0.0F)), 4, data.cloudVolume);
-			// the turns rest once every texel is the light's as it is, while the clouds stand still and their billows don't
-			// rise (the scene's time, SPEEDO_TIME_SPEED: by default): a turn then makes again exactly what its texels
-			// hold (the kernel's steps are the texel's own, the map is in the clouds' frame). every texel is the light's
-			// when all were made in one frame, or when a round of turns has gone by since it last turned, in frames one
-			// after another (the turns go by the frame's number). the seams' texels are made as before where the eye
-			// moves, and the pass is left out of a frame with neither. with wind or rising billows the turns go on;
-			// with wind their kernel counts the shadow's change about the eye besides (myCloudShadowRate: the rise's
-			// is slower, and not counted)
+			// the turns: each level takes its own, as often as what it holds changes by its own texels (each level's 3 times
+			// the one before's), which the billows' rise changes and the light's turning (by how far it moves the light's
+			// way through the layer at its top); the wind changes none of it, the map being in the clouds' frame. a round
+			// of turns (a texel of each block each) every kCloudShadowRoundTexels of that change, at most a turn a frame,
+			// and after the change a round more, by which every texel holds what a turn would make again (the kernel's
+			// steps are the texel's own): then the level rests, as all of them do while the clouds and the light stand
+			// still (the scene's time, SPEEDO_TIME_SPEED: by default). made as often as the finest, the coarser levels
+			// were made the same again many times over (Cloud Shadow 0.14 -> 0.02 ms a frame in ThousandsOfLights with
+			// the time running). the finest turns every frame there is wind besides, its kernel counting the shadow's
+			// change about the eye then (myCloudShadowRate: the rise's is slower, and not counted). a frame not the one
+			// after the last counted is a change of every level; the map made whole owes nothing. the seams' texels are
+			// made as before where the eye moves, and the pass is left out of a frame with neither
+			static_assert(SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT <= 4, "AerialPerspectiveData::cloudShadowTurns holds 4 levels");
 			constexpr uint32_t kTurnFrameCount = SHADER_TYPES_CLOUD_SHADOW_TURN * SHADER_TYPES_CLOUD_SHADOW_TURN;
-			bool sameLight = whole && light == myCloudShadowLight && data.frame == myCloudShadowTurnFrame + 1;
-			myCloudShadowTurns = !(sameLight && myCloudSpeed <= 0.0F && !cloudRising && myCloudShadowLightFrameCount >= kTurnFrameCount);
-			if (!cloudShadow)
-				myCloudShadowLightFrameCount = 0;
-			else if (!whole)
-				myCloudShadowLightFrameCount = kTurnFrameCount;
-			else if (myCloudShadowTurns)
-				myCloudShadowLightFrameCount = sameLight ? std::min(myCloudShadowLightFrameCount + 1, kTurnFrameCount) : 1;
+			constexpr double kCloudShadowRoundTexels = 0.5;
+			glm::dvec2 slant = glm::dvec2(along.x, along.z) / along.y;
+			bool consecutive = data.frame == myCloudShadowTurnFrame + 1;
+			double moved = std::abs(frame.cloudRise - myCloudShadowRise) + (static_cast<double>(data.clouds[2]) * glm::length(slant - myCloudShadowSlant));
+			myCloudShadowTurnCount = 0;
+			myCloudShadowTurnLevels.fill(~0U);
+			for (uint32_t level = 0; level < SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT; level++)
+			{
+				if (!cloudShadow || !whole)
+				{
+					myCloudShadowChanges[level] = 0.0;
+					myCloudShadowOwed[level] = 0;
+					continue;
+				}
+				double texel = finest * core::Pow(SHADER_TYPES_CLOUD_SHADOW_LEVEL_SCALE, static_cast<double>(level)) / SHADER_TYPES_CLOUD_SHADOW_SIZE;
+				myCloudShadowChanges[level] += moved / texel;
+				if (moved > 0.0 || !consecutive)
+					myCloudShadowOwed[level] = kTurnFrameCount;
+				bool turn = (level == 0 && myCloudSpeed > 0.0F) || myCloudShadowChanges[level] >= kCloudShadowRoundTexels / kTurnFrameCount ||
+							(moved <= 0.0 && consecutive && myCloudShadowOwed[level] > 0);
+				if (!turn)
+					continue;
+				myCloudShadowChanges[level] = 0.0;
+				myCloudShadowOwed[level] = myCloudShadowOwed[level] > 0 ? myCloudShadowOwed[level] - 1 : 0;
+				myCloudShadowTurnLevels[myCloudShadowTurnCount++] = level | (myCloudShadowTurnNumbers[level]++ << 8U);
+			}
+			std::copy_n(myCloudShadowTurnLevels.data(), 4, data.cloudShadowTurns);
 			myCloudShadowTurnFrame = data.frame;
-			myGraph.SetEnabled(myCloudShadowPass, cloudShadow && (myCloudShadowTurns || myCloudShadowBand != 0));
+			myCloudShadowSlant = slant;
+			myCloudShadowRise = frame.cloudRise;
+			myGraph.SetEnabled(myCloudShadowPass, cloudShadow && (!whole || myCloudShadowTurnCount > 0 || myCloudShadowBand != 0));
 			// (the wind changes the shadow on the scene as fast as it goes: none without either)
 			if (!cloudShadow || myCloudSpeed <= 0.0F)
 				myCloudShadowRate = 0.0F;

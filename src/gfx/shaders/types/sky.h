@@ -221,6 +221,10 @@ SHADER_PUBLIC struct AerialPerspectiveData
 	alignas(16) FLOAT4(cloudShadow);
 	alignas(16) FLOAT4(cloudShadowPlace);
 	alignas(16) FLOAT4(cloudShadowMiddle);
+	// the map's levels whose turn is made this frame while it is whole, one a part of ComputeCloudShadow's dispatch (in
+	// order along its x): the level in the low 8 bits, which of its turns it is above them (each level takes its own, see
+	// CloudShadowTurn); ~0 past them
+	alignas(16) UINT4(cloudShadowTurns);
 	// how far the wind took the clouds this frame (xyz, km: cloudPlace's change), and w whether what keeps them over
 	// frames follows it (1: a time lapse's drift, see ComputeCloudsResolve)
 	alignas(16) FLOAT4(cloudMotion);

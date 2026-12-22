@@ -429,11 +429,12 @@ float3 CloudLightAt(AerialPerspectiveData data, float3 p, float3 shift, float co
 // small where they are seen from near (one map over the weather's tile had them 29 m everywhere: blocks across the
 // ground under the eye). a level's texels are the world's (km across the ground over its extent, repeating), each made
 // for its place nearest the eye, so that the eye's moving moves nothing in it; past the last level's half extent, the
-// clouds a tile over. the texel of each block of SHADER_TYPES_CLOUD_SHADOW_TURN each way whose turn it is in a frame (an
-// order that spreads them: the frame's number's bits reversed, every other one each way)
-uint2 CloudShadowTurn(uint frame)
+// clouds a tile over. the texel of each block of SHADER_TYPES_CLOUD_SHADOW_TURN each way a level's turn makes (an order
+// that spreads them: the turn's number's bits reversed, every other one each way; each level counts its own, taken as
+// often as what it holds changes by its texels, see Record's clouds)
+uint2 CloudShadowTurn(uint number)
 {
-	uint turn = reversebits(frame % (SHADER_TYPES_CLOUD_SHADOW_TURN * SHADER_TYPES_CLOUD_SHADOW_TURN)) >> 26u;
+	uint turn = reversebits(number %(SHADER_TYPES_CLOUD_SHADOW_TURN * SHADER_TYPES_CLOUD_SHADOW_TURN)) >> 26u;
 	return uint2((turn & 1u) | ((turn >> 1u) & 2u) | ((turn >> 2u) & 4u), ((turn >> 1u) & 1u) | ((turn >> 2u) & 2u) | ((turn >> 3u) & 4u));
 }
 
@@ -485,10 +486,11 @@ float CloudShadowThrough(AerialPerspectiveData data, uint level, uint2 texel, ou
 }
 
 // a thread per texel of the levels made this frame, the levels side by side along x: a texel of each block in turn
-// (CloudShadowTurn), or every texel where the map isn't whole (AerialPerspectiveData::cloudShadow's y: the first frame, a
-// change of the clouds' settings, a jump of the light or of the eye). the layer's optical depth from its base toward the
-// light in kCloudShadowStepCount steps, by the density with its detail, as fine as the steps resolve (see CloudDensity's
-// reach: the detail's noises at their means where the steps are longer than their cells). without the detail, which
+// (CloudShadowTurn) of the levels whose turn it is (cloudShadowTurns), or every texel where the map isn't whole
+// (AerialPerspectiveData::cloudShadow's y: the first frame, a change of the clouds' settings, a jump of the light or of
+// the eye). the layer's optical depth from its base toward the light in kCloudShadowStepCount steps, by the density with
+// its detail, as fine as the steps resolve (see CloudDensity's reach: the detail's noises at their means where the steps
+// are longer than their cells). without the detail, which
 // erodes away the thin of a cloud, the shadows were those of clouds larger than the ones seen: sunlit ground under a
 // clear sky toward the sun was in shadow (the user's report; against a march from each point of the ground, the map held
 // shadow over a few times the ground the march did)
@@ -503,7 +505,12 @@ void ComputeCloudShadow(uint3 id : SV_DispatchThreadID)
 	uint level = id.x / across;
 	uint2 texel = uint2(id.x % across, id.y);
 	if (whole)
-		texel = texel * SHADER_TYPES_CLOUD_SHADOW_TURN + CloudShadowTurn(data.frame);
+	{
+		// (the levels whose turn it is, each its own: AerialPerspectiveData::cloudShadowTurns)
+		uint turn = level < 4u ? data.cloudShadowTurns[level] : ~0u;
+		level = turn & 0xffu;
+		texel = texel * SHADER_TYPES_CLOUD_SHADOW_TURN + CloudShadowTurn(turn >> 8u);
+	}
 	if (level >= SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT || texel.x >= size || texel.y >= size)
 		return;
 	float2 place;
