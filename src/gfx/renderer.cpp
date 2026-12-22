@@ -5488,6 +5488,9 @@ void Renderer::RestartSequences()
 	myCloudHistoryValid = false;
 	myCloudShadowWhole = false;
 	myCloudEnvironmentMade = false;
+	// the fog's irradiance and the Ocean Light's means (myOceanHistory) made again from this frame's, not kept from the
+	// frames before, which differed from run to run with how the threads paced them
+	myFogIrradianceMade = false;
 	// and what the frames before it paced: the sea's foam and its surface's history, the clouds' pace and drift, the
 	// turns their shadow's levels took and owe, and their volume about the eye (the scene's time goes back to its start
 	// with the restart: see Scene::RestartSequences)
@@ -6370,9 +6373,9 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		}
 		myOceanLightOn = data.light != SHADER_TYPES_NO_SHADOW;
 		data.lightSideCount = myOceanLightSideCount;
-		// (its levels as the last frame made them, which its image's means were at: none where it made none, or the image
-		// was made again since)
-		bool kept = myGraph.IsPersistentValid(myOceanLightImage);
+		// (its levels as the last frame made them, which its image's means were at: none where it made none, the image
+		// was made again since, or the sequences restarted, see RestartSequences)
+		bool kept = myGraph.IsPersistentValid(myOceanLightImage) && myOceanHistory;
 		for (size_t levelIt = 0; levelIt < myOceanLightLevelsBefore.size(); levelIt++)
 		{
 			if (kept)
