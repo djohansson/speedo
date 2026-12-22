@@ -43,10 +43,10 @@ SPEEDO_RAY_QUERY=1 on macOS, and which made the gpu restart and the machine pani
 user-N), and a model to the same worker (by a hash of its name), whose caches stay warm, each worker's longest first (by
 what they took last time, <work>/logs/<preset>/durations.tsv); a worker with none of its own left takes the shortest
 of the busiest worker's (the most time left), so that the end of a run isn't one worker's alone. A new worker's dir
-starts as a copy of <work>/user (on macOS a copy-on-write clone), or of a worker's already there, warm too: in a new work
-dir a first client a graphics api (the warm-up, with the sky alone) compiles the shaders and makes the pipelines into
-<work>/user, once, rather than every worker at once (four cold compiles side by side took a sanitize build's clients past
-the timeout). Results are printed in the order of a serial run. assettest checks its models and images on all of the cpu's threads.
+starts as a copy of <work>/user (on macOS a copy-on-write clone), warm too: before the workers start, a first client a
+graphics api (the warm-up, with the sky alone) compiles the shaders and makes the pipelines into <work>/user, once,
+rather than every worker at once (four cold compiles side by side took a sanitize build's clients past the timeout); in
+a work dir used before, what changed since (on warm caches it takes seconds). Results are printed in the order of a serial run. assettest checks its models and images on all of the cpu's threads.
 
 Inputs are directories, zip archives and panoramas (.hdr). scripts/fetch-test-assets.ps1 -Quick prints a smaller set,
 a model or two per feature, for iterating.
@@ -511,7 +511,7 @@ if ($Client)
 		# its graphics api, and that api's validation (-Validate), as its own variables; and with -Captures, its last frame's
 		# file (the presentation tests' frames aren't the same twice)
 		$variables = @{} + $Run.Variables
-		if ($Captures -and -not $Run.PresentationTest)
+		if ($Captures -and -not $Run.PresentationTest -and -not $Run.Uncaptured)
 		{
 			$variables['SPEEDO_CAPTURE'] = Join-Path $Captures "$($Run.Label).bmp"
 			# (the ground plane under a model; with none, the sky or the environment alone, as their references are)
@@ -589,7 +589,7 @@ if ($Client)
 		$seconds = [int]((Get-Date) - $Run.Start).TotalSeconds
 		$Run.Seconds = $seconds
 		$Run.TimedOut = $TimedOut
-		$name = if ($Run.PresentationTest) { $Run.Label } elseif ($Run.Variables.Count -gt 0) { "$($Run.Model) ($($Run.Label))" } elseif ($Run.Model) { $Run.Model } elseif ($Run.Environment) { $Run.Environment } else { $Run.Label }
+		$name = if ($Run.PresentationTest) { $Run.Label } elseif ($Run.Variables.Count -gt 0 -and ($Run.Model -or $Run.Environment)) { "$(if ($Run.Model) { $Run.Model } else { $Run.Environment }) ($($Run.Label))" } elseif ($Run.Model) { $Run.Model } elseif ($Run.Environment) { $Run.Environment } else { $Run.Label }
 		if ($Run.Api -and $GraphicsApi.Count -gt 1) { $name = "$name [$($Run.Api)]" }
 
 		$problems = @(Select-String -LiteralPath $log -Pattern 'Failed to load (model|image|archive|environment)|\(errno: |VUID-|UNASSIGNED-|Validation (Error|Warning): |WARNING-CoreValidation-|timed out after|ERROR: (Address|Thread)Sanitizer|runtime error: |WARNING: ThreadSanitizer|failed assertion `|Metal: command buffer .* failed' |
@@ -658,29 +658,37 @@ if ($Client)
 			}
 		}
 
-		# a new worker's profile starts as a copy of a warm one, so that its caches are warm: of <work>/user, or else of a
-		# worker's that is there (a work dir from before the warm-up, or from fewer -Jobs); on macos a clone (copy-on-write,
-		# so it takes no time or space until it changes), elsewhere a copy. where there is none, a client with nothing to
-		# load but the sky (the warm-up, a run like the others, one a graphics api) first compiles the shaders and makes
-		# the pipelines into <work>/user, once: every worker compiling them at once, four cold compiles side by side took
-		# 601 s in a sanitize build, past the clients' timeout (the first of each worker's; one alone took 291 s), and the
-		# quick tier's first run on 12 workers 276 s against 88 warm (Windows, profile, 2026-11-15)
+		# before the workers start, a client with nothing to load but the sky (the warm-up, a run like the others, one a
+		# graphics api) compiles the shaders and makes the pipelines into <work>/user, once: every worker compiling them at
+		# once, four cold compiles side by side took 601 s in a sanitize build, past the clients' timeout (the first of each
+		# worker's; one alone took 291 s), and the quick tier's first run on 12 workers 276 s against 88 warm (Windows,
+		# profile, 2026-11-15). in a work dir used before too: the workers' profiles are warm for the shaders as they were,
+		# and after a shader change each compiled them again side by side, each client's 8 compile workers 1.9 GB each
+		# (4 clients, 32 workers, on a machine of 63 GB: it swapped). a new worker's profile starts as a copy of <work>/user; on macos a clone (copy-on-write, so it
+		# takes no time or space until it changes), elsewhere a copy
 		$shared = Join-Path $Work 'user'
 		$missing = @(1..$Jobs | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Work "user-$_")) })
-		$source = if (Test-Path -LiteralPath $shared) { $shared } else
+		$source = if (Test-Path -LiteralPath $shared) { $shared } else { $null }
+		if ($Jobs -gt 1)
 		{
-			Get-ChildItem -LiteralPath $Work -Directory -Filter 'user-*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^user-\d+$' } |
-				Sort-Object { [int]($_.Name -replace 'user-', '') } | Select-Object -First 1 -ExpandProperty FullName
-		}
-		if ($Jobs -gt 1 -and $missing.Count -gt 0 -and -not $source)
-		{
-			foreach ($api in $GraphicsApi)
+			# and where runs go without ray queries (SPEEDO_RAY_QUERY=0, the shaders' other variant), a second one so, not
+			# captured (its picture the first's)
+			$warmups = @(foreach ($api in $GraphicsApi)
 			{
 				$label = if ($GraphicsApi.Count -gt 1) { "warm-up-$api" } else { 'warm-up' }
+				[pscustomobject]@{ Api = $api; Label = $label; Variables = @{}; Uncaptured = $false }
+				if (@($script:runs | Where-Object { $_.Api -eq $api -and $_.Variables['SPEEDO_RAY_QUERY'] -eq '0' }).Count -gt 0)
+				{
+					[pscustomobject]@{ Api = $api; Label = "$label-norayqueries"; Variables = @{ SPEEDO_RAY_QUERY = '0' }; Uncaptured = $true }
+				}
+			})
+			foreach ($each in $warmups)
+			{
+				$label = $each.Label
 				$warmup = [pscustomobject]@{
-					Model = ''; Image = ''; Label = $label; Environment = ''; PresentationTest = ''; Variables = @{}; Worker = 0
-					Api = $api; Process = $null; Start = $null; Log = (Join-Path $logs "client-$label.log"); Done = $false; Lines = @()
-					Estimate = 0.0; Seconds = 0; TimedOut = $false
+					Model = ''; Image = ''; Label = $label; Environment = ''; PresentationTest = ''; Variables = $each.Variables; Worker = 0
+					Api = $each.Api; Process = $null; Start = $null; Log = (Join-Path $logs "client-$label.log"); Done = $false; Lines = @()
+					Estimate = 0.0; Seconds = 0; TimedOut = $false; Uncaptured = $each.Uncaptured
 				}
 				Start-ClientRun $warmup
 				while (-not $warmup.Process.HasExited -and ((Get-Date) - $warmup.Start).TotalSeconds -le $timeout)
