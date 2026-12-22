@@ -1432,9 +1432,9 @@ private:
 	// over the ground about the eye, as the kernel counted it a few frames ago (see ComputeCloudShadow's count,
 	// SHADER_TYPES_GI_STATISTIC_CLOUD_SHADOW); 0 without the shadow
 	float myCloudShadowRate = 0.0F;
-	// where the wind had taken the clouds the frame before (FrameInputs::cloudDrift), and how far it takes them a
-	// frame (km)
-	glm::dvec3 myCloudDriftLast{0.0};
+	// where the wind had taken the clouds the frame before (FrameInputs::cloudDrift; none after a restart), and how far it
+	// takes them a frame (km)
+	std::optional<glm::dvec3> myCloudDriftLast;
 	float myCloudSpeed = 0.0F; // (a running mean of the frames': their usual pace)
 	bool myCloudFollow = false; // whether what keeps the clouds over frames follows their drift (cloudMotion's w)
 	// the clouds in the environment (see ComputeCloudEnvironment): their map of the sky with its mips, its first level's

@@ -637,7 +637,9 @@ public:
 	// the frames' sequences and histories started again, as on the first frame drawn (see Renderer::RestartSequences; the
 	// grain's frames too, and an animation that plays from its start; the views' jitter is the views', see
 	// Views::RestartSequences): SPEEDO_REPEATABLE's, so that a capture as many frames after it is the same in every run.
-	// call on the draw thread, before its frame's Update
+	// and the scene's moment as it was when the model was installed, or as it was last asked for (Settings::oceanTime,
+	// AskMoment): its time, the time of day, the wind's shift and the bodies at rest where they started. call on the draw
+	// thread, before its frame's Update
 	void RestartSequences();
 
 	// whether an install a load queued (a model's, an image's, an environment's) is yet to be bound: queued to the draw
@@ -696,6 +698,20 @@ public:
 	// the ocean's time the last frame simulated its waves at (s, the scene's, which goes as the time of day does: see
 	// Settings::oceanTime)
 	[[nodiscard]] double GetOceanTime() const noexcept;
+	// what else of the scene's moment its time doesn't tell, for a pose's line to start from (SPEEDO_WIND_SHIFT,
+	// SPEEDO_BODIES): how much farther the wind has carried the fog's banks and the clouds than its present speed and
+	// direction would have by the time alone (m, x and z: where the wind changed), and where the moving bodies are (their
+	// nodes, positions and rotations; their scales unused), at rest there when asked for
+	struct Moment
+	{
+		glm::dvec2 windShift{0.0};
+		std::vector<ScenePlacement> bodies;
+	};
+	// the last frame's. any thread
+	[[nodiscard]] Moment GetMoment() const;
+	// the next frame's: the bodies, the installed model's, at rest where it puts them (those it doesn't name at rest where
+	// the model does); the start a restart goes back to (see RestartSequences). any thread
+	void AskMoment(Moment moment);
 	// the indirect lighting's quality in effect (Settings::giQuality, or the rendering's quality's where that is 0), and
 	// with it the settings in effect that are left to it where they are 0: its
 	// resolution (Settings::giResolution), its warm-up's rays (giCacheWarmRayCount) and the final gather's stride

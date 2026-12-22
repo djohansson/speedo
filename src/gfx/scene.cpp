@@ -631,6 +631,7 @@ struct Scene::Impl
 	// (draw thread)
 	std::shared_ptr<const EnvironmentTexture> mySky;
 	glm::vec3 mySkySunDrawn{0.0F};
+	bool mySkyRedraw = false; // drawn again however little its sun moved (a restart's, see Scene::RestartSequences)
 	glm::vec3 mySkyMoonDrawn{0.0F};
 	float mySkyAerosolsDrawn = 1.0F;
 	float mySkySeaDrawn = -1.0F;
@@ -866,15 +867,30 @@ struct Scene::Impl
 	// parity: every view's LensData::grainFrame). the draw thread's
 	double myFrameSeconds = 1.0 / 60.0;
 	uint32_t myLensFrame = 0;
-	// where the wind has taken the fog's banks (meters, the world's) and the clouds (km: see UpdateSky), and how far the
-	// clouds' billows have risen through them (km). the draw thread's
-	glm::dvec3 myFogBankDrift{0.0};
-	glm::dvec3 myCloudDrift{0.0};
-	double myCloudRise = 0.0;
-	// the ocean's time (s, the scene's: its waves move in it), and how far it went in the last frame. the draw thread's
+	// the ocean's time (s, the scene's: its waves move in it, and the wind's carrying, see InternalWindCarried), and how
+	// far it went in the last frame. the draw thread's
 	double myOceanTime = world::ocean::kDefaultTime;
 	double myOceanTimeStep = 0.0;
 	std::atomic<double> myOceanTimeShown = 0.0; // myOceanTime, for the ui (see Scene::GetOceanTime)
+	// the wind's shift (see Scene::Moment) and the wind it was last found for (m/s, x and z: see UpdateSky). the draw
+	// thread's
+	glm::dvec2 myWindShift{0.0};
+	std::optional<glm::dvec2> myWindLast;
+	// the moment the scene started from (see Scene::RestartSequences): the model it was taken for (when it was
+	// installed, or asked for), its time, the time of day, the wind's shift and the bodies' places (those it names). the
+	// draw thread's
+	struct Start
+	{
+		const Model* model = nullptr;
+		double oceanTime = world::ocean::kDefaultTime;
+		float timeOfDay = 0.0F;
+		glm::dvec2 windShift{0.0};
+		std::vector<ScenePlacement> bodies;
+	};
+	Start myStart;
+	bool myBodiesFromStart = false; // the next build of the bodies at rest at the start's places
+	core::ConcurrentAccess<std::optional<Scene::Moment>> myMomentAsked;
+	core::ConcurrentAccess<Scene::Moment> myMomentShown;
 
 
 	// the loaded model's textures and their views, by slot (from kModelTextureFirstSlot)
@@ -1483,6 +1499,36 @@ struct Scene::Impl
 		return {SkyWorld(mySkyMoonDrawn), mySkyMoonIlluminanceDrawn};
 	}
 
+	// the wind (m/s, x and z: toward its direction across the ground)
+	[[nodiscard]] glm::dvec2 InternalWind() const
+	{
+		double direction = glm::radians(static_cast<double>(mySettings.windDirection.load(std::memory_order_relaxed)));
+		double speed = mySettings.windSpeed.load(std::memory_order_relaxed);
+		return glm::dvec2(core::Cos(direction), core::Sin(direction)) * speed;
+	}
+
+	// how far the wind has carried the fog's banks and the clouds (m, x and z): as far as it blows in the scene's time
+	// (from the default's, where nothing has been carried yet), shifted where it changed (see UpdateSky), so that a moment
+	// of the scene is its time, its settings and the shift, however the frames went to it (and back with its time)
+	[[nodiscard]] glm::dvec2 InternalWindCarried() const
+	{
+		return myWindShift + (InternalWind() * (myOceanTime - world::ocean::kDefaultTime));
+	}
+
+	// the moving bodies' placements at time (see InternalBodyPlacements), those the model's file has moving
+	[[nodiscard]] std::vector<ScenePlacement> InternalMovingPlacements(double time) const
+	{
+		auto placements = InternalBodyPlacements(time);
+		if (!myModel)
+			return {};
+		const auto& bodies = myModel->GetDesc().physics.bodies;
+		std::erase_if(
+			placements,
+			[&bodies](const ScenePlacement& placement)
+			{ return std::ranges::none_of(bodies, [&](const auto& body) { return body.node == placement.node && body.motion.has_value(); }); });
+		return placements;
+	}
+
 	// for comparing runs: as many seconds a drawn frame (SPEEDO_TIME_FRAME_SECONDS), so that two runs have the sun where it
 	// was, and the exposure as far adapted, at the same frame, whatever their loads and frames took. negative where not set
 	[[nodiscard]] static double FixedFrameSeconds()
@@ -1516,30 +1562,51 @@ struct Scene::Impl
 		float speed = mySettings.timeSpeed.load(std::memory_order_relaxed);
 		bool advance = mySettings.advanceTime.load(std::memory_order_relaxed) && speed != 0.0F;
 		double sceneElapsed = advance ? elapsed * static_cast<double>(speed) : 0.0;
-		// the fog's banks drift with the wind, by the same seconds (repeatable where they are fixed); toward its direction
-		// across the ground
-		if (mySettings.fogBanks.load(std::memory_order_relaxed))
-		{
-			double direction = glm::radians(static_cast<double>(mySettings.windDirection.load(std::memory_order_relaxed)));
-			double wind = mySettings.windSpeed.load(std::memory_order_relaxed);
-			myFogBankDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * sceneElapsed);
-		}
-		// and the clouds with it (km; aloft it would blow harder: one wind for now), their billows rising through them as
-		// they go
-		if (mySettings.clouds.load(std::memory_order_relaxed))
-		{
-			double direction = glm::radians(static_cast<double>(mySettings.windDirection.load(std::memory_order_relaxed)));
-			double wind = mySettings.windSpeed.load(std::memory_order_relaxed);
-			myCloudDrift += glm::dvec3(core::Cos(direction), 0.0, core::Sin(direction)) * (wind * sceneElapsed * 1e-3);
-			myCloudRise += environment::kCloudRise * sceneElapsed * 1e-3;
-		}
-		// and the ocean's waves (docs/ocean-plan.md: they freeze while the time stands still), from a time asked for
-		// where one was (Settings::oceanTime)
+		// what the wind carries goes by the scene's time (see InternalWindCarried): where it changed, shifted by as much as
+		// keeps what it has carried where it is
+		auto wind = InternalWind();
+		if (myWindLast && *myWindLast != wind)
+			myWindShift += (*myWindLast - wind) * (myOceanTime - world::ocean::kDefaultTime);
+		myWindLast = wind;
+		// the ocean's waves (docs/ocean-plan.md: they freeze while the time stands still) from a time asked for where one
+		// was (Settings::oceanTime), and the rest of a moment asked for (see Scene::AskMoment): the bodies built again, at
+		// rest at its places. the start from there (see Start)
 		if (double asked = mySettings.oceanTime.exchange(std::numeric_limits<double>::quiet_NaN(), std::memory_order_relaxed); !std::isnan(asked))
+		{
 			myOceanTime = asked;
+			myStart.model = nullptr;
+		}
+		if (auto moment = std::exchange(myMomentAsked.Write().Get(), std::nullopt))
+		{
+			myWindShift = moment->windShift;
+			myStart.model = nullptr;
+			myStart.bodies = std::move(moment->bodies);
+			myBodiesFromStart = true;
+			myBodiesRun.reset();
+			myBodiesShown = {};
+		}
+		// the moment the model starts from, as it is installed or as it was asked for (taken before the frame's time goes
+		// on, which with the frames' length fixed it doesn't before a model is in: see FixedFrameSeconds), the bodies' places
+		// those asked for (none: the model's)
+		if (myModel && myStart.model != myModel.get())
+		{
+			bool asked = myStart.model == nullptr;
+			myStart = {
+				.model = myModel.get(),
+				.oceanTime = myOceanTime,
+				.timeOfDay = mySettings.timeOfDay.load(std::memory_order_relaxed),
+				.windShift = myWindShift,
+				.bodies = asked ? std::move(myStart.bodies) : std::vector<ScenePlacement>{},
+			};
+		}
 		myOceanTime += sceneElapsed;
 		myOceanTimeStep = sceneElapsed;
 		myOceanTimeShown.store(myOceanTime, std::memory_order_relaxed);
+		{
+			auto shown = myMomentShown.Write();
+			shown.Get().windShift = myWindShift;
+			shown.Get().bodies = InternalMovingPlacements(myOceanTime - world::Bodies::kStepSeconds);
+		}
 		if (advance)
 		{
 			double hours = mySettings.timeOfDay.load(std::memory_order_relaxed) + (elapsed * speed / 3600.0);
@@ -1551,7 +1618,7 @@ struct Scene::Impl
 		auto sky = SkyNow();
 		float redraw = core::Cos(glm::radians(kSkyRedrawAngle));
 		float update = core::Cos(glm::radians(kSkyUpdateAngle));
-		bool redrawTables = glm::dot(sky.sun, mySkySunDrawn) < redraw || glm::dot(sky.moon.direction, mySkyMoonDrawn) < redraw ||
+		bool redrawTables = mySkyRedraw || glm::dot(sky.sun, mySkySunDrawn) < redraw || glm::dot(sky.moon.direction, mySkyMoonDrawn) < redraw ||
 							sky.aerosols != mySkyAerosolsDrawn || sky.sea != mySkySeaDrawn || sky.water != mySkyWaterDrawn;
 		if (!redrawTables && glm::dot(sky.sun, mySkySunUploaded) >= update && glm::dot(sky.moon.direction, mySkyMoonUploaded) >= update)
 			return;
@@ -1596,6 +1663,7 @@ struct Scene::Impl
 	// what the sky was drawn for (see UpdateSky)
 	void RememberSkyDrawn(const SkyState& sky)
 	{
+		mySkyRedraw = false;
 		mySkySunDrawn = sky.sun;
 		mySkyMoonDrawn = sky.moon.direction;
 		mySkyAerosolsDrawn = sky.aerosols;
@@ -4425,6 +4493,14 @@ struct Scene::Impl
 		{
 			bool report = !myBodiesRun || myBodiesRun->key.model != key.model;
 			myBodiesRun = std::make_shared<BodiesRun>(BodiesRun{.key = key, .source = myModel->GetDesc().physics, .report = report});
+			// (after a restart or an ask, at rest where the start puts them)
+			if (std::exchange(myBodiesFromStart, false) && myStart.model == myModel.get())
+				for (auto& body : myBodiesRun->source.bodies)
+					if (auto start = std::ranges::find(myStart.bodies, body.node, &ScenePlacement::node); start != myStart.bodies.end())
+					{
+						body.position = start->position;
+						body.rotation = start->rotation;
+					}
 		}
 		auto step = [run = myBodiesRun, time = myOceanTime]
 		{
@@ -4743,6 +4819,8 @@ struct Scene::Impl
 		uint32_t giCacheWarmRayCount = mySettings.giCacheWarmRayCount.load(std::memory_order_relaxed);
 		auto oceanWaves = OceanWaves();
 		auto sea = SeaOf(oceanWaves);
+		// (what the wind has carried, see InternalWindCarried)
+		auto carried = InternalWindCarried();
 		myRenderer->Record(
 			queues,
 			pipeline,
@@ -4812,13 +4890,13 @@ struct Scene::Impl
 				.fogBankHeight = mySettings.fogBankHeight.load(std::memory_order_relaxed),
 				.fogBankCoverage = mySettings.fogBankCoverage.load(std::memory_order_relaxed),
 				.fogBankSize = mySettings.fogBankSize.load(std::memory_order_relaxed),
-				.fogBankDrift = glm::vec3(myFogBankDrift),
+				.fogBankDrift = glm::vec3(static_cast<float>(carried.x), 0.0F, static_cast<float>(carried.y)),
 				.cloudCoverage = mySettings.clouds.load(std::memory_order_relaxed) ? mySettings.cloudCoverage.load(std::memory_order_relaxed) : 0.0F,
 				.cloudBase = mySettings.cloudBase.load(std::memory_order_relaxed),
 				.cloudThickness = mySettings.cloudThickness.load(std::memory_order_relaxed),
 				.cloudVisibility = mySettings.cloudVisibility.load(std::memory_order_relaxed),
-				.cloudDrift = myCloudDrift,
-				.cloudRise = myCloudRise,
+				.cloudDrift = glm::dvec3(carried.x, 0.0, carried.y) * 1e-3,
+				.cloudRise = environment::kCloudRise * (myOceanTime - world::ocean::kDefaultTime) * 1e-3,
 				.environmentVersion = myEnvironmentVersion.load(std::memory_order_relaxed),
 				.cloudShape =
 					glm::vec4(
@@ -5158,6 +5236,30 @@ void Scene::RestartSequences()
 		state.previous.reset();
 		state.fade = AnimationState::kCrossfade;
 	}
+	// and the scene's moment where it started (see Impl::Start): its time, the time of day and what the wind carried as
+	// they were, the bodies at rest at their start, and the sky drawn for its sun however little that moved since
+	auto& impl = *myImpl;
+	if (!impl.myModel || impl.myStart.model != impl.myModel.get())
+		return;
+	impl.myOceanTime = impl.myStart.oceanTime;
+	impl.myOceanTimeShown.store(impl.myOceanTime, std::memory_order_relaxed);
+	impl.mySettings.timeOfDay.store(impl.myStart.timeOfDay, std::memory_order_relaxed);
+	impl.myWindShift = impl.myStart.windShift;
+	impl.myWindLast.reset();
+	impl.myBodiesFromStart = true;
+	impl.myBodiesRun.reset();
+	impl.myBodiesShown = {};
+	impl.mySkyRedraw = true;
+}
+
+Scene::Moment Scene::GetMoment() const
+{
+	return myImpl->myMomentShown.Read().Get();
+}
+
+void Scene::AskMoment(Moment moment)
+{
+	myImpl->myMomentAsked.Write().Get() = std::move(moment);
 }
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE

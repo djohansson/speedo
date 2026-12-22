@@ -5488,6 +5488,19 @@ void Renderer::RestartSequences()
 	myCloudHistoryValid = false;
 	myCloudShadowWhole = false;
 	myCloudEnvironmentMade = false;
+	// and what the frames before it paced: the sea's foam and its surface's history, the clouds' pace and drift, the
+	// turns their shadow's levels took and owe, and their volume about the eye (the scene's time goes back to its start
+	// with the restart: see Scene::RestartSequences)
+	myOceanFoamValid = false;
+	myOceanHistory = false;
+	myCloudDriftLast.reset();
+	myCloudSpeed = 0.0F;
+	myCloudFollow = false;
+	myCloudShadowTurnNumbers = {};
+	myCloudShadowRate = 0.0F;
+	myGiCloudShadowChange = 0.0F;
+	myCloudEnvironmentSameFrameCount = 0;
+	myCloudVolumeMade = false;
 }
 
 void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs& inputs)
@@ -6042,7 +6055,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		// their base overhead, half a pixel or so (a time lapse's drift, or a storm's); slower, their image holds them
 		// as still (see ComputeCloudsResolve)
 		constexpr double kCloudFollowAngle = 5e-4;
-		glm::dvec3 cloudMotion = clouds ? frame.cloudDrift - myCloudDriftLast : glm::dvec3(0.0);
+		glm::dvec3 cloudMotion = clouds && myCloudDriftLast ? frame.cloudDrift - *myCloudDriftLast : glm::dvec3(0.0);
 		myCloudDriftLast = frame.cloudDrift;
 		// (their pace by the frames' usual drift, a running mean of a frame's: the frames' lengths vary, a stall's many
 		// times, and what goes by the pace, the histories' lengths and which way the images are kept, mustn't change

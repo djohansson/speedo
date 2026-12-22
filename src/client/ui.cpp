@@ -981,6 +981,66 @@ struct AutoLens
 	}
 };
 
+// the scene's moment a pose names (see gfx::Scene::Moment, and InternalCopyScene), from its variables: the wind's shift
+// (SPEEDO_WIND_SHIFT=x,z, m) and the moving bodies' places (SPEEDO_BODIES=node:x,y,z,qx,qy,qz,qw/..., the model's
+// units), asked of the scene where either is set, or always where resetMissing (a pose names only what isn't the
+// default: none shifted, the bodies at rest where the model puts them). a body whose numbers aren't understood is told
+// of and left out
+template <typename Lookup>
+void ApplyPoseMoment(gfx::Scene& scene, Lookup&& lookup, bool resetMissing)
+{
+	const char* shift = lookup("SPEEDO_WIND_SHIFT");
+	const char* bodies = lookup("SPEEDO_BODIES");
+	bool hasShift = shift != nullptr && *shift != '\0';
+	bool hasBodies = bodies != nullptr && *bodies != '\0';
+	if (!hasShift && !hasBodies && !resetMissing)
+		return;
+	// (numbers parted by commas, as many as count)
+	auto numbers = [](std::string_view text, std::span<double> values)
+	{
+		for (size_t valueIt = 0; valueIt < values.size(); valueIt++)
+		{
+			auto comma = text.find(',');
+			if ((comma == std::string_view::npos) != (valueIt + 1 == values.size()))
+				return false;
+			auto part = text.substr(0, comma);
+			auto [end, error] = std::from_chars(part.data(), part.data() + part.size(), values[valueIt]);
+			if (error != std::errc{} || end != part.data() + part.size())
+				return false;
+			text = comma == std::string_view::npos ? std::string_view() : text.substr(comma + 1);
+		}
+		return true;
+	};
+	gfx::Scene::Moment moment;
+	if (std::array<double, 2> values{}; hasShift)
+	{
+		if (numbers(shift, values))
+			moment.windShift = glm::dvec2(values[0], values[1]);
+		else
+			std::println(stderr, "SPEEDO_WIND_SHIFT={} not understood (x,z)", shift);
+	}
+	for (auto body : std::string_view(hasBodies ? bodies : "") | std::views::split('/'))
+	{
+		std::string_view text(body.begin(), body.end());
+		auto colon = text.find(':');
+		uint32_t node = 0;
+		std::array<double, 7> values{};
+		if (colon == std::string_view::npos || std::from_chars(text.data(), text.data() + colon, node).ptr != text.data() + colon ||
+			!numbers(text.substr(colon + 1), values))
+		{
+			std::println(stderr, "SPEEDO_BODIES: {} not understood (node:x,y,z,qx,qy,qz,qw)", text);
+			continue;
+		}
+		glm::quat rotation(static_cast<float>(values[6]), static_cast<float>(values[3]), static_cast<float>(values[4]), static_cast<float>(values[5]));
+		moment.bodies.push_back(
+			{.node = node,
+			 .position = glm::vec3(static_cast<float>(values[0]), static_cast<float>(values[1]), static_cast<float>(values[2])),
+			 .rotation = glm::normalize(rotation),
+			});
+	}
+	scene.AskMoment(std::move(moment));
+}
+
 template <typename Lookup>
 [[nodiscard]] std::optional<AutoLens> ApplyCameraVariables(Lookup&& lookup, bool resetMissing)
 {
@@ -1662,8 +1722,30 @@ void WindowedApplication::InternalCopyScene()
 		// (its quality's default is the rendering's quality's, 0 for it: written where it was set)
 		if (auto quality = settings.oceanLightQuality.load(std::memory_order_relaxed); quality != 0 && quality <= gfx::ocean::kLightQualities.size())
 			text += std::format(" SPEEDO_OCEAN_LIGHT_QUALITY={}", gfx::ocean::kLightQualities[quality - 1].name);
-		// (and their time, to the millisecond, always: the moment of the sea seen)
+	}
+	// the scene's moment: its time, to the millisecond, always (the sea's waves', and how far the wind has carried the
+	// fog's banks and the clouds), and what else of it the time doesn't tell (see gfx::Scene::Moment): the wind's shift
+	// where it changed, and where the moving bodies are
+	{
 		text += std::format(" SPEEDO_OCEAN_TIME={:.3f}", scene.GetOceanTime());
+		auto moment = scene.GetMoment();
+		if (moment.windShift != glm::dvec2(0.0))
+			text += std::format(" SPEEDO_WIND_SHIFT={:.3f},{:.3f}", moment.windShift.x, moment.windShift.y);
+		std::string bodies;
+		for (const auto& body : moment.bodies)
+			bodies += std::format(
+				"{}{}:{:.4f},{:.4f},{:.4f},{:.6f},{:.6f},{:.6f},{:.6f}",
+				bodies.empty() ? "" : "/",
+				body.node,
+				static_cast<double>(body.position.x),
+				static_cast<double>(body.position.y),
+				static_cast<double>(body.position.z),
+				static_cast<double>(body.rotation.x),
+				static_cast<double>(body.rotation.y),
+				static_cast<double>(body.rotation.z),
+				static_cast<double>(body.rotation.w));
+		if (!bodies.empty())
+			text += std::format(" SPEEDO_BODIES={}", bodies);
 	}
 	// the scene's unit (View > Units): by name where it is one of the units', else the custom meters per unit
 	if (float metersPerUnit = settings.metersPerUnit.load(std::memory_order_relaxed); metersPerUnit != 1.0F)
@@ -4526,6 +4608,7 @@ void WindowedApplication::PrepareDraw()
 		// (the quality the user chose last, View > Quality, where SPEEDO_QUALITY names none)
 		App().GetScene().GetSettings().quality.store(SavedQuality(), std::memory_order_relaxed);
 		ui::ApplyPoseSettings(App().GetScene().GetSettings(), autoLookup, false, &autoRecord);
+		ui::ApplyPoseMoment(App().GetScene(), autoLookup, false);
 		gAutoLens = ui::ApplyCameraVariables([](const char* name) -> const char* { return std::getenv(name); }, false);
 		// the unit SPEEDO_UNITS or SPEEDO_METERS_PER_UNIT names is the autoloaded model's (see ChooseSceneUnit: set and
 		// remembered for its file as it installs)
@@ -4690,6 +4773,7 @@ void WindowedApplication::PrepareDraw()
 			// (what its model's conditions set kept, to put back as another model is opened: see UndoModelConditions)
 			ui::ConditionsRecord poseRecord{.conditions = poseConditions ? &*poseConditions : nullptr, .toDefaults = true};
 			ui::ApplyPoseSettings(scene.GetSettings(), poseLookup, true, &poseRecord);
+			ui::ApplyPoseMoment(scene, poseLookup, true);
 			gAutoLens = ui::ApplyCameraVariables([&pose](const char* name) { return pose->Get(name); }, true);
 			gAutoCameraAfterModel = false;
 			gAutoGround.reset();
