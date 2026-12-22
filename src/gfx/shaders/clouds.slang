@@ -1573,7 +1573,7 @@ float4 CloudEnvironmentAt(float3 direction, float roughness)
 	return lerp(float4(0.0, 0.0, 0.0, 1.0), clouds, saturate(1.0 + direction.y / max(roughness, 0.05)));
 }
 
-// what the clouds change of the environment's irradiance (SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE, a texel a
+// what the clouds change of the environment's irradiance (SHADER_TYPES_IRRADIANCE_CHANGES_RW_TEXTURE, a texel a
 // coefficient, as EnvironmentData::irradiance: see EnvironmentIrradiance, which adds them): the sum, over the texels of
 // the map's SHADER_TYPES_CLOUD_IRRADIANCE_LEVEL-th level, of the light the clouds add less the clear sky's they hide, by
 // the coefficient's basis function along the direction (in the panorama's space, as the environment's are) and the
@@ -1616,5 +1616,5 @@ void ComputeCloudIrradiance(uint3 id : SV_DispatchThreadID, uint3 groupId : SV_G
 		solidAngle += gCloudIrradianceChanges[texelIt].a;
 	}
 	float band = index == 0u ? 1.0 : (index < 4u ? 2.0 / 3.0 : 0.25);
-	gRWTextures[SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE][uint2(index, 0u)] = float4(sum * (kTwoPi / solidAngle) * band, 0.0);
+	gRWTextures[SHADER_TYPES_IRRADIANCE_CHANGES_RW_TEXTURE][uint2(index, 0u)] = float4(sum * (kTwoPi / solidAngle) * band, 0.0);
 }

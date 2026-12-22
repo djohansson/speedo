@@ -1211,6 +1211,109 @@ void FogToSkyFrom(AerialPerspectiveData data, float3 direction, float3 position,
 	FogToSky(data, direction, position.y, roughness, CloudShaftAt(data, position, data.sun.xyz), light, transmittance);
 }
 
+// the height in the scene of one of the fog's levels of the irradiance (see FogIrradianceAt): where its optical depth
+// straight up is the level's share of the ground's, by bisection (the depth falls with the altitude) up to where both
+// layers are thirty of their scale heights below
+float FogIrradianceLevelHeight(AerialPerspectiveData data, uint level)
+{
+	float groundAltitude = AerialPerspectiveAltitude(data, data.groundHeight);
+	float target = FogDepthToSky(data, groundAltitude, 1.0) * (1.0 - float(level) / float(SHADER_TYPES_FOG_IRRADIANCE_LEVEL_COUNT - 1u));
+	float low = groundAltitude;
+	float high = groundAltitude + 30.0 * max(data.fog.y, data.fog.w) + max(data.fogBankPlace.w, 0.0);
+	for (uint stepIt = 0; stepIt < 32u; stepIt++)
+	{
+		float middle = 0.5 * (low + high);
+		if (FogDepthToSky(data, middle, 1.0) > target)
+			low = middle;
+		else
+			high = middle;
+	}
+	return data.groundHeight + (low - groundAltitude) * (1e3 / data.metersPerUnit);
+}
+
+// a point of the octahedral map of the sphere (the world's directions, once normalized) at e, -1 to 1 each way: the
+// upper half inside the diamond, the lower folded out to the corners
+float3 FogIrradiancePoint(float2 e)
+{
+	float3 p = float3(e.x, 1.0 - abs(e.x) - abs(e.y), e.y);
+	if (p.y < 0.0)
+	{
+		p.x = (1.0 - abs(e.y)) * (e.x >= 0.0 ? 1.0 : -1.0);
+		p.z = (1.0 - abs(e.x)) * (e.y >= 0.0 ? 1.0 : -1.0);
+	}
+	return p;
+}
+
+// what the fog near the ground changes of the environment's irradiance seen from each of its levels below the last
+// (SHADER_TYPES_IRRADIANCE_CHANGES_RW_TEXTURE's rows after the clouds', a texel a coefficient, as
+// EnvironmentData::irradiance: see EnvironmentIrradiance), the light a ray from there that meets nothing takes
+// (EnvironmentRadianceSeenFrom) less the environment's without the fog, over the whole sphere (downward, the
+// environment's ground through the fog below), by the coefficient's basis function along the direction (in the
+// panorama's space, as the environment's are) and its solid angle (the octahedron's point's distance cubed, inverted;
+// the sphere's 4 pi in all), by the cosine lobe's share of its band (1, 2/3, 1/4), per unit of the environment's
+// intensity. a group a level, a thread a texel of 2 by 2 directions, the coefficients summed one after another
+groupshared float4 gFogIrradianceSums[SHADER_TYPES_FOG_IRRADIANCE_SIZE * SHADER_TYPES_FOG_IRRADIANCE_SIZE];
+
+[shader("compute")]
+[numthreads(SHADER_TYPES_FOG_IRRADIANCE_SIZE, SHADER_TYPES_FOG_IRRADIANCE_SIZE, 1)]
+void ComputeFogIrradiance(uint3 groupId : SV_GroupID, uint3 local : SV_GroupThreadID, uint index : SV_GroupIndex)
+{
+	const uint size = SHADER_TYPES_FOG_IRRADIANCE_SIZE;
+	const uint threadCount = size * size;
+	gShadingViewId = 0u;
+	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	EnvironmentData environment = gEnvironment[0];
+	uint level = groupId.x;
+	float y = FogIrradianceLevelHeight(data, level);
+	float scale = 1.0 / max(gPushConstants.environmentIntensity, 1e-6);
+	float3 sums[9];
+	float weights = 0.0;
+	[ForceUnroll]
+	for (uint i = 0; i < 9; i++)
+		sums[i] = 0.0;
+	[ForceUnroll]
+	for (uint sampleIt = 0; sampleIt < 4u; sampleIt++)
+	{
+		float2 at = float2(local.xy * 2u + uint2(sampleIt & 1u, sampleIt >> 1u)) + 0.5;
+		float3 onOctahedron = FogIrradiancePoint(at / float(2u * size) * 2.0 - 1.0);
+		float away = length(onOctahedron);
+		float weight = 1.0 / (away * away * away);
+		float3 direction = onOctahedron / away;
+		float3 fogLight;
+		float3 fogTransmittance;
+		FogToSky(data, direction, y, 0.0, 1.0, fogLight, fogTransmittance);
+		float3 change = (EnvironmentRadianceWithoutLights(environment, direction) * (fogTransmittance - 1.0) + fogLight) * (scale * weight);
+		float basis[9] = ShBasis(EnvironmentDirection(direction));
+		[ForceUnroll]
+		for (uint i = 0; i < 9; i++)
+			sums[i] += change * basis[i];
+		weights += weight;
+	}
+	// (the weights' sum alongside the first coefficient's)
+	float solidAngle = 0.0;
+	[ForceUnroll]
+	for (uint i = 0; i < 9; i++)
+	{
+		gFogIrradianceSums[index] = float4(sums[i], weights);
+		GroupMemoryBarrierWithGroupSync();
+		for (uint stride = threadCount / 2u; stride > 0u; stride /= 2u)
+		{
+			if (index < stride)
+				gFogIrradianceSums[index] += gFogIrradianceSums[index + stride];
+			GroupMemoryBarrierWithGroupSync();
+		}
+		if (index == 0u)
+		{
+			float4 sum = gFogIrradianceSums[0];
+			if (i == 0u)
+				solidAngle = sum.a;
+			float band = i == 0u ? 1.0 : (i < 4u ? 2.0 / 3.0 : 0.25);
+			gRWTextures[SHADER_TYPES_IRRADIANCE_CHANGES_RW_TEXTURE][uint2(i, 1u + level)] = float4(sum.rgb * (4.0 * kPi / solidAngle) * band, 0.0);
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+}
+
 // the air between two distances from the eye (the scene's units) along the shading pixel's ray (gFragmentPixel, in
 // gShadingViewId's view), by the volume: what it lets through of what is at the farther and what it adds, from the
 // integrals from the eye (the farther's light is the nearer's plus the nearer's transmittance times the air's between).

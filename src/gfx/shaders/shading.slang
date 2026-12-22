@@ -414,7 +414,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	// and the environment's as the clips let go of the point (the last one's margin: the ground plane past the model, where
 	// the light changed from the clips' to the environment's at once, a seam around the model)
 	if (gi.inside && gi.held < 1.0)
-		indirect = lerp(EnvironmentIrradiance(environment, normal), indirect, gi.held);
+		indirect = lerp(EnvironmentIrradiance(environment, normal, position.y), indirect, gi.held);
 	if (gather)
 	{
 		uint show = gGi[gPushConstants.frameIndex][0].nearShow;
@@ -424,7 +424,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		// plane's patch under the model lit apart from its rings beyond, its edge in the blocks of the rays' stride and as
 		// wide as their filter (ScatteringSkull's halo, wider while moving: the user's report, 2026-11-29)
 		if (show == 0u)
-			light = lerp(EnvironmentIrradiance(environment, normal), light, gathered ? GiHeld(position) : gi.held);
+			light = lerp(EnvironmentIrradiance(environment, normal, position.y), light, gathered ? GiHeld(position) : gi.held);
 		// (SPEEDO_GI_NEAR_SHOW: 1 the rays' light alone, 2 the share of them that is known)
 		if (show == 2u)
 			indirect = float3(pow(saturate(near.a), 2.2));
@@ -443,7 +443,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	// the debug views of the ambient light: a white surface's diffuse, whatever lights it (the indirect lighting where
 	// it covers the point, else the environment)
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_DIFFUSE)
-		return indirect.x >= 0.0 ? indirect : EnvironmentIrradiance(environment, normal);
+		return indirect.x >= 0.0 ? indirect : EnvironmentIrradiance(environment, normal, position.y);
 	// and the specular: the environment as much as the indirect light sees of it (its share of the environment's
 	// irradiance, which is all of it unoccluded), and, as the surface gets rough, the indirect light's radiance around the
 	// reflection (its harmonics along it: a cosine lobe, as wide as the roughest): glossy reflections of the scene, without
@@ -452,7 +452,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	float rough = 0.0;
 	if (indirect.x >= 0.0)
 	{
-		seen = saturate(Luminance(indirect) / max(Luminance(EnvironmentIrradiance(environment, normal)), 1e-4));
+		seen = saturate(Luminance(indirect) / max(Luminance(EnvironmentIrradiance(environment, normal, position.y)), 1e-4));
 		rough = smoothstep(0.2, 0.9, roughness);
 		// the lookup's faces as far as it is trusted, the near field's diffuse light beyond
 		environmentRadiance = lerp(environmentRadiance * seen, lerp(indirect, GiEvaluate(gi, reflected), giTrust), rough);
@@ -542,7 +542,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		return tracedShare > 0.0 || coatGlossyShare > 0.0 ? (TracedGlossyHere() ? float3(0.0) : environmentRadiance) : float3(1.0, 0.0, 1.0);
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR)
 		return surface.occlusion * environmentSpecular * environmentRadiance;
-	float3 diffuseEnvironment = surface.diffuseColor * (indirect.x >= 0.0 ? indirect : EnvironmentIrradiance(environment, normal));
+	float3 diffuseEnvironment = surface.diffuseColor * (indirect.x >= 0.0 ? indirect : EnvironmentIrradiance(environment, normal, position.y));
 	// (the sea's water, its share of the diffuse: its light under the sky by the eye's angle, through the facets it sees,
 	// in place of its color straight down, as the lights' by their angles, OceanWaterLight)
 	if (surface.sea > 0.0)
@@ -557,7 +557,7 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 		float3 behind = GiIrradiance(position, -normal, 0u);
 		diffuseEnvironment = lerp(
 			diffuseEnvironment,
-			surface.diffuseTransmissionColor * (behind.x >= 0.0 ? behind : EnvironmentIrradiance(environment, -normal)),
+			surface.diffuseTransmissionColor * (behind.x >= 0.0 ? behind : EnvironmentIrradiance(environment, -normal, position.y)),
 			surface.diffuseTransmission);
 	}
 	float3 result = surface.occlusion * (diffuseEnvironment +
@@ -813,7 +813,7 @@ float3 ShadeSeaBelow(Surface surface, float3 view, float3 position, float foam)
 	float3 water = (1.0 - foam) * surface.occlusion * (reflectedShare * reflected + throughShare * index2 * sky);
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT_SPECULAR)
 		return water;
-	float3 result = water + foam * surface.occlusion * (kOceanFoamAlbedo * OceanEnvironmentAt(ocean, 0.0, -up) + kOceanFoamThrough * EnvironmentIrradiance(environment, up));
+	float3 result = water + foam * surface.occlusion * (kOceanFoamAlbedo * OceanEnvironmentAt(ocean, 0.0, -up) + kOceanFoamThrough * EnvironmentIrradiance(environment, up, position.y));
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_INDIRECT)
 		return result;
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_DIRECT)

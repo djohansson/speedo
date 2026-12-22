@@ -34,7 +34,7 @@ float3 ScatterLight(Surface surface, float3 view, float3 position, float3 albedo
 	float3 behind = throughVolume;
 
 	EnvironmentData environment = gEnvironment[0];
-	float3 result = (surface.occlusion * EnvironmentIrradiance(environment, normal) * albedo + EnvironmentIrradiance(environment, -normal) * behind) *
+	float3 result = (surface.occlusion * EnvironmentIrradiance(environment, normal, position.y) * albedo + EnvironmentIrradiance(environment, -normal, position.y) * behind) *
 					(1.0 - EnvironmentBrdf(surface.f0, surface.f90, surface.roughness, nDotV)) * (1.0 - sheenMax * sheenAlbedoView);
 
 	uint clusterFirst;

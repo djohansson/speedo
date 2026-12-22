@@ -19,19 +19,56 @@ float2 EnvironmentCoordinates(float3 d)
 	return float2(0.5 + atan2(d.z, d.x) / kTwoPi, acos(clamp(d.y, -1.0, 1.0)) / kPi);
 }
 
-// the radiance a white Lambertian surface of normal n reflects (as gfx::environment::EvaluateIrradiance), scaled by the
-// intensity
-float3 EnvironmentIrradiance(EnvironmentData environment, float3 n)
+// where a height y in the scene is among the fog's levels of the irradiance (see ComputeFogIrradiance): they are evenly
+// spaced in the fog's optical depth straight up from them over the ground's, so that they follow both its layers wherever
+// they lie, the last above it all; level: the one at or below y, along: how far toward the next. false where there is
+// no fog (FogToSky's)
+bool FogIrradianceAt(AerialPerspectiveData data, float y, out uint level, out float along)
 {
+	const uint levelCount = SHADER_TYPES_FOG_IRRADIANCE_LEVEL_COUNT;
+	level = 0u;
+	along = 0.0;
+	if (data.enabled == 0u || data.fog.x <= 0.0 || data.fogIrradiance == 0u)
+		return false;
+	float ground = FogDepthToSky(data, AerialPerspectiveAltitude(data, data.groundHeight), 1.0);
+	if (!(ground > 0.0))
+		return false;
+	float above = FogDepthToSky(data, AerialPerspectiveAltitude(data, y), 1.0) / ground;
+	float at = (1.0 - saturate(above)) * float(levelCount - 1u);
+	level = min(uint(at), levelCount - 2u);
+	along = saturate(at - float(level));
+	return true;
+}
+
+// the radiance a white Lambertian surface of normal n at a height y in the scene reflects (as
+// gfx::environment::EvaluateIrradiance), scaled by the intensity: the sky's, what the clouds change of it (see
+// ComputeCloudIrradiance; none where the pipeline is specialized without them), and the fog near the ground seen from y
+// (between its levels, see FogIrradianceAt), as the indirect lighting's rays that meet nothing take it
+// (EnvironmentRadianceSeenFrom): the clips' light faded into the sky's without the fog, brighter by the banks' light it
+// leaves out (a square of the clipmap's on the ground alone, voxels of it in the banks), and what stands above the fog
+// takes the sky clear
+float3 EnvironmentIrradiance(EnvironmentData environment, float3 n, float y)
+{
+	const uint levelCount = SHADER_TYPES_FOG_IRRADIANCE_LEVEL_COUNT;
 	float basis[9] = ShBasis(EnvironmentDirection(n));
-	// (and what the clouds change of it: see ComputeCloudIrradiance; none where the pipeline is specialized without them)
-	bool clouds = !Skipped(SHADER_TYPES_LAYERS_CLOUDS) && gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0;
+	AerialPerspectiveData data = gAerialPerspectiveData[gPushConstants.frameIndex][0];
+	bool clouds = !Skipped(SHADER_TYPES_LAYERS_CLOUDS) && data.cloudEnvironment.x > 0.0;
+	uint level;
+	float along;
+	bool fog = FogIrradianceAt(data, y, level, along);
 	float3 result = 0.0;
+	[ForceUnroll]
 	for (uint i = 0; i < 9; i++)
 	{
 		float3 coefficient = environment.irradiance[i].rgb;
 		if (clouds)
-			coefficient += gTextures[SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE].Load(int3(i, 0, 0)).rgb;
+			coefficient += gTextures[SHADER_TYPES_IRRADIANCE_CHANGES_TEXTURE].Load(int3(i, 0, 0)).rgb;
+		if (fog)
+		{
+			float3 below = gTextures[SHADER_TYPES_IRRADIANCE_CHANGES_TEXTURE].Load(int3(i, 1 + level, 0)).rgb;
+			float3 next = level + 2u < levelCount ? gTextures[SHADER_TYPES_IRRADIANCE_CHANGES_TEXTURE].Load(int3(i, 2 + level, 0)).rgb : float3(0.0);
+			coefficient += lerp(below, next, along);
+		}
 		result += coefficient * basis[i];
 	}
 	return max(result, 0.0) * gPushConstants.environmentIntensity;
@@ -42,7 +79,7 @@ float3 EnvironmentMean(EnvironmentData environment)
 {
 	float3 coefficient = environment.irradiance[0].rgb;
 	if (!Skipped(SHADER_TYPES_LAYERS_CLOUDS) && gAerialPerspectiveData[gPushConstants.frameIndex][0].cloudEnvironment.x > 0.0)
-		coefficient += gTextures[SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE].Load(int3(0, 0, 0)).rgb;
+		coefficient += gTextures[SHADER_TYPES_IRRADIANCE_CHANGES_TEXTURE].Load(int3(0, 0, 0)).rgb;
 	return max(coefficient * kShL0, 0.0) * gPushConstants.environmentIntensity;
 }
 
@@ -446,7 +483,7 @@ bool OceanAirLight(out LightData light, out float3 toLight)
 // Fresnel's lets in over what it lets in overhead, the sky's by its irradiance
 float3 OceanDiffuseLight(OceanData ocean, EnvironmentData environment, uint table, float depth, float3 direction)
 {
-	float3 light = OceanDiffuseSeen(ocean, table, 1u, depth, direction.y) * (kPi * EnvironmentIrradiance(environment, float3(0.0, 1.0, 0.0)));
+	float3 light = OceanDiffuseSeen(ocean, table, 1u, depth, direction.y) * (kPi * EnvironmentIrradiance(environment, float3(0.0, 1.0, 0.0), ocean.surface.x));
 	LightData sun;
 	float3 toLight;
 	if (!OceanAirLight(sun, toLight))

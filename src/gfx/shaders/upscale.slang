@@ -628,7 +628,7 @@ void ComputeUpscaleShadingChange(uint3 dispatchThreadId : SV_DispatchThreadID)
 			// (the light around it the indirect lighting's probes' where they hold the point, a little off the surface,
 			// AerialPerspectiveAmbient: among buildings the open sky's irradiance was several times what a wall gets, and
 			// the history took half the sun's change)
-			float around = max(Luminance(EnvironmentIrradiance(gEnvironment[0], surface.normal)), 0.0);
+			float around = max(Luminance(EnvironmentIrradiance(gEnvironment[0], surface.normal, surface.position.y)), 0.0);
 			float4 probes = AerialPerspectiveAmbient(surface.position + surface.normal * (0.1 / aerial.metersPerUnit));
 			around = lerp(around, max(Luminance(probes.rgb), 0.0), saturate(probes.a));
 			relight = log2((sun * now + around + kUpscaleEpsilon) / (sun * last + around + kUpscaleEpsilon));

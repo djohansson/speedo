@@ -691,7 +691,7 @@ bool TracedIndirectSeen(float3 position, float3 normal, out float3 light)
 	float4 near = gTextures[SHADER_TYPES_GI_NEAR_SHOWN_TEXTURE + current].Load(int3(texel, 0));
 	if (!(near.a >= kGiNearGatheredShare))
 		return false;
-	light = lerp(EnvironmentIrradiance(gEnvironment[0], normal), near.rgb / near.a, GiHeld(position));
+	light = lerp(EnvironmentIrradiance(gEnvironment[0], normal, position.y), near.rgb / near.a, GiHeld(position));
 	return true;
 }
 
@@ -718,7 +718,7 @@ void TracedIndirect(
 	// for that one's 2.08. the Reflection Trace pass's hits)
 	if (TracedIndirectSeen(position, normal, indirect))
 	{
-		float seen = saturate(Luminance(indirect) / max(Luminance(EnvironmentIrradiance(environment, normal)), 1e-4));
+		float seen = saturate(Luminance(indirect) / max(Luminance(EnvironmentIrradiance(environment, normal, position.y)), 1e-4));
 		specularRadiance = lerp(specularRadiance * seen, indirect, smoothstep(0.2, 0.9, roughness));
 		if (TracedGlossyHere())
 			return;
@@ -785,7 +785,7 @@ void TracedIndirect(
 		specularRadiance = lerp(indirect, GiEvaluate(sample, reflected), trust);
 	}
 	else
-		indirect = EnvironmentIrradiance(environment, normal);
+		indirect = EnvironmentIrradiance(environment, normal, position.y);
 }
 
 // the emitters' light where a traced hit is on the screen (see TracedHitRadiance): what the main pass gathered at the

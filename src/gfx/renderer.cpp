@@ -497,8 +497,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		 .extent = {.width = SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE, .height = SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE},
 		 .mipChain = true,
 		 .persistent = true});
-	myCloudIrradianceImage = createCloudImage("Cloud Irradiance", {.width = 9, .height = 1, .depth = 1}, Format::kR32G32B32A32Sfloat);
-	myCloudIrradiance = myGraph.ImportImage("Cloud Irradiance");
+	// (and the fog's, a row per level below the last: see ComputeFogIrradiance)
+	myIrradianceChangesImage =
+		createCloudImage("Irradiance Changes", {.width = 9, .height = SHADER_TYPES_FOG_IRRADIANCE_LEVEL_COUNT, .depth = 1}, Format::kR32G32B32A32Sfloat);
+	myIrradianceChanges = myGraph.ImportImage("Irradiance Changes");
 	// (their light and what they let through, and their mean distance, which the image's history is reprojected by)
 	myCloudRays[0] = myGraph.CreateImage({.name = "Cloud Rays", .format = Format::kR16G16B16A16Sfloat, .downscale = SHADER_TYPES_CLOUD_DOWNSCALE});
 	myCloudRays[1] = myGraph.CreateImage({.name = "Cloud Ray Distances", .format = Format::kR32Sfloat, .downscale = SHADER_TYPES_CLOUD_DOWNSCALE});
@@ -1220,7 +1222,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto image : myOceanImages) // (the eyes' depths, see OceanDepthAt)
 				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
@@ -1629,7 +1631,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		},
 		[this, bindKernel](FrameGraph::PassContext& context)
 		{
@@ -1680,7 +1682,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kFragmentShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 			builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 			builder.Contents(SubpassContents::kSecondaryCommandBuffers);
 		},
@@ -1789,7 +1791,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				// (and what its focusing scales, where the caustics are apart from the upscaler's history: see OceanBeamApart)
 				builder.Use(myOceanBeam, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderWrite));
 				builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kFragmentShader)); // and in the environment (see CloudEnvironmentAt)
-				builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
+				builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kFragmentShader));
 				if (phase == MainPassPhase::kTransmissive)
 				{
@@ -2045,7 +2047,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			// (read: what the voxels kept, carried by GI Shift)
 			builder.Use(myGiRadiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			// (read: how far the entries' fast means are ahead, carried by GI Shift, and written back)
@@ -2158,7 +2160,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiRadiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiDirect, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			// (the emitters' light the voxels keep: the frame's lighting takes it from the surface cache's entries, see
@@ -2336,7 +2338,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowTraceList, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myShadowTraceTiles, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myShadowRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
@@ -2357,7 +2359,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowTraceList, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowRaw, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myShadowBlocker, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
@@ -2752,10 +2754,27 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
 		{ kernel(context, KernelVariant(MainKernel::kCloudIrradiance), SHADER_TYPES_CLOUD_IRRADIANCE_SIZE, SHADER_TYPES_CLOUD_IRRADIANCE_SIZE); });
+	// and the fog's, by height (see ComputeFogIrradiance): a group per level below the last, after the clouds' map, which
+	// the sky it changes has in front of it
+	myFogIrradiancePass = myGraph.AddPass(
+		"Fog Irradiance",
+		[this](FrameGraph::PassBuilder& builder)
+		{
+			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader));
+			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+		},
+		[this, kernel](FrameGraph::PassContext& context)
+		{
+			kernel(
+				context, KernelVariant(MainKernel::kFogIrradiance), SHADER_TYPES_FOG_IRRADIANCE_SIZE * (SHADER_TYPES_FOG_IRRADIANCE_LEVEL_COUNT - 1),
+				SHADER_TYPES_FOG_IRRADIANCE_SIZE);
+		});
 
 	// the aerial perspective's volume, which ComputeMain applies (see ComputeAerialPerspective): a thread per cell and view,
 	// lit through the sun's shadow views where they cast its light shafts. before the reflections' rays and the main
@@ -2770,7 +2789,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			// the indirect lighting's light around the air (see AerialPerspectiveAmbient): the probes', which of them a voxel
 			// sees, and the voxels' beside surfaces
 			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -2824,7 +2843,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			// the indirect lighting's light around the air (see AerialPerspectiveAmbient): the probes', which of them a voxel
 			// sees, and the voxels' beside surfaces
 			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -2971,7 +2990,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
 			builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the sky from the eye (see SkyGlow)
 			builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myScatterLight, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myShadowMask, ResourceUse::Sampled(PipelineStage::kComputeShader));
@@ -3176,7 +3195,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
 				builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
-				builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+				builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			},
 			[this, bindKernel](FrameGraph::PassContext& context)
@@ -3331,7 +3350,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myShadowTransmittance, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto volume : myAerialPerspective)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -3419,7 +3438,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		for (auto clouds : myClouds) // and its clouds, filtered (see CloudsOver)
 			builder.Use(clouds, ResourceUse::Sampled(PipelineStage::kComputeShader));
 		builder.Use(myCloudEnvironment, ResourceUse::Sampled(PipelineStage::kComputeShader)); // and in the environment (see CloudEnvironmentAt)
-		builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+		builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		for (auto image : myOceanSprayImages) // the sea's spray's layer, where it has one
 			builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 		// (and their noises, for what they let through of the sun's and the moon's disks: see CloudDiskTransmittance)
@@ -3507,7 +3526,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myShadowAtlas, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			for (auto shadow : myCloudShadow)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myCloudIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			builder.Use(myIrradianceChanges, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			// (the indirect lighting's light around it, as the air's: AerialPerspectiveAmbient)
 			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiVisibility, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -4706,9 +4725,9 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 		SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES,
 		SHADER_TYPES_CLOUD_ENVIRONMENT_RW_TEXTURE);
 	{
-		ImageBinding binding{.sampler = {}, .imageView = *myCloudIrradianceImage.view, .layout = ImageLayout::kGeneral};
-		pipeline.SetDescriptorData(mainLayout, "gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE);
-		pipeline.SetDescriptorData(mainLayout, "gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE);
+		ImageBinding binding{.sampler = {}, .imageView = *myIrradianceChangesImage.view, .layout = ImageLayout::kGeneral};
+		pipeline.SetDescriptorData(mainLayout, "gTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_TEXTURES, SHADER_TYPES_IRRADIANCE_CHANGES_TEXTURE);
+		pipeline.SetDescriptorData(mainLayout, "gRWTextures", binding, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_GLOBAL_RW_TEXTURES, SHADER_TYPES_IRRADIANCE_CHANGES_RW_TEXTURE);
 	}
 	for (uint32_t levelIt = 0; levelIt < myCloudShadowImages.size(); levelIt++)
 	{
@@ -5880,6 +5899,12 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		data.shaftLight = frame.shaftLight && *frame.shaftLight < frame.lights.size() && frame.shadows ? *frame.shaftLight : SHADER_TYPES_NO_SHADOW;
 		data.viewCount = std::min<uint32_t>(static_cast<uint32_t>(frame.viewports.size()), SHADER_TYPES_SPLIT_VIEW_COUNT);
 		std::ranges::copy(renderer::FogData(frame), data.fog);
+		// (what it changes of the environment's irradiance, where it is, the lookups taking it once it was made last frame:
+		// see FogIrradianceAt)
+		bool fogIrradiance = data.enabled != 0 && data.fog[0] > 0.0F;
+		data.fogIrradiance = fogIrradiance && myFogIrradianceMade ? 1U : 0U;
+		myGraph.SetEnabled(myFogIrradiancePass, fogIrradiance);
+		myFogIrradianceMade = fogIrradiance;
 		glm::vec3 albedo = glm::clamp(frame.fogAlbedo, glm::vec3(0.0F), glm::vec3(1.0F));
 		float anisotropy = std::clamp(frame.fogAnisotropy, 0.0F, environment::kFogMostAnisotropy);
 		std::copy_n(glm::value_ptr(glm::vec4(albedo, anisotropy)), 4, data.fogScattering);
@@ -7050,7 +7075,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myGraph.Bind(myCloudNoise[noiseIt], *myCloudNoiseImages[noiseIt].image);
 	myGraph.Bind(myCloudWeather, *myCloudWeatherImage.image);
 	myGraph.Bind(myCloudVolume, *myCloudVolumeImage.image);
-	myGraph.Bind(myCloudIrradiance, *myCloudIrradianceImage.image);
+	myGraph.Bind(myIrradianceChanges, *myIrradianceChangesImage.image);
 	for (uint32_t levelIt = 0; levelIt < myCloudShadow.size(); levelIt++)
 		myGraph.Bind(myCloudShadow[levelIt], *myCloudShadowImages[levelIt].image);
 	myGraph.Bind(mySkyEyeView, *mySkyEyeViewImage.image);

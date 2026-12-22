@@ -1276,7 +1276,7 @@ bool OceanSprayBurstAt(OceanData ocean, uint slot, out OceanSprayBurst burst)
 	}
 	light += EnvironmentMean(gEnvironment[0]);
 	light *= kOceanSprayAlbedo;
-	settled += EnvironmentIrradiance(gEnvironment[0], float3(0.0, 1.0, 0.0));
+	settled += EnvironmentIrradiance(gEnvironment[0], float3(0.0, 1.0, 0.0), position.y);
 	settled *= kOceanFoamAlbedo;
 	if (air.enabled != 0u)
 	{

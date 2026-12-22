@@ -311,9 +311,10 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesTexture) // NOLINT(readability-enum-initial-va
 	// the clouds in the environment (see ComputeCloudEnvironment, CloudEnvironmentAt): the sky's upper half as the first
 	// view's eye sees it, SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE texels each way with mips (RGBA16F: the light the clouds add
 	// along a direction and what they let through of the sky behind), which the environment's lookups take; and what they
-	// change of its irradiance (ComputeCloudIrradiance: 9 texels in a row, RGBA32F, as EnvironmentData::irradiance)
+	// change of its irradiance, and the fog's levels after them (ComputeCloudIrradiance, ComputeFogIrradiance: rows of 9
+	// texels, RGBA32F, as EnvironmentData::irradiance)
 	SHADER_TYPES_CLOUD_ENVIRONMENT_TEXTURE,
-	SHADER_TYPES_CLOUD_IRRADIANCE_TEXTURE,
+	SHADER_TYPES_IRRADIANCE_CHANGES_TEXTURE,
 	// the ocean's cascades (see ocean.slang, ComputeOceanColumns), SHADER_TYPES_OCEAN_SIZE texels each way over their patch,
 	// repeating, with mips: each cascade's displacement (RGBA16F: along x, up, along z, m; and its divergence squared, which
 	// the mips average for the whitecaps), two by the frame's parity (OceanData::parity: a cascade's at
@@ -445,7 +446,7 @@ SHADER_TYPES_SLOT_ENUM(ShaderTypesRwTexture) // NOLINT(readability-enum-initial-
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_RAYS_RW_TEXTURE, 2u),
 	SHADER_TYPES_SLOTS(SHADER_TYPES_CLOUD_SHADOW_RW_TEXTURE, SHADER_TYPES_CLOUD_SHADOW_LEVEL_COUNT),
 	SHADER_TYPES_CLOUD_ENVIRONMENT_RW_TEXTURE, // (its first level)
-	SHADER_TYPES_CLOUD_IRRADIANCE_RW_TEXTURE,
+	SHADER_TYPES_IRRADIANCE_CHANGES_RW_TEXTURE,
 	SHADER_TYPES_OCEAN_ENVIRONMENT_RW_TEXTURE,
 	SHADER_TYPES_FIXED_RW_TEXTURE_COUNT
 };

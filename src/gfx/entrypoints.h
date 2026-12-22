@@ -212,6 +212,8 @@ enum class MainKernel : uint16_t
 	// and their map in the environment, and what they change of its irradiance
 	kCloudEnvironment,
 	kCloudIrradiance,
+	// what the fog changes of the environment's irradiance, by height
+	kFogIrradiance,
 	// and their shadow's map's texels that entered at its seams
 	kCloudShadowSeam,
 	// the indirect lighting's path traced reference's samples, in GI Near's place while its view shows
@@ -340,6 +342,7 @@ constexpr auto kMainKernelNames = std::to_array<EntryPointName<MainKernel>>({
 	{MainKernel::kCloudShadow, "ComputeCloudShadow"},
 	{MainKernel::kCloudEnvironment, "ComputeCloudEnvironment"},
 	{MainKernel::kCloudIrradiance, "ComputeCloudIrradiance"},
+	{MainKernel::kFogIrradiance, "ComputeFogIrradiance"},
 	{MainKernel::kCloudShadowSeam, "ComputeCloudShadowSeam"},
 	{MainKernel::kGiNearReference, "ComputeGiNearReference"},
 	{MainKernel::kGiNearReuse, "ComputeGiNearReuse"},

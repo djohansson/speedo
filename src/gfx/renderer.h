@@ -1438,15 +1438,18 @@ private:
 	float myCloudSpeed = 0.0F; // (a running mean of the frames': their usual pace)
 	bool myCloudFollow = false; // whether what keeps the clouds over frames follows their drift (cloudMotion's w)
 	// the clouds in the environment (see ComputeCloudEnvironment): their map of the sky with its mips, its first level's
-	// view for the kernel that makes it, what they change of the environment's irradiance (ComputeCloudIrradiance), whether
-	// the map was made last frame, and the blocks a texel of which is made this frame
+	// view for the kernel that makes it, what they and the fog change of the environment's irradiance (a row the clouds'
+	// then the fog's levels': ComputeCloudIrradiance, ComputeFogIrradiance), whether the map was made last frame, and the
+	// blocks a texel of which is made this frame
 	FrameGraph::ImageId myCloudEnvironment{};
 	std::unique_ptr<ImageView> myCloudEnvironmentLevelView;
-	AerialPerspectiveVolume myCloudIrradianceImage;
-	FrameGraph::ImageId myCloudIrradiance{};
+	AerialPerspectiveVolume myIrradianceChangesImage;
+	FrameGraph::ImageId myIrradianceChanges{};
 	FrameGraph::PassId myCloudEnvironmentPass;
 	FrameGraph::PassId myCloudEnvironmentMipsPass;
 	FrameGraph::PassId myCloudIrradiancePass;
+	FrameGraph::PassId myFogIrradiancePass;
+	bool myFogIrradianceMade = false; // (whether it ran last frame)
 	bool myCloudEnvironmentMade = false;
 	// what the map's texels were last made from (the frame's AerialPerspectiveData without its frame numbers, the first
 	// view's eye, the environment's intensity and version), the frames in a row whose turns' texels were made from the

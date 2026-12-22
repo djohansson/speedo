@@ -576,7 +576,7 @@ float4 GiNearTrace<let kTests : int>(
 		return float4(GiEvaluate(end, direction), 1.0);
 	if (end.inside)
 		return kGiNearUnknown;
-	return float4(EnvironmentIrradiance(gEnvironment[0], direction), 1.0);
+	return float4(EnvironmentIrradiance(gEnvironment[0], direction, origin.y + direction.y * reach), 1.0);
 }
 
 float4 GiNearTrace<let kTests : int>(

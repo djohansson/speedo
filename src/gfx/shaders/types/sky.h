@@ -73,6 +73,12 @@ SHADER_CONSTANT(SHADER_TYPES_CLOUD_ENVIRONMENT_SIZE, 512u);
 SHADER_CONSTANT(SHADER_TYPES_CLOUD_ENVIRONMENT_TURN, 4u);
 SHADER_CONSTANT(SHADER_TYPES_CLOUD_IRRADIANCE_LEVEL, 5u);
 SHADER_CONSTANT(SHADER_TYPES_CLOUD_IRRADIANCE_SIZE, 16u);
+// the fog's change to the environment's irradiance (SHADER_TYPES_IRRADIANCE_CHANGES_TEXTURE's rows after the clouds'): its
+// levels, evenly spaced in the fog's optical depth straight up from them, the ground's the first and the last above it all
+// (which changes nothing, so isn't kept), and the texels each way of the octahedral map of the sphere a level is summed
+// over (each 2 by 2 directions)
+SHADER_CONSTANT(SHADER_TYPES_FOG_IRRADIANCE_LEVEL_COUNT, 8u);
+SHADER_CONSTANT(SHADER_TYPES_FOG_IRRADIANCE_SIZE, 16u);
 // the clouds' volume (gCloudVolume): a level's texels each way across the ground, its bands through the layer, its
 // levels (stacked along z, the finest first), how many times as far across each level is as the one before, and the
 // finest's texels (km: 8 km of them, the last level 128 km)
@@ -190,6 +196,12 @@ SHADER_PUBLIC struct AerialPerspectiveData
 	// whether the clouds' shadow shades the air's light in the air and the fog, their shafts (see CloudShaftAt): where they
 	// shade it (cloudShadow's x) and Light Shafts are on; the scene's surfaces take it by cloudShadow's x alone
 	alignas(4) UINT1(cloudShafts);
+	// whether the fog's change to the environment's irradiance (ComputeFogIrradiance's rows) was made last frame, which the
+	// lookups take (see FogIrradianceAt): the shading passes before it read the last frame's
+	alignas(4) UINT1(fogIrradiance);
+	alignas(4) UINT1(padding0);
+	alignas(4) UINT1(padding1);
+	alignas(4) UINT1(padding2);
 	// per view, how far along its rays it goes (meters: the scene's reach, sceneDepths', at most
 	// SHADER_TYPES_FOG_VOLUME_FAR; 0 where it isn't made), the aerial perspective's volume holding the fog past it, and the
 	// last frame's (its cells' history is where they were then)
