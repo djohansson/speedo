@@ -1404,8 +1404,9 @@ Response Keys(const Request& request)
 
 // code jobs (Action::kCode, a worker's): each entry point linked on its own and its code made, the plain front end's (the
 // specialization constant a specialization constant, or for DXIL, a global uniform no unspecialized job's entry point
-// reads), or for a specialized job the linked one's with the constant's module of its value (see CompileSpecializations)
-Response Code(const Request& request)
+// reads), or for a specialized job the linked one's with the constant's module of its value (see CompileSpecializations).
+// each handed to onCode as it is made
+Response Code(const Request& request, CodeFn onCode, void* context)
 {
 	Response response;
 	PhaseTimer timer;
@@ -1466,6 +1467,11 @@ Response Code(const Request& request)
 				response.diagnostics = error;
 				return response;
 			}
+		if (onCode != nullptr)
+		{
+			auto bytes = std::as_bytes(std::span(*code));
+			onCode(context, job.path.c_str(), bytes.data(), bytes.size());
+		}
 		response.codes.push_back(std::move(*code));
 		response.jobSeconds.push_back(std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count());
 	}
@@ -1480,7 +1486,12 @@ Response Code(const Request& request)
 } // namespace gfx::shadercompiler
 
 SPEEDO_SHADERCOMPILER_EXPORT int SpeedoShaderCompile(
-	const std::byte* requestBytes, size_t requestSize, std::byte** responseBytes, size_t* responseSize)
+	const std::byte* requestBytes,
+	size_t requestSize,
+	std::byte** responseBytes,
+	size_t* responseSize,
+	gfx::shadercompiler::CodeFn onCode,
+	void* context)
 {
 	using namespace gfx::shadercompiler;
 
@@ -1490,7 +1501,7 @@ SPEEDO_SHADERCOMPILER_EXPORT int SpeedoShaderCompile(
 	if (zpp::bits::failure(zpp::bits::in(std::span<const std::byte>(requestBytes, requestSize))(request)))
 		return 1;
 
-	Response response = request.action == Action::kKeys ? Keys(request) : request.action == Action::kCode ? Code(request) : Compile(request);
+	Response response = request.action == Action::kKeys ? Keys(request) : request.action == Action::kCode ? Code(request, onCode, context) : Compile(request);
 
 	std::vector<std::byte> data;
 	if (zpp::bits::failure(zpp::bits::out(data)(response)))

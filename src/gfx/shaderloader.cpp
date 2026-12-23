@@ -196,19 +196,6 @@ static std::optional<rhi::ShaderBinary> ReadCached(const std::filesystem::path& 
 	return code;
 }
 
-// written beside it and renamed into place, so that another process (a test's client compiling the same) never reads
-// half of it
-static void WriteCached(const std::filesystem::path& path, const rhi::ShaderBinary& code)
-{
-	auto temporary = path;
-	temporary += std::format(".{}", RandomHex());
-	ENSUREF(core::file::Write(temporary, std::as_bytes(std::span(code))), "failed to write {}", temporary.string());
-	std::error_code error;
-	std::filesystem::rename(temporary, path, error);
-	if (error)
-		std::filesystem::remove(temporary, error);
-}
-
 // what each job's code took the last time it was compiled, by entry point and specialization (the cache's costs file:
 // a line each, "<name> <value or -1> <seconds>"), for dividing the jobs between the workers
 static core::UnorderedMap<std::string, float> ReadCosts(const std::filesystem::path& path)
@@ -243,13 +230,7 @@ static void WriteCosts(const std::filesystem::path& path, const core::UnorderedM
 	std::string text;
 	for (const auto& name : names)
 		text += std::format("{} {}\n", name, costs.at(name));
-	auto temporary = path;
-	temporary += std::format(".{}", RandomHex());
-	if (core::file::Write(temporary, std::as_bytes(std::span(text))))
-	{
-		std::error_code error;
-		std::filesystem::rename(temporary, path, error);
-	}
+	(void)core::file::WriteReplacing(path, std::as_bytes(std::span(text))); // (estimates: a compile without them only divides worse)
 }
 
 static std::string Sha256Hex(std::string_view text)
@@ -259,19 +240,6 @@ static std::string Sha256Hex(std::string_view text)
 	std::string hex;
 	picosha2::bytes_to_hex_string(sha2.cbegin(), sha2.cend(), hex);
 	return hex;
-}
-
-// bytes written beside path and renamed into place, as WriteCached does
-static void WriteReplacing(const std::filesystem::path& path, std::span<const std::byte> bytes)
-{
-	auto temporary = path;
-	temporary += std::format(".{}", RandomHex());
-	if (!core::file::Write(temporary, bytes))
-		return;
-	std::error_code error;
-	std::filesystem::rename(temporary, path, error);
-	if (error)
-		std::filesystem::remove(temporary, error);
 }
 
 // round one's results for one variant of the sources (see CompileInWorkers): the files it read, the reflection (the
@@ -375,18 +343,20 @@ static void WriteKeysRecord(
 	std::vector<std::byte> bytes;
 	if (zpp::bits::failure(zpp::bits::out(bytes)(record)))
 		return;
-	WriteReplacing(cacheRoot / std::format("{}.bin", *name), bytes);
+	// (a record not written is only a round one more at the next start)
+	(void)core::file::WriteReplacing(cacheRoot / std::format("{}.bin", *name), bytes);
 	std::string list;
 	for (const auto& dependency : record.dependencies)
 		list += std::format("{}\n", dependency);
-	WriteReplacing(cacheRoot / std::format("keys-{}.deps", identity), std::as_bytes(std::span(list)));
+	(void)core::file::WriteReplacing(cacheRoot / std::format("keys-{}.deps", identity), std::as_bytes(std::span(list)));
 }
 
 // a layout compiled in worker processes (see WorkerCount; docs/shader-compile-plan.md, steps 1 and 2): round one keys
 // every entry point (each worker a share, the first reflecting the resources too: see shadercompiler::Action::kKeys);
 // the entry points whose code the cache holds by their keys are taken from it; round two compiles the others (and for
 // DXIL each specialization of the entry points that read the constant) in the workers at once, divided by what each
-// took the last time (or by the size of its source), and puts them in the cache
+// took the last time (or by the size of its source), which put each in the cache as it is made: a compile stopped halfway
+// goes on from there
 static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 	const std::filesystem::path& file,
 	const ShaderLoader::SlangConfiguration& config,
@@ -452,7 +422,6 @@ static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 	struct Job
 	{
 		shadercompiler::CodeJob job;
-		std::filesystem::path path;
 		std::string costName;
 		std::optional<rhi::ShaderBinary> code;
 	};
@@ -467,8 +436,7 @@ static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 		picosha2::bytes_to_hex_string(sha2.cbegin(), sha2.cend(), hex);
 		auto path = cacheRoot / std::format("{}.bin", hex);
 		allJobs.push_back(
-			{.job = {.entryPoint = entryPoint, .specialized = specialized, .value = value},
-			 .path = path,
+			{.job = {.entryPoint = entryPoint, .specialized = specialized, .value = value, .path = path.string()},
 			 .costName = std::format("{} {}", request.entryPoints[entryPoint].name, specialized ? static_cast<int64_t>(value) : -1),
 			 .code = ReadCached(path)});
 	};
@@ -519,7 +487,6 @@ static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 			for (size_t jobIt = 0; jobIt < assigned[workerIt].size(); jobIt++)
 			{
 				auto& job = allJobs[assigned[workerIt][jobIt]];
-				WriteCached(job.path, response.codes[jobIt]);
 				costs[job.costName] = response.jobSeconds[jobIt];
 				job.code = std::move(response.codes[jobIt]);
 			}
@@ -711,7 +678,7 @@ std::expected<rhi::ShaderSet, std::string> ShaderLoader::TryCompile(
 
 	std::byte* responseBytes = nullptr;
 	size_t responseSize = 0;
-	int result = compiler.compile(requestBytes.data(), requestBytes.size(), &responseBytes, &responseSize);
+	int result = compiler.compile(requestBytes.data(), requestBytes.size(), &responseBytes, &responseSize, nullptr, nullptr);
 	ENSUREF(result == 0, "the shader compiler failed on {} ({})", file.string(), result);
 	shadercompiler::Response response;
 	auto deserialized = zpp::bits::in(std::span<const std::byte>(responseBytes, responseSize))(response);

@@ -77,6 +77,7 @@ struct CodeJob
 	uint32_t entryPoint = 0;
 	bool specialized = false;
 	uint32_t value = 0;
+	std::string path; // the cache's file for the code, which the worker writes (see CodeFn)
 };
 
 // an entry point's key: a hash of its HLSL source as slang makes it from the linked program (everything it reaches, the
@@ -133,14 +134,19 @@ struct Response
 };
 
 // the library's entry points (extern "C"): Compile takes a serialized Request and gives a serialized Response in memory
-// of the library's, which the caller hands back to Free. one compile at a time (slang isn't thread safe: see ShaderLoader)
-using CompileFn = int (*)(const std::byte* request, size_t requestSize, std::byte** response, size_t* responseSize);
+// of the library's, which the caller hands back to Free. one compile at a time (slang isn't thread safe: see ShaderLoader).
+// onCode (none: null) is handed each code job's code as soon as it is made, with the job's path: the worker writes it to
+// the cache there and then, so that a compile stopped halfway keeps what it had finished (the library writes no files, it
+// has none of core's compiled code)
+using CodeFn = void (*)(void* context, const char* path, const std::byte* code, size_t codeSize);
+using CompileFn = int (*)(
+	const std::byte* request, size_t requestSize, std::byte** response, size_t* responseSize, CodeFn onCode, void* context);
 using FreeFn = void (*)(std::byte* response);
 inline constexpr const char* kCompileSymbol = "SpeedoShaderCompile";
 inline constexpr const char* kFreeSymbol = "SpeedoShaderCompileFree";
 
 // the worker process (tools/shadercompileworker.cpp, beside the client): `<worker> <request file> <response file>`, a
-// serialized Request in, a serialized Response out; exit code 0 when the response is written (its ok says whether the
-// compile did)
+// serialized Request in, a serialized Response out, and each code job's code in the cache as it is made; exit code 0 when
+// all of it is written (the response's ok says whether the compile succeeded)
 
 } // namespace gfx::shadercompiler

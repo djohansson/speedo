@@ -90,6 +90,9 @@ using MappedFile = mio::basic_mmap_source<std::byte>;
 // writes data to filePath, creating or replacing it
 [[nodiscard]] std::expected<void, std::error_code> Write(const std::filesystem::path& filePath, std::span<const std::byte> data);
 
+// writes data beside filePath and renames it into place, so that another process reading filePath never gets half of it
+[[nodiscard]] std::expected<void, std::error_code> WriteReplacing(const std::filesystem::path& filePath, std::span<const std::byte> data);
+
 using InputSerializer = zpp::bits::in<mio::basic_mmap_source<std::byte>>;
 using OutputSerializer = zpp::bits::out<mio_extra::resizeable_mmap_sink<std::byte>, zpp::bits::no_fit_size, zpp::bits::no_enlarge_overflow>;
 
