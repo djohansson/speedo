@@ -33,6 +33,9 @@ Preview::Preview(gfx::RHI& rhi, rhi::Extent2d extent)
 	// went on with; nor is a file's read from its cache
 	myScene->GetSettings().indirectLighting.store(false, std::memory_order_relaxed);
 	myScene->GetSettings().modelBvhs.store(false, std::memory_order_relaxed);
+	// and without the clouds and the fog (its banks with it), which veil a model and draw the eye from it
+	myScene->GetSettings().clouds.store(false, std::memory_order_relaxed);
+	myScene->GetSettings().fog.store(false, std::memory_order_relaxed);
 }
 
 Preview::~Preview() = default;

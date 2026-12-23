@@ -109,7 +109,7 @@ File > Open... (`client/browser.cpp`, `InternalDrawBrowser`) lists a folder's su
 
 ### Thumbnails and the preview
 
-`client::Preview` (`client/preview.h`) is a second off-screen scene with its own pipeline, views and `ImageOutput`, lit by the sky, without indirect lighting or model BVHs (`ModelBvh::kNone`). The ui shows it with `ImGuiLayer::AddTexture`; dragging orbits the model (`Views::Orbit`). It lives until `Shutdown`, since its loads install from draw calls and timeline callbacks.
+`client::Preview` (`client/preview.h`) is a second off-screen scene with its own pipeline, views and `ImageOutput`, lit by the sky, without clouds, fog, indirect lighting or model BVHs (`ModelBvh::kNone`). The ui shows it with `ImGuiLayer::AddTexture`; dragging orbits the model (`Views::Orbit`). It lives until `Shutdown`, since its loads install from draw calls and timeline callbacks.
 
 `client::Thumbnails` (`client/thumbnails.h`) is an rgba8 atlas, one imgui user texture whose slots are reused least recently drawn first. Tiles are made on the executor from an image, a panorama, the model's bundled `screenshot/`, or else a capture of its preview (`Preview::RequestCapture`).
 
