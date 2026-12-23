@@ -8,6 +8,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -853,7 +854,32 @@ void WindowedApplication::InternalDrawBrowser()
 					[thumbnails = myThumbnails.get(), path = focus->path](std::vector<uint8_t> rgba, uint32_t width, uint32_t height)
 					{ thumbnails->Put(path, std::move(rgba), width, height); });
 
-			float side = std::max(GetContentRegionAvail().x, 1.0F);
+			size_t selectedCount = 0;
+			size_t modelCount = 0;
+			for (size_t entryIt = 0; entryIt < state.entries.size(); entryIt++)
+				if (state.selected[entryIt])
+				{
+					selectedCount++;
+					modelCount += state.entries[entryIt].kind == Kind::kModel ? 1 : 0;
+				}
+
+			// the image: a square as wide as the panel, or as high as the text below leaves, whichever is less, centered. by
+			// the width alone it flickered: the panel's scrollbar narrowed it until all fit, the scrollbar went, and it grew
+			// back. in a panel too low for that, a fixed size, which the scrollbar doesn't change
+			const ImVec2 available = GetContentRegionAvail();
+			float textHeight = 0.0F;
+			if (focus)
+			{
+				textHeight += GetStyle().ItemSpacing.y + CalcTextSize(focus->relative.c_str(), nullptr, false, available.x).y;
+				if (focus->kind != Kind::kFolder)
+					textHeight += GetTextLineHeightWithSpacing();
+			}
+			if (selectedCount > 1)
+				textHeight += GetTextLineHeightWithSpacing();
+			const float smallestSide = GetFontSize() * 6.0F;
+			const float side = std::floor(std::max(std::min(available.x, available.y - textHeight), smallestSide));
+			SetCursorPosX(GetCursorPosX() + std::floor(std::max(0.5F * (available.x - side), 0.0F)));
+
 			auto imagePreview = focus && focus->kind == Kind::kImage ? myImagePreview->Get(focus->path, Thumbnails::Source::kImage)
 																	 : std::nullopt;
 			if (focus && focus->kind == Kind::kImage)
@@ -904,15 +930,7 @@ void WindowedApplication::InternalDrawBrowser()
 				PopStyleColor();
 			}
 
-			// what is selected
-			size_t selectedCount = 0;
-			size_t modelCount = 0;
-			for (size_t entryIt = 0; entryIt < state.entries.size(); entryIt++)
-				if (state.selected[entryIt])
-				{
-					selectedCount++;
-					modelCount += state.entries[entryIt].kind == Kind::kModel ? 1 : 0;
-				}
+			// what is selected (its height counted in textHeight above)
 			if (focus)
 			{
 				TextWrapped("%s", focus->relative.c_str());
