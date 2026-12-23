@@ -17,6 +17,7 @@ if ($PortBuildTools)
 	Install-AptPackage autoconf-archive
 	Install-AptPackage automake
 	Install-AptPackage libtool
+	Install-AptPackage libltdl-dev # vcpkg-make's autoreconf requires ltdl's development files (libxcrypt)
 	Install-AptPackage patchelf
 	Install-AptPackage bison # mesa's parsers (the mesa port's lavapipe, CI's driver)
 	Install-AptPackage flex
