@@ -343,6 +343,8 @@ $checks = @(
 		# 0.0069% of the pixels past 16 levels, 0.0060 stops blurred; D3D12 0.0052%, 0.0056; lavapipe (Windows', validated,
 		# 182 s) 0.0074%, 0.0061; with the loops [unroll] on driver 621.47's Vulkan (before de445ad7) every pair failed,
 		# 2.7 to 8.0% past 16 levels, 0.045 to 0.170 blurred
+		# the Apple M4 Pro (Metal) is noisier in the open sea's reflections: at most 0.095% past 16 levels, 0.109% with the glare on
+		# rough surfaces in the indirect lighting's clips (f9cf716af), the same in every run: hence 0.2%
 		Name = 'sea-stability'
 		Model = 'test-models/gltf/OceanPier.gltf'
 		Frames = 48
@@ -352,7 +354,7 @@ $checks = @(
 			SPEEDO_CAMERA = '3.1291,9.6638,18.8111,28.195,14.800'; SPEEDO_FOCAL_LENGTH = '24.84'
 		}
 		Capture = @{}
-		Thresholds = @('--over', '16:0.1', '--log-blurred', '0.02')
+		Thresholds = @('--over', '16:0.2', '--log-blurred', '0.02')
 	}
 	# the research checks: a scene of the glTF research set (research-files.txt's, which the quick tier names) against
 	# its path tracer's reference (Image: Blender Cycles', thousands of samples a pixel), scaled to the capture's size
