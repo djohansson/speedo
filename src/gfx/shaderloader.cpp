@@ -32,6 +32,17 @@
 namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
 
+SlangDebugInfoLevel ShaderDebugInfoLevel()
+{
+	static const SlangDebugInfoLevel gLevel = []
+	{
+		const char* debugInfo = std::getenv("SPEEDO_SHADER_DEBUG_INFO");
+		const bool off = debugInfo != nullptr && std::string_view(debugInfo) == "0";
+		return SPEEDO_PROFILING_LEVEL > 0 && !off ? SLANG_DEBUG_INFO_LEVEL_MAXIMAL : SLANG_DEBUG_INFO_LEVEL_NONE;
+	}();
+	return gLevel;
+}
+
 namespace shaderloader
 {
 

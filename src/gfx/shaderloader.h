@@ -26,9 +26,9 @@ namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE
 {
 
 // the debug information the shaders are compiled with: all of it in the builds that profile (for gpu captures), none in
-// release, the package's build, whose precompiled main layout took 81 MB a variant with it
-inline constexpr SlangDebugInfoLevel kShaderDebugInfoLevel =
-	SPEEDO_PROFILING_LEVEL > 0 ? SLANG_DEBUG_INFO_LEVEL_MAXIMAL : SLANG_DEBUG_INFO_LEVEL_NONE;
+// release, the package's build, whose precompiled main layout took 81 MB a variant with it, and none where
+// SPEEDO_SHADER_DEBUG_INFO=0 (CI's checks: the largest entry points compile in less than half the time without it)
+[[nodiscard]] SlangDebugInfoLevel ShaderDebugInfoLevel();
 
 // slang shaders for the copy's graphics api (gfx::kShaderFormat), with the resources they use: an install's precompiled
 // (beside where their source would be, <stem>-<parameters hash>.shaderset, made when it was packaged: see
