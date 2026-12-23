@@ -84,7 +84,7 @@ ShaderLoader::SlangConfiguration EnvironmentFilter::ShaderConfiguration()
 		.sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
 		.entryPoints = std::move(entryPoints),
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
-		.debugInfoLevel = kShaderDebugInfoLevel,
+		.debugInfoLevel = ShaderDebugInfoLevel(),
 	};
 }
 

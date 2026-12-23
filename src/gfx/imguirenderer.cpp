@@ -327,7 +327,7 @@ ShaderLayout ImGuiShaderLayout(const std::filesystem::path& shaderPath)
 			.sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
 			.entryPoints = {{"VertexImGui", SLANG_STAGE_VERTEX}, {"FragmentImGui", SLANG_STAGE_FRAGMENT}},
 			.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
-			.debugInfoLevel = kShaderDebugInfoLevel,
+			.debugInfoLevel = ShaderDebugInfoLevel(),
 		}};
 }
 

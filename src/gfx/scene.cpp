@@ -456,7 +456,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 		.sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
 		.entryPoints = std::move(entryPoints),
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
-		.debugInfoLevel = kShaderDebugInfoLevel,
+		.debugInfoLevel = ShaderDebugInfoLevel(),
 		.preprocessorDefinitions = definitions,
 		// the specialization constant's values besides 0 (kSkippedLayers, the layer groups a pipeline skips: the renderer's
 		// and the draw lists' variants), compiled each where the format has no specialization constants (DXIL)
@@ -469,7 +469,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			 .sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
 			 .entryPoints = {{"VertexZPrepass", SLANG_STAGE_VERTEX}},
 			 .optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
-			 .debugInfoLevel = kShaderDebugInfoLevel,
+			 .debugInfoLevel = ShaderDebugInfoLevel(),
 			 .preprocessorDefinitions = definitions,
 		 }},
 		{.file = shaderSourceFile, .config = std::move(mainConfiguration)},
@@ -479,7 +479,7 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 			 .sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
 			 .entryPoints = {{"VertexFlare", SLANG_STAGE_VERTEX}, {"FragmentFlare", SLANG_STAGE_FRAGMENT}},
 			 .optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
-			 .debugInfoLevel = kShaderDebugInfoLevel,
+			 .debugInfoLevel = ShaderDebugInfoLevel(),
 		 }},
 		{.file = shaderPath / "environment.slang", .config = EnvironmentFilter::ShaderConfiguration()},
 	};
