@@ -718,8 +718,9 @@ void TracedIndirect(
 	// for that one's 2.08. the Reflection Trace pass's hits)
 	if (TracedIndirectSeen(position, normal, indirect))
 	{
-		float seen = saturate(Luminance(indirect) / max(Luminance(EnvironmentIrradiance(environment, normal, position.y)), 1e-4));
-		specularRadiance = lerp(specularRadiance * seen, indirect, smoothstep(0.2, 0.9, roughness));
+		float3 irradiance = EnvironmentIrradiance(environment, normal, position.y);
+		float seen = saturate(Luminance(indirect) / max(Luminance(irradiance), 1e-4));
+		specularRadiance = lerp(specularRadiance * seen, indirect, ReflectionIndirectShare(roughness, EnvironmentSeenWhole(indirect, irradiance)));
 		if (TracedGlossyHere())
 			return;
 		// (the fragments' hits, the sharp reflections' and the refractions': the specular the probes' light along the
@@ -1901,7 +1902,7 @@ void ComputeReflectionTrace(uint3 dispatchThreadId: SV_DispatchThreadID)
 			expected = ReflectionPredictedFrom(
 				ReflectionPredictedEnvironment(
 					gEnvironment[0], gAerialPerspectiveData[gPushConstants.frameIndex][0], surface.position, direction, roughness, !through),
-				roughness, gRWTextures[SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE][pixel]);
+				gRWTextures[SHADER_TYPES_REFLECTION_RAW_RW_TEXTURE][pixel]);
 		float3 predicted = expected + kReflectionPredictionLeast / max(view.exposure, 1e-6);
 		float3 side = through ? -surface.normal : surface.normal;
 		TracedLobe lobe = TracedLobeNone();

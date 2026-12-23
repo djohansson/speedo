@@ -268,19 +268,20 @@ float3 ClearcoatReflected(Surface surface, float3 view, out float strength)
 // environmentRadiance along the base's dominant direction): the environment's, through the fog toward the sky, and where
 // the indirect lighting covers the point (indirect.x >= 0), as much of it as that sees (seen), and as the surface gets
 // rough, the indirect light's own around the direction (the lookup's faces as far as it is trusted, the near field's
-// diffuse light beyond)
+// diffuse light beyond), but where the point sees all of the environment (whole, see ReflectionIndirectShare)
 float3 ReflectionPredicted(
 	EnvironmentData environment, AerialPerspectiveData aerial, float3 position, float3 direction, float roughness, GiSample gi,
-	float3 indirect, float seen, float giTrust)
+	float3 indirect, float seen, float giTrust, float whole)
 {
 	return ReflectionPredictedFrom(
-		ReflectionPredictedEnvironment(environment, aerial, position, direction, roughness), roughness,
-		ReflectionPredictedIndirect(gi, indirect, seen, giTrust, direction));
+		ReflectionPredictedEnvironment(environment, aerial, position, direction, roughness),
+		ReflectionPredictedIndirect(gi, indirect, seen, giTrust, ReflectionIndirectShare(roughness, whole), direction));
 }
 
 // its parts: the environment's through the fog (under the sea the water's in its place, where water), what a glossy ray's
-// prediction needs of the shading's lookup (its light around the direction, and in a how much of the environment it
-// sees: -1 where it doesn't cover the point), and the two put together. apart, so that the shading records the lookup's
+// prediction needs of the shading's lookup (its light around the direction by its share, and in a the environment's
+// share, by how much of it the point sees: -1 where the lookup doesn't cover the point, all of the environment's), and
+// the two put together. apart, so that the shading records the lookup's
 // part alone and the Reflection Trace pass adds the environment's for the pixels it traces (see ComputeReflectionTrace):
 // the shading's took Bistro's Main Visibility from 1.42 to 1.69 ms at 2560x1440, at every pixel with a glossy share,
 // where the pass traces one in each stride's square
@@ -298,14 +299,37 @@ float3 ReflectionPredictedEnvironment(
 	return predicted;
 }
 
-float4 ReflectionPredictedIndirect(GiSample gi, float3 indirect, float seen, float giTrust, float3 direction)
+float4 ReflectionPredictedIndirect(GiSample gi, float3 indirect, float seen, float giTrust, float share, float3 direction)
 {
-	return indirect.x >= 0.0 ? float4(lerp(indirect, GiEvaluate(gi, direction), giTrust), seen) : float4(0.0, 0.0, 0.0, -1.0);
+	return indirect.x >= 0.0 ? float4(lerp(indirect, GiEvaluate(gi, direction), giTrust) * share, seen * (1.0 - share))
+							 : float4(0.0, 0.0, 0.0, -1.0);
 }
 
-float3 ReflectionPredictedFrom(float3 environmentPart, float roughness, float4 indirectPart)
+float3 ReflectionPredictedFrom(float3 environmentPart, float4 indirectPart)
 {
-	return indirectPart.a >= 0.0 ? lerp(environmentPart * indirectPart.a, indirectPart.rgb, smoothstep(0.2, 0.9, roughness)) : environmentPart;
+	return indirectPart.a >= 0.0 ? environmentPart * indirectPart.a + indirectPart.rgb : environmentPart;
+}
+
+// how much of a specular's light is the indirect lighting's own rather than the environment's by what the point sees of
+// it: more the rougher, but none where the point sees all of the environment (whole, EnvironmentSeenWhole). by the
+// roughness alone the open ground around a model took its diffuse light for its specular up to where the clips end, and
+// the environment's past it: the sky's glare about the sun cut off there, in the flickering blocks of the near field's
+// stride (faded by how much the clips hold the point instead, a soft edge around the model)
+float ReflectionIndirectShare(float roughness, float whole)
+{
+	return smoothstep(0.2, 0.9, roughness) * (1.0 - whole);
+}
+
+// whether a point sees all of the environment, by its indirect light (indirect) being the environment's irradiance there:
+// 1 where they agree in every channel, 0 from kEnvironmentWholeStopCount apart in any, darker or brighter. what the
+// scene bounces is of another brightness and color than the sky's light, as much of it as there may be: the sky's glare
+// stays out of a bright room
+static const float kEnvironmentWholeStopCount = 0.5;
+
+float EnvironmentSeenWhole(float3 indirect, float3 irradiance)
+{
+	float3 stops = abs(log2(max(indirect, 1e-6) / max(irradiance, 1e-6)));
+	return 1.0 - smoothstep(0.0, kEnvironmentWholeStopCount, max(stops.r, max(stops.g, stops.b)));
 }
 
 // the sharp reflections a fragment traces (see Shade, TracedFragmentRays): the base's and the clearcoat's, along their
@@ -449,13 +473,15 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 	// reflection (its harmonics along it: a cosine lobe, as wide as the roughest): glossy reflections of the scene, without
 	// the sky reflected inside a building
 	float seen = 1.0;
-	float rough = 0.0;
+	float whole = 1.0;
 	if (indirect.x >= 0.0)
 	{
-		seen = saturate(Luminance(indirect) / max(Luminance(EnvironmentIrradiance(environment, normal, position.y)), 1e-4));
-		rough = smoothstep(0.2, 0.9, roughness);
+		float3 irradiance = EnvironmentIrradiance(environment, normal, position.y);
+		seen = saturate(Luminance(indirect) / max(Luminance(irradiance), 1e-4));
+		whole = EnvironmentSeenWhole(indirect, irradiance);
 		// the lookup's faces as far as it is trusted, the near field's diffuse light beyond
-		environmentRadiance = lerp(environmentRadiance * seen, lerp(indirect, GiEvaluate(gi, reflected), giTrust), rough);
+		environmentRadiance = ReflectionPredictedFrom(
+			environmentRadiance, ReflectionPredictedIndirect(gi, indirect, seen, giTrust, ReflectionIndirectShare(roughness, whole), reflected));
 	}
 	// with the traced reflections (View > Rendering Features > Ray Traced Reflections): what the reflection meets, traced, where the
 	// specular takes enough of it to show. the visibility buffer's (compute): glossy, a ray of the lobe whose sample the
@@ -507,10 +533,10 @@ float3 Shade(Surface surface, float3 view, float3 position, float4 tracedBase, f
 				float3 glossyNormal = coat ? surface.clearcoatNormal : normal;
 				float3 direction = TracedGlossyDirection(surface.geometryNormal, glossyNormal, view, glossyRoughness, gFragmentPixel);
 				// (its environment's part the pass adds, see ReflectionPredictedEnvironment)
-				float4 expected = ReflectionPredictedIndirect(gi, indirect, seen, giTrust, direction);
+				float4 expected = ReflectionPredictedIndirect(gi, indirect, seen, giTrust, ReflectionIndirectShare(glossyRoughness, whole), direction);
 				// and what is predicted along the pixel's own reflection (the base's: environmentRadiance), by the specular's
 				// share of it (the coat's: its strength)
-				float3 own = coat ? ReflectionPredicted(environment, aerial, position, coatReflected, glossyRoughness, gi, indirect, seen, giTrust)
+				float3 own = coat ? ReflectionPredicted(environment, aerial, position, coatReflected, glossyRoughness, gi, indirect, seen, giTrust, whole)
 								  : environmentRadiance;
 				float3 specular = coat ? float3(coatStrength) : surface.occlusion * environmentSpecular;
 				float least = kReflectionPredictionLeast / max(gViewData[gPushConstants.frameIndex][gShadingViewId].exposure, 1e-6);
