@@ -341,10 +341,10 @@ $checks = @(
 		# sea's loops broke (docs/notes/core.md, "Shader loops": the foam and the tiling in 8-pixel blocks, flickering over
 		# the frame slots). measured 2026-12-22 at 640x360 on the RTX 4070 Ti SUPER, the worst of the 4 pairs: Vulkan
 		# 0.0069% of the pixels past 16 levels, 0.0060 stops blurred; D3D12 0.0052%, 0.0056; lavapipe (Windows', validated,
-		# 182 s) 0.0074%, 0.0061; with the loops [unroll] on driver 621.47's Vulkan (before de445ad7) every pair failed,
+		# 182 s) 0.0074%, 0.0061; with the loops [unroll] on driver 621.47's Vulkan (before a305bda9) every pair failed,
 		# 2.7 to 8.0% past 16 levels, 0.045 to 0.170 blurred
 		# the Apple M4 Pro (Metal) is noisier in the open sea's reflections: at most 0.095% past 16 levels, 0.109% with the glare on
-		# rough surfaces in the indirect lighting's clips (f9cf716af), the same in every run: hence 0.2%
+		# rough surfaces in the indirect lighting's clips (46d44ee32), the same in every run: hence 0.2%
 		Name = 'sea-stability'
 		Model = 'test-models/gltf/OceanPier.gltf'
 		Frames = 48
