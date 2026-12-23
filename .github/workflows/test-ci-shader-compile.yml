@@ -29,12 +29,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: v1.0.2, id: v102, ref: 4e5597fed250b9fb9008c0ea8aa8e3a3a50266c0 }
-          - { name: a quarter of the way, id: quarter, ref: 8fa2f8ca91432f6dd6ea3a9930d2be02754e16f7 }
-          - { name: half way, id: half, ref: b5a51179a68400298564ff58b66208f1900cd8d6 }
-          - { name: three quarters of the way, id: threequarters, ref: 69e3bf66695a28592e554428f818bf79caa690af }
-          - { name: before the forced unrolling, id: beforeunroll, ref: b5e40766dc4527b8450ca323195769af1c2dd451 }
-          - { name: with the forced unrolling, id: unroll, ref: a305bda963532a902788bfa8340300f18452ab4d }
+          - { name: "commit 4, f6a9e24a3", id: c4, ref: f6a9e24a32366b15ee90fc45ce914dd42a9b916e }
+          - { name: "commit 7, f363fec57", id: c7, ref: f363fec5737c6dddbbc3ca3ca068154192ed52fc }
+          - { name: "commit 11, 5d18c0cf5", id: c11, ref: 5d18c0cf534c75b87d4042c76c37026242f26d77 }
+          - { name: "commit 16, d2a832be2", id: c16, ref: d2a832be2003cb79df4b93e7d8ae9d5e431c98f8 }
+          - { name: "commit 19, ceb53c083", id: c19, ref: ceb53c0838abca876f2f99a77dbd5de76e07c7e4 }
+          - { name: "commit 20, 2b7123780", id: c20, ref: 2b7123780bccab5cb8d5ea5f43ff4c9356d3501f }
+          - { name: "commit 22, 0d653cafc", id: c22, ref: 0d653cafc039f34b485b9db0e651b56a0a93f27b }
+          - { name: "commit 26, 2e63b5db8", id: c26, ref: 2e63b5db8731cd44679b43aac56157234c703613 }
+          - { name: "commit 31, e501c6bb1", id: c31, ref: e501c6bb191c4f16a441a3a112987cedfe654f10 }
+          - { name: "commit 36, 1420ec57e", id: c36, ref: 1420ec57e43e600ad994e293782d7c7b35747e37 }
+          - { name: "commit 41, a9d662e23", id: c41, ref: a9d662e23a26d2a5a42569406c5a91d4f1ac1837 }
     env:
       TRIPLET: x64-windows-clang
     defaults:
