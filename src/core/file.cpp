@@ -9,6 +9,7 @@
 #include <chrono>
 #include <format>
 #include <print>
+#include <random>
 
 #include <core/uuids_extra.h>
 
@@ -425,6 +426,27 @@ std::expected<void, std::error_code> Write(const std::filesystem::path& filePath
 		std::filesystem::resize_file(filePath, data.size(), error);
 	if (error)
 		return std::unexpected(error);
+
+	return {};
+}
+
+std::expected<void, std::error_code> WriteReplacing(const std::filesystem::path& filePath, std::span<const std::byte> data)
+{
+	std::random_device device;
+	auto temporary = filePath;
+	temporary += std::format(".{:08x}{:08x}", device(), device());
+
+	std::error_code error;
+	if (auto written = Write(temporary, data); written)
+		std::filesystem::rename(temporary, filePath, error);
+	else
+		error = written.error();
+	if (error)
+	{
+		std::error_code ignored;
+		std::filesystem::remove(temporary, ignored);
+		return std::unexpected(error);
+	}
 
 	return {};
 }
