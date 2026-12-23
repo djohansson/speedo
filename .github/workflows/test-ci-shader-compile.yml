@@ -1,0 +1,155 @@
+# TEMPORARY, never for master: runs on its own branch alone, to check two CI failures of run 51357768943 (the macOS job out of
+# time compiling shaders, the D3D12 job's emitters check losing the device on WARP). Reads the shared caches, writes none
+name: Test CI shader compile
+
+on:
+  push:
+    branches: [test/ci-shader-compile]
+
+permissions:
+  contents: read
+
+env:
+  SPEEDO_PROFILER_APP: '0'
+  SPEEDO_SHADER_CACHE: .speedo/shader-cache
+  SPEEDO_SHADER_DEBUG_INFO: '0'
+  SPEEDO_SHADER_TIMINGS: '1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Test macOS arm64
+    runs-on: xcode-27
+    timeout-minutes: 240
+    env:
+      TRIPLET: arm64-osx-clang
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache test assets
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/test-assets
+          key: test-assets-${{ hashFiles('resources/test-asset-manifests/**', 'scripts/fetch-test-assets.ps1') }}
+          restore-keys: test-assets-
+
+      - name: Machine
+        run: sysctl hw.memsize hw.ncpu machdep.cpu.brand_string
+
+      - name: Setup
+        run: ./setup.ps1
+
+      - name: Build profile
+        run: |
+          cmake --preset "$env:TRIPLET-profile"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "build/$env:TRIPLET-profile"
+
+      - name: Fetch test assets
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
+        run: |
+          $null = & scripts/fetch-test-assets.ps1 -Minimal
+          exit $LASTEXITCODE
+
+      - name: Find lavapipe
+        run: |
+          $driver = (Get-ChildItem install/arm64-osx-release/share/vulkan/icd.d/lvp_icd*.json | Select-Object -First 1).FullName
+          if (-not $driver) { Write-Error 'no lavapipe in install/arm64-osx-release'; exit 1 }
+          "VK_DRIVER_FILES=$driver" >> $env:GITHUB_ENV
+
+      # (no kept shader cache: the cold compile is what is tested)
+      - name: Visual checks (lavapipe)
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
+          SPEEDO_GRAPHICS_API: vulkan
+          SPEEDO_GPU_HANG_TIMEOUT: '1200'
+        run: ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest" -TimeoutSeconds 1800 -Jobs 1
+
+      - name: Upload logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-macos
+          path: ${{ runner.temp }}/visualtest
+          if-no-files-found: ignore
+
+  d3d12:
+    name: Test D3D12 emitters (${{ matrix.name }})
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: as it is, warp: 1.0.22, sha256: afc058f4d1066edc4231a38f3ab3592b1930f7287d4ac700e6a056e0874bb0be, async: default, id: base }
+          - { name: no async compute, warp: 1.0.22, sha256: afc058f4d1066edc4231a38f3ab3592b1930f7287d4ac700e6a056e0874bb0be, async: 'off', id: noasync }
+          - { name: WARP 1.0.17, warp: 1.0.17, sha256: 4a579c67fd72a48634bc4d6a68c43a637c5258bc960910f11f0c0655ecd9360a, async: default, id: warp17 }
+          - { name: WARP 1.0.23, warp: 1.0.23, sha256: 700769c2beeea43561f0a0e4337532fbd712be37db8a005ab72f17823f34f3f5, async: default, id: warp23 }
+    env:
+      TRIPLET: x64-windows-clang
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache test assets
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/test-assets
+          key: test-assets-${{ hashFiles('resources/test-asset-manifests/**', 'scripts/fetch-test-assets.ps1') }}
+          restore-keys: test-assets-
+
+      - name: Setup
+        run: ./setup.ps1
+
+      - name: Build profile
+        run: |
+          cmake --preset "$env:TRIPLET-profile"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "build/$env:TRIPLET-profile"
+
+      - name: Fetch test assets
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
+        run: |
+          $null = & scripts/fetch-test-assets.ps1 -Minimal
+          exit $LASTEXITCODE
+
+      - name: Emitters on WARP
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
+          SPEEDO_GRAPHICS_API: d3d12
+          SPEEDO_RAY_QUERY: '1'
+          SPEEDO_GPU_HANG_TIMEOUT: '1800'
+          WARP_VERSION: ${{ matrix.warp }}
+          WARP_SHA256: ${{ matrix.sha256 }}
+          ASYNC: ${{ matrix.async }}
+        run: |
+          # the variant's WARP in place of the pinned one
+          $script = Get-Content -Raw scripts/fetch-warp.ps1
+          $script = $script -replace "(?m)^\`$version = '[^']*'", "`$version = '$env:WARP_VERSION'" -replace "(?m)^\`$sha256 = '[^']*'", "`$sha256 = '$env:WARP_SHA256'"
+          Set-Content -LiteralPath scripts/fetch-warp.ps1 -Value $script
+          $env:SPEEDO_D3D12_WARP = & scripts/fetch-warp.ps1
+          if ($LASTEXITCODE -ne 0 -or -not $env:SPEEDO_D3D12_WARP) { Write-Error 'no WARP'; exit 1 }
+          Write-Host "WARP: $env:SPEEDO_D3D12_WARP"
+          if (-not $env:SPEEDO_D3D12_WARP.Contains($env:WARP_VERSION)) { Write-Error 'the wrong WARP'; exit 1 }
+          # (set and naming no pass: no async compute, as scripts/asynccompute.ps1 has it. Windows has no empty variables)
+          if ($env:ASYNC -eq 'off') { $env:SPEEDO_ASYNC_COMPUTE = ';' }
+          Write-Host "async compute: $($env:SPEEDO_ASYNC_COMPUTE ?? 'the default')"
+          ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest-warp" -TimeoutSeconds 1800 -Jobs 1 -Only emitters
+
+      - name: Upload logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-d3d12-${{ matrix.id }}
+          path: ${{ runner.temp }}/visualtest-warp
+          if-no-files-found: ignore
