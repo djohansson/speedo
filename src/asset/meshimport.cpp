@@ -219,7 +219,7 @@ std::string ImportVersion(const std::filesystem::path& path)
 {
 	// bump an importer's tag when it changes what it produces
 	if (detail::FormatOf(path) == detail::Format::kObj)
-		return std::format("tinyobjloader-{}|objimport-v11", kTinyObjLoaderVersion);
+		return std::format("tinyobjloader-{}|objimport-v13", kTinyObjLoaderVersion);
 	return std::format("cgltf-{}|draco-{}|meshoptimizer-{}|gltfimport-v38", kCgltfVersion, kDracoVersion, kMeshoptimizerVersion);
 }
 

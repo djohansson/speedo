@@ -16,11 +16,14 @@
 #include <map>
 #include <span>
 #include <streambuf>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -182,6 +185,144 @@ void ForEachFaceTriangle(uint32_t first, uint32_t cornerCount, Fn&& fn)
 
 [[nodiscard]] bool IsFinite(const glm::dvec3& a) { return !glm::any(glm::isnan(a)) && !glm::any(glm::isinf(a)); }
 
+// a sphere's polyhedron (its vertices all as far from the origin) whose faces were written with the points opposite their
+// corners among them, in every combination, and some vertices on a second sphere: two of geodesic.zip's duals, the one of
+// class II 20 20 (faces of 384 corners for a hexagon's 6: 4.6 million triangles through the sphere's center, whose BVH was
+// too deep to build and whose rays took seconds a frame) and of class III 20 10 (672 of its faces, 600 of its vertices 1140
+// times as far out). each face is given back its corners on its first one's side, once each, facing out, with the
+// vertices on the sphere most are on. only where a face passes a corner twice and holds one opposite another, and only if
+// each edge then is two faces': any other mesh is left as it is. returns how many faces it changed
+size_t RepairSphereFaces(tinyobj::attrib_t& attrib, std::vector<tinyobj::shape_t>& shapes)
+{
+	constexpr double kTolerance = 1e-4; // of the radius
+	const size_t positionCount = attrib.vertices.size() / 3;
+	if (positionCount == 0)
+		return 0;
+
+	// (most meshes end here, at their first few vertices)
+	std::array<double, 2> radii{};
+	std::array<size_t, 2> radiusCounts{};
+	std::vector<glm::dvec3> directions(positionCount);
+	for (size_t positionIt = 0; positionIt < positionCount; positionIt++)
+	{
+		glm::dvec3 position(glm::make_vec3(&attrib.vertices[3 * positionIt]));
+		auto radius = glm::length(position);
+		if (!std::isfinite(radius) || radius == 0.0)
+			return 0;
+		size_t radiusIt = 0;
+		while (radiusIt < radii.size() && radiusCounts[radiusIt] > 0 && std::abs(radius - radii[radiusIt]) > kTolerance * radii[radiusIt])
+			radiusIt++;
+		if (radiusIt == radii.size())
+			return 0;
+		if (radiusCounts[radiusIt]++ == 0)
+			radii[radiusIt] = radius;
+		directions[positionIt] = position / radius;
+	}
+
+	auto isSame = [&directions](int a, int b) { return glm::distance(directions[a], directions[b]) < kTolerance; };
+	auto isOpposite = [&directions](int a, int b) { return glm::distance(directions[a], -directions[b]) < kTolerance; };
+	auto forEachFace = [&shapes](auto&& fn)
+	{
+		for (auto& shape : shapes)
+		{
+			size_t first = 0;
+			for (auto cornerCount : shape.mesh.num_face_vertices)
+			{
+				fn(shape, std::span<const tinyobj::index_t>(shape.mesh.indices).subspan(first, cornerCount));
+				first += cornerCount;
+			}
+		}
+	};
+
+	bool broken = false;
+	bool valid = true;
+	forEachFace([&](const tinyobj::shape_t& /*shape*/, std::span<const tinyobj::index_t> corners)
+	{
+		valid = valid && std::ranges::all_of(corners, [positionCount](const auto& corner)
+			{ return corner.vertex_index >= 0 && std::cmp_less(corner.vertex_index, positionCount); });
+		if (broken || !valid)
+			return;
+		bool repeats = false;
+		bool opposite = false;
+		for (size_t a = 0; a < corners.size() && !(repeats && opposite); a++)
+			for (size_t b = a + 1; b < corners.size() && !(repeats && opposite); b++)
+			{
+				repeats = repeats || corners[a].vertex_index == corners[b].vertex_index;
+				opposite = opposite || isOpposite(corners[a].vertex_index, corners[b].vertex_index);
+			}
+		broken = repeats && opposite;
+	});
+	if (!broken || !valid)
+		return 0;
+
+	// one vertex for those at the same place (class II's are there twice), the first in the order of x
+	std::vector<int> order(positionCount);
+	std::iota(order.begin(), order.end(), 0);
+	std::ranges::sort(order, {}, [&directions](int index) { return std::pair(directions[index].x, index); });
+	std::vector<int> vertexAt(positionCount);
+	for (size_t orderIt = 0; orderIt < order.size(); orderIt++)
+	{
+		int index = order[orderIt];
+		vertexAt[index] = index;
+		for (size_t before = orderIt; before-- > 0 && directions[index].x - directions[order[before]].x < kTolerance;)
+			if (isSame(index, order[before]))
+			{
+				vertexAt[index] = vertexAt[order[before]];
+				break;
+			}
+	}
+
+	struct Faces
+	{
+		std::vector<tinyobj::index_t> indices;
+		std::vector<uint32_t> cornerCounts;
+	};
+	core::UnorderedMap<const tinyobj::shape_t*, Faces> repaired;
+	core::UnorderedMap<uint64_t, uint32_t> edgeFaceCounts;
+	size_t changedCount = 0;
+	forEachFace([&](const tinyobj::shape_t& shape, std::span<const tinyobj::index_t> corners)
+	{
+		std::vector<tinyobj::index_t> kept;
+		for (auto corner : corners)
+		{
+			corner.vertex_index = vertexAt[corner.vertex_index];
+			if (glm::dot(directions[corner.vertex_index], directions[corners.front().vertex_index]) > 0.0 &&
+				std::ranges::none_of(kept, [&corner](const auto& other) { return other.vertex_index == corner.vertex_index; }))
+				kept.push_back(corner);
+		}
+		changedCount += kept.size() != corners.size() ? 1 : 0;
+		if (kept.size() >= 3)
+		{
+			const auto& a = directions[kept[0].vertex_index];
+			if (glm::dot(glm::cross(directions[kept[1].vertex_index] - a, directions[kept[2].vertex_index] - a), a) < 0.0)
+				std::ranges::reverse(kept);
+		}
+		for (size_t cornerIt = 0; cornerIt < kept.size(); cornerIt++)
+		{
+			auto from = static_cast<uint32_t>(kept[cornerIt].vertex_index);
+			auto to = static_cast<uint32_t>(kept[(cornerIt + 1) % kept.size()].vertex_index);
+			edgeFaceCounts[(static_cast<uint64_t>(std::max(from, to)) << 32U) | std::min(from, to)]++;
+		}
+		auto& faces = repaired[&shape];
+		faces.indices.insert(faces.indices.end(), kept.begin(), kept.end());
+		faces.cornerCounts.push_back(static_cast<uint32_t>(kept.size()));
+	});
+	if (std::ranges::any_of(edgeFaceCounts, [](const auto& edge) { return edge.second != 2; }))
+		return 0;
+
+	for (auto& shape : shapes)
+		if (auto facesIt = repaired.find(&shape); facesIt != repaired.end())
+		{
+			shape.mesh.indices = std::move(facesIt->second.indices);
+			shape.mesh.num_face_vertices.assign(facesIt->second.cornerCounts.begin(), facesIt->second.cornerCounts.end());
+		}
+	auto radius = radii[radiusCounts[1] > radiusCounts[0] ? 1 : 0];
+	for (size_t positionIt = 0; positionIt < positionCount; positionIt++)
+		for (int axis = 0; axis < 3; axis++)
+			attrib.vertices[(3 * positionIt) + axis] = static_cast<tinyobj::real_t>(directions[positionIt][axis] * radius);
+	return changedCount;
+}
+
 // an istream's buffer over bytes in memory (a mapped file): tinyobj parses from istreams
 class MemoryBuffer final : public std::streambuf
 {
@@ -334,12 +475,15 @@ std::expected<Mesh, std::string> Import(const std::filesystem::path& path, core:
 	if (isCancelled())
 		return std::unexpected("cancelled");
 
+	auto repairedFaceCount = RepairSphereFaces(reader.attrib, reader.shapes);
+
 	const auto& attrib = reader.attrib;
 	const auto& shapes = reader.shapes;
 	const auto& objMaterials = reader.materials;
 
 	Mesh mesh;
 	auto& stats = mesh.stats;
+	stats.repairedFaces = repairedFaceCount;
 
 	for (std::string_view warnings = reader.warning; !warnings.empty();)
 	{

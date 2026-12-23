@@ -786,6 +786,8 @@ Report CheckModel(
 
 	if (stats.droppedTriangles > 0)
 		report.Warn("{} triangles dropped (invalid vertex index)", stats.droppedTriangles);
+	if (stats.repairedFaces > 0)
+		report.Info("{} of a sphere's faces repaired (they held the points opposite their corners)", stats.repairedFaces);
 	if (stats.degenerateTriangles > 0)
 		report.Info("{} degenerate triangles", stats.degenerateTriangles);
 	if (stats.repairedNormals > 0)

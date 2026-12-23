@@ -181,6 +181,7 @@ struct Stats
 	size_t pointCount = 0;
 	size_t degenerateTriangles = 0; // zero area, kept
 	size_t droppedTriangles = 0; // referencing vertex data that doesn't exist (and lines and points that do)
+	size_t repairedFaces = 0; // obj: of a sphere, that held the points opposite their corners (see objimport.cpp's RepairSphereFaces)
 	size_t generatedNormals = 0; // vertices without a normal in the file, computed from the faces around them
 	size_t repairedNormals = 0; // normals in the file that can't be used, replaced: zero length or non-finite, or (obj) of a regenerated part
 	size_t invalidTangents = 0; // zero length or non-finite tangents in the file (or w = 0), left for the shader to derive
