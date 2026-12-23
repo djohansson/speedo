@@ -29,7 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: v1.0.2, id: v102, ref: 4e5597fed }
+          - { name: v1.0.2, id: v102, ref: 4e5597fed250b9fb9008c0ea8aa8e3a3a50266c0 }
           - { name: a quarter of the way, id: quarter, ref: 8fa2f8ca91432f6dd6ea3a9930d2be02754e16f7 }
           - { name: half way, id: half, ref: b5a51179a68400298564ff58b66208f1900cd8d6 }
           - { name: three quarters of the way, id: threequarters, ref: 69e3bf66695a28592e554428f818bf79caa690af }
@@ -41,16 +41,12 @@ jobs:
       run:
         shell: pwsh
     steps:
-      # (all of the history: a commit by its hash)
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          ref: ${{ matrix.ref }}
 
-      - name: Check out the commit
-        run: |
-          git checkout --detach ${{ matrix.ref }}
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git log -1 --format='testing %h %ad %s'
+      - name: The commit
+        run: git log -1 --format='testing %h %ad %s'
 
       - name: Cache test assets
         uses: actions/cache/restore@v6
