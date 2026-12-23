@@ -427,9 +427,9 @@ static void ApplyMaterialProperty(MaterialData& data, const ModelMaterial& desc,
 	return {SeaMaterialData(), SeabedMaterialData()};
 }
 
-// how far above the level a model on a ground (or the sea alone) is framed from, so that a set's back rows show over
-// its front ones (see model::Merge) and the shadows on the ground are in view
-constexpr float kGroundFramePitch = glm::radians(30.0F);
+// how far above the level models in rows on a ground are framed from, so that the back rows show over the front ones (see
+// model::Merge); one model, or a ground alone, is framed by where its horizon shows (see Views::FrameBounds)
+constexpr float kRowsFramePitch = glm::radians(30.0F);
 
 std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shaderPath, bool rayQuery, bool rayQueryWatch)
 {
@@ -2607,6 +2607,8 @@ struct Scene::Impl
 			else if (myDefaultAccelerationStructures && myHardwareRayQueries.load(std::memory_order_relaxed))
 				BindAccelerationStructures(*myDefaultAccelerationStructures);
 
+			// files side by side, or variants laid out (before the paths are the scene's)
+			bool rows = !model->GetLayout().empty() || (filePaths.size() > 1 && arrangement != ModelArrangement::kAsAuthored);
 			{
 				auto scenes = myScenes.Write();
 				scenes.Get() = SceneState{
@@ -2661,15 +2663,17 @@ struct Scene::Impl
 
 			RetireAfterGraphicsWork(graphics, std::exchange(myModel, model));
 
-			// on a ground plane (or the ocean), framed from above (kGroundFramePitch), and seen without a far plane: the
-			// ground reaches the horizon
-			// and a file's variants laid out, whole (a row of copies fills its bounding sphere: the nearest was cut off)
+			// on a ground plane (or the ocean), framed by where its horizon shows (rows from above, kRowsFramePitch), and
+			// seen without a far plane: the ground reaches the horizon. on nothing, framed from the level. and a file's
+			// variants laid out, whole (a row of copies fills its bounding sphere: the nearest was cut off)
+			bool onGround = model->GetGround() != ModelGround::kNone;
+			auto framePitch = !onGround ? std::optional(0.0F) : rows ? std::optional(kRowsFramePitch) : std::nullopt;
 			myViews.SetScene(
 				model->GetDesc().bounds,
 				model->GetFramedBounds(),
 				model->GetDesc().cameras,
-				model->GetGround() != ModelGround::kNone ? kGroundFramePitch : 0.0F,
-				model->GetGround() != ModelGround::kNone,
+				framePitch,
+				onGround,
 				!model->GetLayout().empty(),
 				again);
 		};
@@ -4177,12 +4181,12 @@ struct Scene::Impl
 				UninstallModel(rhi, graphics);
 				mySeaAlone = ocean;
 				myScenes.Write().Get().ground = ocean ? ModelGround::kOcean : ModelGround::kNone;
-				// the views: over the sea, the room on the origin, framed from above as a model on it is, and seen without
+				// the views: over the sea, the room on the origin, framed by the horizon as a model on it is, and seen without
 				// a far plane; without it they stay where they are, their far plane back
 				Bounds3f room(
 					glm::vec3(-0.5F * kGroundAloneRoom, 0.0F, -0.5F * kGroundAloneRoom),
 					glm::vec3(0.5F * kGroundAloneRoom, kGroundAloneRoom, 0.5F * kGroundAloneRoom));
-				myViews.SetScene(room, room, {}, kGroundFramePitch, ocean, false, keep || !ocean);
+				myViews.SetScene(room, room, {}, std::nullopt, ocean, false, keep || !ocean);
 			});
 		progress = std::numeric_limits<uint8_t>::max();
 		return std::nullopt;

@@ -235,7 +235,7 @@ void Views::FreeSceneCamera(size_t view)
 		scene.Get().current[view].reset();
 }
 
-void Views::FrameBounds(const Bounds3f& bounds, const Bounds3f& reach, float pitch, bool horizon, bool whole, std::optional<size_t> view)
+void Views::FrameBounds(const Bounds3f& bounds, const Bounds3f& reach, std::optional<float> framePitch, bool horizon, bool whole, std::optional<size_t> view)
 {
 	auto radius = std::max(bounds.Radius(), 1e-3F);
 	{
@@ -250,6 +250,8 @@ void Views::FrameBounds(const Bounds3f& bounds, const Bounds3f& reach, float pit
 			// doesn't fill (a row of copies does, and the nearest was cut off)
 			auto nominal = InternalPinnedFov(cameraIt, CameraCreateDesc{}.fovY);
 			auto distance = (whole ? 1.0F : 1.4F * core::Sin(0.5F * CameraCreateDesc{}.fovY)) * radius / core::Sin(0.5F * nominal);
+			// the horizon, pitch over the view's center, is tan(pitch) over tan(half the field of view) of the way to its top
+			auto pitch = framePitch.value_or(core::Atan((1.0F - (2.0F * kFrameSkyShare)) * core::Tan(0.5F * nominal)));
 			auto eye = bounds.Center() + (distance * glm::vec3(0.0F, core::Sin(pitch), core::Cos(pitch)));
 			// and seeing as far as the farthest corner of reach
 			auto farPlane = 4.0F * radius;
@@ -345,7 +347,7 @@ void Views::Orbit(float yaw, float pitch, std::optional<size_t> view)
 }
 
 void Views::SetScene(
-	const Bounds3f& bounds, const Bounds3f& framed, std::vector<SceneCamera> cameras, float framePitch, bool horizon, bool frameWhole, bool keepViews)
+	const Bounds3f& bounds, const Bounds3f& framed, std::vector<SceneCamera> cameras, std::optional<float> framePitch, bool horizon, bool frameWhole, bool keepViews)
 {
 	bool hasCameras = !cameras.empty();
 	bool horizonChanged = false;
@@ -412,7 +414,7 @@ void Views::InternalUseSceneCamera(std::optional<size_t> view, std::optional<siz
 
 	Bounds3f bounds;
 	Bounds3f framed;
-	float framePitch = 0.0F;
+	std::optional<float> framePitch;
 	bool horizon = false;
 	bool frameWhole = false;
 	std::optional<SceneCamera> sceneCamera;

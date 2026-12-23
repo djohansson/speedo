@@ -56,7 +56,8 @@ public:
 	// speed with the scroll wheel (the next frame uploads it, see Upload).
 	void OnInputStateChanged(const core::InputState& input);
 
-	// moves every camera back from bounds (looking down -z, from pitch radians above: positive looks down) until all of
+	// moves every camera back from bounds (looking down -z at its center, from pitch radians above: positive looks down;
+	// nullopt: from as far above as leaves the view's top kFrameSkyShare to the sky, by its field of view) until all of
 	// it is in view, fits the near and far planes to its size, as far as reach too (a ground beyond it, see ModelGround),
 	// or with no far plane where the scene reaches the horizon (a ground to the horizon), back far enough for its whole
 	// bounding sphere to fit the field of view where whole (a row of copies, which fills it: see Scene::LoadVariants; else
@@ -65,7 +66,7 @@ public:
 	void FrameBounds(
 		const Bounds3f& bounds,
 		const Bounds3f& reach,
-		float pitch = 0.0F,
+		std::optional<float> pitch = 0.0F,
 		bool horizon = false,
 		bool whole = false,
 		std::optional<size_t> view = std::nullopt);
@@ -91,7 +92,7 @@ public:
 		const Bounds3f& bounds,
 		const Bounds3f& framed,
 		std::vector<SceneCamera> cameras,
-		float framePitch = 0.0F,
+		std::optional<float> framePitch = 0.0F,
 		bool horizon = false,
 		bool frameWhole = false,
 		bool keepViews = false);
@@ -220,7 +221,7 @@ private:
 	{
 		Bounds3f bounds;
 		Bounds3f framed; // what the views frame and orbit (the bounds without a ground)
-		float framePitch = 0.0F; // from how far above (see FrameBounds)
+		std::optional<float> framePitch = 0.0F; // from how far above (see FrameBounds)
 		bool horizon = false; // it reaches the horizon (see SetScene)
 		bool frameWhole = false; // framed whole (see FrameBounds)
 		std::vector<SceneCamera> cameras;
@@ -232,6 +233,7 @@ private:
 	// a scene camera's pose and projection, for a view or every view (see UseSceneCamera)
 	void InternalApplySceneCamera(const SceneCamera& camera, const Bounds3f& bounds, bool horizon, std::optional<size_t> view);
 	static constexpr float kDefaultMoveSpeed = 5.0F; // until a model is framed
+	static constexpr float kFrameSkyShare = 1.0F / 3.0F; // of a view's height, over the horizon (see FrameBounds)
 
 	std::atomic<float> myMoveSpeed{kDefaultMoveSpeed};
 	// a view's sensor and lens (see SetSensorHeight, SetLens)
