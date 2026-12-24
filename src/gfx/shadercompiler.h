@@ -51,7 +51,7 @@ namespace gfx::shadercompiler
 // after the loop (DXC's sinking moves the reads there), and of others GVN made (ComputeMainVisibility's: an unresolved
 // handle). part of DXIL's cache key (ShaderLoader::ParametersHash). see docs/backends-plan.md, WARP: look again with
 // each WARP release
-inline constexpr std::array<const char*, 4> kDxcOptions{"-opt-disable", "sink", "-opt-disable", "gvn"};
+inline constexpr std::array<const char*, 5> kDxcOptions{"-opt-disable", "sink", "-opt-disable", "gvn", "-disable-lifetime-markers"};
 
 struct EntryPoint
 {
