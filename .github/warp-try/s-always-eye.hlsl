@@ -3122,33 +3122,16 @@ float3 SkyGlow_0(int _S256, float3 _S257)
     {
         return SkyGlowSeen_0(_S256, _S257);
     }
-    float _S259 = _S257.y;
-    float _S260 = - _S259;
     uint frameIndex_3 = gPushConstants_0.frameIndex_0;
-    if((gSetModelInstances_gAerialPerspectiveData_0[gPushConstants_0.frameIndex_0][int(0)].skyEyeView_0) != 0U)
+    float _S259 = AerialPerspectiveAltitude_0(frameIndex_3, int(0), gSetView_gViewData_0[frameIndex_3][gShadingViewId_0].eyePosition_0.y);
+    float r_4 = 6360.0f + _S259;
+    float _S260 = _S257.y;
+    float under_1 = r_4 * _S260 * r_4 * _S260 - _S259 * (12720.0f + _S259);
+    if(!(under_1 > 0.0f))
     {
-        _S258 = gShadingViewId_0 < 4U;
+        return SkyGlowSeen_0(_S256, _S257);
     }
-    else
-    {
-        _S258 = false;
-    }
-    float cosView_2;
-    if(_S258)
-    {
-        float _S261 = AerialPerspectiveAltitude_0(frameIndex_3, int(0), gSetView_gViewData_0[frameIndex_3][gShadingViewId_0].eyePosition_0.y);
-        float r_4 = 6360.0f + _S261;
-        float under_1 = r_4 * _S259 * r_4 * _S259 - _S261 * (12720.0f + _S261);
-        if(!(under_1 > 0.0f))
-        {
-            return SkyGlowSeen_0(_S256, _S257);
-        }
-        cosView_2 = min(sqrt(under_1) / 6360.0f, 1.0f);
-    }
-    else
-    {
-        cosView_2 = _S260;
-    }
+    float _S261 = min(sqrt(under_1) / 6360.0f, 1.0f);
     float2 _S262 = _S257.xz;
     float across_1 = length(_S262);
     float2 level_5;
@@ -3160,8 +3143,8 @@ float3 SkyGlow_0(int _S256, float3 _S257)
     {
         level_5 = float2(1.0f, 0.0f);
     }
-    float _S263 = sqrt(1.0f - cosView_2 * cosView_2);
-    return SkySeaRadiance_0(gSetModelInstances_gEnvironment_0[_S256].skySea_0, SkyGlowSeen_0(_S256, float3(level_5.x * _S263, cosView_2, level_5.y * _S263)), cosView_2, SkySunIrradiance_0(_S256), gSetModelInstances_gEnvironment_0[_S256].skySun_0.y);
+    float _S263 = sqrt(1.0f - _S261 * _S261);
+    return SkySeaRadiance_0(gSetModelInstances_gEnvironment_0[_S256].skySea_0, SkyGlowSeen_0(_S256, float3(level_5.x * _S263, _S261, level_5.y * _S263)), _S261, SkySunIrradiance_0(_S256), gSetModelInstances_gEnvironment_0[_S256].skySun_0.y);
 }
 
 float3 SkySunDisk_0(int _S264, float3 _S265)
@@ -15085,7 +15068,759 @@ float3 EnvironmentSheenRadiance_0(int _S1313, float3 _S1314, float _S1315)
 
 float3 Shade_0(Surface_0 surface_20, float3 view_59, float3 position_101, float4 tracedBase_0, float4 tracedCoat_0)
 {
-    return (float3)0;
+    Surface_0 _S1316 = surface_20;
+    float3 normal_97 = _S1316.normal_29;
+    float roughness_32 = _S1316.roughness_10;
+    float _S1317 = max(dot(_S1316.normal_29, view_59), 9.9999997473787516e-05f);
+    float3 environmentSpecular_0 = EnvironmentSpecular_0(surface_20, view_59);
+    SurfaceUnderSpecular_0(_S1316, environmentSpecular_0);
+    float3 reflectionNormal_1 = ReflectionNormal_0(_S1316, view_59);
+    float3 _S1318 = - view_59;
+    float3 reflected_3 = DominantDirection_0(reflectionNormal_1, reflect(_S1318, reflectionNormal_1), roughness_32);
+    float3 _S1319 = 2.0f * _S1317 * normal_97 - view_59;
+    float3 _S1320 = EnvironmentRadiance_1(int(0), reflected_3, roughness_32);
+    float3 environmentRadiance_0;
+    if((_S1316.retroreflection_1) > 0.0f)
+    {
+        environmentRadiance_0 = lerp(_S1320, EnvironmentRadiance_1(int(0), DominantDirection_0(reflectionNormal_1, view_59, roughness_32), roughness_32), (float3)_S1316.retroreflection_1);
+    }
+    else
+    {
+        environmentRadiance_0 = _S1320;
+    }
+    float3 fogLight_4;
+    float3 fogTransmittance_4;
+    FogToSky_0(gPushConstants_0.frameIndex_0, int(0), reflected_3, position_101.y, roughness_32, 1.0f, fogLight_4, fogTransmittance_4);
+    float3 environmentRadiance_1 = environmentRadiance_0 * fogTransmittance_4 + fogLight_4;
+    uint debugView_3 = DebugView_0();
+    if((DebugViewGi_0(debugView_3)) != 0U)
+    {
+        float3 debug_4 = GiIrradiance_0(position_101, normal_97, GiDebug_0(), view_59);
+        if((debug_4.x) >= 0.0f)
+        {
+            environmentRadiance_0 = debug_4;
+        }
+        else
+        {
+            environmentRadiance_0 = float3(1.0f, 0.0f, 1.0f);
+        }
+        return environmentRadiance_0;
+    }
+    float4 near_3 = GiNearAtFragment_0();
+    if(debugView_3 == 38U)
+    {
+        float _S1321 = near_3.w;
+        if(_S1321 > 0.0f)
+        {
+            environmentRadiance_0 = near_3.xyz / _S1321;
+        }
+        else
+        {
+            environmentRadiance_0 = float3(1.0f, 0.0f, 1.0f);
+        }
+        return environmentRadiance_0;
+    }
+    float _S1322 = near_3.w;
+    bool _S1323 = _S1322 >= 0.0f;
+    bool gather_2;
+    if(_S1323)
+    {
+        gather_2 = (gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearGather_0) != 0U;
+    }
+    else
+    {
+        gather_2 = false;
+    }
+    float gatherShare_0;
+    if(gather_2)
+    {
+        gatherShare_0 = smoothstep(0.019999999552965164f, 0.10000000149011612f, _S1322);
+    }
+    else
+    {
+        gatherShare_0 = 0.0f;
+    }
+    bool gathered_0 = gatherShare_0 >= 1.0f;
+    bool giMoving_0 = false;
+    float4 _S1324 = (float4)0.0f;
+    GiSample_0 gi_44;
+    gi_44.r_6 = _S1324;
+    gi_44.g_1 = _S1324;
+    gi_44.b_2 = _S1324;
+    gi_44.z_0 = _S1324;
+    gi_44.last_4 = _S1324;
+    gi_44.valid_1 = false;
+    gi_44.inside_0 = false;
+    gi_44.held_0 = 0.0f;
+    gi_44.inside_0 = true;
+    gi_44.held_0 = 1.0f;
+    bool highlights_2;
+    if(!gathered_0)
+    {
+        GiSeen_0 _S1325 = GiSeenFragment_0();
+        if(_S1322 < 0.0f)
+        {
+            highlights_2 = true;
+        }
+        else
+        {
+            highlights_2 = gather_2;
+        }
+        GiSample_0 _S1326 = GiSampleSurface_0(position_101, normal_97, view_59, _S1325, highlights_2, giMoving_0, true);
+        gi_44 = _S1326;
+    }
+    float giTrust_0;
+    if(gather_2)
+    {
+        if(gi_44.valid_1)
+        {
+            giTrust_0 = 1.0f - gatherShare_0;
+        }
+        else
+        {
+            giTrust_0 = 0.0f;
+        }
+    }
+    else
+    {
+        if(_S1323)
+        {
+            giTrust_0 = GiLookupTrust_1(gi_44, giMoving_0);
+        }
+        else
+        {
+            giTrust_0 = 1.0f;
+        }
+    }
+    float3 indirect_5;
+    float tracedShare_0;
+    if(gi_44.valid_1)
+    {
+        indirect_5 = GiEvaluate_0(gi_44, normal_97);
+    }
+    else
+    {
+        if(gi_44.inside_0)
+        {
+            tracedShare_0 = 0.0f;
+        }
+        else
+        {
+            tracedShare_0 = -1.0f;
+        }
+        indirect_5 = (float3)tracedShare_0;
+    }
+    if(gi_44.inside_0)
+    {
+        highlights_2 = (gi_44.held_0) < 1.0f;
+    }
+    else
+    {
+        highlights_2 = false;
+    }
+    if(highlights_2)
+    {
+        indirect_5 = lerp(EnvironmentIrradiance_0(int(0), normal_97), indirect_5, (float3)gi_44.held_0);
+    }
+    float3 diffuseEnvironment_0;
+    if(gather_2)
+    {
+        uint show_1 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearShow_0;
+        float3 light_42 = near_3.xyz / max(_S1322, 0.0010000000474974513f);
+        if((gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearShow_0) == 0U)
+        {
+            float3 _S1327 = EnvironmentIrradiance_0(int(0), normal_97);
+            if(gathered_0)
+            {
+                tracedShare_0 = GiHeld_0(position_101);
+            }
+            else
+            {
+                tracedShare_0 = gi_44.held_0;
+            }
+            diffuseEnvironment_0 = lerp(_S1327, light_42, (float3)tracedShare_0);
+        }
+        else
+        {
+            diffuseEnvironment_0 = light_42;
+        }
+        if(show_1 == 2U)
+        {
+            indirect_5 = (float3)pow(saturate(_S1322), 2.2000000476837158f);
+        }
+        else
+        {
+            if(show_1 == 1U)
+            {
+                gather_2 = true;
+            }
+            else
+            {
+                gather_2 = !gi_44.valid_1;
+            }
+            if(gather_2)
+            {
+                environmentRadiance_0 = diffuseEnvironment_0;
+            }
+            else
+            {
+                environmentRadiance_0 = lerp(indirect_5, diffuseEnvironment_0, (float3)gatherShare_0);
+            }
+            indirect_5 = environmentRadiance_0;
+        }
+    }
+    else
+    {
+        indirect_5 = GiNearIrradiance_0(near_3, indirect_5, giTrust_0);
+    }
+    float3 emitted_4 = EmitterIrradiance_0();
+    if(debugView_3 == 34U)
+    {
+        gather_2 = true;
+    }
+    else
+    {
+        gather_2 = debugView_3 == 35U;
+    }
+    if(gather_2)
+    {
+        gather_2 = true;
+    }
+    else
+    {
+        gather_2 = debugView_3 == 36U;
+    }
+    if(gather_2)
+    {
+        if((emitted_4.x) >= 0.0f)
+        {
+            environmentRadiance_0 = emitted_4;
+        }
+        else
+        {
+            environmentRadiance_0 = float3(1.0f, 0.0f, 1.0f);
+        }
+        return environmentRadiance_0;
+    }
+    if(debugView_3 == 14U)
+    {
+        if((indirect_5.x) >= 0.0f)
+        {
+            environmentRadiance_0 = indirect_5;
+        }
+        else
+        {
+            environmentRadiance_0 = EnvironmentIrradiance_0(int(0), normal_97);
+        }
+        return environmentRadiance_0;
+    }
+    bool _S1328 = (indirect_5.x) >= 0.0f;
+    if(_S1328)
+    {
+        float3 luminance_1 = float3(0.2125999927520752f, 0.71520000696182251f, 0.072200000286102295f);
+        environmentRadiance_0 = lerp(environmentRadiance_1 * saturate(dot(indirect_5, luminance_1) / max(dot(EnvironmentIrradiance_0(int(0), normal_97), luminance_1), 9.9999997473787516e-05f)), lerp(indirect_5, GiEvaluate_0(gi_44, reflected_3), (float3)giTrust_0), (float3)smoothstep(0.20000000298023224f, 0.89999997615814209f, roughness_32));
+    }
+    else
+    {
+        environmentRadiance_0 = environmentRadiance_1;
+    }
+    bool _S1329 = TracedReflectionsOn_0();
+    float untraced_0;
+    float unshadowed_1;
+    float coatGlossyShare_0;
+    if(_S1329)
+    {
+        float strength_4 = dot(environmentSpecular_0, float3(0.2125999927520752f, 0.71520000696182251f, 0.072200000286102295f)) * _S1316.occlusion_1;
+        if(TracedGlossyHere_0())
+        {
+            bool _S1330 = debugView_3 == 0U;
+            if(_S1330)
+            {
+                gather_2 = true;
+            }
+            else
+            {
+                gather_2 = debugView_3 == 13U;
+            }
+            if(gather_2)
+            {
+                gather_2 = true;
+            }
+            else
+            {
+                gather_2 = debugView_3 == 15U;
+            }
+            if(gather_2)
+            {
+                highlights_2 = true;
+            }
+            else
+            {
+                highlights_2 = debugView_3 == 37U;
+            }
+            if(highlights_2)
+            {
+                tracedShare_0 = TracedGlossyShare_0(roughness_32, strength_4);
+            }
+            else
+            {
+                tracedShare_0 = 0.0f;
+            }
+            float coatStrength_1 = 0.0f;
+            if((_S1316.clearcoat_1) > 0.0f)
+            {
+                float3 _S1331 = ClearcoatReflected_0(_S1316, view_59, coatStrength_1);
+            }
+            if(_S1330)
+            {
+                gather_2 = true;
+            }
+            else
+            {
+                gather_2 = debugView_3 == 13U;
+            }
+            bool coatShown_0;
+            if(gather_2)
+            {
+                coatShown_0 = true;
+            }
+            else
+            {
+                coatShown_0 = debugView_3 == 37U;
+            }
+            if(coatShown_0)
+            {
+                gather_2 = (_S1316.clearcoat_1) > 0.0f;
+            }
+            else
+            {
+                gather_2 = false;
+            }
+            if(gather_2)
+            {
+                untraced_0 = TracedGlossyShare_0(_S1316.clearcoatRoughness_0, coatStrength_1);
+            }
+            else
+            {
+                untraced_0 = 0.0f;
+            }
+            if((_S1316.clearcoatRoughness_0) > 0.15000000596046448f)
+            {
+                gather_2 = true;
+            }
+            else
+            {
+                gather_2 = (ReflectionStride_0()) > 1U;
+            }
+            bool coat_1;
+            if(gather_2)
+            {
+                coat_1 = (untraced_0 * coatStrength_1) > (tracedShare_0 * strength_4);
+            }
+            else
+            {
+                coat_1 = false;
+            }
+            if(coat_1)
+            {
+                unshadowed_1 = untraced_0;
+            }
+            else
+            {
+                unshadowed_1 = tracedShare_0;
+            }
+            if(unshadowed_1 > 0.0f)
+            {
+                if(coat_1)
+                {
+                    tracedShare_0 = 0.0f;
+                    coatGlossyShare_0 = untraced_0;
+                }
+                else
+                {
+                    float3 environmentRadiance_2 = environmentRadiance_0 * (1.0f - tracedShare_0);
+                    coatGlossyShare_0 = 0.0f;
+                    environmentRadiance_0 = environmentRadiance_2;
+                }
+            }
+            else
+            {
+                coatGlossyShare_0 = 0.0f;
+            }
+        }
+        else
+        {
+            float tracedShare_1 = TracedShare_1(roughness_32, strength_4);
+            if((tracedBase_0.w) > 0.0f)
+            {
+                float3 _S1332 = lerp(environmentRadiance_0, tracedBase_0.xyz, (float3)tracedShare_1);
+                tracedShare_0 = tracedShare_1;
+                environmentRadiance_0 = _S1332;
+            }
+            else
+            {
+                tracedShare_0 = 0.0f;
+            }
+            coatGlossyShare_0 = 0.0f;
+        }
+    }
+    else
+    {
+        tracedShare_0 = 0.0f;
+        coatGlossyShare_0 = 0.0f;
+    }
+    if(debugView_3 == 37U)
+    {
+        if(tracedShare_0 > 0.0f)
+        {
+            gather_2 = true;
+        }
+        else
+        {
+            gather_2 = coatGlossyShare_0 > 0.0f;
+        }
+        if(gather_2)
+        {
+            if(TracedGlossyHere_0())
+            {
+                environmentRadiance_0 = (float3)0.0f;
+            }
+        }
+        else
+        {
+            environmentRadiance_0 = float3(1.0f, 0.0f, 1.0f);
+        }
+        return environmentRadiance_0;
+    }
+    if(debugView_3 == 15U)
+    {
+        return _S1316.occlusion_1 * environmentSpecular_0 * environmentRadiance_0;
+    }
+    float3 _S1333 = _S1316.diffuseColor_0;
+    if(_S1328)
+    {
+    }
+    else
+    {
+        indirect_5 = EnvironmentIrradiance_0(int(0), normal_97);
+    }
+    float3 diffuseEnvironment_1 = _S1333 * indirect_5;
+    if((_S1316.sea_1) > 0.0f)
+    {
+        diffuseEnvironment_0 = diffuseEnvironment_1 * (1.0f - _S1316.sea_1 + _S1316.sea_1 * OceanWaterSky_0(gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0][int(0)].waterPure_0.xyz, gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0][int(0)].waterParticles_0.xyz, _S1316.normal_29, _S1316.seaUp_0, view_59));
+    }
+    else
+    {
+        diffuseEnvironment_0 = diffuseEnvironment_1;
+    }
+    if((_S1316.diffuseTransmission_1) > 0.0f)
+    {
+        float3 _S1334 = - normal_97;
+        float3 behind_5 = GiIrradiance_0(position_101, _S1334, 0U, (float3)0.0f);
+        float3 _S1335 = _S1316.diffuseTransmissionColor_0;
+        if((behind_5.x) >= 0.0f)
+        {
+            indirect_5 = behind_5;
+        }
+        else
+        {
+            indirect_5 = EnvironmentIrradiance_0(int(0), _S1334);
+        }
+        diffuseEnvironment_0 = lerp(diffuseEnvironment_0, _S1335 * indirect_5, (float3)_S1316.diffuseTransmission_1);
+    }
+    float3 result_18 = _S1316.occlusion_1 * (diffuseEnvironment_0 + environmentSpecular_0 * environmentRadiance_0) + _S1316.transmitted_0 * (1.0f - environmentSpecular_0);
+    float _S1336 = max(_S1316.sheenColor_0.x, max(_S1316.sheenColor_0.y, _S1316.sheenColor_0.z));
+    float sheenAlbedoView_0 = SheenAlbedo_0(_S1317, _S1316.sheenRoughness_0);
+    bool _S1337 = _S1336 > 0.0f;
+    float3 result_19;
+    if(_S1337)
+    {
+        result_19 = result_18 * (1.0f - _S1336 * sheenAlbedoView_0) + _S1316.occlusion_1 * _S1316.sheenColor_0 * sheenAlbedoView_0 * EnvironmentSheenRadiance_0(int(0), reflect(_S1318, normal_97), _S1316.sheenRoughness_0);
+    }
+    else
+    {
+        result_19 = result_18;
+    }
+    float coatFresnel_0 = ClearcoatFresnel_0(_S1316, view_59);
+    float _S1338 = max(dot(_S1316.clearcoatNormal_0, view_59), 9.9999997473787516e-05f);
+    float _S1339 = max(_S1316.clearcoatRoughness_0 * _S1316.clearcoatRoughness_0, 0.0010000000474974513f);
+    if((_S1316.clearcoat_1) > 0.0f)
+    {
+        gatherShare_0 = SpecularEnergyCompensation_0((float3)0.039999999105930328f, EnvironmentBrdfTerms_0(_S1316.clearcoatRoughness_0, _S1338)).x;
+    }
+    else
+    {
+        gatherShare_0 = 1.0f;
+    }
+    float3 lit_12;
+    if((_S1316.clearcoat_1) > 0.0f)
+    {
+        float coatStrength_2;
+        float3 coatReflected_0 = ClearcoatReflected_0(_S1316, view_59, coatStrength_2);
+        float3 _S1340 = EnvironmentRadiance_1(int(0), coatReflected_0, _S1316.clearcoatRoughness_0);
+        if(_S1329)
+        {
+            untraced_0 = TracedShare_1(_S1316.clearcoatRoughness_0, coatStrength_2);
+        }
+        else
+        {
+            untraced_0 = 0.0f;
+        }
+        if(TracedGlossyHere_0())
+        {
+            if(coatGlossyShare_0 > 0.0f)
+            {
+                lit_12 = _S1340 * (1.0f - coatGlossyShare_0);
+            }
+            else
+            {
+                lit_12 = _S1340;
+            }
+        }
+        else
+        {
+            if((tracedCoat_0.w) > 0.0f)
+            {
+                lit_12 = lerp(_S1340, tracedCoat_0.xyz, (float3)untraced_0);
+            }
+            else
+            {
+                lit_12 = _S1340;
+            }
+        }
+        result_19 = result_19 * (1.0f - coatFresnel_0) + _S1316.occlusion_1 * _S1316.clearcoat_1 * EnvironmentBrdf_0((float3)0.039999999105930328f, 1.0f, _S1316.clearcoatRoughness_0, _S1338) * lit_12;
+    }
+    if(debugView_3 == 13U)
+    {
+        return result_19;
+    }
+    if(debugView_3 == 12U)
+    {
+        result_19 = (float3)0.0f;
+    }
+    if(TracedGlossyHere_0())
+    {
+        untraced_0 = 1.0f - tracedShare_0;
+    }
+    else
+    {
+        untraced_0 = 1.0f - TracedGlossyShare_0(roughness_32, 1.0f);
+    }
+    bool _S1341 = (emitted_4.x) >= 0.0f;
+    if(_S1341)
+    {
+        gather_2 = untraced_0 > 0.0f;
+    }
+    else
+    {
+        gather_2 = false;
+    }
+    if(gather_2)
+    {
+        highlights_2 = coatGlossyShare_0 <= 0.0f;
+    }
+    else
+    {
+        highlights_2 = false;
+    }
+    if(highlights_2)
+    {
+        float3 _S1342 = EmitterSpecular_0(_S1316, view_59, position_101);
+        environmentRadiance_0 = _S1342;
+    }
+    else
+    {
+        environmentRadiance_0 = (float3)0.0f;
+    }
+    float3 specular_7 = EmitterSpecularOverFrames_0(environmentRadiance_0, highlights_2);
+    if(_S1341)
+    {
+        result_19 = result_19 + _S1316.diffuseColor_0 * emitted_4;
+    }
+    if(highlights_2)
+    {
+        result_19 = result_19 + untraced_0 * specular_7;
+    }
+    uint clusterFirst_1;
+    uint clusterCount_1;
+    bool _S1343 = ClusterLights_0(position_101, clusterFirst_1, clusterCount_1);
+    if(debugView_3 == 10U)
+    {
+        if(clusterCount_1 == 0U)
+        {
+            environmentRadiance_0 = (float3)0.0f;
+        }
+        else
+        {
+            environmentRadiance_0 = DebugHeat_0(log2(1.0f + float(clusterCount_1)) / 8.0f);
+        }
+        return environmentRadiance_0;
+    }
+    uint clusterIt_1;
+    uint lightIt_4;
+    if(debugView_3 == 9U)
+    {
+        clusterIt_1 = 0U;
+        unshadowed_1 = 0.0f;
+        float reaching_0 = 0.0f;
+        for(;;)
+        {
+            if(clusterIt_1 < clusterCount_1)
+            {
+            }
+            else
+            {
+                break;
+            }
+            if(_S1343)
+            {
+                lightIt_4 = gSetModelInstances_gClusterLights_0[gPushConstants_0.frameIndex_0].Load(clusterFirst_1 + clusterIt_1);
+            }
+            else
+            {
+                lightIt_4 = clusterIt_1;
+            }
+            LightData_0 light_43 = gSetModelInstances_gLights_0.Load(lightIt_4);
+            float3 toLight_16;
+            float _S1344 = LightFalloff_0(light_43, position_101, toLight_16);
+            float3 _S1345 = float3(0.2125999927520752f, 0.71520000696182251f, 0.072200000286102295f);
+            float weight_22 = _S1344 * saturate(dot(normal_97, toLight_16)) * dot(light_43.intensity_0.xyz, _S1345);
+            if(weight_22 <= 0.0f)
+            {
+                clusterIt_1 = clusterIt_1 + 1U;
+                continue;
+            }
+            float unshadowed_2 = unshadowed_1 + weight_22;
+            float3 _S1346 = ShadowFactor_0(lightIt_4, light_43, position_101, _S1316.geometryNormal_5, toLight_16);
+            float reaching_1 = reaching_0 + weight_22 * dot(_S1346, _S1345);
+            unshadowed_1 = unshadowed_2;
+            reaching_0 = reaching_1;
+            clusterIt_1 = clusterIt_1 + 1U;
+        }
+        if(unshadowed_1 > 0.0f)
+        {
+            environmentRadiance_0 = (float3)pow(reaching_0 / unshadowed_1, 2.2000000476837158f);
+        }
+        else
+        {
+            environmentRadiance_0 = float3(0.0f, 0.0f, 0.05000000074505806f);
+        }
+        return environmentRadiance_0;
+    }
+    clusterIt_1 = 0U;
+    for(;;)
+    {
+        if(clusterIt_1 < clusterCount_1)
+        {
+        }
+        else
+        {
+            break;
+        }
+        if(_S1343)
+        {
+            lightIt_4 = gSetModelInstances_gClusterLights_0[gPushConstants_0.frameIndex_0].Load(clusterFirst_1 + clusterIt_1);
+        }
+        else
+        {
+            lightIt_4 = clusterIt_1;
+        }
+        LightData_0 light_44 = gSetModelInstances_gLights_0.Load(lightIt_4);
+        float3 toLight_17;
+        float3 attenuation_6 = LightAttenuation_0(lightIt_4, light_44, position_101, _S1316.geometryNormal_5, toLight_17);
+        if(all(attenuation_6 <= 0.0f))
+        {
+            clusterIt_1 = clusterIt_1 + 1U;
+            continue;
+        }
+        float3 halfway_1 = normalize(toLight_17 + view_59);
+        float vDotH_0 = saturate(dot(view_59, halfway_1));
+        float3 _S1347 = (float3)0.0f;
+        float nDotL_9 = dot(normal_97, toLight_17);
+        float3 lit_13;
+        if(nDotL_9 > 0.0f)
+        {
+            float nDotH_5 = saturate(dot(normal_97, halfway_1));
+            float3 lit_14 = BaseLobe_0(_S1316, view_59, toLight_17, nDotL_9);
+            if((_S1316.retroreflection_1) > 0.0f)
+            {
+                lit_12 = lerp(lit_14, BaseLobe_0(_S1316, _S1319, toLight_17, nDotL_9), (float3)_S1316.retroreflection_1);
+            }
+            else
+            {
+                lit_12 = lit_14;
+            }
+            float3 lit_15 = lit_12 * nDotL_9;
+            if(_S1337)
+            {
+                lit_13 = lit_15 * min(1.0f - _S1336 * sheenAlbedoView_0, 1.0f - _S1336 * SheenAlbedo_0(nDotL_9, _S1316.sheenRoughness_0)) + _S1316.sheenColor_0 * DistributionCharlie_0(nDotH_5, _S1316.sheenRoughness_0) * VisibilitySheen_0(nDotL_9, _S1317, _S1316.sheenRoughness_0) * nDotL_9;
+            }
+            else
+            {
+                lit_13 = lit_15;
+            }
+            lit_12 = lit_13;
+        }
+        else
+        {
+            lit_12 = _S1347;
+        }
+        if((_S1316.sea_1) > 0.0f)
+        {
+            lit_13 = lit_12 + OceanWaterLight_0(_S1316, view_59, toLight_17);
+        }
+        else
+        {
+            lit_13 = lit_12;
+        }
+        float3 lit_16;
+        if((_S1316.seaFoam_0) > 0.0f)
+        {
+            lit_16 = lit_13 + OceanFoamLight_0(_S1316, toLight_17, nDotL_9);
+        }
+        else
+        {
+            lit_16 = lit_13;
+        }
+        if((_S1316.diffuseTransmission_1) > 0.0f)
+        {
+            gather_2 = nDotL_9 < 0.0f;
+        }
+        else
+        {
+            gather_2 = false;
+        }
+        float3 lit_17;
+        if(gather_2)
+        {
+            lit_17 = lit_16 + _S1316.diffuseTransmission_1 * _S1316.diffuseTransmissionColor_0 / 3.1415927410125732f * - nDotL_9;
+        }
+        else
+        {
+            lit_17 = lit_16;
+        }
+        float coatNDotL_0 = dot(_S1316.clearcoatNormal_0, toLight_17);
+        float3 lit_18;
+        if((_S1316.clearcoat_1) > 0.0f)
+        {
+            float3 lit_19 = lit_17 * (1.0f - coatFresnel_0);
+            if(coatNDotL_0 > 0.0f)
+            {
+                lit_18 = lit_19 + _S1316.clearcoat_1 * gatherShare_0 * FresnelSchlick_0((float3)0.039999999105930328f, 1.0f, vDotH_0) * DistributionGgx_0(saturate(dot(_S1316.clearcoatNormal_0, halfway_1)), _S1339) * VisibilitySmithGgxCorrelated_0(coatNDotL_0, _S1338, _S1339) * coatNDotL_0;
+            }
+            else
+            {
+                lit_18 = lit_19;
+            }
+        }
+        else
+        {
+            lit_18 = lit_17;
+        }
+        result_19 = result_19 + lit_18 * light_44.intensity_0.xyz * attenuation_6;
+        clusterIt_1 = clusterIt_1 + 1U;
+    }
+    return result_19;
 }
 
 struct VertexOutput_0

@@ -3438,8 +3438,118 @@ float3 FogAroundShaded_0(int _S311, float3 _S312, float _S313, float _S314)
 
 void FogToSky_0(uint _S316, int _S317, float3 _S318, float _S319, float _S320, float _S321, out float3 _S322, out float3 _S323)
 {
-    _S322 = (float3)0;
-    _S323 = (float3)0;
+    StructuredBuffer<AerialPerspectiveData_0 > _S324 = gSetModelInstances_gAerialPerspectiveData_0[_S316];
+    float3 _S325 = (float3)0.0f;
+    _S322 = _S325;
+    _S323 = (float3)1.0f;
+    bool _S326;
+    if((_S324[_S317].enabled_2) == 0U)
+    {
+        _S326 = true;
+    }
+    else
+    {
+        _S326 = (_S324[_S317].fog_0.x) <= 0.0f;
+    }
+    if(_S326)
+    {
+        return;
+    }
+    float _S327 = AerialPerspectiveAltitude_0(_S316, _S317, _S319);
+    float _S328 = min(2.0f * _S320 * _S320, 1.0f);
+    float through_0;
+    float depth_3;
+    float3 airDepth_0;
+    if(_S328 < 0.0010000000474974513f)
+    {
+        float _S329 = _S318.y;
+        float fall_1 = - _S329;
+        float _S330 = 6360.0f + _S327;
+        float dip_0 = sqrt(_S327 * (12720.0f + _S327)) / _S330;
+        if(fall_1 <= 0.0f)
+        {
+            through_0 = FogDepthToSky_0(_S316, _S317, _S327, _S329);
+            depth_3 = _S327;
+        }
+        else
+        {
+            if(fall_1 <= dip_0)
+            {
+                float _S331 = max(_S327 - _S330 * fall_1 * fall_1 / (1.0f + sqrt(1.0f - fall_1 * fall_1)), 0.0f);
+                through_0 = 2.0f * FogDepthToSky_0(_S316, _S317, _S331, 0.0f) - FogDepthToSky_0(_S316, _S317, _S327, fall_1);
+                depth_3 = _S331;
+            }
+            else
+            {
+                through_0 = FogDepthToGround_0(_S316, _S317, _S327, fall_1);
+                depth_3 = _S327;
+            }
+        }
+        float _S332 = exp(- through_0);
+        if(fall_1 <= dip_0)
+        {
+            _S326 = (_S324[_S317].skyAir_0) != 0U;
+        }
+        else
+        {
+            _S326 = false;
+        }
+        if(_S326)
+        {
+            _S326 = through_0 > 9.99999997475242708e-07f;
+        }
+        else
+        {
+            _S326 = false;
+        }
+        if(_S326)
+        {
+            airDepth_0 = SkyMediumAlong_0(depth_3, depth_3, gSetModelInstances_gEnvironment_0[int(0)].skyAtmosphere_0.x).extinction_3 * (through_0 / max(FogExtinction_0(_S316, _S317, depth_3), 9.999999960041972e-13f));
+        }
+        else
+        {
+            airDepth_0 = _S325;
+        }
+        float _S333 = through_0;
+        through_0 = _S332;
+        depth_3 = _S333;
+    }
+    else
+    {
+        float _S334 = FogDepthToSky_0(_S316, _S317, _S327, 1.0f);
+        float _S335 = FogDepthToGround_0(_S316, _S317, _S327, 1.0f);
+        float upLeast_0 = _S334 / max(FogDepthToSky_0(_S316, _S317, _S327, 0.0f), 9.999999960041972e-13f);
+        float downLeast_0 = _S335 / max(FogDepthToGround_0(_S316, _S317, _S327, 0.0f), 9.999999960041972e-13f);
+        float _S336 = _S318.y;
+        float _S337 = max(_S336 - _S328, -1.0f);
+        float _S338 = min(_S336 + _S328, 1.0f);
+        through_0 = saturate((FogThroughIntegral_0(_S334, upLeast_0, max(_S338, 0.0f)) - FogThroughIntegral_0(_S334, upLeast_0, max(_S337, 0.0f)) + FogThroughIntegral_0(_S335, downLeast_0, max(- _S337, 0.0f)) - FogThroughIntegral_0(_S335, downLeast_0, max(- _S338, 0.0f))) / max(_S338 - _S337, 9.99999997475242708e-07f));
+        airDepth_0 = _S325;
+        depth_3 = 0.0f;
+    }
+    float4 _S339 = _S324[_S317].sun_0;
+    float3 sun_1 = _S324[_S317].sun_0.xyz;
+    float r_5 = 6360.0f + _S327;
+    float3 _S340;
+    if((_S324[_S317].skyLighting_0) != 0U)
+    {
+        _S340 = SkyTransmittance_0(gSetGlobalTextures_gTextures_0[82U], gSetGlobalSamplers_gSamplers_0[3U], r_5, sun_1.y) * SkySunVisible_0(float3(0.0f, r_5, 0.0f), sun_1);
+    }
+    else
+    {
+        _S340 = _S324[_S317].airColor_0.xyz;
+    }
+    float3 _S341 = _S324[_S317].fogScattering_0.xyz * (_S340 * exp(- FogDepthToSky_0(_S316, _S317, _S327, sun_1.y)) * (SkyCornetteShanksPhase_0(dot(_S318, sun_1), _S324[_S317].fogScattering_0.w) * _S339.w * _S321) + FogAroundShaded_0(int(0), _S318, _S324[_S317].fogForwardShare_0, _S321));
+    _S322 = _S341 * (1.0f - through_0);
+    _S323 = (float3)through_0;
+    if(any(airDepth_0 > 0.0f))
+    {
+        float3 both_0 = airDepth_0 + depth_3;
+        float3 _S342 = exp(- both_0);
+        float3 hidden_0 = 1.0f - _S342;
+        _S322 = _S341 * (depth_3 / both_0) * hidden_0 + (float3)0.25f * (airDepth_0 / both_0 * hidden_0 + _S342 - through_0);
+    }
+    return;
 }
 
 float3 EnvironmentRadiance_1(int _S343, float3 _S344, float _S345)
