@@ -18,15 +18,15 @@ $results = $variants | ForEach-Object -ThrottleLimit 2 -Parallel {
 	$code = "$out/$name.dxil"; $clock = [Diagnostics.Stopwatch]::StartNew()
 	if ($source -like '*.dxil') { Copy-Item "$here/$source" $code }
 	else { & $using:dxc -nologo -no-warnings -T ps_6_8 -E FragmentTransparent -HV 2021 -enable-16bit-types @($options.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) -Fo $code "$here/$source" *> "$out/$name.dxc.log"
-		if ($LASTEXITCODE) { return "{0,-24} DXC FAILED {1}" -f $name, ((Get-Content "$out/$name.dxc.log" -TotalCount 3) -join ' ') } }
+		if ($LASTEXITCODE) { return "{0,-52} DXC FAILED {1}" -f $name, ((Get-Content "$out/$name.dxc.log" -TotalCount 3) -join ' ') } }
 	$compiled = $clock.Elapsed.TotalSeconds
 	if ($options -match 'cdb') {
 		& $using:cdb -G -y (Split-Path $using:dll) -cf "$here/cdb.txt" "$out/warprepro.exe" $using:dll "$out/vertex.dxil" $code *> "$out/$name.cdb.log"
-		return "{0,-24} under the debugger: {1}" -f $name, ((Select-String "$out/$name.cdb.log" -Pattern '^RESULT|^== |^pipeline|Access violation' | ForEach-Object Line) -join ' / ') }
+		return "{0,-52} under the debugger: {1}" -f $name, ((Select-String "$out/$name.cdb.log" -Pattern '^RESULT|^== |^pipeline|Access violation' | ForEach-Object Line) -join ' / ') }
 	$process = Start-Process "$out/warprepro.exe" -ArgumentList $using:dll, "$out/vertex.dxil", $code -NoNewWindow -PassThru -RedirectStandardOutput "$out/$name.log"
 	$null = $process.Handle
-	if (-not $process.WaitForExit(1500000)) { $process.Kill(); return "{0,-24} no end in 25 minutes: {1}" -f $name, ((Get-Content "$out/$name.log") -join ' / ') }
-	"{0,-24} dxc {1:0} s, exit {2:x}: {3}" -f $name, $compiled, $process.ExitCode, ((Get-Content "$out/$name.log") -join ' / ')
+	if (-not $process.WaitForExit(1500000)) { $process.Kill(); return "{0,-52} no end in 25 minutes: {1}" -f $name, ((Get-Content "$out/$name.log") -join ' / ') }
+	"{0,-52} dxc {1:0} s, exit {2:x}: {3}" -f $name, $compiled, $process.ExitCode, ((Get-Content "$out/$name.log") -join ' / ')
 } | ForEach-Object { Write-Host "$(Get-Date -Format HH:mm:ss) $_"; $_ }
 $results | Set-Content "$out/results.txt"
 Remove-Item -Recurse -Force "$out/dxc", "$out/warp"; Remove-Item "$out/*.dll", "$out/*.zip"
