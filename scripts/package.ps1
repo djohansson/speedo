@@ -84,7 +84,8 @@ Invoke-Native $precompile (Join-Path $root 'src/gfx/shaders') (Join-Path $build 
 # which an installed client makes its pipelines from: the build's client run once over every glTF research scene at
 # once (fetched if they aren't there), headless with its interface, every pipeline it compiles recorded
 # (SPEEDO_METAL_ARCHIVE_RECORD). a pipeline the archive misses compiles at run time and is reported as the client exits:
-# one the scenes didn't make (ray queries, which are opt in), or a gpu other than the one it was recorded on
+# one the scenes didn't make (ray queries, which are opt in). on a gpu other than the one it was recorded on none of it is
+# used, and every pipeline compiles
 if ($IsMacOS)
 {
 	$assets = if ($env:SPEEDO_TEST_ASSETS) { $env:SPEEDO_TEST_ASSETS } else { Join-Path $root 'resources/test-assets' }
