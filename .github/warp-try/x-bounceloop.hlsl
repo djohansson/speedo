@@ -9698,7 +9698,259 @@ float3 SeaBelowSky_0(int _S1217, uint _S1218, int _S1219, float3 _S1220, float3 
 
 float3 ShadeSeaBelow_0(Surface_0 surface_6, float3 view_29, float3 position_39, float foam_1)
 {
-    return (float3)0;
+    uint frameIndex_7 = gPushConstants_0.frameIndex_0;
+    float3 up_1 = - surface_6.geometryNormal_7;
+    float roughness_14 = surface_6.roughness_11;
+    float _S1223 = max(roughness_14 * roughness_14, 0.0010000000474974513f);
+    float _S1224 = max(dot(surface_6.normal_29, view_29), 9.9999997473787516e-05f);
+    StructuredBuffer<OceanData_0 > _S1225 = gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0];
+    uint debugView_2 = DebugView_0();
+    gShadingAway_0 = surface_6.geometryNormal_7.xz;
+    float reflectedShare_0 = EnvironmentBrdfTexel_0(surface_6.roughness_11, _S1224).w;
+    float3 _S1226 = - view_29;
+    float3 _S1227 = OceanEnvironmentAt_0(gPushConstants_0.frameIndex_0, int(0), 0.0f, DominantDirection_0(surface_6.normal_29, reflect(_S1226, surface_6.normal_29), surface_6.roughness_11));
+    float throughShare_0 = 1.0f - reflectedShare_0;
+    float3 through_4 = refract(_S1226, surface_6.normal_29, 1.3400000333786011f);
+    float _S1228 = dot(through_4, surface_6.normal_29);
+    float3 through_5;
+    float throughRoughness_0;
+    if(_S1228 < 0.0f)
+    {
+        float _S1229 = sqrt(min(_S1223 * 0.5f * (1.3400000333786011f * _S1224 / max(- _S1228, 9.9999997473787516e-05f) - 1.0f), 1.0f));
+        through_5 = through_4;
+        throughRoughness_0 = _S1229;
+    }
+    else
+    {
+        through_5 = normalize(surface_6.normal_29 * _S1224 - view_29);
+        throughRoughness_0 = 1.0f;
+    }
+    float3 _S1230 = SeaBelowSky_0(int(0), frameIndex_7, int(0), position_39, through_5, throughRoughness_0);
+    bool shown_3;
+    if(TracedReflectionsOn_0())
+    {
+        shown_3 = TracedGlossyHere_0();
+    }
+    else
+    {
+        shown_3 = false;
+    }
+    float3 sky_1;
+    float tracedShare_0;
+    if(shown_3)
+    {
+        if(debugView_2 == 0U)
+        {
+            shown_3 = true;
+        }
+        else
+        {
+            shown_3 = debugView_2 == 13U;
+        }
+        if(shown_3)
+        {
+            shown_3 = true;
+        }
+        else
+        {
+            shown_3 = debugView_2 == 15U;
+        }
+        if(shown_3)
+        {
+            shown_3 = true;
+        }
+        else
+        {
+            shown_3 = debugView_2 == 37U;
+        }
+        float strength_2 = (1.0f - foam_1) * surface_6.occlusion_1 * throughShare_0;
+        if(shown_3)
+        {
+            tracedShare_0 = TracedGlossyShare_0(throughRoughness_0, strength_2);
+        }
+        else
+        {
+            tracedShare_0 = 0.0f;
+        }
+        if(tracedShare_0 > 0.0f)
+        {
+            sky_1 = _S1230 * (1.0f - tracedShare_0);
+        }
+        else
+        {
+            sky_1 = _S1230;
+        }
+    }
+    else
+    {
+        tracedShare_0 = 0.0f;
+        sky_1 = _S1230;
+    }
+    if(debugView_2 == 37U)
+    {
+        if(tracedShare_0 > 0.0f)
+        {
+            through_5 = (float3)0.0f;
+        }
+        else
+        {
+            through_5 = float3(1.0f, 0.0f, 1.0f);
+        }
+        return through_5;
+    }
+    float _S1231 = 1.0f - foam_1;
+    float3 water_1 = _S1231 * surface_6.occlusion_1 * (reflectedShare_0 * _S1227 + throughShare_0 * 1.7956000566482544f * sky_1);
+    if(debugView_2 == 15U)
+    {
+        return water_1;
+    }
+    float3 result_18 = water_1 + foam_1 * surface_6.occlusion_1 * (0.40000000596046448f * OceanEnvironmentAt_0(frameIndex_7, int(0), 0.0f, - up_1) + 0.60000002384185791f * EnvironmentIrradiance_0(int(0), up_1, position_39.y));
+    if(debugView_2 == 13U)
+    {
+        return result_18;
+    }
+    float3 result_19;
+    if(debugView_2 == 12U)
+    {
+        result_19 = (float3)0.0f;
+    }
+    else
+    {
+        result_19 = result_18;
+    }
+    float2 alphas_2 = (float2)_S1223;
+    if((surface_6.anisotropy_2) > 0.0f)
+    {
+        alphas_2[int(0)] = lerp(_S1223, 1.0f, surface_6.anisotropy_2 * surface_6.anisotropy_2);
+    }
+    float2 _S1232 = max(alphas_2, (float2)sqrt(2.0f * _S1225[int(0)].slopeVariance_0));
+    uint clusterFirst_1;
+    uint clusterCount_1;
+    bool _S1233 = ClusterLights_0(position_39, clusterFirst_1, clusterCount_1);
+    uint clusterIt_1 = 0U;
+    for(;;)
+    {
+        if(clusterIt_1 < clusterCount_1)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint lightIt_2;
+        if(_S1233)
+        {
+            lightIt_2 = gSetModelInstances_gClusterLights_0[frameIndex_7].Load(clusterFirst_1 + clusterIt_1);
+        }
+        else
+        {
+            lightIt_2 = clusterIt_1;
+        }
+        LightData_0 light_22 = gSetModelInstances_gLights_0.Load(lightIt_2);
+        float3 toLight_13;
+        float _S1234 = LightFalloff_0(light_22, position_39, toLight_13);
+        if(_S1234 <= 0.0f)
+        {
+            clusterIt_1 = clusterIt_1 + 1U;
+            continue;
+        }
+        float3 _S1235 = (float3)0.0f;
+        float3 attenuation_7;
+        float3 lit_12;
+        float both_1;
+        if((dot(toLight_13, up_1)) > 0.0f)
+        {
+            float3 _S1236 = LightAttenuation_0(lightIt_2, light_22, position_39, up_1, toLight_13);
+            float3 facet_0 = - (toLight_13 + 1.3400000333786011f * view_29);
+            if((dot(facet_0, up_1)) < 0.0f)
+            {
+                through_5 = - facet_0;
+            }
+            else
+            {
+                through_5 = facet_0;
+            }
+            float3 facet_1 = normalize(through_5);
+            float iDotH_0 = dot(toLight_13, facet_1);
+            float oDotH_0 = dot(view_29, facet_1);
+            if(iDotH_0 > 0.0f)
+            {
+                shown_3 = oDotH_0 < 0.0f;
+            }
+            else
+            {
+                shown_3 = false;
+            }
+            if(shown_3)
+            {
+                float _S1237 = OceanLobeSeen_0(alphas_2, SeaBelowLocal_0(surface_6, up_1, view_29));
+                float _S1238 = OceanLobeSeen_0(_S1232, SeaBelowLocal_0(surface_6, up_1, toLight_13));
+                bool _S1239;
+                if(_S1237 > 0.0f)
+                {
+                    _S1239 = _S1238 > 0.0f;
+                }
+                else
+                {
+                    _S1239 = false;
+                }
+                if(_S1239)
+                {
+                    both_1 = 1.0f / (1.0f / _S1237 + 1.0f / _S1238 - 1.0f);
+                }
+                else
+                {
+                    both_1 = 0.0f;
+                }
+                float denominator_0 = iDotH_0 + 1.3400000333786011f * oDotH_0;
+                attenuation_7 = (float3)(_S1231 * iDotH_0 * - oDotH_0 / _S1224 * 1.7956000566482544f * (1.0f - OceanFresnelIn_0(iDotH_0)) * both_1 * OceanLobeDistribution_0(alphas_2, SeaBelowLocal_0(surface_6, up_1, facet_1)) / max(denominator_0 * denominator_0, 9.99999993922529029e-09f));
+            }
+            else
+            {
+                attenuation_7 = _S1235;
+            }
+            float3 lit_13 = attenuation_7 + foam_1 * 0.60000002384185791f / 3.1415927410125732f * dot(toLight_13, up_1);
+            attenuation_7 = _S1236;
+            lit_12 = lit_13;
+        }
+        else
+        {
+            float3 _S1240 = LightAttenuationWater_1(lightIt_2, light_22, position_39, surface_6.geometryNormal_7, toLight_13);
+            if((dot(surface_6.normal_29, toLight_13)) > 0.0f)
+            {
+                float3 halfway_0 = normalize(toLight_13 + view_29);
+                float _S1241 = OceanLobeSeen_0(alphas_2, SeaBelowLocal_0(surface_6, surface_6.normal_29, view_29));
+                float _S1242 = OceanLobeSeen_0(_S1232, SeaBelowLocal_0(surface_6, surface_6.normal_29, toLight_13));
+                if(_S1241 > 0.0f)
+                {
+                    shown_3 = _S1242 > 0.0f;
+                }
+                else
+                {
+                    shown_3 = false;
+                }
+                if(shown_3)
+                {
+                    both_1 = 1.0f / (1.0f / _S1241 + 1.0f / _S1242 - 1.0f);
+                }
+                else
+                {
+                    both_1 = 0.0f;
+                }
+                attenuation_7 = (float3)(_S1231 * OceanFresnelOut_0(saturate(dot(view_29, halfway_0))) * OceanLobeDistribution_0(alphas_2, SeaBelowLocal_0(surface_6, surface_6.normal_29, halfway_0)) * both_1 / (4.0f * _S1224));
+            }
+            else
+            {
+                attenuation_7 = _S1235;
+            }
+            float3 lit_14 = attenuation_7 + foam_1 * 0.40000000596046448f / 3.1415927410125732f * saturate(- dot(toLight_13, up_1));
+            attenuation_7 = _S1240;
+            lit_12 = lit_14;
+        }
+        result_19 = result_19 + lit_12 * light_22.intensity_0.xyz * attenuation_7;
+        clusterIt_1 = clusterIt_1 + 1U;
+    }
+    return result_19;
 }
 
 bool TracedRefractionsOn_0()
@@ -15415,104 +15667,6 @@ float TracedGlossyDensity_0(float3 normal_76, float3 view_50, float alpha_6, flo
     return 2.0f * _S1805 / (_S1805 + sqrt(alpha2_2 + (1.0f - alpha2_2) * _S1805 * _S1805)) * alpha2_2 / (3.1415927410125732f * d_15 * d_15) / (4.0f * _S1805);
 }
 
-float3 TracedLobeLights_0(TracedLobe_0 at_40)
-{
-    uint frameIndex_20 = gPushConstants_0.frameIndex_0;
-    bool cells_5;
-    uint2 _S1806 = TracedLightRange_0(at_40.position_43, cells_5);
-    float _S1807 = 0.0010000000474974513f / max(gSetView_gViewData_0[gPushConstants_0.frameIndex_0][gShadingViewId_0].exposure_1, 9.99999997475242708e-07f);
-    float3 _S1808 = (float3)0.0f;
-    uint lightIt_4 = 0U;
-    float3 total_7 = _S1808;
-    for(;;)
-    {
-        if(lightIt_4 < (_S1806.y))
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint lightIndex_13;
-        if(cells_5)
-        {
-            lightIndex_13 = gSetModelInstances_gGiLightIndices_0[frameIndex_20].Load(_S1806.x + lightIt_4);
-        }
-        else
-        {
-            lightIndex_13 = lightIt_4;
-        }
-        LightData_0 light_42 = gSetModelInstances_gLights_0.Load(lightIndex_13);
-        float3 toLight_21;
-        float falloff_3 = LightFalloff_0(light_42, at_40.position_43, toLight_21);
-        bool _S1809;
-        if(falloff_3 <= 0.0f)
-        {
-            _S1809 = true;
-        }
-        else
-        {
-            _S1809 = (dot(at_40.geometryNormal_10, toLight_21)) <= 0.0f;
-        }
-        if(_S1809)
-        {
-            lightIt_4 = lightIt_4 + 1U;
-            continue;
-        }
-        float3 _S1810 = light_42.intensity_0.xyz;
-        float3 gives_0 = at_40.through_7 * TracedGlossyDensity_0(at_40.normal_34, at_40.view_37, at_40.alpha_1, toLight_21) * _S1810 * falloff_3;
-        if(!((Luminance_0(gives_0)) >= _S1807))
-        {
-            lightIt_4 = lightIt_4 + 1U;
-            continue;
-        }
-        float shadow_7;
-        if((LightWaterHeld_0(lightIndex_13, light_42, at_40.position_43)) < 1.0f)
-        {
-            float reach_7;
-            if((light_42.type_0) == 0U)
-            {
-                reach_7 = 1.00000001504746622e+30f;
-            }
-            else
-            {
-                reach_7 = distance(light_42.positionRange_0.xyz, at_40.position_43) - at_40.push_0;
-            }
-            float _S1811 = ShadowOccluder_0(at_40.position_43 + at_40.geometryNormal_10 * at_40.push_0, toLight_21, reach_7, true);
-            if(_S1811 >= 0.0f)
-            {
-                shadow_7 = 0.0f;
-            }
-            else
-            {
-                shadow_7 = 1.0f;
-            }
-        }
-        else
-        {
-            shadow_7 = 1.0f;
-        }
-        float3 water_3 = LightWater_1(lightIndex_13, light_42, at_40.position_43, at_40.geometryNormal_10, toLight_21, (float3)shadow_7);
-        if(all(water_3 <= 0.0f))
-        {
-            lightIt_4 = lightIt_4 + 1U;
-            continue;
-        }
-        float3 _S1812;
-        if(any(water_3 != 1.0f))
-        {
-            _S1812 = at_40.through_7 * TracedGlossyDensity_0(at_40.normal_34, at_40.view_37, at_40.alpha_1, toLight_21) * _S1810 * falloff_3 * water_3;
-        }
-        else
-        {
-            _S1812 = gives_0;
-        }
-        total_7 = total_7 + _S1812;
-        lightIt_4 = lightIt_4 + 1U;
-    }
-    return total_7;
-}
-
 float EmitterWalk_0(float3 position_89, float3 normal_77, float3 point_14, out uint triangle_3)
 {
     triangle_3 = 4294967295U;
@@ -15535,33 +15689,33 @@ float EmitterWalk_0(float3 position_89, float3 normal_77, float3 point_14, out u
             return probability_3;
         }
         uint second_1 = bits_4 & 1073741823U;
-        uint _S1813 = node_2 + 1U;
-        EmitterNode_0 firstNode_0 = gSetModelInstances_gEmitterTree_0[gPushConstants_0.frameIndex_0].Load(_S1813);
+        uint _S1806 = node_2 + 1U;
+        EmitterNode_0 firstNode_0 = gSetModelInstances_gEmitterTree_0[gPushConstants_0.frameIndex_0].Load(_S1806);
         EmitterNode_0 secondNode_0 = gSetModelInstances_gEmitterTree_0[gPushConstants_0.frameIndex_0].Load(second_1);
         float first_15 = EmitterImportance_0(firstNode_0, position_89, normal_77);
         float other_5 = EmitterImportance_0(secondNode_0, position_89, normal_77);
-        float _S1814 = first_15 + other_5;
-        if(!(_S1814 > 0.0f))
+        float _S1807 = first_15 + other_5;
+        if(!(_S1807 > 0.0f))
         {
             return 0.0f;
         }
-        float3 _S1815 = (float3)0.0f;
-        float3 _S1816 = max(max(firstNode_0.low_0.xyz - point_14, point_14 - firstNode_0.high_0.xyz), _S1815);
-        float3 _S1817 = max(max(secondNode_0.low_0.xyz - point_14, point_14 - secondNode_0.high_0.xyz), _S1815);
-        bool toFirst_0 = (dot(_S1816, _S1816)) <= (dot(_S1817, _S1817));
-        float _S1818;
+        float3 _S1808 = (float3)0.0f;
+        float3 _S1809 = max(max(firstNode_0.low_0.xyz - point_14, point_14 - firstNode_0.high_0.xyz), _S1808);
+        float3 _S1810 = max(max(secondNode_0.low_0.xyz - point_14, point_14 - secondNode_0.high_0.xyz), _S1808);
+        bool toFirst_0 = (dot(_S1809, _S1809)) <= (dot(_S1810, _S1810));
+        float _S1811;
         if(toFirst_0)
         {
-            _S1818 = first_15;
+            _S1811 = first_15;
         }
         else
         {
-            _S1818 = other_5;
+            _S1811 = other_5;
         }
-        float probability_4 = probability_3 * (_S1818 / _S1814);
+        float probability_4 = probability_3 * (_S1811 / _S1807);
         if(toFirst_0)
         {
-            node_2 = _S1813;
+            node_2 = _S1806;
         }
         else
         {
@@ -15583,10 +15737,10 @@ float EmitterDensity_0(float3 position_90, float3 normal_78, float3 point_15)
     }
     EmitterTriangle_0 emitter_1 = gSetModelInstances_gEmitters_0[gPushConstants_0.frameIndex_0].Load(triangle_4);
     float3 across_11 = cross(emitter_1.edge1_0.xyz, emitter_1.edge2_0.xyz);
-    float _S1819 = max(length(across_11), 1.00000000317107685e-30f);
+    float _S1812 = max(length(across_11), 1.00000000317107685e-30f);
     float3 offset_9 = point_15 - position_90;
     float distance2_2 = dot(offset_9, offset_9);
-    float cosine_14 = - dot(across_11 / _S1819, offset_9 * rsqrt(max(distance2_2, 1.00000000317107685e-30f)));
+    float cosine_14 = - dot(across_11 / _S1812, offset_9 * rsqrt(max(distance2_2, 1.00000000317107685e-30f)));
     float cosine_15;
     if(((asuint(emitter_1.edge2_0.w)) & 1U) != 0U)
     {
@@ -15598,7 +15752,7 @@ float EmitterDensity_0(float3 position_90, float3 normal_78, float3 point_15)
     }
     if(cosine_15 > 0.0f)
     {
-        cosine_15 = probability_5 / (0.5f * _S1819) * distance2_2 / cosine_15;
+        cosine_15 = probability_5 / (0.5f * _S1812) * distance2_2 / cosine_15;
     }
     else
     {
@@ -15612,10 +15766,10 @@ float3 TracedGlossyEmitters_0(float3 position_91, float3 geometryNormal_18, floa
     EmitterRandom_0 random_12 = EmitterRandomAt_0(pixel_13 ^ uint2(32586U, 7047U), TracedFrame_0());
     EmitterReservoir_0 reservoir_5 = EmitterEmpty_0();
     EmitterPoint_0 chosen_2;
-    float3 _S1820 = (float3)0.0f;
-    chosen_2.position_62 = _S1820;
-    chosen_2.normal_52 = _S1820;
-    chosen_2.emission_7 = _S1820;
+    float3 _S1813 = (float3)0.0f;
+    chosen_2.position_62 = _S1813;
+    chosen_2.normal_52 = _S1813;
+    chosen_2.emission_7 = _S1813;
     chosen_2.area_1 = 0.0f;
     chosen_2.doubleSided_0 = false;
     float chosenGives_0 = 0.0f;
@@ -15661,15 +15815,15 @@ float3 TracedGlossyEmitters_0(float3 position_91, float3 geometryNormal_18, floa
         {
             lobe_3 = 0.0f;
         }
-        float gives_1 = lobe_3 * max(emitted_3, 0.0f) / max(distance2_3, nearest2_5);
-        float target_3 = Luminance_0(point_16.emission_7) * gives_1;
-        bool _S1821 = EmitterReservoir_Add_0(reservoir_5, triangle_5, barycentrics_6, target_3, target_3 * point_16.area_1 / max(probability_6, 1.00000000317107685e-30f), random_12);
+        float gives_0 = lobe_3 * max(emitted_3, 0.0f) / max(distance2_3, nearest2_5);
+        float target_3 = Luminance_0(point_16.emission_7) * gives_0;
+        bool _S1814 = EmitterReservoir_Add_0(reservoir_5, triangle_5, barycentrics_6, target_3, target_3 * point_16.area_1 / max(probability_6, 1.00000000317107685e-30f), random_12);
         float chosenGives_1;
         float chosenLobe_1;
-        if(_S1821)
+        if(_S1814)
         {
             chosen_2 = point_16;
-            chosenGives_1 = gives_1;
+            chosenGives_1 = gives_0;
             chosenLobe_1 = lobe_3;
         }
         else
@@ -15685,14 +15839,14 @@ float3 TracedGlossyEmitters_0(float3 position_91, float3 geometryNormal_18, floa
     EmitterReservoir_Finish_0(reservoir_5);
     if((reservoir_5.triangle_0) == 4294967295U)
     {
-        return _S1820;
+        return _S1813;
     }
     float3 estimate_0 = chosen_2.emission_7 * chosenGives_0 * reservoir_5.weight_7;
     float3 estimate_1;
     if(balanced_0)
     {
-        float light_43 = EmitterDensity_0(position_91, normal_79, chosen_2.position_62);
-        estimate_1 = estimate_0 * (light_43 / (light_43 + chosenLobe_0));
+        float light_42 = EmitterDensity_0(position_91, normal_79, chosen_2.position_62);
+        estimate_1 = estimate_0 * (light_42 / (light_42 + chosenLobe_0));
     }
     else
     {
@@ -15702,20 +15856,20 @@ float3 TracedGlossyEmitters_0(float3 position_91, float3 geometryNormal_18, floa
     if(takes_0 < least_3)
     {
         float chance_0 = takes_0 / least_3;
-        float _S1822 = EmitterRandom_Next_0(random_12);
-        if(!(_S1822 < chance_0))
+        float _S1815 = EmitterRandom_Next_0(random_12);
+        if(!(_S1815 < chance_0))
         {
-            return _S1820;
+            return _S1813;
         }
         estimate_1 = estimate_1 / chance_0;
     }
     float3 origin_22 = position_91 + geometryNormal_18 * push_2;
     float3 ray_6 = chosen_2.position_62 - origin_22;
     float span_2 = length(ray_6);
-    float _S1823 = ShadowOccluder_0(origin_22, ray_6 / max(span_2, 1.00000000317107685e-30f), span_2 * 0.99900001287460327f, (gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0)).movingBvh_1) != 0U);
-    if(_S1823 >= 0.0f)
+    float _S1816 = ShadowOccluder_0(origin_22, ray_6 / max(span_2, 1.00000000317107685e-30f), span_2 * 0.99900001287460327f, (gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0)).movingBvh_1) != 0U);
+    if(_S1816 >= 0.0f)
     {
-        return _S1820;
+        return _S1813;
     }
     return estimate_1;
 }
@@ -15723,35 +15877,34 @@ float3 TracedGlossyEmitters_0(float3 position_91, float3 geometryNormal_18, floa
 float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, float roughness_29, uint queryCount_0, bool reflection_1, TracedLobe_0 lobe_4, float3 take_2, float least_4, out float t_9, out bool valid_3, out bool moving_11, out float3 highlights_0, out float3 own_0)
 {
     uint lastDrawn_0;
-    uint lobeIt_0;
     uint lobeCount_0;
     uint requestIt_0;
     bool reached_0;
     bool mirror_0;
-    bool _S1824;
-    bool _S1825;
-    bool _S1826;
-    bool _S1827;
-    bool _S1828;
+    bool _S1817;
+    bool _S1818;
+    bool _S1819;
+    bool _S1820;
+    bool _S1821;
     bool fromGlass_1;
-    bool _S1829;
-    bool _S1830;
+    bool _S1822;
+    bool _S1823;
     bool mirroring_0;
     bool going_0;
-    float3 light_44;
+    float3 light_43;
     float3 direction_41;
-    float3 light_45;
+    float3 light_44;
     float share_19;
-    GlassPath_0 _S1831 = path_2;
-    TracedCone_0 _S1832 = cone_5;
-    uint _S1833 = gPushConstants_0.frameIndex_0;
-    float3 _S1834 = (float3)0.0f;
+    GlassPath_0 _S1824 = path_2;
+    TracedCone_0 _S1825 = cone_5;
+    uint _S1826 = gPushConstants_0.frameIndex_0;
+    float3 _S1827 = (float3)0.0f;
     t_9 = 60000.0f;
     valid_3 = false;
     moving_11 = false;
-    bool _S1835 = !reflection_1;
-    BvhHit_0 _S1836 = BvhNothing_0(1.00000001504746622e+30f);
-    gTracedHitEmission_0 = _S1834;
+    bool _S1828 = !reflection_1;
+    BvhHit_0 _S1829 = BvhNothing_0(1.00000001504746622e+30f);
+    gTracedHitEmission_0 = _S1827;
     gTracedHitEmitter_0 = false;
     TracedLobe_0  lobes_0[int(5)];
     lobes_0[int(0)] = lobe_4;
@@ -15764,25 +15917,25 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
     {
         lastDrawn_1 = 4294967295U;
     }
-    uint _S1837 = MetalBounceCount_0(reflection_1);
-    TracedCone_0 mirrorCone_0 = _S1832;
-    TracedIndirectRequest_0 _S1838 = TracedIndirectNone_0();
+    uint _S1830 = MetalBounceCount_0(reflection_1);
+    TracedCone_0 mirrorCone_0 = _S1825;
+    TracedIndirectRequest_0 _S1831 = TracedIndirectNone_0();
     TracedIndirectRequest_0  requests_0[int(2)];
-    requests_0[int(0)] = _S1838;
-    requests_0[int(1)] = _S1838;
+    requests_0[int(0)] = _S1831;
+    requests_0[int(1)] = _S1831;
     bool going_1 = true;
     bool mirroring_1 = false;
-    float3 mirrorOrigin_0 = _S1834;
-    float3 mirrorDirection_0 = _S1834;
-    BvhHit_0 hit_18 = _S1836;
-    bool fromGlass_2 = _S1835;
-    float3 mirrorWeight_0 = _S1834;
+    float3 mirrorOrigin_0 = _S1827;
+    float3 mirrorDirection_0 = _S1827;
+    BvhHit_0 hit_18 = _S1829;
+    bool fromGlass_2 = _S1828;
+    float3 mirrorWeight_0 = _S1827;
     uint queryIt_0 = 0U;
-    uint bounceIt_0 = queryCount_0;
-    uint bouncesLeft_0 = _S1837;
+    uint lobeIt_0 = queryCount_0;
+    uint bouncesLeft_0 = _S1830;
     uint lobeCount_1 = 1U;
-    float _S1839 = traveled_0;
-    float3 light_46 = _S1834;
+    float _S1832 = traveled_0;
+    float3 light_45 = _S1827;
     for(;;)
     {
         bool mirroring_2 = mirroring_1;
@@ -15795,30 +15948,30 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
         float3 mirrorWeight_1 = mirrorWeight_0;
         lastDrawn_0 = lastDrawn_1;
         uint queryIt_1 = queryIt_0;
-        lobeIt_0 = bounceIt_0;
+        uint _S1833 = lobeIt_0;
         uint bouncesLeft_1 = bouncesLeft_0;
         uint lobeCount_2 = lobeCount_1;
-        float _S1840 = _S1839;
+        float _S1834 = _S1832;
         [loop]
         for(;;)
         {
-            bool _S1841;
-            if(queryIt_1 < lobeIt_0)
+            bool _S1835;
+            if(queryIt_1 < _S1833)
             {
                 if(going_1)
                 {
-                    _S1841 = true;
+                    _S1835 = true;
                 }
                 else
                 {
-                    _S1841 = mirroring_2;
+                    _S1835 = mirroring_2;
                 }
             }
             else
             {
-                _S1841 = false;
+                _S1835 = false;
             }
-            if(_S1841)
+            if(_S1835)
             {
             }
             else
@@ -15830,8 +15983,8 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                 queryIt_0 = queryIt_1;
                 break;
             }
-            bool _S1842 = GlassReflectionsOn_0();
-            if(_S1842)
+            bool _S1836 = GlassReflectionsOn_0();
+            if(_S1836)
             {
                 reached_0 = mirroring_2;
             }
@@ -15841,11 +15994,11 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
             }
             if(reached_0)
             {
-                light_44 = mirrorOrigin_1;
+                light_43 = mirrorOrigin_1;
             }
             else
             {
-                light_44 = _S1831.origin_14;
+                light_43 = _S1824.origin_14;
             }
             if(reached_0)
             {
@@ -15853,7 +16006,7 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
             }
             else
             {
-                direction_41 = _S1831.direction_28;
+                direction_41 = _S1824.direction_28;
             }
             if(!reached_0)
             {
@@ -15864,7 +16017,7 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                 lobeCount_0 = 0U;
             }
             uint instance_9;
-            BvhHit_0 _S1843 = BvhTraceInstances_0(light_44, direction_41, 1.00000001504746622e+30f, false, 3U | lobeCount_0, instance_9);
+            BvhHit_0 _S1837 = BvhTraceInstances_0(light_43, direction_41, 1.00000001504746622e+30f, false, 3U | lobeCount_0, instance_9);
             if(instance_9 == 2U)
             {
                 mirror_0 = true;
@@ -15875,102 +16028,102 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
             }
             if(reached_0)
             {
-                _S1824 = true;
+                _S1817 = true;
             }
             else
             {
-                _S1824 = !mirror_0;
+                _S1817 = !mirror_0;
             }
             if(reached_0)
             {
-                uint _S1844 = queryIt_1 + 1U;
-                bool _S1845 = reached_0;
-                reached_0 = _S1824;
-                mirror_0 = _S1845;
-                hit_18 = _S1843;
+                uint _S1838 = queryIt_1 + 1U;
+                bool _S1839 = reached_0;
+                reached_0 = _S1817;
+                mirror_0 = _S1839;
+                hit_18 = _S1837;
                 mirroring_0 = false;
-                queryIt_0 = _S1844;
+                queryIt_0 = _S1838;
                 break;
             }
-            bool _S1846 = queryIt_1 == 0U;
-            if(_S1846)
+            bool _S1840 = queryIt_1 == 0U;
+            if(_S1840)
             {
-                _S1825 = BvhHitSomething_0(_S1843);
+                _S1818 = BvhHitSomething_0(_S1837);
             }
             else
             {
-                _S1825 = false;
+                _S1818 = false;
             }
-            if(_S1825)
+            if(_S1818)
             {
-                t_9 = _S1843.t_0;
+                t_9 = _S1837.t_0;
             }
             TracedLobe_0 bounce_4;
             if(!mirror_0)
             {
-                _S1826 = bouncesLeft_1 > 0U;
+                _S1819 = bouncesLeft_1 > 0U;
             }
             else
             {
-                _S1826 = false;
+                _S1819 = false;
             }
-            if(_S1826)
+            if(_S1819)
             {
-                _S1827 = (queryIt_1 + 1U) < lobeIt_0;
-            }
-            else
-            {
-                _S1827 = false;
-            }
-            if(_S1827)
-            {
-                bool _S1847 = TracedMirror_0(_S1831, _S1843, lobeCount_2 - 1U, _S1832.width_3 + _S1832.spread_13 * (_S1840 + _S1843.t_0), bounce_4);
-                _S1828 = _S1847;
+                _S1820 = (queryIt_1 + 1U) < _S1833;
             }
             else
             {
-                _S1828 = false;
+                _S1820 = false;
+            }
+            if(_S1820)
+            {
+                bool _S1841 = TracedMirror_0(_S1824, _S1837, lobeCount_2 - 1U, _S1825.width_3 + _S1825.spread_13 * (_S1834 + _S1837.t_0), bounce_4);
+                _S1821 = _S1841;
+            }
+            else
+            {
+                _S1821 = false;
             }
             float3 mirrorDirection_2;
             float3 mirrorWeight_2;
-            if(_S1828)
+            if(_S1821)
             {
-                uint _S1848 = bouncesLeft_1 - 1U;
+                uint _S1842 = bouncesLeft_1 - 1U;
                 if(moving_11)
                 {
                     fromGlass_1 = true;
                 }
                 else
                 {
-                    fromGlass_1 = _S1843.moves_0;
+                    fromGlass_1 = _S1837.moves_0;
                 }
                 moving_11 = fromGlass_1;
-                float _S1849 = _S1832.width_3 + _S1832.spread_13 * (_S1840 + _S1843.t_0);
-                _S1832.width_3 = _S1849;
-                bounce_4.push_0 = max(1.5f * _S1849, 9.9999997473787516e-05f * _S1843.t_0);
-                _S1832.spread_13 = _S1832.spread_13 + bounce_4.alpha_1;
+                float _S1843 = _S1825.width_3 + _S1825.spread_13 * (_S1834 + _S1837.t_0);
+                _S1825.width_3 = _S1843;
+                bounce_4.push_0 = max(1.5f * _S1843, 9.9999997473787516e-05f * _S1837.t_0);
+                _S1825.spread_13 = _S1825.spread_13 + bounce_4.alpha_1;
                 lobes_0[lobeCount_2] = bounce_4;
-                uint _S1850 = lobeCount_2 + 1U;
+                uint _S1844 = lobeCount_2 + 1U;
                 going_0 = true;
                 mirroring_0 = false;
-                light_45 = mirrorOrigin_1;
+                light_44 = mirrorOrigin_1;
                 mirrorDirection_2 = mirrorDirection_1;
                 reached_1 = false;
                 fromGlass_3 = false;
                 mirrorWeight_2 = mirrorWeight_1;
                 lastDrawn_0 = lobeCount_2;
-                bouncesLeft_1 = _S1848;
-                lobeCount_2 = _S1850;
-                _S1840 = 0.0f;
-                uint _S1851 = queryIt_1 + 1U;
+                bouncesLeft_1 = _S1842;
+                lobeCount_2 = _S1844;
+                _S1834 = 0.0f;
+                uint _S1845 = queryIt_1 + 1U;
                 going_1 = going_0;
                 mirroring_2 = mirroring_0;
-                mirrorOrigin_1 = light_45;
+                mirrorOrigin_1 = light_44;
                 mirrorDirection_1 = mirrorDirection_2;
                 mirror_1 = reached_0;
-                hit_19 = _S1843;
+                hit_19 = _S1837;
                 mirrorWeight_1 = mirrorWeight_2;
-                queryIt_1 = _S1851;
+                queryIt_1 = _S1845;
                 continue;
             }
             if(mirror_0)
@@ -15981,39 +16134,39 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                 }
                 else
                 {
-                    fromGlass_1 = _S1843.moves_0;
+                    fromGlass_1 = _S1837.moves_0;
                 }
                 moving_11 = fromGlass_1;
-                GlassSurface_0 surface_19 = GlassSurfaceAt_0(_S1831.origin_14, _S1831.direction_28, _S1843, _S1833);
+                GlassSurface_0 surface_19 = GlassSurfaceAt_0(_S1824.origin_14, _S1824.direction_28, _S1837, _S1826);
                 if(reflection_1)
                 {
-                    _S1829 = _S1846;
+                    _S1822 = _S1840;
                 }
                 else
                 {
-                    _S1829 = false;
+                    _S1822 = false;
                 }
-                if(_S1829)
+                if(_S1822)
                 {
                     if(TransmissionSolid_0(surface_19.material_0.transmission_0.y))
                     {
-                        _S1830 = !_S1843.frontFace_0;
+                        _S1823 = !_S1837.frontFace_0;
                     }
                     else
                     {
-                        _S1830 = false;
+                        _S1823 = false;
                     }
-                    _S1831.inside_2 = _S1830;
-                    if(_S1830)
+                    _S1824.inside_2 = _S1823;
+                    if(_S1823)
                     {
-                        light_45 = surface_19.material_0.attenuationColor_0.xyz;
+                        light_44 = surface_19.material_0.attenuationColor_0.xyz;
                     }
                     else
                     {
-                        light_45 = (float3)1.0f;
+                        light_44 = (float3)1.0f;
                     }
-                    _S1831.attenuationColor_2 = light_45;
-                    if(_S1831.inside_2)
+                    _S1824.attenuationColor_2 = light_44;
+                    if(_S1824.inside_2)
                     {
                         share_19 = surface_19.material_0.transmission_0.z;
                     }
@@ -16021,10 +16174,10 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                     {
                         share_19 = 0.0f;
                     }
-                    _S1831.attenuationDistance_1 = share_19;
-                    if(!_S1831.inside_2)
+                    _S1824.attenuationDistance_1 = share_19;
+                    if(!_S1824.inside_2)
                     {
-                        mirroring_0 = !_S1842;
+                        mirroring_0 = !_S1836;
                     }
                     else
                     {
@@ -16036,38 +16189,38 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                         if(((surface_19.material_0.flags_0) & 32U) != 0U)
                         {
                             TextureView_0 textureView_4 = gSetMaterial_gTextureViews_0.Load(surface_19.material_0.metallicRoughnessView_0);
-                            float4 _S1852 = SampleViewLevel_0(textureView_4, ViewTexCoord_0(textureView_4, surface_19.texCoord01_9), 0.0f);
-                            glassRoughness_0 = surface_19.material_0.roughness_0 * _S1852.x;
+                            float4 _S1846 = SampleViewLevel_0(textureView_4, ViewTexCoord_0(textureView_4, surface_19.texCoord01_9), 0.0f);
+                            glassRoughness_0 = surface_19.material_0.roughness_0 * _S1846.x;
                         }
                         else
                         {
                             glassRoughness_0 = surface_19.material_0.roughness_0;
                         }
-                        float _S1853 = max(dot(surface_19.normal_40, - _S1831.direction_28), 9.9999997473787516e-05f);
+                        float _S1847 = max(dot(surface_19.normal_40, - _S1824.direction_28), 9.9999997473787516e-05f);
                         requests_0[int(0)].wanted_0 = true;
                         requests_0[int(0)].position_44 = surface_19.position_46;
                         requests_0[int(0)].normal_35 = surface_19.normal_40;
-                        requests_0[int(0)].direction_26 = _S1831.direction_28;
+                        requests_0[int(0)].direction_26 = _S1824.direction_28;
                         requests_0[int(0)].roughness_20 = glassRoughness_0;
                         requests_0[int(0)].nearNormal_0 = surface_19.normal_40;
                         requests_0[int(0)].nearBias_0 = 0.0f;
                         requests_0[int(0)].width_4 = -1.0f;
-                        requests_0[int(0)].diffuse_1 = _S1834;
-                        requests_0[int(0)].specular_2 = EnvironmentBrdf_0((float3)surface_19.f0_5, 1.0f, glassRoughness_0, _S1853);
+                        requests_0[int(0)].diffuse_1 = _S1827;
+                        requests_0[int(0)].specular_2 = EnvironmentBrdf_0((float3)surface_19.f0_5, 1.0f, glassRoughness_0, _S1847);
                     }
                 }
-                float _S1854 = _S1840 + _S1843.t_0;
-                if(_S1842)
+                float _S1848 = _S1834 + _S1837.t_0;
+                if(_S1836)
                 {
-                    _S1830 = !_S1831.inside_2;
+                    _S1823 = !_S1824.inside_2;
                 }
                 else
                 {
-                    _S1830 = false;
+                    _S1823 = false;
                 }
-                if(_S1830)
+                if(_S1823)
                 {
-                    float fresnel_1 = FresnelSchlick_0((float3)surface_19.f0_5, 1.0f, saturate(dot(- _S1831.direction_28, surface_19.normal_40))).x;
+                    float fresnel_1 = FresnelSchlick_0((float3)surface_19.f0_5, 1.0f, saturate(dot(- _S1824.direction_28, surface_19.normal_40))).x;
                     if(TransmissionSolid_0(surface_19.material_0.transmission_0.y))
                     {
                         share_19 = fresnel_1;
@@ -16076,28 +16229,28 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                     {
                         share_19 = 2.0f * fresnel_1 / (1.0f + fresnel_1);
                     }
-                    uint _S1855 = lobeIt_0 + 1U;
-                    float3 _S1856 = surface_19.position_46 + surface_19.normal_40 * surface_19.eps_0;
-                    float3 _S1857 = reflect(_S1831.direction_28, surface_19.normal_40);
-                    float3 _S1858 = _S1831.throughput_0 * share_19;
-                    mirrorCone_0 = _S1832;
-                    mirrorCone_0.width_3 = mirrorCone_0.width_3 + _S1832.spread_13 * _S1854;
+                    uint _S1849 = _S1833 + 1U;
+                    float3 _S1850 = surface_19.position_46 + surface_19.normal_40 * surface_19.eps_0;
+                    float3 _S1851 = reflect(_S1824.direction_28, surface_19.normal_40);
+                    float3 _S1852 = _S1824.throughput_0 * share_19;
+                    mirrorCone_0 = _S1825;
+                    mirrorCone_0.width_3 = mirrorCone_0.width_3 + _S1825.spread_13 * _S1848;
                     mirroring_0 = true;
-                    light_45 = _S1856;
-                    mirrorDirection_2 = _S1857;
-                    mirrorWeight_2 = _S1858;
-                    requestIt_0 = _S1855;
+                    light_44 = _S1850;
+                    mirrorDirection_2 = _S1851;
+                    mirrorWeight_2 = _S1852;
+                    requestIt_0 = _S1849;
                 }
                 else
                 {
                     mirroring_0 = false;
-                    light_45 = mirrorOrigin_1;
+                    light_44 = mirrorOrigin_1;
                     mirrorDirection_2 = mirrorDirection_1;
                     mirrorWeight_2 = mirrorWeight_1;
-                    requestIt_0 = lobeIt_0;
+                    requestIt_0 = _S1833;
                 }
-                bool _S1859 = GlassPathStep_0(_S1831, surface_19, _S1833, true);
-                if(!_S1859)
+                bool _S1853 = GlassPathStep_0(_S1824, surface_19, _S1826, true);
+                if(!_S1853)
                 {
                     valid_3 = true;
                     going_0 = false;
@@ -16107,43 +16260,43 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                     going_0 = mirror_0;
                 }
                 fromGlass_1 = true;
-                share_19 = _S1854;
+                share_19 = _S1848;
             }
             else
             {
                 going_0 = mirror_0;
                 mirroring_0 = false;
-                light_45 = mirrorOrigin_1;
+                light_44 = mirrorOrigin_1;
                 mirrorDirection_2 = mirrorDirection_1;
                 fromGlass_1 = fromGlass_3;
                 mirrorWeight_2 = mirrorWeight_1;
-                requestIt_0 = lobeIt_0;
-                share_19 = _S1840;
+                requestIt_0 = _S1833;
+                share_19 = _S1834;
             }
-            reached_1 = _S1824;
+            reached_1 = _S1817;
             fromGlass_3 = fromGlass_1;
-            lobeIt_0 = requestIt_0;
-            _S1840 = share_19;
-            uint _S1851 = queryIt_1 + 1U;
+            _S1833 = requestIt_0;
+            _S1834 = share_19;
+            uint _S1845 = queryIt_1 + 1U;
             going_1 = going_0;
             mirroring_2 = mirroring_0;
-            mirrorOrigin_1 = light_45;
+            mirrorOrigin_1 = light_44;
             mirrorDirection_1 = mirrorDirection_2;
             mirror_1 = reached_0;
-            hit_19 = _S1843;
+            hit_19 = _S1837;
             mirrorWeight_1 = mirrorWeight_2;
-            queryIt_1 = _S1851;
+            queryIt_1 = _S1845;
         }
-        requests_0[int(1)] = _S1838;
+        requests_0[int(1)] = _S1831;
         if(reached_0)
         {
             if(mirror_0)
             {
-                light_44 = mirrorOrigin_1;
+                light_43 = mirrorOrigin_1;
             }
             else
             {
-                light_44 = _S1831.origin_14;
+                light_43 = _S1824.origin_14;
             }
             if(mirror_0)
             {
@@ -16151,52 +16304,52 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
             }
             else
             {
-                direction_41 = _S1831.direction_28;
+                direction_41 = _S1824.direction_28;
             }
             float3 seen_15;
-            bool _S1860 = !mirror_0;
-            if(_S1860)
+            bool _S1854 = !mirror_0;
+            if(_S1854)
             {
-                _S1824 = _S1835;
+                _S1817 = _S1828;
             }
             else
             {
-                _S1824 = false;
+                _S1817 = false;
             }
-            if(_S1824)
+            if(_S1817)
             {
-                _S1825 = lobeCount_2 == 1U;
+                _S1818 = lobeCount_2 == 1U;
             }
             else
             {
-                _S1825 = false;
+                _S1818 = false;
             }
-            if(_S1825)
+            if(_S1818)
             {
-                _S1826 = BvhHitSomething_0(hit_18);
+                _S1819 = BvhHitSomething_0(hit_18);
             }
             else
             {
-                _S1826 = false;
+                _S1819 = false;
             }
-            if(_S1826)
+            if(_S1819)
             {
-                _S1827 = !hit_18.capped_0;
+                _S1820 = !hit_18.capped_0;
             }
             else
             {
-                _S1827 = false;
+                _S1820 = false;
             }
-            if(_S1827)
+            if(_S1820)
             {
-                bool _S1861 = TracedScreenSeen_0(light_44 + direction_41 * hit_18.t_0, hit_18.normal_2, direction_41, (hit_18.flags_3) >> 8U, seen_15);
-                _S1828 = _S1861;
+                bool _S1855 = TracedScreenSeen_0(light_43 + direction_41 * hit_18.t_0, hit_18.normal_2, direction_41, (hit_18.flags_3) >> 8U, seen_15);
+                _S1821 = _S1855;
             }
             else
             {
-                _S1828 = false;
+                _S1821 = false;
             }
-            if(_S1828)
+            if(_S1821)
             {
                 valid_3 = true;
                 if(moving_11)
@@ -16208,26 +16361,26 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                     fromGlass_1 = hit_18.moves_0;
                 }
                 moving_11 = fromGlass_1;
-                light_45 = light_46 + _S1831.throughput_0 * seen_15;
+                light_44 = light_45 + _S1824.throughput_0 * seen_15;
                 lobeCount_0 = lobeCount_2;
             }
             else
             {
-                if(_S1860)
+                if(_S1854)
                 {
-                    _S1832.width_3 = _S1832.width_3 + _S1832.spread_13 * _S1840;
+                    _S1825.width_3 = _S1825.width_3 + _S1825.spread_13 * _S1834;
                 }
                 float shadedT_0;
                 bool shadedValid_0;
                 bool shadedMoving_0;
-                TracedCone_0 _S1862;
+                TracedCone_0 _S1856;
                 if(mirror_0)
                 {
-                    _S1862 = mirrorCone_0;
+                    _S1856 = mirrorCone_0;
                 }
                 else
                 {
-                    _S1862 = _S1832;
+                    _S1856 = _S1825;
                 }
                 if(mirror_0)
                 {
@@ -16245,57 +16398,57 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                 {
                     fromGlass_1 = fromGlass_3;
                 }
-                float3 radiance_16 = TracedShade_0(hit_18, light_44, direction_41, _S1862, share_19, fromGlass_1, shadedT_0, shadedValid_0, shadedMoving_0, requests_0[int(1)]);
+                float3 radiance_16 = TracedShade_0(hit_18, light_43, direction_41, _S1856, share_19, fromGlass_1, shadedT_0, shadedValid_0, shadedMoving_0, requests_0[int(1)]);
                 if(moving_11)
                 {
-                    _S1829 = true;
+                    _S1822 = true;
                 }
                 else
                 {
-                    _S1829 = shadedMoving_0;
+                    _S1822 = shadedMoving_0;
                 }
-                moving_11 = _S1829;
+                moving_11 = _S1822;
                 if(mirror_0)
                 {
                     if(shadedValid_0)
                     {
-                        light_45 = mirrorWeight_1 * radiance_16;
+                        light_44 = mirrorWeight_1 * radiance_16;
                     }
                     else
                     {
-                        light_45 = _S1834;
+                        light_44 = _S1827;
                     }
-                    float3 light_47 = light_46 + light_45;
+                    float3 light_46 = light_45 + light_44;
                     if(requests_0[int(1)].wanted_0)
                     {
-                        _S1830 = shadedValid_0;
+                        _S1823 = shadedValid_0;
                     }
                     else
                     {
-                        _S1830 = false;
+                        _S1823 = false;
                     }
-                    requests_0[int(1)].wanted_0 = _S1830;
+                    requests_0[int(1)].wanted_0 = _S1823;
                     requests_0[int(1)].diffuse_1 = requests_0[int(1)].diffuse_1 * mirrorWeight_1;
                     requests_0[int(1)].specular_2 = requests_0[int(1)].specular_2 * mirrorWeight_1;
-                    gTracedHitEmission_0 = _S1834;
+                    gTracedHitEmission_0 = _S1827;
                     gTracedHitEmitter_0 = false;
-                    light_45 = light_47;
+                    light_44 = light_46;
                     lobeCount_0 = lobeCount_2;
                 }
                 else
                 {
                     valid_3 = shadedValid_0;
-                    float3 light_48 = light_46 + _S1831.throughput_0 * radiance_16;
-                    gTracedHitEmission_0 = gTracedHitEmission_0 * _S1831.throughput_0;
+                    float3 light_47 = light_45 + _S1824.throughput_0 * radiance_16;
+                    gTracedHitEmission_0 = gTracedHitEmission_0 * _S1824.throughput_0;
                     if(PathSamples_0())
                     {
-                        _S1830 = requests_0[int(1)].wanted_0;
+                        _S1823 = requests_0[int(1)].wanted_0;
                     }
                     else
                     {
-                        _S1830 = false;
+                        _S1823 = false;
                     }
-                    if(_S1830)
+                    if(_S1823)
                     {
                         going_0 = (Luminance_0(requests_0[int(1)].specular_2)) >= 0.10000000149011612f;
                     }
@@ -16312,7 +16465,7 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                         last_9.view_37 = - requests_0[int(1)].direction_26;
                         last_9.alpha_1 = max(requests_0[int(1)].roughness_20 * requests_0[int(1)].roughness_20, 0.0010000000474974513f);
                         last_9.push_0 = requests_0[int(1)].nearBias_0;
-                        last_9.through_7 = requests_0[int(1)].specular_2 * _S1831.throughput_0;
+                        last_9.through_7 = requests_0[int(1)].specular_2 * _S1824.throughput_0;
                         last_9.direction_25 = requests_0[int(1)].direction_26;
                         last_9.drawn_3 = false;
                         lobes_0[lobeCount_2] = last_9;
@@ -16322,19 +16475,19 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
                     {
                         lobeCount_0 = lobeCount_2;
                     }
-                    requests_0[int(1)].diffuse_1 = requests_0[int(1)].diffuse_1 * _S1831.throughput_0;
-                    requests_0[int(1)].specular_2 = requests_0[int(1)].specular_2 * _S1831.throughput_0;
-                    light_45 = light_48;
+                    requests_0[int(1)].diffuse_1 = requests_0[int(1)].diffuse_1 * _S1824.throughput_0;
+                    requests_0[int(1)].specular_2 = requests_0[int(1)].specular_2 * _S1824.throughput_0;
+                    light_44 = light_47;
                 }
             }
         }
         else
         {
-            light_45 = light_46;
+            light_44 = light_45;
             lobeCount_0 = lobeCount_2;
         }
         requestIt_0 = 0U;
-        light_44 = light_45;
+        light_43 = light_44;
         [loop]
         for(;;)
         {
@@ -16354,27 +16507,27 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
             float3 indirect_4;
             float3 specularRadiance_1;
             TracedIndirect_0(request_1.position_44, request_1.normal_35, request_1.direction_26, request_1.roughness_20, request_1.nearNormal_0, request_1.nearBias_0, request_1.width_4, indirect_4, specularRadiance_1);
-            light_44 = light_44 + (request_1.diffuse_1 * indirect_4 + request_1.specular_2 * specularRadiance_1);
+            light_43 = light_43 + (request_1.diffuse_1 * indirect_4 + request_1.specular_2 * specularRadiance_1);
             requestIt_0 = requestIt_0 + 1U;
         }
-        requests_0[int(0)] = _S1838;
+        requests_0[int(0)] = _S1831;
         if(!GlassReflectionsOn_0())
         {
-            _S1824 = true;
+            _S1817 = true;
         }
         else
         {
-            _S1824 = !reached_0;
+            _S1817 = !reached_0;
         }
-        if(_S1824)
+        if(_S1817)
         {
-            _S1825 = true;
+            _S1818 = true;
         }
         else
         {
-            _S1825 = !mirror_0;
+            _S1818 = !mirror_0;
         }
-        if(_S1825)
+        if(_S1818)
         {
             break;
         }
@@ -16384,42 +16537,14 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
         fromGlass_2 = fromGlass_3;
         mirrorWeight_0 = mirrorWeight_1;
         lastDrawn_1 = lastDrawn_0;
-        bounceIt_0 = lobeIt_0;
+        lobeIt_0 = _S1833;
         bouncesLeft_0 = bouncesLeft_1;
         lobeCount_1 = lobeCount_0;
-        _S1839 = _S1840;
-        light_46 = light_44;
+        _S1832 = _S1834;
+        light_45 = light_43;
     }
-    bounceIt_0 = 1U;
-    light_45 = light_44;
-    [loop]
-    for(;;)
-    {
-        if(bounceIt_0 < lobeCount_0)
-        {
-        }
-        else
-        {
-            break;
-        }
-        TracedLobe_0 at_41 = lobes_0[bounceIt_0];
-        if(lobes_0[bounceIt_0].drawn_3)
-        {
-            going_1 = any((at_41.through_7) > 0.0f);
-        }
-        else
-        {
-            going_1 = false;
-        }
-        if(going_1)
-        {
-            float3 _S1863 = TracedLobeLights_0(at_41);
-            light_45 = light_45 + _S1863;
-        }
-        bounceIt_0 = bounceIt_0 + 1U;
-    }
-    highlights_0 = _S1834;
-    own_0 = _S1834;
+    highlights_0 = _S1827;
+    own_0 = _S1827;
     if(PathSamples_0())
     {
         going_1 = EmittersLight_0();
@@ -16435,24 +16560,28 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
             if(lastDrawn_0 != 4294967295U)
             {
                 float lobeDensity_0 = TracedGlossyDensity_0(lobes_0[lastDrawn_0].normal_34, lobes_0[lastDrawn_0].view_37, lobes_0[lastDrawn_0].alpha_1, lobes_0[lastDrawn_0].direction_25);
-                float _S1864 = lobeDensity_0 + EmitterDensity_0(lobes_0[lastDrawn_0].position_43, lobes_0[lastDrawn_0].normal_34, gTracedHitPoint_0);
-                if(_S1864 > 0.0f)
+                float _S1857 = lobeDensity_0 + EmitterDensity_0(lobes_0[lastDrawn_0].position_43, lobes_0[lastDrawn_0].normal_34, gTracedHitPoint_0);
+                if(_S1857 > 0.0f)
                 {
-                    _S1839 = lobeDensity_0 / _S1864;
+                    _S1832 = lobeDensity_0 / _S1857;
                 }
                 else
                 {
-                    _S1839 = 1.0f;
+                    _S1832 = 1.0f;
                 }
-                share_19 = _S1839;
+                share_19 = _S1832;
             }
             else
             {
                 share_19 = 1.0f;
             }
-            float3 light_49 = light_45 - gTracedHitEmission_0;
+            float3 light_48 = light_43 - gTracedHitEmission_0;
             highlights_0 = highlights_0 + gTracedHitEmission_0 * share_19;
-            light_45 = light_49;
+            light_44 = light_48;
+        }
+        else
+        {
+            light_44 = light_43;
         }
         lobeIt_0 = 0U;
         [loop]
@@ -16465,15 +16594,15 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
             {
                 break;
             }
-            TracedLobe_0 at_42 = lobes_0[lobeIt_0];
+            TracedLobe_0 at_40 = lobes_0[lobeIt_0];
             if(!any((lobes_0[lobeIt_0].through_7) > 0.0f))
             {
                 lobeIt_0 = lobeIt_0 + 1U;
                 continue;
             }
-            float _S1865 = at_42.push_0;
-            float3 _S1866 = TracedGlossyEmitters_0(at_42.position_43, at_42.geometryNormal_10, at_42.normal_34, at_42.view_37, at_42.alpha_1, at_42.push_0, _S1865 * _S1865, take_2 * at_42.through_7, least_4, gFragmentPixel_0 ^ (uint2(40503U, 31161U) * lobeIt_0), at_42.drawn_3);
-            float3 sampled_1 = at_42.through_7 * _S1866;
+            float _S1858 = at_40.push_0;
+            float3 _S1859 = TracedGlossyEmitters_0(at_40.position_43, at_40.geometryNormal_10, at_40.normal_34, at_40.view_37, at_40.alpha_1, at_40.push_0, _S1858 * _S1858, take_2 * at_40.through_7, least_4, gFragmentPixel_0 ^ (uint2(40503U, 31161U) * lobeIt_0), at_40.drawn_3);
+            float3 sampled_1 = at_40.through_7 * _S1859;
             if(lobeIt_0 == 0U)
             {
                 own_0 = own_0 + sampled_1;
@@ -16485,38 +16614,42 @@ float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, f
             lobeIt_0 = lobeIt_0 + 1U;
         }
     }
-    return light_45;
+    else
+    {
+        light_44 = light_43;
+    }
+    return light_44;
 }
 
-void AerialPerspectiveBetween_0(float near_1, float far_8, out float3 light_50, out float3 transmittance_2)
+void AerialPerspectiveBetween_0(float near_1, float far_8, out float3 light_49, out float3 transmittance_2)
 {
-    float3 _S1867 = (float3)0.0f;
-    light_50 = _S1867;
+    float3 _S1860 = (float3)0.0f;
+    light_49 = _S1860;
     transmittance_2 = (float3)1.0f;
-    uint frameIndex_21 = gPushConstants_0.frameIndex_0;
+    uint frameIndex_20 = gPushConstants_0.frameIndex_0;
     if((gSetModelInstances_gAerialPerspectiveData_0[gPushConstants_0.frameIndex_0][int(0)].enabled_2) == 0U)
     {
         return;
     }
-    float2 local_8 = (float2(gFragmentPixel_0) + 0.5f - gSetView_gViewData_0[frameIndex_21][gShadingViewId_0].viewport_0.xy) / gSetView_gViewData_0[frameIndex_21][gShadingViewId_0].viewport_0.zw;
+    float2 local_8 = (float2(gFragmentPixel_0) + 0.5f - gSetView_gViewData_0[frameIndex_20][gShadingViewId_0].viewport_0.xy) / gSetView_gViewData_0[frameIndex_20][gShadingViewId_0].viewport_0.zw;
     float3 nearLight_0;
     float3 nearTransmittance_1;
-    AerialPerspectiveAt_0(frameIndex_21, int(0), local_8, gShadingViewId_0, near_1, nearLight_0, nearTransmittance_1);
+    AerialPerspectiveAt_0(frameIndex_20, int(0), local_8, gShadingViewId_0, near_1, nearLight_0, nearTransmittance_1);
     float3 farLight_0;
     float3 farTransmittance_0;
-    AerialPerspectiveAt_0(frameIndex_21, int(0), local_8, gShadingViewId_0, far_8, farLight_0, farTransmittance_0);
-    float3 _S1868 = (float3)9.99999997475242708e-07f;
-    transmittance_2 = farTransmittance_0 / max(nearTransmittance_1, _S1868);
-    light_50 = max(farLight_0 - nearLight_0, _S1867) / max(nearTransmittance_1, _S1868);
+    AerialPerspectiveAt_0(frameIndex_20, int(0), local_8, gShadingViewId_0, far_8, farLight_0, farTransmittance_0);
+    float3 _S1861 = (float3)9.99999997475242708e-07f;
+    transmittance_2 = farTransmittance_0 / max(nearTransmittance_1, _S1861);
+    light_49 = max(farLight_0 - nearLight_0, _S1860) / max(nearTransmittance_1, _S1861);
     return;
 }
 
-void TracedFragmentRays_0(float3 position_92, float3 geometryNormal_19, float3  directions_0[int(5)], bool  traced_2[int(5)], bool volume_1, float3 attenuationColor_3, float attenuationDistance_2, out float4  light_51[int(5)])
+void TracedFragmentRays_0(float3 position_92, float3 geometryNormal_19, float3  directions_0[int(5)], bool  traced_2[int(5)], bool volume_1, float3 attenuationColor_3, float attenuationDistance_2, out float4  light_50[int(5)])
 {
-    TracedCone_0 _S1869 = TracedPixelCone_0(position_92);
+    TracedCone_0 _S1862 = TracedPixelCone_0(position_92);
     float3 eye_1 = gSetView_gViewData_0[gPushConstants_0.frameIndex_0][gShadingViewId_0].eyePosition_0.xyz;
-    float _S1870 = distance(eye_1, position_92);
-    float _S1871 = 9.9999997473787516e-05f * _S1870;
+    float _S1863 = distance(eye_1, position_92);
+    float _S1864 = 9.9999997473787516e-05f * _S1863;
     uint rayIt_1 = 0U;
     [loop]
     for(;;)
@@ -16528,150 +16661,150 @@ void TracedFragmentRays_0(float3 position_92, float3 geometryNormal_19, float3  
         {
             break;
         }
-        uint _S1872 = rayIt_1;
-        light_51[_S1872] = (float4)0.0f;
+        uint _S1865 = rayIt_1;
+        light_50[_S1865] = (float4)0.0f;
         if(traced_2[rayIt_1])
         {
             bool refraction_0 = rayIt_1 >= 2U;
             GlassPath_0 path_3;
-            float3 _S1873;
+            float3 _S1866;
             if(refraction_0)
             {
-                _S1873 = directions_0[rayIt_1];
+                _S1866 = directions_0[rayIt_1];
             }
             else
             {
-                _S1873 = TracedAboveGeometry_0(directions_0[rayIt_1], geometryNormal_19);
+                _S1866 = TracedAboveGeometry_0(directions_0[rayIt_1], geometryNormal_19);
             }
-            path_3.direction_28 = _S1873;
-            float _S1874;
+            path_3.direction_28 = _S1866;
+            float _S1867;
             if(refraction_0)
             {
-                _S1874 = 1.0f;
+                _S1867 = 1.0f;
             }
             else
             {
-                _S1874 = 1.5f;
+                _S1867 = 1.5f;
             }
-            float _S1875 = max(_S1874 * _S1869.width_3, _S1871);
-            bool _S1876;
+            float _S1868 = max(_S1867 * _S1862.width_3, _S1864);
+            bool _S1869;
             if(refraction_0)
             {
-                _S1876 = volume_1;
+                _S1869 = volume_1;
             }
             else
             {
-                _S1876 = false;
+                _S1869 = false;
             }
             float push_3;
-            if(_S1876)
+            if(_S1869)
             {
                 push_3 = GlassRounding_0(position_92, eye_1);
             }
             else
             {
-                push_3 = _S1875;
+                push_3 = _S1868;
             }
-            float3 _S1877;
+            float3 _S1870;
             if(refraction_0)
             {
-                _S1877 = path_3.direction_28;
+                _S1870 = path_3.direction_28;
             }
             else
             {
-                _S1877 = geometryNormal_19;
+                _S1870 = geometryNormal_19;
             }
-            path_3.origin_14 = position_92 + _S1877 * push_3;
-            float3 _S1878 = (float3)1.0f;
-            path_3.throughput_0 = _S1878;
-            bool _S1879;
+            path_3.origin_14 = position_92 + _S1870 * push_3;
+            float3 _S1871 = (float3)1.0f;
+            path_3.throughput_0 = _S1871;
+            bool _S1872;
             if(refraction_0)
             {
-                _S1879 = volume_1;
+                _S1872 = volume_1;
             }
             else
             {
-                _S1879 = false;
+                _S1872 = false;
             }
-            path_3.inside_2 = _S1879;
-            float3 _S1880;
-            if(_S1879)
+            path_3.inside_2 = _S1872;
+            float3 _S1873;
+            if(_S1872)
             {
-                _S1880 = attenuationColor_3;
+                _S1873 = attenuationColor_3;
             }
             else
             {
-                _S1880 = _S1878;
+                _S1873 = _S1871;
             }
-            path_3.attenuationColor_2 = _S1880;
-            float _S1881;
+            path_3.attenuationColor_2 = _S1873;
+            float _S1874;
             if(path_3.inside_2)
             {
-                _S1881 = attenuationDistance_2;
+                _S1874 = attenuationDistance_2;
             }
             else
             {
-                _S1881 = 0.0f;
+                _S1874 = 0.0f;
             }
-            path_3.attenuationDistance_1 = _S1881;
+            path_3.attenuationDistance_1 = _S1874;
             float t_10;
             bool valid_4;
             bool moving_12;
             float3 highlights_1;
             float3 own_1;
-            GlassPath_0 _S1882 = path_3;
-            float _S1883;
+            GlassPath_0 _S1875 = path_3;
+            float _S1876;
             if(refraction_0)
             {
-                _S1883 = push_3;
+                _S1876 = push_3;
             }
             else
             {
-                _S1883 = 0.0f;
+                _S1876 = 0.0f;
             }
-            uint _S1884;
+            uint _S1877;
             if(refraction_0)
             {
-                _S1884 = GlassSurfaceCount_0();
+                _S1877 = GlassSurfaceCount_0();
             }
             else
             {
-                _S1884 = 3U;
+                _S1877 = 3U;
             }
-            bool _S1885 = !refraction_0;
-            float3 radiance_17 = TracedPath_0(_S1882, _S1869, _S1883, 0.0f, _S1884 + MetalBounceCount_0(_S1885), _S1885, TracedLobeNone_0(), _S1878, 0.0f, t_10, valid_4, moving_12, highlights_1, own_1);
+            bool _S1878 = !refraction_0;
+            float3 radiance_17 = TracedPath_0(_S1875, _S1862, _S1876, 0.0f, _S1877 + MetalBounceCount_0(_S1878), _S1878, TracedLobeNone_0(), _S1871, 0.0f, t_10, valid_4, moving_12, highlights_1, own_1);
             float3 radiance_18 = radiance_17 + highlights_1;
-            bool _S1886;
+            bool _S1879;
             if(valid_4)
             {
-                _S1886 = t_10 < 60000.0f;
+                _S1879 = t_10 < 60000.0f;
             }
             else
             {
-                _S1886 = false;
+                _S1879 = false;
             }
             float3 radiance_19;
-            if(_S1886)
+            if(_S1879)
             {
                 float3 airLight_4;
                 float3 airTransmittance_2;
-                AerialPerspectiveBetween_0(_S1870, _S1870 + t_10, airLight_4, airTransmittance_2);
+                AerialPerspectiveBetween_0(_S1863, _S1863 + t_10, airLight_4, airTransmittance_2);
                 radiance_19 = radiance_18 * airTransmittance_2 + airLight_4;
             }
             else
             {
                 radiance_19 = radiance_18;
             }
-            float _S1887;
+            float _S1880;
             if(valid_4)
             {
-                _S1887 = 1.0f;
+                _S1880 = 1.0f;
             }
             else
             {
-                _S1887 = 0.0f;
+                _S1880 = 0.0f;
             }
-            light_51[_S1872] = float4(radiance_19, _S1887);
+            light_50[_S1865] = float4(radiance_19, _S1880);
         }
         rayIt_1 = rayIt_1 + 1U;
     }
@@ -16684,80 +16817,80 @@ void GlassLight_0(float roughness_30, bool dispersion_0, inout float4  traced_3[
 {
     float share_20 = smoothstep(0.019999999552965164f, 0.059999998658895493f, roughness_30);
     float4 red_0 = traced_3[2U];
-    uint _S1888;
+    uint _S1881;
     if(dispersion_0)
     {
-        _S1888 = 1U;
+        _S1881 = 1U;
     }
     else
     {
-        _S1888 = 0U;
+        _S1881 = 0U;
     }
-    float4 green_0 = traced_3[2U + _S1888];
+    float4 green_0 = traced_3[2U + _S1881];
     if(dispersion_0)
     {
-        _S1888 = 2U;
+        _S1881 = 2U;
     }
     else
     {
-        _S1888 = 0U;
+        _S1881 = 0U;
     }
-    float4 blue_0 = traced_3[2U + _S1888];
-    bool _S1889;
+    float4 blue_0 = traced_3[2U + _S1881];
+    bool _S1882;
     if(share_20 <= 0.0f)
     {
-        _S1889 = true;
+        _S1882 = true;
     }
     else
     {
-        _S1889 = (min(red_0.w, min(green_0.w, blue_0.w))) <= 0.0f;
+        _S1882 = (min(red_0.w, min(green_0.w, blue_0.w))) <= 0.0f;
     }
-    if(_S1889)
+    if(_S1882)
     {
         return;
     }
-    float3 light_52 = float3(red_0.x, green_0.y, blue_0.z);
-    StructuredBuffer<ViewData_0 > _S1890 = gSetView_gViewData_0[gPushConstants_0.frameIndex_0];
-    uint _S1891 = gShadingViewId_0;
+    float3 light_51 = float3(red_0.x, green_0.y, blue_0.z);
+    StructuredBuffer<ViewData_0 > _S1883 = gSetView_gViewData_0[gPushConstants_0.frameIndex_0];
+    uint _S1884 = gShadingViewId_0;
     if(((gPushConstants_0.traced_0) & 32U) != 0U)
     {
-        _S1889 = (_S1890[_S1891].previousEyePosition_0.w) > 1.5f;
+        _S1882 = (_S1883[_S1884].previousEyePosition_0.w) > 1.5f;
     }
     else
     {
-        _S1889 = false;
+        _S1882 = false;
     }
-    float3 light_53;
+    float3 light_52;
     float count_11;
-    if(_S1889)
+    if(_S1882)
     {
         float4 kept_22 = gSetGlobalTextures_gTextures_0[109U].Load(int3(int2(gFragmentPixel_0), int(0)));
-        float _S1892 = kept_22.w;
-        if(_S1892 >= 1.0f)
+        float _S1885 = kept_22.w;
+        if(_S1885 >= 1.0f)
         {
-            float count_12 = min(_S1892, 127.0f) + 1.0f;
-            light_53 = lerp(kept_22.xyz, light_52, (float3)(1.0f / count_12));
+            float count_12 = min(_S1885, 127.0f) + 1.0f;
+            light_52 = lerp(kept_22.xyz, light_51, (float3)(1.0f / count_12));
             count_11 = count_12;
         }
         else
         {
-            light_53 = light_52;
+            light_52 = light_51;
             count_11 = 1.0f;
         }
     }
     else
     {
-        light_53 = light_52;
+        light_52 = light_51;
         count_11 = 1.0f;
     }
-    gFragmentGlass_0 = float4(light_53, count_11);
+    gFragmentGlass_0 = float4(light_52, count_11);
     if(count_11 > 1.0f)
     {
-        float3 _S1893 = light_53 * count_11 * 9.0f;
-        float _S1894 = count_11 * 9.0f;
+        float3 _S1886 = light_52 * count_11 * 9.0f;
+        float _S1887 = count_11 * 9.0f;
         int y_5 = int(-2);
-        float3 sum_7 = _S1893;
-        float weights_13 = _S1894;
+        float3 sum_7 = _S1886;
+        float weights_13 = _S1887;
         for(;;)
         {
             if(y_5 <= int(2))
@@ -16781,13 +16914,13 @@ void GlassLight_0(float roughness_30, bool dispersion_0, inout float4  traced_3[
                 }
                 if(x_8 == int(0))
                 {
-                    _S1889 = y_5 == int(0);
+                    _S1882 = y_5 == int(0);
                 }
                 else
                 {
-                    _S1889 = false;
+                    _S1882 = false;
                 }
-                if(_S1889)
+                if(_S1882)
                 {
                     x_8 = x_8 + int(1);
                     continue;
@@ -16803,9 +16936,9 @@ void GlassLight_0(float roughness_30, bool dispersion_0, inout float4  traced_3[
             sum_7 = sum_8;
             weights_13 = weights_14;
         }
-        light_53 = sum_7 / weights_13;
+        light_52 = sum_7 / weights_13;
     }
-    float3 shown_4 = lerp(light_52, light_53, (float3)share_20);
+    float3 shown_4 = lerp(light_51, light_52, (float3)share_20);
     if(dispersion_0)
     {
         traced_3[2U][int(0)] = shown_4.x;
@@ -16822,52 +16955,52 @@ void GlassLight_0(float roughness_30, bool dispersion_0, inout float4  traced_3[
 float3 TransmittedLight_0(float3 normal_80, float3 view_52, float3 position_93, float roughness_31, float ior_7, float thickness_6, float3 attenuationColor_4, float attenuationDistance_3, uint viewId_7, float4 traced_4)
 {
     float3 ray_7 = TransmittedRay_0(normal_80, view_52, ior_7);
-    StructuredBuffer<ViewData_0 > _S1895 = gSetView_gViewData_0[gPushConstants_0.frameIndex_0];
+    StructuredBuffer<ViewData_0 > _S1888 = gSetView_gViewData_0[gPushConstants_0.frameIndex_0];
     float2 local_9;
-    float _S1896 = TransmittedInView_0(position_93 + ray_7 * thickness_6, gPushConstants_0.frameIndex_0, viewId_7, local_9);
+    float _S1889 = TransmittedInView_0(position_93 + ray_7 * thickness_6, gPushConstants_0.frameIndex_0, viewId_7, local_9);
     uint width_9;
     uint height_5;
     uint levels_1;
     gSetGlobalTextures_gTextures_0[13U].GetDimensions(0U, width_9, height_5, levels_1);
-    float4 behind_4 = gSetGlobalTextures_gTextures_0[13U].SampleLevel(gSetGlobalSamplers_gSamplers_0[3U], (_S1895[viewId_7].viewport_0.xy + saturate(local_9) * _S1895[viewId_7].viewport_0.zw) / float2(float(width_9), float(height_5)), log2(float(width_9)) * roughness_31 * saturate(ior_7 * 2.0f - 2.0f));
-    uint _S1897 = gPushConstants_0.frameIndex_0;
-    float3 seen_16 = TransmissionDecompress_0(behind_4.xyz, _S1895[viewId_7].exposure_1);
-    bool _S1898;
+    float4 behind_4 = gSetGlobalTextures_gTextures_0[13U].SampleLevel(gSetGlobalSamplers_gSamplers_0[3U], (_S1888[viewId_7].viewport_0.xy + saturate(local_9) * _S1888[viewId_7].viewport_0.zw) / float2(float(width_9), float(height_5)), log2(float(width_9)) * roughness_31 * saturate(ior_7 * 2.0f - 2.0f));
+    uint _S1890 = gPushConstants_0.frameIndex_0;
+    float3 seen_16 = TransmissionDecompress_0(behind_4.xyz, _S1888[viewId_7].exposure_1);
+    bool _S1891;
     if((gSetModelInstances_gAerialPerspectiveData_0[gPushConstants_0.frameIndex_0][int(0)].enabled_2) != 0U)
     {
-        _S1898 = (behind_4.w) > 0.0f;
+        _S1891 = (behind_4.w) > 0.0f;
     }
     else
     {
-        _S1898 = false;
+        _S1891 = false;
     }
     float3 seen_17;
-    if(_S1898)
+    if(_S1891)
     {
         float3 toHereLight_0;
         float3 toHereTransmittance_0;
-        AerialPerspectiveAt_0(_S1897, int(0), saturate(local_9), viewId_7, distance(_S1895[viewId_7].eyePosition_0.xyz, position_93), toHereLight_0, toHereTransmittance_0);
+        AerialPerspectiveAt_0(_S1890, int(0), saturate(local_9), viewId_7, distance(_S1888[viewId_7].eyePosition_0.xyz, position_93), toHereLight_0, toHereTransmittance_0);
         seen_17 = max(seen_16 - behind_4.w * toHereLight_0, (float3)0.0f) / max(toHereTransmittance_0, (float3)9.99999997475242708e-07f);
     }
     else
     {
         seen_17 = seen_16;
     }
-    float3 _S1899 = EnvironmentRadiance_1(int(0), ray_7, roughness_31);
+    float3 _S1892 = EnvironmentRadiance_1(int(0), ray_7, roughness_31);
     float3 fogLight_5;
     float3 fogTransmittance_4;
-    FogToSkyFrom_0(_S1897, int(0), ray_7, position_93, roughness_31, fogLight_5, fogTransmittance_4);
-    float3 _S1900 = _S1899 * fogTransmittance_4 + fogLight_5;
-    float3 water_4;
-    bool _S1901 = EnvironmentUnderWater_0(int(0), position_93, ray_7, water_4);
+    FogToSkyFrom_0(_S1890, int(0), ray_7, position_93, roughness_31, fogLight_5, fogTransmittance_4);
+    float3 _S1893 = _S1892 * fogTransmittance_4 + fogLight_5;
+    float3 water_3;
+    bool _S1894 = EnvironmentUnderWater_0(int(0), position_93, ray_7, water_3);
     float3 environment_0;
-    if(_S1901)
+    if(_S1894)
     {
-        environment_0 = water_4;
+        environment_0 = water_3;
     }
     else
     {
-        environment_0 = _S1900;
+        environment_0 = _S1893;
     }
     float3 seen_18 = seen_17 + (1.0f - behind_4.w) * environment_0;
     float3 absorbed_0;
@@ -16879,42 +17012,42 @@ float3 TransmittedLight_0(float3 normal_80, float3 view_52, float3 position_93, 
     {
         absorbed_0 = (float3)1.0f;
     }
-    float3 _S1902 = (float3)_S1896;
-    float3 _S1903 = lerp(environment_0, seen_18, _S1902) * absorbed_0;
-    float3 light_54;
+    float3 _S1895 = (float3)_S1889;
+    float3 _S1896 = lerp(environment_0, seen_18, _S1895) * absorbed_0;
+    float3 light_53;
     if((traced_4.w) > 0.0f)
     {
-        float3 _S1904 = traced_4.xyz;
-        light_54 = lerp(lerp(_S1904, seen_18 * absorbed_0, _S1902), _S1904, (float3)TransmittedTracedShare_0(roughness_31, ior_7));
+        float3 _S1897 = traced_4.xyz;
+        light_53 = lerp(lerp(_S1897, seen_18 * absorbed_0, _S1895), _S1897, (float3)TransmittedTracedShare_0(roughness_31, ior_7));
     }
     else
     {
-        light_54 = _S1903;
+        light_53 = _S1896;
     }
-    return light_54;
+    return light_53;
 }
 
 uint DebugViewGi_0(uint debugView_3)
 {
-    bool _S1905;
+    bool _S1898;
     if(debugView_3 >= 16U)
     {
-        _S1905 = debugView_3 < 31U;
+        _S1898 = debugView_3 < 31U;
     }
     else
     {
-        _S1905 = false;
+        _S1898 = false;
     }
-    uint _S1906;
-    if(_S1905)
+    uint _S1899;
+    if(_S1898)
     {
-        _S1906 = debugView_3 - 16U + 1U;
+        _S1899 = debugView_3 - 16U + 1U;
     }
     else
     {
-        _S1906 = 0U;
+        _S1899 = 0U;
     }
-    return _S1906;
+    return _S1899;
 }
 
 uint GiDebug_0()
@@ -16929,10 +17062,10 @@ GiVoxel_0 GiVoxelAt_0(GiData_0 gi_29, uint3 voxel_23)
 
 float3 GiReferenceOrigin_0(GiData_0 gi_30, float3 position_94, float3 normal_81, float3 view_53)
 {
-    float _S1907 = gi_30.volumeOrigin_0.w;
-    float3 _S1908 = position_94 + normal_81 * (2.0f * _S1907);
+    float _S1900 = gi_30.volumeOrigin_0.w;
+    float3 _S1901 = position_94 + normal_81 * (2.0f * _S1900);
     uint stepIt_2 = 0U;
-    float3 origin_23 = _S1908;
+    float3 origin_23 = _S1901;
     for(;;)
     {
         if(stepIt_2 < 3U)
@@ -16942,29 +17075,29 @@ float3 GiReferenceOrigin_0(GiData_0 gi_30, float3 position_94, float3 normal_81,
         {
             break;
         }
-        int3 _S1909 = int3(floor(GiVoxelCoordinate_0(gi_30, origin_23, 0U)));
-        if(!GiInside_0(_S1909, GiLevelSize_0(gi_30, 0U)))
+        int3 _S1902 = int3(floor(GiVoxelCoordinate_0(gi_30, origin_23, 0U)));
+        if(!GiInside_0(_S1902, GiLevelSize_0(gi_30, 0U)))
         {
             break;
         }
-        GiVoxel_0 voxel_24 = GiVoxelAt_0(gi_30, uint3(_S1909));
+        GiVoxel_0 voxel_24 = GiVoxelAt_0(gi_30, uint3(_S1902));
         if(((voxel_24.albedo_0) >> int(24)) == 0U)
         {
             break;
         }
         float3 out_0 = GiVoxelNormal_0(voxel_24.normal_0);
-        float3 center_1 = gi_30.volumeOrigin_0.xyz + (float3(_S1909) + 0.5f) * _S1907;
-        float3 _S1910;
+        float3 center_1 = gi_30.volumeOrigin_0.xyz + (float3(_S1902) + 0.5f) * _S1900;
+        float3 _S1903;
         if(any(view_53 != 0.0f))
         {
-            _S1910 = view_53;
+            _S1903 = view_53;
         }
         else
         {
-            _S1910 = position_94 - center_1;
+            _S1903 = position_94 - center_1;
         }
         float3 out_1;
-        if((dot(out_0, _S1910)) < 0.0f)
+        if((dot(out_0, _S1903)) < 0.0f)
         {
             out_1 = - out_0;
         }
@@ -16972,7 +17105,7 @@ float3 GiReferenceOrigin_0(GiData_0 gi_30, float3 position_94, float3 normal_81,
         {
             out_1 = out_0;
         }
-        float3 origin_24 = origin_23 + out_1 * (1.5f * _S1907);
+        float3 origin_24 = origin_23 + out_1 * (1.5f * _S1900);
         stepIt_2 = stepIt_2 + 1U;
         origin_23 = origin_24;
     }
@@ -16982,14 +17115,14 @@ float3 GiReferenceOrigin_0(GiData_0 gi_30, float3 position_94, float3 normal_81,
 float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float end_3, bool skipEmptyBlocks_0, float emissionReach_2)
 {
     bool left_7;
-    float _S1911;
+    float _S1904;
     if(EmittersLight_0())
     {
-        _S1911 = 1.00000001504746622e+30f;
+        _S1904 = 1.00000001504746622e+30f;
     }
     else
     {
-        _S1911 = emissionReach_2;
+        _S1904 = emissionReach_2;
     }
     uint clipIt_14 = gi_31.clip_0;
     float travelled_2 = 0.0f;
@@ -17004,28 +17137,28 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
         }
         GiClipView_0 clip_39 = GiClipViewAt_0(clipIt_14);
         uint3 size_18 = clip_39.volumeSize_1.xyz;
-        uint3 _S1912 = GiLevelVoxels_0(size_18, 2U);
-        float3 _S1913 = origin_25 + direction_42 * travelled_2;
-        float _S1914 = clip_39.volumeOrigin_1.w;
-        float3 start_3 = (_S1913 - clip_39.volumeOrigin_1.xyz) / _S1914 + direction_42 * 0.0010000000474974513f;
-        int3 _S1915 = int3(floor(start_3));
-        int3 voxel_25 = _S1915;
-        vector<bool,3> _S1916 = direction_42 >= 0.0f;
-        int3 _S1917 = (int3)int(-1);
-        int3 _S1918 = select(_S1916, (int3)int(1), _S1917);
+        uint3 _S1905 = GiLevelVoxels_0(size_18, 2U);
+        float3 _S1906 = origin_25 + direction_42 * travelled_2;
+        float _S1907 = clip_39.volumeOrigin_1.w;
+        float3 start_3 = (_S1906 - clip_39.volumeOrigin_1.xyz) / _S1907 + direction_42 * 0.0010000000474974513f;
+        int3 _S1908 = int3(floor(start_3));
+        int3 voxel_25 = _S1908;
+        vector<bool,3> _S1909 = direction_42 >= 0.0f;
+        int3 _S1910 = (int3)int(-1);
+        int3 _S1911 = select(_S1909, (int3)int(1), _S1910);
         float3 inverse_3 = 1.0f / max(abs(direction_42), (float3)9.99999993922529029e-09f);
-        float3 next_5 = select(_S1916, float3(_S1915 + int(1)) - start_3, start_3 - float3(_S1915)) * inverse_3;
-        float _S1919 = (end_3 - travelled_2) / _S1914;
-        float _S1920 = GiFadeBoxExit_0(clip_39.fadeCenter_1, clip_39.fadeExtent_1, _S1913, direction_42) / _S1914;
-        float3 _S1921 = (float3)0.0f;
+        float3 next_5 = select(_S1909, float3(_S1908 + int(1)) - start_3, start_3 - float3(_S1908)) * inverse_3;
+        float _S1912 = (end_3 - travelled_2) / _S1907;
+        float _S1913 = GiFadeBoxExit_0(clip_39.fadeCenter_1, clip_39.fadeExtent_1, _S1906, direction_42) / _S1907;
+        float3 _S1914 = (float3)0.0f;
         float t_11 = 0.0f;
-        int3 block_1 = _S1917;
+        int3 block_1 = _S1910;
         float passedT_1 = -1.0e+09f;
-        float3 passedRadiance_0 = _S1921;
+        float3 passedRadiance_0 = _S1914;
         uint steps_0 = 0U;
         for(;;)
         {
-            if(t_11 < _S1919)
+            if(t_11 < _S1912)
             {
             }
             else
@@ -17045,8 +17178,8 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
             }
             if(left_7)
             {
-                uint _S1922;
-                InterlockedAdd(gSetModelInstances_gGiStatistics_0[gPushConstants_0.frameIndex_0][1U], 1U, _S1922);
+                uint _S1915;
+                InterlockedAdd(gSetModelInstances_gGiStatistics_0[gPushConstants_0.frameIndex_0][1U], 1U, _S1915);
                 uint axisIt_1 = 0U;
                 for(;;)
                 {
@@ -17064,44 +17197,44 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
                 }
                 gSetModelInstances_gGiStatistics_0[gPushConstants_0.frameIndex_0][8U] = asuint(float(clipIt_14));
                 gSetModelInstances_gGiStatistics_0[gPushConstants_0.frameIndex_0][9U] = asuint(t_11);
-                gSetModelInstances_gGiStatistics_0[gPushConstants_0.frameIndex_0][10U] = asuint(_S1919);
-                gSetModelInstances_gGiStatistics_0[gPushConstants_0.frameIndex_0][11U] = asuint(_S1920);
+                gSetModelInstances_gGiStatistics_0[gPushConstants_0.frameIndex_0][10U] = asuint(_S1912);
+                gSetModelInstances_gGiStatistics_0[gPushConstants_0.frameIndex_0][11U] = asuint(_S1913);
                 gSetModelInstances_gGiStatistics_0[gPushConstants_0.frameIndex_0][15U] = asuint(travelled_2);
                 return float4(0.0f, 0.0f, 0.0f, 0.0f);
             }
-            bool _S1923;
+            bool _S1916;
             if(!GiInside_0(voxel_25, size_18))
             {
-                _S1923 = true;
+                _S1916 = true;
             }
             else
             {
-                _S1923 = t_11 > _S1920;
+                _S1916 = t_11 > _S1913;
             }
-            if(_S1923)
+            if(_S1916)
             {
                 left_7 = true;
                 break;
             }
-            int3 at_43 = voxel_25 >> 2U;
-            bool _S1924;
+            int3 at_41 = voxel_25 >> 2U;
+            bool _S1917;
             if(skipEmptyBlocks_0)
             {
-                _S1924 = any(at_43 != block_1);
+                _S1917 = any(at_41 != block_1);
             }
             else
             {
-                _S1924 = false;
+                _S1917 = false;
             }
             float t_12;
             float passedT_2;
             float t_13;
             bool skipped_0;
-            if(_S1924)
+            if(_S1917)
             {
-                if((gSetModelInstances_gGiFlags_0[clip_39.flagFirst_1 + GiVoxelIndex_0(uint3(at_43), _S1912) * 3U] >> 8U) != (clip_39.frameStamp_1))
+                if((gSetModelInstances_gGiFlags_0[clip_39.flagFirst_1 + GiVoxelIndex_0(uint3(at_41), _S1905) * 3U] >> 8U) != (clip_39.frameStamp_1))
                 {
-                    float3 _S1925 = float3(select(_S1916, (at_43 + int(1)) << 2U, at_43 << 2U));
+                    float3 _S1918 = float3(select(_S1909, (at_41 + int(1)) << 2U, at_41 << 2U));
                     if((direction_42.x) >= 0.0f)
                     {
                         t_12 = 1.0f;
@@ -17126,12 +17259,12 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
                     {
                         t_13 = -1.0f;
                     }
-                    float3 exits_0 = (_S1925 - start_3) * inverse_3 * float3(t_12, passedT_2, t_13);
+                    float3 exits_0 = (_S1918 - start_3) * inverse_3 * float3(t_12, passedT_2, t_13);
                     float t_14 = max(min(exits_0.x, min(exits_0.y, exits_0.z)), t_11) + 0.0010000000474974513f;
                     float3 position_95 = start_3 + direction_42 * t_14;
-                    int3 _S1926 = int3(floor(position_95));
-                    voxel_25 = _S1926;
-                    next_5 = select(_S1916, float3(_S1926 + int(1)) - position_95, position_95 - float3(_S1926)) * inverse_3 + t_14;
+                    int3 _S1919 = int3(floor(position_95));
+                    voxel_25 = _S1919;
+                    next_5 = select(_S1909, float3(_S1919 + int(1)) - position_95, position_95 - float3(_S1919)) * inverse_3 + t_14;
                     skipped_0 = true;
                     t_12 = t_14;
                 }
@@ -17140,7 +17273,7 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
                     skipped_0 = false;
                     t_12 = t_11;
                 }
-                block_1 = at_43;
+                block_1 = at_41;
             }
             else
             {
@@ -17149,15 +17282,15 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
             }
             if(!skipped_0)
             {
-                uint _S1927 = clip_39.voxelFirst_1 + GiVoxelIndex_0(uint3(voxel_25), size_18);
-                float4 found_10 = GiUnpackRgba16_0(gSetModelInstances_gGiRadiance_0[_S1927]);
+                uint _S1920 = clip_39.voxelFirst_1 + GiVoxelIndex_0(uint3(voxel_25), size_18);
+                float4 found_10 = GiUnpackRgba16_0(gSetModelInstances_gGiRadiance_0[_S1920]);
                 float3 passedRadiance_1;
                 if((found_10.w) > 0.0f)
                 {
-                    float3 _S1928;
-                    if((GiVoxelFaces_0(gSetModelInstances_gGiVoxels_0[_S1927])) == 2U)
+                    float3 _S1921;
+                    if((GiVoxelFaces_0(gSetModelInstances_gGiVoxels_0[_S1920])) == 2U)
                     {
-                        _S1928 = found_10.xyz;
+                        _S1921 = found_10.xyz;
                     }
                     else
                     {
@@ -17168,10 +17301,10 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
                         else
                         {
                             float3 radiance_20 = found_10.xyz;
-                            float hit_20 = travelled_2 + t_12 * _S1914;
-                            if(hit_20 < _S1911)
+                            float hit_20 = travelled_2 + t_12 * _S1907;
+                            if(hit_20 < _S1904)
                             {
-                                passedRadiance_1 = max(radiance_20 - float3(GiUnpackHalf2_0(gSetModelInstances_gGiVoxels_0[_S1927].emissionRG_0), GiUnpackHalf2_0(gSetModelInstances_gGiVoxels_0[_S1927].emissionB_0).x) * (1.0f - hit_20 * hit_20 / (_S1911 * _S1911)), _S1921);
+                                passedRadiance_1 = max(radiance_20 - float3(GiUnpackHalf2_0(gSetModelInstances_gGiVoxels_0[_S1920].emissionRG_0), GiUnpackHalf2_0(gSetModelInstances_gGiVoxels_0[_S1920].emissionB_0).x) * (1.0f - hit_20 * hit_20 / (_S1904 * _S1904)), _S1914);
                             }
                             else
                             {
@@ -17181,44 +17314,44 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
                         }
                     }
                     passedT_2 = t_12;
-                    passedRadiance_1 = _S1928;
+                    passedRadiance_1 = _S1921;
                 }
                 else
                 {
                     passedT_2 = passedT_1;
                     passedRadiance_1 = passedRadiance_0;
                 }
-                bool _S1929;
+                bool _S1922;
                 if((next_5.x) < (next_5.y))
                 {
-                    _S1929 = (next_5.x) < (next_5.z);
+                    _S1922 = (next_5.x) < (next_5.z);
                 }
                 else
                 {
-                    _S1929 = false;
+                    _S1922 = false;
                 }
-                if(_S1929)
+                if(_S1922)
                 {
-                    float _S1930 = next_5.x;
+                    float _S1923 = next_5.x;
                     next_5[int(0)] = next_5[int(0)] + inverse_3.x;
-                    voxel_25[int(0)] = voxel_25[int(0)] + _S1918.x;
-                    t_13 = _S1930;
+                    voxel_25[int(0)] = voxel_25[int(0)] + _S1911.x;
+                    t_13 = _S1923;
                 }
                 else
                 {
                     if((next_5.y) < (next_5.z))
                     {
-                        float _S1931 = next_5.y;
+                        float _S1924 = next_5.y;
                         next_5[int(1)] = next_5[int(1)] + inverse_3.y;
-                        voxel_25[int(1)] = voxel_25[int(1)] + _S1918.y;
-                        t_13 = _S1931;
+                        voxel_25[int(1)] = voxel_25[int(1)] + _S1911.y;
+                        t_13 = _S1924;
                     }
                     else
                     {
-                        float _S1932 = next_5.z;
+                        float _S1925 = next_5.z;
                         next_5[int(2)] = next_5[int(2)] + inverse_3.z;
-                        voxel_25[int(2)] = voxel_25[int(2)] + _S1918.z;
-                        t_13 = _S1932;
+                        voxel_25[int(2)] = voxel_25[int(2)] + _S1911.z;
+                        t_13 = _S1925;
                     }
                 }
                 passedT_1 = passedT_2;
@@ -17234,7 +17367,7 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
         {
             break;
         }
-        float travelled_3 = travelled_2 + t_11 * _S1914;
+        float travelled_3 = travelled_2 + t_11 * _S1907;
         clipIt_14 = clipIt_14 + 1U;
         travelled_2 = travelled_3;
     }
@@ -17245,7 +17378,7 @@ float3 GiPixelReference_0(float3 position_96, float3 normal_82, float3 view_54)
 {
     uint clipCount_4 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0;
     GiData_0 last_10 = GiClip_0(gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0 - 1U);
-    float _S1933 = length(float3(last_10.volumeSize_0.xyz)) * last_10.volumeOrigin_0.w;
+    float _S1926 = length(float3(last_10.volumeSize_0.xyz)) * last_10.volumeOrigin_0.w;
     float3 sum_9;
     if((abs(normal_82.y)) < 0.89999997615814209f)
     {
@@ -17256,39 +17389,39 @@ float3 GiPixelReference_0(float3 position_96, float3 normal_82, float3 view_54)
         sum_9 = cross(normal_82, float3(1.0f, 0.0f, 0.0f));
     }
     float3 tangent_6 = normalize(sum_9);
-    float3 _S1934 = cross(normal_82, tangent_6);
+    float3 _S1927 = cross(normal_82, tangent_6);
     uint kRays_0 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].referenceRayCount_0;
     uint hash_10 = ((asuint(position_96.x * 7919.0f) * 73856093U) ^ (asuint(position_96.y * 7919.0f) * 19349663U)) ^ (asuint(position_96.z * 7919.0f) * 83492791U);
     uint hash_11 = (hash_10 ^ (hash_10 >> int(16))) * 73244475U;
-    float _S1935 = float(hash_11 & 65535U) / 6.5536e+04f * 6.2831854820251465f;
-    float _S1936 = float(hash_11 >> int(16)) / 6.5536e+04f;
-    float3 _S1937 = (float3)0.0f;
+    float _S1928 = float(hash_11 & 65535U) / 6.5536e+04f * 6.2831854820251465f;
+    float _S1929 = float(hash_11 >> int(16)) / 6.5536e+04f;
+    float3 _S1930 = (float3)0.0f;
     uint rayFirst_1 = 0U;
     uint clipIt_15 = 0U;
     float remaining_9 = 1.0f;
-    sum_9 = _S1937;
+    sum_9 = _S1930;
     for(;;)
     {
-        bool _S1938;
+        bool _S1931;
         if(clipIt_15 < clipCount_4)
         {
-            _S1938 = rayFirst_1 < kRays_0;
+            _S1931 = rayFirst_1 < kRays_0;
         }
         else
         {
-            _S1938 = false;
+            _S1931 = false;
         }
-        if(_S1938)
+        if(_S1931)
         {
         }
         else
         {
             break;
         }
-        uint _S1939 = clipIt_15 + 1U;
-        bool _S1940 = _S1939 == clipCount_4;
+        uint _S1932 = clipIt_15 + 1U;
+        bool _S1933 = _S1932 == clipCount_4;
         float weight_17;
-        if(_S1940)
+        if(_S1933)
         {
             weight_17 = 1.0f;
         }
@@ -17298,11 +17431,11 @@ float3 GiPixelReference_0(float3 position_96, float3 normal_82, float3 view_54)
         }
         if(weight_17 <= 0.0f)
         {
-            clipIt_15 = _S1939;
+            clipIt_15 = _S1932;
             continue;
         }
         uint rayEnd_0;
-        if(_S1940)
+        if(_S1933)
         {
             rayEnd_0 = kRays_0;
         }
@@ -17314,11 +17447,11 @@ float3 GiPixelReference_0(float3 position_96, float3 normal_82, float3 view_54)
         if(rayEnd_0 <= rayFirst_1)
         {
             remaining_9 = remaining_10;
-            clipIt_15 = _S1939;
+            clipIt_15 = _S1932;
             continue;
         }
         GiData_0 gi_32 = GiClip_0(clipIt_15);
-        float3 _S1941 = GiReferenceOrigin_0(gi_32, position_96, normal_82, view_54);
+        float3 _S1934 = GiReferenceOrigin_0(gi_32, position_96, normal_82, view_54);
         uint rayIt_2 = rayFirst_1;
         float3 sum_10 = sum_9;
         for(;;)
@@ -17330,31 +17463,31 @@ float3 GiPixelReference_0(float3 position_96, float3 normal_82, float3 view_54)
             {
                 break;
             }
-            float _S1942 = float(rayIt_2);
-            float u_11 = frac((_S1942 + _S1936) / float(kRays_0));
+            float _S1935 = float(rayIt_2);
+            float u_11 = frac((_S1935 + _S1929) / float(kRays_0));
             float r_14 = sqrt(u_11);
-            float phi_1 = _S1942 * 2.3999631404876709f + _S1935;
-            float3 direction_43 = normalize(tangent_6 * (r_14 * cos(phi_1)) + _S1934 * (r_14 * sin(phi_1)) + normal_82 * sqrt(max(1.0f - u_11, 0.0f)));
+            float phi_1 = _S1935 * 2.3999631404876709f + _S1928;
+            float3 direction_43 = normalize(tangent_6 * (r_14 * cos(phi_1)) + _S1927 * (r_14 * sin(phi_1)) + normal_82 * sqrt(max(1.0f - u_11, 0.0f)));
             GiRayHit_0 hit_21;
-            bool _S1943 = GiTraceBvh_0(gi_32, _S1941, direction_43, _S1933, 0.0f, hit_21, false, -1.0f);
+            bool _S1936 = GiTraceBvh_0(gi_32, _S1934, direction_43, _S1926, 0.0f, hit_21, false, -1.0f);
             float4 traced_5;
-            if(_S1943)
+            if(_S1936)
             {
                 traced_5 = hit_21.radiance_9;
             }
             else
             {
-                float4 _S1944 = GiMarch_0(gi_32, _S1941, direction_43, _S1933, false, 0.0f);
-                traced_5 = _S1944;
+                float4 _S1937 = GiMarch_0(gi_32, _S1934, direction_43, _S1926, false, 0.0f);
+                traced_5 = _S1937;
             }
-            float3 sum_11 = sum_10 + (traced_5.xyz + traced_5.w * EnvironmentRadianceSeenAt_0(int(0), direction_43, _S1941));
+            float3 sum_11 = sum_10 + (traced_5.xyz + traced_5.w * EnvironmentRadianceSeenAt_0(int(0), direction_43, _S1934));
             rayIt_2 = rayIt_2 + 1U;
             sum_10 = sum_11;
         }
         rayFirst_1 = rayEnd_0;
         remaining_9 = remaining_10;
         sum_9 = sum_10;
-        clipIt_15 = _S1939;
+        clipIt_15 = _S1932;
     }
     return sum_9 / float(kRays_0);
 }
@@ -17394,23 +17527,23 @@ float3 GiClipDebug_0(float3 position_98, float3 normal_84, bool grid_0)
         return (float3)-1.0f;
     }
     uint clipCount_5 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0;
-    float3 _S1945 = (float3)0.0f;
+    float3 _S1938 = (float3)0.0f;
     uint finest_1 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0;
     uint clipIt_16 = 0U;
     float remaining_11 = 1.0f;
-    float3 color_18 = _S1945;
+    float3 color_18 = _S1938;
     for(;;)
     {
-        bool _S1946;
+        bool _S1939;
         if(clipIt_16 < clipCount_5)
         {
-            _S1946 = remaining_11 > 0.0f;
+            _S1939 = remaining_11 > 0.0f;
         }
         else
         {
-            _S1946 = false;
+            _S1939 = false;
         }
-        if(_S1946)
+        if(_S1939)
         {
         }
         else
@@ -17465,15 +17598,15 @@ float3 GiClipDebug_0(float3 position_98, float3 normal_84, bool grid_0)
     GiClipView_0 clip_41 = GiClipViewAt_0(finest_1);
     float3 coordinate_12 = (position_98 - clip_41.volumeOrigin_1.xyz) / clip_41.volumeOrigin_1.w;
     float3 across_12 = step(abs(normal_84), (float3)0.89999997615814209f);
-    bool onVoxel_0 = any(select((abs(frac(coordinate_12 + 0.5f) - 0.5f)) < 0.029999999329447746f, across_12, _S1945) > 0.0f);
-    float3 _S1947 = max(irradiance_4, _S1945);
-    if(any(select((abs(frac(coordinate_12 / clip_41.probeSpacing_0) - 0.5f) * clip_41.probeSpacing_0) < 0.079999998211860657f, across_12, _S1945) > 0.0f))
+    bool onVoxel_0 = any(select((abs(frac(coordinate_12 + 0.5f) - 0.5f)) < 0.029999999329447746f, across_12, _S1938) > 0.0f);
+    float3 _S1940 = max(irradiance_4, _S1938);
+    if(any(select((abs(frac(coordinate_12 / clip_41.probeSpacing_0) - 0.5f) * clip_41.probeSpacing_0) < 0.079999998211860657f, across_12, _S1938) > 0.0f))
     {
         return (float3)1.0f;
     }
     if(onVoxel_0)
     {
-        return lerp(_S1947, DebugClipColor_0(GiClipViewAt_0(finest_1).level_1), (float3)0.60000002384185791f);
+        return lerp(_S1940, DebugClipColor_0(GiClipViewAt_0(finest_1).level_1), (float3)0.60000002384185791f);
     }
     return irradiance_4;
 }
@@ -17481,9 +17614,9 @@ float3 GiClipDebug_0(float3 position_98, float3 normal_84, bool grid_0)
 int3 GiProbeBase_0(GiData_0 gi_33, float3 position_99, out float3 fraction_0)
 {
     float3 coordinate_13 = (position_99 - gi_33.probeOrigin_0.xyz) / gi_33.probeOrigin_0.w - 0.5f;
-    int3 _S1948 = int3(floor(coordinate_13));
-    fraction_0 = coordinate_13 - float3(_S1948);
-    return _S1948;
+    int3 _S1941 = int3(floor(coordinate_13));
+    fraction_0 = coordinate_13 - float3(_S1941);
+    return _S1941;
 }
 
 uint GiProbeIndex_0(uint3 probe_0, uint4 probeSize_1)
@@ -17493,11 +17626,11 @@ uint GiProbeIndex_0(uint3 probe_0, uint4 probeSize_1)
 
 float3 GiProbesDebug_0(float3 position_100, float3 normal_85)
 {
-    uint _S1949 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0;
+    uint _S1942 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0;
     uint clipIt_17 = 0U;
     for(;;)
     {
-        if(clipIt_17 < _S1949)
+        if(clipIt_17 < _S1942)
         {
         }
         else
@@ -17506,26 +17639,26 @@ float3 GiProbesDebug_0(float3 position_100, float3 normal_85)
         }
         GiData_0 gi_34 = GiClip_0(clipIt_17);
         float3 coordinate_14 = GiVoxelCoordinate_0(gi_34, position_100, 0U);
-        bool _S1950;
+        bool _S1943;
         if(any(coordinate_14 < 0.0f))
         {
-            _S1950 = true;
+            _S1943 = true;
         }
         else
         {
-            _S1950 = any(coordinate_14 >= float3(GiLevelSize_0(gi_34, 0U)));
+            _S1943 = any(coordinate_14 >= float3(GiLevelSize_0(gi_34, 0U)));
         }
-        if(_S1950)
+        if(_S1943)
         {
             clipIt_17 = clipIt_17 + 1U;
             continue;
         }
         float3 fraction_1;
-        int3 _S1951 = GiProbeBase_0(gi_34, position_100, fraction_1);
-        float3 _S1952 = normal_85 * normal_85;
-        float3 _S1953 = (float3)0.0f;
+        int3 _S1944 = GiProbeBase_0(gi_34, position_100, fraction_1);
+        float3 _S1945 = normal_85 * normal_85;
+        float3 _S1946 = (float3)0.0f;
         uint cornerIt_10 = 0U;
-        float3 result_21 = _S1953;
+        float3 result_21 = _S1946;
         for(;;)
         {
             if(cornerIt_10 < 8U)
@@ -17537,40 +17670,40 @@ float3 GiProbesDebug_0(float3 position_100, float3 normal_85)
             }
             int3 offset_11 = int3(int(cornerIt_10 & 1U), int((cornerIt_10 >> int(1)) & 1U), int(cornerIt_10 >> int(2)));
             float3 weights_16 = select(offset_11 != int(0), fraction_1, 1.0f - fraction_1);
-            uint first_16 = (gi_34.probeFirst_0 + GiProbeIndex_0(uint3(clamp(_S1951 + offset_11, (int3)int(0), int3(gi_34.probeSize_0.xyz) - int(1))), gi_34.probeSize_0)) * 6U;
-            float _S1954 = _S1952.x;
-            float3 _S1955;
+            uint first_16 = (gi_34.probeFirst_0 + GiProbeIndex_0(uint3(clamp(_S1944 + offset_11, (int3)int(0), int3(gi_34.probeSize_0.xyz) - int(1))), gi_34.probeSize_0)) * 6U;
+            float _S1947 = _S1945.x;
+            float3 _S1948;
             if((normal_85.x) >= 0.0f)
             {
-                _S1955 = gSetModelInstances_gGiIrradiance_0[first_16].xyz;
+                _S1948 = gSetModelInstances_gGiIrradiance_0[first_16].xyz;
             }
             else
             {
-                _S1955 = gSetModelInstances_gGiIrradiance_0[first_16 + 1U].xyz;
+                _S1948 = gSetModelInstances_gGiIrradiance_0[first_16 + 1U].xyz;
             }
-            float3 _S1956 = _S1954 * _S1955;
-            float _S1957 = _S1952.y;
-            float3 _S1958;
+            float3 _S1949 = _S1947 * _S1948;
+            float _S1950 = _S1945.y;
+            float3 _S1951;
             if((normal_85.y) >= 0.0f)
             {
-                _S1958 = gSetModelInstances_gGiIrradiance_0[first_16 + 2U].xyz;
+                _S1951 = gSetModelInstances_gGiIrradiance_0[first_16 + 2U].xyz;
             }
             else
             {
-                _S1958 = gSetModelInstances_gGiIrradiance_0[first_16 + 3U].xyz;
+                _S1951 = gSetModelInstances_gGiIrradiance_0[first_16 + 3U].xyz;
             }
-            float3 _S1959 = _S1956 + _S1957 * _S1958;
-            float _S1960 = _S1952.z;
-            float3 _S1961;
+            float3 _S1952 = _S1949 + _S1950 * _S1951;
+            float _S1953 = _S1945.z;
+            float3 _S1954;
             if((normal_85.z) >= 0.0f)
             {
-                _S1961 = gSetModelInstances_gGiIrradiance_0[first_16 + 4U].xyz;
+                _S1954 = gSetModelInstances_gGiIrradiance_0[first_16 + 4U].xyz;
             }
             else
             {
-                _S1961 = gSetModelInstances_gGiIrradiance_0[first_16 + 5U].xyz;
+                _S1954 = gSetModelInstances_gGiIrradiance_0[first_16 + 5U].xyz;
             }
-            float3 result_22 = result_21 + weights_16.x * weights_16.y * weights_16.z * max(_S1959 + _S1960 * _S1961, _S1953);
+            float3 result_22 = result_21 + weights_16.x * weights_16.y * weights_16.z * max(_S1952 + _S1953 * _S1954, _S1946);
             cornerIt_10 = cornerIt_10 + 1U;
             result_21 = result_22;
         }
@@ -17601,52 +17734,52 @@ float3 GiProbePosition_0(GiData_0 gi_36, uint3 probe_2, uint offsetIndex_1)
 
 int2 GiDepthTexelWrap_0(int2 texel_7)
 {
-    int2 _S1962 = texel_7;
-    bool _S1963;
+    int2 _S1955 = texel_7;
+    bool _S1956;
     if((texel_7.x) < int(0))
     {
-        _S1963 = true;
+        _S1956 = true;
     }
     else
     {
-        _S1963 = (_S1962.x) >= int(16);
+        _S1956 = (_S1955.x) >= int(16);
     }
-    int _S1964;
-    if(_S1963)
+    int _S1957;
+    if(_S1956)
     {
-        if((_S1962.x) < int(0))
+        if((_S1955.x) < int(0))
         {
-            _S1964 = int(-1) - _S1962.x;
+            _S1957 = int(-1) - _S1955.x;
         }
         else
         {
-            _S1964 = int(31) - _S1962.x;
+            _S1957 = int(31) - _S1955.x;
         }
-        _S1962[int(0)] = _S1964;
-        _S1962[int(1)] = int(15) - _S1962.y;
+        _S1955[int(0)] = _S1957;
+        _S1955[int(1)] = int(15) - _S1955.y;
     }
-    if((_S1962.y) < int(0))
+    if((_S1955.y) < int(0))
     {
-        _S1963 = true;
+        _S1956 = true;
     }
     else
     {
-        _S1963 = (_S1962.y) >= int(16);
+        _S1956 = (_S1955.y) >= int(16);
     }
-    if(_S1963)
+    if(_S1956)
     {
-        if((_S1962.y) < int(0))
+        if((_S1955.y) < int(0))
         {
-            _S1964 = int(-1) - _S1962.y;
+            _S1957 = int(-1) - _S1955.y;
         }
         else
         {
-            _S1964 = int(31) - _S1962.y;
+            _S1957 = int(31) - _S1955.y;
         }
-        _S1962[int(1)] = _S1964;
-        _S1962[int(0)] = int(15) - _S1962.x;
+        _S1955[int(1)] = _S1957;
+        _S1955[int(0)] = int(15) - _S1955.x;
     }
-    return _S1962;
+    return _S1955;
 }
 
 struct GiDepthTaps_0
@@ -17658,8 +17791,8 @@ struct GiDepthTaps_0
 GiDepthTaps_0 GiDepthTapsAt_0(float3 direction_44)
 {
     float2 st_4 = (GiOctahedral_0(direction_44) * 0.5f + 0.5f) * 16.0f - 0.5f;
-    int2 _S1965 = int2(floor(st_4));
-    float2 _S1966 = st_4 - float2(_S1965);
+    int2 _S1958 = int2(floor(st_4));
+    float2 _S1959 = st_4 - float2(_S1958);
     GiDepthTaps_0 taps_2;
     uint cornerIt_11 = 0U;
     for(;;)
@@ -17672,8 +17805,8 @@ GiDepthTaps_0 GiDepthTapsAt_0(float3 direction_44)
             break;
         }
         int2 offset_12 = int2(int(cornerIt_11 & 1U), int(cornerIt_11 >> int(1)));
-        int2 texel_9 = GiDepthTexelWrap_0(_S1965 + offset_12);
-        float2 weights_17 = select(offset_12 != int(0), _S1966, 1.0f - _S1966);
+        int2 texel_9 = GiDepthTexelWrap_0(_S1958 + offset_12);
+        float2 weights_17 = select(offset_12 != int(0), _S1959, 1.0f - _S1959);
         taps_2.texel_8[cornerIt_11] = uint(texel_9.y) * 16U + uint(texel_9.x);
         taps_2.weight_19[cornerIt_11] = weights_17.x * weights_17.y;
         cornerIt_11 = cornerIt_11 + 1U;
@@ -17687,26 +17820,26 @@ float3 GiUnpackDepth_0(uint v_9)
     float magnitude_0 = abs(mean_2);
     float spread_14 = float((v_9 >> int(16)) & 255U) / 255.0f * 4.0f * magnitude_0;
     float nearest_0 = float(v_9 >> int(24)) / 255.0f * magnitude_0;
-    float _S1967 = spread_14 * spread_14 + mean_2 * mean_2;
-    float _S1968;
+    float _S1960 = spread_14 * spread_14 + mean_2 * mean_2;
+    float _S1961;
     if(mean_2 < 0.0f)
     {
-        _S1968 = - nearest_0;
+        _S1961 = - nearest_0;
     }
     else
     {
-        _S1968 = nearest_0;
+        _S1961 = nearest_0;
     }
-    return float3(mean_2, _S1967, _S1968);
+    return float3(mean_2, _S1960, _S1961);
 }
 
 float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
 {
-    uint _S1969 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0;
+    uint _S1962 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0;
     uint clipIt_18 = 0U;
     for(;;)
     {
-        if(clipIt_18 < _S1969)
+        if(clipIt_18 < _S1962)
         {
         }
         else
@@ -17719,14 +17852,14 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
             continue;
         }
         GiData_0 gi_37 = GiClip_0(clipIt_18);
-        float _S1970 = gi_37.probeOrigin_0.w;
-        float _S1971 = gi_37.volumeOrigin_0.w;
-        float3 _S1972 = position_101 + normal_86 * max(0.20000000298023224f * _S1970, _S1971);
+        float _S1963 = gi_37.probeOrigin_0.w;
+        float _S1964 = gi_37.volumeOrigin_0.w;
+        float3 _S1965 = position_101 + normal_86 * max(0.20000000298023224f * _S1963, _S1964);
         float3 fraction_2;
-        int3 _S1973 = GiProbeBase_0(gi_37, position_101, fraction_2);
-        float3 _S1974 = (float3)0.0f;
+        int3 _S1966 = GiProbeBase_0(gi_37, position_101, fraction_2);
+        float3 _S1967 = (float3)0.0f;
         uint cornerIt_12 = 0U;
-        float3 result_23 = _S1974;
+        float3 result_23 = _S1967;
         for(;;)
         {
             if(cornerIt_12 < 8U)
@@ -17737,11 +17870,11 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
                 break;
             }
             int3 offset_13 = int3(int(cornerIt_12 & 1U), int((cornerIt_12 >> int(1)) & 1U), int(cornerIt_12 >> int(2)));
-            uint3 _S1975 = uint3(clamp(_S1973 + offset_13, (int3)int(0), int3(gi_37.probeSize_0.xyz) - int(1)));
+            uint3 _S1968 = uint3(clamp(_S1966 + offset_13, (int3)int(0), int3(gi_37.probeSize_0.xyz) - int(1)));
             float3 weights_18 = select(offset_13 != int(0), fraction_2, 1.0f - fraction_2);
             float weight_20 = weights_18.x * weights_18.y * weights_18.z;
-            uint probeIndex_0 = gi_37.probeFirst_0 + GiProbeIndex_0(_S1975, gi_37.probeSize_0);
-            float3 probePosition_0 = GiProbePosition_0(gi_37, _S1975, probeIndex_0);
+            uint probeIndex_0 = gi_37.probeFirst_0 + GiProbeIndex_0(_S1968, gi_37.probeSize_0);
+            float3 probePosition_0 = GiProbePosition_0(gi_37, _S1968, probeIndex_0);
             float inside_4;
             if((gSetModelInstances_gGiIrradiance_0[probeIndex_0 * 6U + 5U].w) > 0.25f)
             {
@@ -17751,12 +17884,12 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
             {
                 inside_4 = 0.0f;
             }
-            float3 toProbe_0 = probePosition_0 - _S1972;
+            float3 toProbe_0 = probePosition_0 - _S1965;
             uint state_1;
             float nearest_1;
             float empty_0;
-            bool _S1976;
-            bool _S1977;
+            bool _S1969;
+            bool _S1970;
             if(GiTracesBvh_0(gi_37))
             {
                 if((dot(toProbe_0, normal_86)) < 0.0f)
@@ -17764,42 +17897,42 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
                     cornerIt_12 = cornerIt_12 + 1U;
                     continue;
                 }
-                float3 toPoint_5 = position_101 + normal_86 * (0.5f * _S1971) - probePosition_0;
+                float3 toPoint_5 = position_101 + normal_86 * (0.5f * _S1964) - probePosition_0;
                 float pointDistance_0 = length(toPoint_5);
-                BvhHit_0 hit_22 = GiTraceTriangles_0(gi_37, probePosition_0, toPoint_5 / max(pointDistance_0, 9.99999997475242708e-07f), max(pointDistance_0 - 0.05000000074505806f * _S1971, 0.0f), false, false, false);
-                bool _S1978 = !BvhHitSomething_0(hit_22);
-                if(_S1978)
+                BvhHit_0 hit_22 = GiTraceTriangles_0(gi_37, probePosition_0, toPoint_5 / max(pointDistance_0, 9.99999997475242708e-07f), max(pointDistance_0 - 0.05000000074505806f * _S1964, 0.0f), false, false, false);
+                bool _S1971 = !BvhHitSomething_0(hit_22);
+                if(_S1971)
                 {
-                    _S1976 = !hit_22.capped_0;
+                    _S1969 = !hit_22.capped_0;
                 }
                 else
                 {
-                    _S1976 = false;
+                    _S1969 = false;
                 }
-                bool _S1979;
-                if(_S1976)
+                bool _S1972;
+                if(_S1969)
                 {
                     state_1 = 0U;
                 }
                 else
                 {
-                    if(_S1978)
+                    if(_S1971)
                     {
-                        _S1977 = true;
+                        _S1970 = true;
                     }
                     else
                     {
-                        _S1977 = hit_22.frontFace_0;
+                        _S1970 = hit_22.frontFace_0;
                     }
-                    if(_S1977)
+                    if(_S1970)
                     {
-                        _S1979 = true;
+                        _S1972 = true;
                     }
                     else
                     {
-                        _S1979 = ((hit_22.flags_3) & 1U) != 0U;
+                        _S1972 = ((hit_22.flags_3) & 1U) != 0U;
                     }
-                    if(_S1979)
+                    if(_S1972)
                     {
                         clipIt_18 = 1U;
                     }
@@ -17809,16 +17942,16 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
                     }
                     state_1 = clipIt_18;
                 }
-                bool _S1980 = inside_4 == 0.0f;
-                if(_S1980)
+                bool _S1973 = inside_4 == 0.0f;
+                if(_S1973)
                 {
-                    _S1977 = state_1 == 2U;
+                    _S1970 = state_1 == 2U;
                 }
                 else
                 {
-                    _S1977 = false;
+                    _S1970 = false;
                 }
-                if(_S1977)
+                if(_S1970)
                 {
                     nearest_1 = 1.0f;
                 }
@@ -17826,15 +17959,15 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
                 {
                     nearest_1 = 0.0f;
                 }
-                if(_S1980)
+                if(_S1973)
                 {
-                    _S1979 = state_1 == 1U;
+                    _S1972 = state_1 == 1U;
                 }
                 else
                 {
-                    _S1979 = false;
+                    _S1972 = false;
                 }
-                if(_S1979)
+                if(_S1972)
                 {
                     empty_0 = 1.0f;
                 }
@@ -17847,11 +17980,11 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
                 continue;
             }
             float distance_13 = length(toProbe_0);
-            GiDepthTaps_0 _S1981 = GiDepthTapsAt_0(- toProbe_0 / max(distance_13, 9.99999997475242708e-07f));
-            float2 _S1982 = (float2)0.0f;
+            GiDepthTaps_0 _S1974 = GiDepthTapsAt_0(- toProbe_0 / max(distance_13, 9.99999997475242708e-07f));
+            float2 _S1975 = (float2)0.0f;
             nearest_1 = 1.0e+09f;
             state_1 = 0U;
-            float2 moments_1 = _S1982;
+            float2 moments_1 = _S1975;
             for(;;)
             {
                 if(state_1 < 4U)
@@ -17861,16 +17994,16 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
                 {
                     break;
                 }
-                float3 tap_4 = GiUnpackDepth_0(gSetModelInstances_gGiProbeDepth_0[gi_37.depthFirst_0 + (probeIndex_0 - gi_37.probeFirst_0) * 256U + _S1981.texel_8[state_1]]);
-                float2 moments_2 = moments_1 + _S1981.weight_19[state_1] * float2(abs(tap_4.x), tap_4.y);
-                float _S1983 = min(nearest_1, abs(tap_4.z));
-                uint _S1984 = state_1 + 1U;
-                nearest_1 = _S1983;
-                state_1 = _S1984;
+                float3 tap_4 = GiUnpackDepth_0(gSetModelInstances_gGiProbeDepth_0[gi_37.depthFirst_0 + (probeIndex_0 - gi_37.probeFirst_0) * 256U + _S1974.texel_8[state_1]]);
+                float2 moments_2 = moments_1 + _S1974.weight_19[state_1] * float2(abs(tap_4.x), tap_4.y);
+                float _S1976 = min(nearest_1, abs(tap_4.z));
+                uint _S1977 = state_1 + 1U;
+                nearest_1 = _S1976;
+                state_1 = _S1977;
                 moments_1 = moments_2;
             }
-            float _S1985 = moments_1.x;
-            if(_S1985 < 0.0010000000474974513f)
+            float _S1978 = moments_1.x;
+            if(_S1978 < 0.0010000000474974513f)
             {
                 empty_0 = 1.0f;
             }
@@ -17878,12 +18011,12 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
             {
                 empty_0 = 0.0f;
             }
-            float d_16 = distance_13 / _S1970;
-            float variance_3 = max(moments_1.y - _S1985 * _S1985, 0.0f) + 9.9999997473787516e-05f;
+            float d_16 = distance_13 / _S1963;
+            float variance_3 = max(moments_1.y - _S1978 * _S1978, 0.0f) + 9.9999997473787516e-05f;
             float visibility_0;
-            if(d_16 > _S1985)
+            if(d_16 > _S1978)
             {
-                float delta_2 = d_16 - _S1985;
+                float delta_2 = d_16 - _S1978;
                 float visibility_1 = variance_3 / (variance_3 + delta_2 * delta_2);
                 visibility_0 = visibility_1 * (visibility_1 * visibility_1);
             }
@@ -17902,22 +18035,22 @@ float3 GiProbeStateDebug_0(float3 position_101, float3 normal_86)
             }
             if(empty_0 == 0.0f)
             {
-                _S1976 = inside_4 == 0.0f;
+                _S1969 = inside_4 == 0.0f;
             }
             else
             {
-                _S1976 = false;
+                _S1969 = false;
             }
-            if(_S1976)
+            if(_S1969)
             {
-                _S1977 = visibility_2 < 0.5f;
+                _S1970 = visibility_2 < 0.5f;
             }
             else
             {
-                _S1977 = false;
+                _S1970 = false;
             }
             float failing_0;
-            if(_S1977)
+            if(_S1970)
             {
                 failing_0 = 1.0f;
             }
@@ -17945,23 +18078,23 @@ int3 GiWorldCellOf_0(float3 position_102, uint level_23)
 
 float3 GiWorldIrradiance_0(float3 position_103, float3 normal_87, float distance_14)
 {
-    uint frameIndex_22 = gPushConstants_0.frameIndex_0;
-    bool _S1986;
+    uint frameIndex_21 = gPushConstants_0.frameIndex_0;
+    bool _S1979;
     if(Skipped_0(4U))
     {
-        _S1986 = true;
+        _S1979 = true;
     }
     else
     {
-        _S1986 = (gSetModelInstances_gGi_0[frameIndex_22][int(0)].worldOn_0) == 0U;
+        _S1979 = (gSetModelInstances_gGi_0[frameIndex_21][int(0)].worldOn_0) == 0U;
     }
-    if(_S1986)
+    if(_S1979)
     {
         return (float3)-1.0f;
     }
-    uint levelCount_2 = gSetModelInstances_gGi_0[frameIndex_22][int(0)].worldLevelCount_0;
-    uint _S1987 = GiWorldBucket_0(normal_87);
-    uint levelIt_1 = uint(clamp(floor(log2(max(distance_14 / 64.0f, gSetModelInstances_gGi_0[frameIndex_22][int(0)].worldCellSide_0) / gSetModelInstances_gGi_0[frameIndex_22][int(0)].worldCellSide_0)), 0.0f, float(gSetModelInstances_gGi_0[frameIndex_22][int(0)].worldLevelCount_0 - 1U)));
+    uint levelCount_2 = gSetModelInstances_gGi_0[frameIndex_21][int(0)].worldLevelCount_0;
+    uint _S1980 = GiWorldBucket_0(normal_87);
+    uint levelIt_1 = uint(clamp(floor(log2(max(distance_14 / 64.0f, gSetModelInstances_gGi_0[frameIndex_21][int(0)].worldCellSide_0) / gSetModelInstances_gGi_0[frameIndex_21][int(0)].worldCellSide_0)), 0.0f, float(gSetModelInstances_gGi_0[frameIndex_21][int(0)].worldLevelCount_0 - 1U)));
     for(;;)
     {
         if(levelIt_1 < levelCount_2)
@@ -17971,7 +18104,7 @@ float3 GiWorldIrradiance_0(float3 position_103, float3 normal_87, float distance
         {
             break;
         }
-        uint cell_12 = GiWorldFind_0(GiWorldCellOf_0(position_103, levelIt_1), levelIt_1, _S1987, false);
+        uint cell_12 = GiWorldFind_0(GiWorldCellOf_0(position_103, levelIt_1), levelIt_1, _S1980, false);
         if(cell_12 == 4294967295U)
         {
             levelIt_1 = levelIt_1 + 1U;
@@ -17980,20 +18113,20 @@ float3 GiWorldIrradiance_0(float3 position_103, float3 normal_87, float distance
         uint count_13 = gSetModelInstances_gGiWorld_0[GiWorldCellWord_0(cell_12, 3U)];
         if(gSetModelInstances_gGiWorld_0[GiWorldCellWord_0(cell_12, 3U)] == 0U)
         {
-            _S1986 = true;
+            _S1979 = true;
         }
         else
         {
             if(count_13 < 16U)
             {
-                _S1986 = (levelIt_1 + 1U) < levelCount_2;
+                _S1979 = (levelIt_1 + 1U) < levelCount_2;
             }
             else
             {
-                _S1986 = false;
+                _S1979 = false;
             }
         }
-        if(_S1986)
+        if(_S1979)
         {
             levelIt_1 = levelIt_1 + 1U;
             continue;
@@ -18044,23 +18177,23 @@ GiSeen_0 GiSeenPixel_0(uint2 pixel_14)
 
 GiSeen_0 GiSeenFragment_0()
 {
-    GiSeen_0 _S1988;
+    GiSeen_0 _S1981;
     if(gFragmentGiSides_0)
     {
-        _S1988 = GiSeenPixel_0(gFragmentPixel_0);
+        _S1981 = GiSeenPixel_0(gFragmentPixel_0);
     }
     else
     {
-        _S1988 = GiSeenNone_0();
+        _S1981 = GiSeenNone_0();
     }
-    return _S1988;
+    return _S1981;
 }
 
 GiSample_0 GiSampleSurface_1(float3 position_104, float3 normal_88, float3 view_55, GiSeen_0 seen_21, bool retry_1)
 {
     bool moving_13;
-    GiSample_0 _S1989 = GiSampleSurface_0(position_104, normal_88, view_55, seen_21, retry_1, moving_13, true);
-    return _S1989;
+    GiSample_0 _S1982 = GiSampleSurface_0(position_104, normal_88, view_55, seen_21, retry_1, moving_13, true);
+    return _S1982;
 }
 
 float4 GiRadianceAt_0(GiData_0 gi_38, int3 voxel_26)
@@ -18075,14 +18208,14 @@ float4 GiRadianceAt_0(GiData_0 gi_38, int3 voxel_26)
 
 float3 GiVoxelDebug_0(GiData_0 gi_39, float3 position_105, float3 normal_89, uint debug_1)
 {
-    float _S1990;
+    float _S1983;
     if(debug_1 == 4U)
     {
-        _S1990 = 1.0f;
+        _S1983 = 1.0f;
     }
     else
     {
-        _S1990 = -1.0f;
+        _S1983 = -1.0f;
     }
     float t_15 = 0.25f;
     for(;;)
@@ -18094,12 +18227,12 @@ float3 GiVoxelDebug_0(GiData_0 gi_39, float3 position_105, float3 normal_89, uin
         {
             break;
         }
-        int3 _S1991 = int3(floor(GiVoxelCoordinate_0(gi_39, position_105 + normal_89 * (_S1990 * t_15 * gi_39.volumeOrigin_0.w), 0U)));
-        if(!GiInside_0(_S1991, GiLevelSize_0(gi_39, 0U)))
+        int3 _S1984 = int3(floor(GiVoxelCoordinate_0(gi_39, position_105 + normal_89 * (_S1983 * t_15 * gi_39.volumeOrigin_0.w), 0U)));
+        if(!GiInside_0(_S1984, GiLevelSize_0(gi_39, 0U)))
         {
             return float3(0.0f, 1.0f, 1.0f);
         }
-        GiVoxel_0 found_11 = GiVoxelAt_0(gi_39, uint3(_S1991));
+        GiVoxel_0 found_11 = GiVoxelAt_0(gi_39, uint3(_S1984));
         if(((found_11.albedo_0) >> int(24)) == 0U)
         {
             t_15 = t_15 + 0.5f;
@@ -18109,7 +18242,7 @@ float3 GiVoxelDebug_0(GiData_0 gi_39, float3 position_105, float3 normal_89, uin
         {
             return GiUnpackRgba8_0(found_11.albedo_0).xyz;
         }
-        return GiRadianceAt_0(gi_39, _S1991).xyz;
+        return GiRadianceAt_0(gi_39, _S1984).xyz;
     }
     return float3(1.0f, 0.0f, 1.0f);
 }
@@ -18126,30 +18259,30 @@ float3 GiIrradianceResolved_0(GiData_0 gi_41, float3 position_107, float3 normal
     {
         return (float3)sample_16.last_4.w;
     }
-    float3 _S1992;
+    float3 _S1985;
     if(sample_16.valid_1)
     {
-        _S1992 = GiEvaluate_0(sample_16, normal_91);
+        _S1985 = GiEvaluate_0(sample_16, normal_91);
     }
     else
     {
-        _S1992 = (float3)-1.0f;
+        _S1985 = (float3)-1.0f;
     }
-    return _S1992;
+    return _S1985;
 }
 
 float3 GiIrradianceAt_0(GiData_0 gi_42, float3 position_108, float3 normal_92, uint debug_2)
 {
-    bool _S1993;
+    bool _S1986;
     if(debug_2 >= 3U)
     {
-        _S1993 = debug_2 <= 5U;
+        _S1986 = debug_2 <= 5U;
     }
     else
     {
-        _S1993 = false;
+        _S1986 = false;
     }
-    if(_S1993)
+    if(_S1986)
     {
         return GiVoxelDebug_0(gi_42, position_108, normal_92, debug_2);
     }
@@ -18160,19 +18293,19 @@ float3 GiIrradiance_0(float3 position_109, float3 normal_93, uint debug_3, float
 {
     if(debug_3 == 13U)
     {
-        float3 _S1994 = GiPixelReference_0(position_109, normal_93, view_56);
-        return _S1994;
+        float3 _S1987 = GiPixelReference_0(position_109, normal_93, view_56);
+        return _S1987;
     }
-    bool _S1995;
+    bool _S1988;
     if(debug_3 == 7U)
     {
-        _S1995 = true;
+        _S1988 = true;
     }
     else
     {
-        _S1995 = debug_3 == 8U;
+        _S1988 = debug_3 == 8U;
     }
-    if(_S1995)
+    if(_S1988)
     {
         return GiClipDebug_0(position_109, normal_93, debug_3 == 8U);
     }
@@ -18182,30 +18315,30 @@ float3 GiIrradiance_0(float3 position_109, float3 normal_93, uint debug_3, float
     }
     if(debug_3 == 14U)
     {
-        float3 _S1996 = GiProbeStateDebug_0(position_109, normal_93);
-        return _S1996;
+        float3 _S1989 = GiProbeStateDebug_0(position_109, normal_93);
+        return _S1989;
     }
     if(debug_3 == 15U)
     {
-        float3 _S1997 = GiWorldIrradiance_0(position_109, normal_93, length(position_109 - gSetView_gViewData_0[gPushConstants_0.frameIndex_0][int(0)].eyePosition_0.xyz));
-        return _S1997;
+        float3 _S1990 = GiWorldIrradiance_0(position_109, normal_93, length(position_109 - gSetView_gViewData_0[gPushConstants_0.frameIndex_0][int(0)].eyePosition_0.xyz));
+        return _S1990;
     }
     if(debug_3 < 2U)
     {
-        _S1995 = true;
+        _S1988 = true;
     }
     else
     {
-        _S1995 = debug_3 > 5U;
+        _S1988 = debug_3 > 5U;
     }
     float3 result_24;
-    if(_S1995)
+    if(_S1988)
     {
         GiSample_0 sample_17;
         if(any(view_56 != 0.0f))
         {
-            GiSample_0 _S1998 = GiSampleSurface_1(position_109, normal_93, view_56, GiSeenFragment_0(), true);
-            sample_17 = _S1998;
+            GiSample_0 _S1991 = GiSampleSurface_1(position_109, normal_93, view_56, GiSeenFragment_0(), true);
+            sample_17 = _S1991;
         }
         else
         {
@@ -18226,22 +18359,22 @@ float3 GiIrradiance_0(float3 position_109, float3 normal_93, uint debug_3, float
     {
         return (float3)-1.0f;
     }
-    float3 _S1999 = (float3)0.0f;
+    float3 _S1992 = (float3)0.0f;
     uint clipIt_19 = 0U;
     float remaining_13 = 1.0f;
-    result_24 = _S1999;
+    result_24 = _S1992;
     float covered_5 = 0.0f;
     for(;;)
     {
         if(clipIt_19 < (gi_43.clipCount_0))
         {
-            _S1995 = remaining_13 > 0.0f;
+            _S1988 = remaining_13 > 0.0f;
         }
         else
         {
-            _S1995 = false;
+            _S1988 = false;
         }
-        if(_S1995)
+        if(_S1988)
         {
         }
         else
@@ -18254,26 +18387,26 @@ float3 GiIrradiance_0(float3 position_109, float3 normal_93, uint debug_3, float
             clipIt_19 = clipIt_19 + 1U;
             continue;
         }
-        GiData_0 _S2000;
+        GiData_0 _S1993;
         if(clipIt_19 == 0U)
         {
-            _S2000 = gi_43;
+            _S1993 = gi_43;
         }
         else
         {
-            _S2000 = GiClip_0(clipIt_19);
+            _S1993 = GiClip_0(clipIt_19);
         }
-        float3 value_5 = GiIrradianceAt_0(_S2000, position_109, normal_93, debug_3);
-        bool _S2001;
+        float3 value_5 = GiIrradianceAt_0(_S1993, position_109, normal_93, debug_3);
+        bool _S1994;
         if(debug_3 >= 3U)
         {
-            _S2001 = debug_3 <= 5U;
+            _S1994 = debug_3 <= 5U;
         }
         else
         {
-            _S2001 = false;
+            _S1994 = false;
         }
-        if(_S2001)
+        if(_S1994)
         {
             return value_5;
         }
@@ -18318,69 +18451,69 @@ float4 GiNearAtFragment_0()
 
 float GiLookupTrust_1(GiSample_0 sample_18, bool moving_14)
 {
-    float _S2002;
+    float _S1995;
     if(sample_18.valid_1)
     {
-        float _S2003 = sample_18.last_4.w;
+        float _S1996 = sample_18.last_4.w;
         if(moving_14)
         {
-            _S2002 = 0.019999999552965164f;
+            _S1995 = 0.019999999552965164f;
         }
         else
         {
-            _S2002 = 0.20000000298023224f;
+            _S1995 = 0.20000000298023224f;
         }
-        _S2002 = saturate(_S2003 / _S2002);
+        _S1995 = saturate(_S1996 / _S1995);
     }
     else
     {
-        _S2002 = 0.0f;
+        _S1995 = 0.0f;
     }
-    return _S2002;
+    return _S1995;
 }
 
 float3 GiNearIrradiance_0(float4 near_2, float3 indirect_5, float trust_1)
 {
-    float _S2004 = near_2.w;
-    bool _S2005;
-    if(_S2004 < 0.0f)
+    float _S1997 = near_2.w;
+    bool _S1998;
+    if(_S1997 < 0.0f)
     {
-        _S2005 = true;
+        _S1998 = true;
     }
     else
     {
-        _S2005 = (indirect_5.x) < 0.0f;
+        _S1998 = (indirect_5.x) < 0.0f;
     }
-    if(_S2005)
+    if(_S1998)
     {
         return indirect_5;
     }
     uint show_0 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearShow_0;
     if((gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearShow_0) == 1U)
     {
-        _S2005 = true;
+        _S1998 = true;
     }
     else
     {
-        _S2005 = show_0 == 3U;
+        _S1998 = show_0 == 3U;
     }
-    if(_S2005)
+    if(_S1998)
     {
-        _S2005 = true;
+        _S1998 = true;
     }
     else
     {
-        _S2005 = show_0 == 4U;
+        _S1998 = show_0 == 4U;
     }
-    if(_S2005)
+    if(_S1998)
     {
         return near_2.xyz;
     }
     if(show_0 == 2U)
     {
-        return (float3)pow(saturate(_S2004), 2.2000000476837158f);
+        return (float3)pow(saturate(_S1997), 2.2000000476837158f);
     }
-    return lerp(near_2.xyz, indirect_5, (float3)(pow(saturate(_S2004), gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearPower_0) * trust_1));
+    return lerp(near_2.xyz, indirect_5, (float3)(pow(saturate(_S1997), gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearPower_0) * trust_1));
 }
 
 float3 EmitterIrradiance_0()
@@ -18389,46 +18522,46 @@ float3 EmitterIrradiance_0()
     {
         return (float3)-1.0f;
     }
-    float4 light_55 = gSetGlobalTextures_gTextures_0[47U + ((gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0)).frame_0) & 1U)].Load(int3(int2(gFragmentPixel_0), int(0)));
-    float3 _S2006;
-    if((light_55.w) >= 0.0f)
+    float4 light_54 = gSetGlobalTextures_gTextures_0[47U + ((gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0)).frame_0) & 1U)].Load(int3(int2(gFragmentPixel_0), int(0)));
+    float3 _S1999;
+    if((light_54.w) >= 0.0f)
     {
-        _S2006 = light_55.xyz + EmitterCausticsAt_0(int2(gFragmentPixel_0));
+        _S1999 = light_54.xyz + EmitterCausticsAt_0(int2(gFragmentPixel_0));
     }
     else
     {
-        _S2006 = (float3)-1.0f;
+        _S1999 = (float3)-1.0f;
     }
-    return _S2006;
+    return _S1999;
 }
 
 float4 ReflectionPredictedIndirect_0(GiSample_0 gi_44, float3 indirect_6, float seen_22, float giTrust_0, float share_22, float3 direction_45)
 {
-    float4 _S2007;
+    float4 _S2000;
     if((indirect_6.x) >= 0.0f)
     {
-        _S2007 = float4(lerp(indirect_6, GiEvaluate_0(gi_44, direction_45), (float3)giTrust_0) * share_22, seen_22 * (1.0f - share_22));
+        _S2000 = float4(lerp(indirect_6, GiEvaluate_0(gi_44, direction_45), (float3)giTrust_0) * share_22, seen_22 * (1.0f - share_22));
     }
     else
     {
-        _S2007 = float4(0.0f, 0.0f, 0.0f, -1.0f);
+        _S2000 = float4(0.0f, 0.0f, 0.0f, -1.0f);
     }
-    return _S2007;
+    return _S2000;
 }
 
 float3 ReflectionPredictedFrom_0(float3 environmentPart_0, float4 indirectPart_0)
 {
-    float _S2008 = indirectPart_0.w;
-    float3 _S2009;
-    if(_S2008 >= 0.0f)
+    float _S2001 = indirectPart_0.w;
+    float3 _S2002;
+    if(_S2001 >= 0.0f)
     {
-        _S2009 = environmentPart_0 * _S2008 + indirectPart_0.xyz;
+        _S2002 = environmentPart_0 * _S2001 + indirectPart_0.xyz;
     }
     else
     {
-        _S2009 = environmentPart_0;
+        _S2002 = environmentPart_0;
     }
-    return _S2009;
+    return _S2002;
 }
 
 uint ReflectionStride_0()
@@ -18446,26 +18579,26 @@ float3 OceanSeenNormal_0(Surface_0 surface_20, float3 view_57)
         return surface_20.normal_29;
     }
     float3 toward_3 = flat_3 / flatLength_0;
-    float _S2010 = surface_20.roughness_11;
-    float _S2011 = max(_S2010 * _S2010, 0.0010000000474974513f);
-    float _S2012 = surface_20.anisotropy_2;
-    float alphaT_4 = lerp(_S2011, 1.0f, _S2012 * _S2012);
+    float _S2003 = surface_20.roughness_11;
+    float _S2004 = max(_S2003 * _S2003, 0.0010000000474974513f);
+    float _S2005 = surface_20.anisotropy_2;
+    float alphaT_4 = lerp(_S2004, 1.0f, _S2005 * _S2005);
     float cosine_16 = dot(toward_3, surface_20.anisotropyT_0);
-    return normalize(surface_20.normal_29 + OceanSeenSlope_0(sqrt(0.5f * lerp(_S2011 * _S2011, alphaT_4 * alphaT_4, cosine_16 * cosine_16)), max(nDotV_5, 0.0f) / flatLength_0) * toward_3);
+    return normalize(surface_20.normal_29 + OceanSeenSlope_0(sqrt(0.5f * lerp(_S2004 * _S2004, alphaT_4 * alphaT_4, cosine_16 * cosine_16)), max(nDotV_5, 0.0f) / flatLength_0) * toward_3);
 }
 
 float3 OceanSeen_0(float3 normal_94, float3 up_3, float3 view_58, out float seenUp_0)
 {
     float nDotV_6 = saturate(dot(normal_94, view_58));
     float3 seen_23 = 0.746268630027771f * view_58 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - nDotV_6 * nDotV_6)) - 0.746268630027771f * nDotV_6) * normal_94;
-    float _S2013 = dot(seen_23, up_3);
-    seenUp_0 = _S2013;
+    float _S2006 = dot(seen_23, up_3);
+    seenUp_0 = _S2006;
     float3 seen_24;
-    if(_S2013 < 0.0f)
+    if(_S2006 < 0.0f)
     {
-        float3 _S2014 = normalize(seen_23 - seenUp_0 * up_3);
+        float3 _S2007 = normalize(seen_23 - seenUp_0 * up_3);
         seenUp_0 = 0.0f;
-        seen_24 = _S2014;
+        seen_24 = _S2007;
     }
     else
     {
@@ -18476,17 +18609,17 @@ float3 OceanSeen_0(float3 normal_94, float3 up_3, float3 view_58, out float seen
 
 float3 OceanWaterSkyAt_0(float3 pure_0, float3 many_0, float seenUp_1)
 {
-    float at_44 = saturate(seenUp_1) * 32.0f;
-    uint _S2015 = min(uint(at_44), 31U);
-    float3 parts_0 = lerp(kOceanWaterSky_0[_S2015], kOceanWaterSky_0[_S2015 + 1U], (float3)(at_44 - float(_S2015)));
-    float _S2016 = parts_0.y;
-    return _S2016 + pure_0 * (parts_0.x - _S2016) + many_0 * parts_0.z;
+    float at_42 = saturate(seenUp_1) * 32.0f;
+    uint _S2008 = min(uint(at_42), 31U);
+    float3 parts_0 = lerp(kOceanWaterSky_0[_S2008], kOceanWaterSky_0[_S2008 + 1U], (float3)(at_42 - float(_S2008)));
+    float _S2009 = parts_0.y;
+    return _S2009 + pure_0 * (parts_0.x - _S2009) + many_0 * parts_0.z;
 }
 
 float3 OceanWaterSky_0(float3 pure_1, float3 many_1, float3 normal_95, float3 up_4, float3 view_59)
 {
     float seenUp_2;
-    float3 _S2017 = OceanSeen_0(normal_95, up_4, view_59, seenUp_2);
+    float3 _S2010 = OceanSeen_0(normal_95, up_4, view_59, seenUp_2);
     return OceanWaterSkyAt_0(pure_1, many_1, seenUp_2);
 }
 
@@ -18494,31 +18627,31 @@ uint2 EmitterTracedExtent_0()
 {
     uint2 extent_3;
     gSetGlobalTextures_gTextures_0[4U].GetDimensions(extent_3[int(0)], extent_3[int(1)]);
-    EmitterData_0 _S2018 = gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0));
-    uint2 _S2019 = (extent_3 + _S2018.stride_0 - 1U) / _S2018.stride_0;
-    return _S2019;
+    EmitterData_0 _S2011 = gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0));
+    uint2 _S2012 = (extent_3 + _S2011.stride_0 - 1U) / _S2011.stride_0;
+    return _S2012;
 }
 
 float3 EmitterSpecular_0(Surface_0 surface_21, float3 view_60, float3 position_110)
 {
     EmitterData_0 data_3 = gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0));
     uint2 extent_4 = EmitterTracedExtent_0();
-    uint _S2020 = extent_4.x;
-    uint _S2021 = _S2020 * extent_4.y;
-    uint _S2022 = 49U + ((data_3.frame_0) & 1U);
-    float _S2023 = distance(position_110, gSetView_gViewData_0[gPushConstants_0.frameIndex_0][gShadingViewId_0].eyePosition_0.xyz);
-    float _S2024 = max(0.0099999997764825821f * _S2023, 9.99999997475242708e-07f);
-    float _S2025 = 0.0020000000949949026f * _S2023;
+    uint _S2013 = extent_4.x;
+    uint _S2014 = _S2013 * extent_4.y;
+    uint _S2015 = 49U + ((data_3.frame_0) & 1U);
+    float _S2016 = distance(position_110, gSetView_gViewData_0[gPushConstants_0.frameIndex_0][gShadingViewId_0].eyePosition_0.xyz);
+    float _S2017 = max(0.0099999997764825821f * _S2016, 9.99999997475242708e-07f);
+    float _S2018 = 0.0020000000949949026f * _S2016;
     Surface_0 specular_7 = surface_21;
-    float3 _S2026 = (float3)0.0f;
-    specular_7.diffuseColor_0 = _S2026;
+    float3 _S2019 = (float3)0.0f;
+    specular_7.diffuseColor_0 = _S2019;
     specular_7.sea_3 = 0.0f;
-    float2 at_45 = float2(gFragmentPixel_0) / float(data_3.stride_0);
-    int2 _S2027 = int2(floor(at_45));
-    float2 _S2028 = at_45 - float2(_S2027);
+    float2 at_43 = float2(gFragmentPixel_0) / float(data_3.stride_0);
+    int2 _S2020 = int2(floor(at_43));
+    float2 _S2021 = at_43 - float2(_S2020);
     int corner_8 = int(0);
     float weights_19 = 0.0f;
-    float3 total_8 = _S2026;
+    float3 total_7 = _S2019;
     for(;;)
     {
         if(corner_8 < int(4))
@@ -18528,90 +18661,90 @@ float3 EmitterSpecular_0(Surface_0 surface_21, float3 view_60, float3 position_1
         {
             break;
         }
-        int _S2029 = corner_8 & int(1);
-        int _S2030 = corner_8 >> int(1);
-        int2 tap_5 = _S2027 + int2(_S2029, _S2030);
-        bool _S2031;
+        int _S2022 = corner_8 & int(1);
+        int _S2023 = corner_8 >> int(1);
+        int2 tap_5 = _S2020 + int2(_S2022, _S2023);
+        bool _S2024;
         if(any(tap_5 < int(0)))
         {
-            _S2031 = true;
+            _S2024 = true;
         }
         else
         {
-            _S2031 = any(tap_5 >= int2(extent_4));
+            _S2024 = any(tap_5 >= int2(extent_4));
         }
-        if(_S2031)
+        if(_S2024)
         {
             corner_8 = corner_8 + int(1);
             continue;
         }
-        float4 seen_25 = gSetGlobalTextures_gTextures_0[_S2022].Load(int3(tap_5, int(0)));
-        float _S2032 = seen_25.w;
-        if(_S2032 < 0.0f)
+        float4 seen_25 = gSetGlobalTextures_gTextures_0[_S2015].Load(int3(tap_5, int(0)));
+        float _S2025 = seen_25.w;
+        if(_S2025 < 0.0f)
         {
             corner_8 = corner_8 + int(1);
             continue;
         }
-        float similar_0 = exp(- abs(dot(seen_25.xyz - position_110, surface_21.geometryNormal_7)) / _S2024) * pow(saturate(dot(EmitterUnpackNormal_0(_S2032), surface_21.geometryNormal_7)), 8.0f);
-        float _S2033;
-        if(_S2029 != int(0))
+        float similar_0 = exp(- abs(dot(seen_25.xyz - position_110, surface_21.geometryNormal_7)) / _S2017) * pow(saturate(dot(EmitterUnpackNormal_0(_S2025), surface_21.geometryNormal_7)), 8.0f);
+        float _S2026;
+        if(_S2022 != int(0))
         {
-            _S2033 = _S2028.x;
+            _S2026 = _S2021.x;
         }
         else
         {
-            _S2033 = 1.0f - _S2028.x;
+            _S2026 = 1.0f - _S2021.x;
         }
-        float _S2034;
-        if(_S2030 != int(0))
+        float _S2027;
+        if(_S2023 != int(0))
         {
-            _S2034 = _S2028.y;
+            _S2027 = _S2021.y;
         }
         else
         {
-            _S2034 = 1.0f - _S2028.y;
+            _S2027 = 1.0f - _S2021.y;
         }
-        float w_4 = _S2033 * _S2034 * similar_0;
+        float w_4 = _S2026 * _S2027 * similar_0;
         float weights_20 = weights_19 + w_4;
-        uint index_18 = uint(tap_5.y) * _S2020 + uint(tap_5.x);
-        uint4 light_56 = gSetModelInstances_gEmitterReservoirs_0[4U * _S2021 + index_18];
-        uint _S2035 = gSetModelInstances_gEmitterReservoirs_0[4U * _S2021 + index_18].w;
-        if(_S2035 == 0U)
+        uint index_18 = uint(tap_5.y) * _S2013 + uint(tap_5.x);
+        uint4 light_55 = gSetModelInstances_gEmitterReservoirs_0[4U * _S2014 + index_18];
+        uint _S2028 = gSetModelInstances_gEmitterReservoirs_0[4U * _S2014 + index_18].w;
+        if(_S2028 == 0U)
         {
             weights_19 = weights_20;
             corner_8 = corner_8 + int(1);
             continue;
         }
-        uint _S2036 = 3U * _S2021 + index_18;
+        uint _S2029 = 3U * _S2014 + index_18;
         EmitterPoint_0 point_17;
-        point_17.position_62 = asfloat(gSetModelInstances_gEmitterReservoirs_0[_S2036].xyz);
-        point_17.normal_52 = EmitterUnpackNormal_0(asfloat(gSetModelInstances_gEmitterReservoirs_0[_S2036].w));
-        point_17.emission_7 = asfloat(light_56.xyz);
+        point_17.position_62 = asfloat(gSetModelInstances_gEmitterReservoirs_0[_S2029].xyz);
+        point_17.normal_52 = EmitterUnpackNormal_0(asfloat(gSetModelInstances_gEmitterReservoirs_0[_S2029].w));
+        point_17.emission_7 = asfloat(light_55.xyz);
         point_17.area_1 = 0.0f;
-        point_17.doubleSided_0 = _S2035 == 2U;
+        point_17.doubleSided_0 = _S2028 == 2U;
         float3 toPoint_6;
         float distance_15;
-        float geometry_7 = EmitterGeometry_0(position_110, surface_21.normal_29, point_17, _S2025 * _S2025, toPoint_6, distance_15);
+        float geometry_7 = EmitterGeometry_0(position_110, surface_21.normal_29, point_17, _S2018 * _S2018, toPoint_6, distance_15);
         if(geometry_7 <= 0.0f)
         {
             weights_19 = weights_20;
             corner_8 = corner_8 + int(1);
             continue;
         }
-        float3 total_9 = total_8 + w_4 * BaseLobe_0(specular_7, view_60, toPoint_6, dot(surface_21.normal_29, toPoint_6)) * point_17.emission_7 * geometry_7;
+        float3 total_8 = total_7 + w_4 * BaseLobe_0(specular_7, view_60, toPoint_6, dot(surface_21.normal_29, toPoint_6)) * point_17.emission_7 * geometry_7;
         weights_19 = weights_20;
-        total_8 = total_9;
+        total_7 = total_8;
         corner_8 = corner_8 + int(1);
     }
     if(weights_19 > 9.9999997473787516e-05f)
     {
-        total_8 = total_8 / weights_19;
+        total_7 = total_7 / weights_19;
     }
     else
     {
-        total_8 = _S2026;
+        total_7 = _S2019;
     }
-    return total_8;
+    return total_7;
 }
 
 float3 EmitterSpecularOverFrames_0(float3 now_0, bool known_2)
@@ -18621,33 +18754,33 @@ float3 EmitterSpecularOverFrames_0(float3 now_0, bool known_2)
 
 float3 DebugHeat_0(float t_16)
 {
-    float _S2037 = saturate(t_16);
+    float _S2030 = saturate(t_16);
     float3 color_20;
-    if(_S2037 < 0.20000000298023224f)
+    if(_S2030 < 0.20000000298023224f)
     {
-        color_20 = lerp(float3(0.0f, 0.0f, 0.0f), float3(0.0f, 0.0f, 1.0f), (float3)(_S2037 / 0.20000000298023224f));
+        color_20 = lerp(float3(0.0f, 0.0f, 0.0f), float3(0.0f, 0.0f, 1.0f), (float3)(_S2030 / 0.20000000298023224f));
     }
     else
     {
-        if(_S2037 < 0.40000000596046448f)
+        if(_S2030 < 0.40000000596046448f)
         {
-            color_20 = lerp(float3(0.0f, 0.0f, 1.0f), float3(0.0f, 1.0f, 1.0f), (float3)((_S2037 - 0.20000000298023224f) / 0.20000000298023224f));
+            color_20 = lerp(float3(0.0f, 0.0f, 1.0f), float3(0.0f, 1.0f, 1.0f), (float3)((_S2030 - 0.20000000298023224f) / 0.20000000298023224f));
         }
         else
         {
-            if(_S2037 < 0.60000002384185791f)
+            if(_S2030 < 0.60000002384185791f)
             {
-                color_20 = lerp(float3(0.0f, 1.0f, 1.0f), float3(0.0f, 1.0f, 0.0f), (float3)((_S2037 - 0.40000000596046448f) / 0.20000000298023224f));
+                color_20 = lerp(float3(0.0f, 1.0f, 1.0f), float3(0.0f, 1.0f, 0.0f), (float3)((_S2030 - 0.40000000596046448f) / 0.20000000298023224f));
             }
             else
             {
-                if(_S2037 < 0.80000001192092896f)
+                if(_S2030 < 0.80000001192092896f)
                 {
-                    color_20 = lerp(float3(0.0f, 1.0f, 0.0f), float3(1.0f, 1.0f, 0.0f), (float3)((_S2037 - 0.60000002384185791f) / 0.20000000298023224f));
+                    color_20 = lerp(float3(0.0f, 1.0f, 0.0f), float3(1.0f, 1.0f, 0.0f), (float3)((_S2030 - 0.60000002384185791f) / 0.20000000298023224f));
                 }
                 else
                 {
-                    color_20 = lerp(float3(1.0f, 1.0f, 0.0f), float3(1.0f, 0.0f, 0.0f), (float3)((_S2037 - 0.80000001192092896f) / 0.20000000298023224f));
+                    color_20 = lerp(float3(1.0f, 1.0f, 0.0f), float3(1.0f, 0.0f, 0.0f), (float3)((_S2030 - 0.80000001192092896f) / 0.20000000298023224f));
                 }
             }
         }
@@ -18655,27 +18788,27 @@ float3 DebugHeat_0(float t_16)
     return color_20 * color_20;
 }
 
-bool LightOutOfRange_0(uint lightIndex_14, float3 position_111)
+bool LightOutOfRange_0(uint lightIndex_13, float3 position_111)
 {
-    LightData_0 _S2038 = gSetModelInstances_gLights_0.Load(lightIndex_14);
-    float3 offset_14 = _S2038.positionRange_0.xyz - position_111;
-    float _S2039 = _S2038.positionRange_0.w;
-    bool _S2040;
-    if(_S2039 > 0.0f)
+    LightData_0 _S2031 = gSetModelInstances_gLights_0.Load(lightIndex_13);
+    float3 offset_14 = _S2031.positionRange_0.xyz - position_111;
+    float _S2032 = _S2031.positionRange_0.w;
+    bool _S2033;
+    if(_S2032 > 0.0f)
     {
-        _S2040 = (dot(offset_14, offset_14)) >= (_S2039 * _S2039);
+        _S2033 = (dot(offset_14, offset_14)) >= (_S2032 * _S2032);
     }
     else
     {
-        _S2040 = false;
+        _S2033 = false;
     }
-    return _S2040;
+    return _S2033;
 }
 
 float SheenAlpha_0(float roughness_32)
 {
-    float _S2041 = max(roughness_32, 0.070000000298023224f);
-    return _S2041 * _S2041;
+    float _S2034 = max(roughness_32, 0.070000000298023224f);
+    return _S2034 * _S2034;
 }
 
 float DistributionCharlie_0(float nDotH_4, float roughness_33)
@@ -18686,16 +18819,16 @@ float DistributionCharlie_0(float nDotH_4, float roughness_33)
 
 float SheenLambda_0(float cosine_17, float alpha_9)
 {
-    float _S2042 = 1.0f - alpha_9;
-    float t_17 = _S2042 * _S2042;
+    float _S2035 = 1.0f - alpha_9;
+    float t_17 = _S2035 * _S2035;
     float a_9 = lerp(25.324499130249023f, 21.547300338745117f, t_17);
     float b_9 = lerp(3.324350118637085f, 3.8298699855804443f, t_17);
     float c_5 = lerp(0.16800999641418457f, 0.19822999835014343f, t_17);
     float d_17 = lerp(-1.2739299535751343f, -1.9775999784469604f, t_17);
     float e_0 = lerp(-4.8596701622009277f, -4.3205399513244629f, t_17);
-    bool _S2043 = cosine_17 < 0.5f;
+    bool _S2036 = cosine_17 < 0.5f;
     float x_10;
-    if(_S2043)
+    if(_S2036)
     {
         x_10 = cosine_17;
     }
@@ -18704,7 +18837,7 @@ float SheenLambda_0(float cosine_17, float alpha_9)
         x_10 = 0.5f;
     }
     float l_1 = a_9 / (1.0f + b_9 * pow(x_10, c_5)) + d_17 * x_10 + e_0;
-    if(_S2043)
+    if(_S2036)
     {
         return exp(l_1);
     }
@@ -18723,28 +18856,28 @@ float OceanParticlePhase_0(float cosine_18)
     float half2_1 = 0.5f * (1.0f - cosine_18);
     float delta_3 = 133.33332824707031f * half2_1;
     float deltaNu_1 = pow(delta_3, -0.29174995422363281f);
-    float _S2044 = 1.0f - delta_3;
-    float _S2045 = -0.29174995422363281f * _S2044;
-    float _S2046 = 1.0f - deltaNu_1;
+    float _S2037 = 1.0f - delta_3;
+    float _S2038 = -0.29174995422363281f * _S2037;
+    float _S2039 = 1.0f - deltaNu_1;
     float back_3 = pow(133.33332824707031f, -0.29174995422363281f);
-    return (_S2045 - _S2046 + (delta_3 * _S2046 - _S2045) / half2_1) / (12.566370964050293f * _S2044 * _S2044 * deltaNu_1) + (1.0f - back_3) / (6651.798828125f * back_3) * (3.0f * cosine_18 * cosine_18 - 1.0f);
+    return (_S2038 - _S2039 + (delta_3 * _S2039 - _S2038) / half2_1) / (12.566370964050293f * _S2037 * _S2037 * deltaNu_1) + (1.0f - back_3) / (6651.798828125f * back_3) * (3.0f * cosine_18 * cosine_18 - 1.0f);
 }
 
-float3 OceanWaterAngles_0(float3 pure_2, float3 many_2, float3 normal_96, float3 up_5, float3 view_61, float3 toLight_22)
+float3 OceanWaterAngles_0(float3 pure_2, float3 many_2, float3 normal_96, float3 up_5, float3 view_61, float3 toLight_21)
 {
-    float upDotL_0 = saturate(dot(up_5, toLight_22));
+    float upDotL_0 = saturate(dot(up_5, toLight_21));
     float seenUp_3;
     float3 seen_26 = OceanSeen_0(normal_96, up_5, view_61, seenUp_3);
     float underL_0 = sqrt(1.0f - 0.55691689252853394f * (1.0f - upDotL_0 * upDotL_0));
-    float cosine_19 = - dot(0.746268630027771f * toLight_22 + (underL_0 - 0.746268630027771f * upDotL_0) * up_5, seen_26);
+    float cosine_19 = - dot(0.746268630027771f * toLight_21 + (underL_0 - 0.746268630027771f * upDotL_0) * up_5, seen_26);
     float particles_0 = OceanParticlePhase_0(cosine_19) / OceanParticlePhase_0(-1.0f);
     return 2.0f * (particles_0 + pure_2 * (OceanPurePhase_0(cosine_19) / OceanPurePhase_0(-1.0f) - particles_0) + many_2 * (1.0f - cosine_19 * cosine_19)) / (underL_0 + seenUp_3) * (1.0f - OceanFresnelIn_0(upDotL_0)) / 0.97888815402984619f;
 }
 
 float OceanParticlePhaseAt_0(float cosine_20)
 {
-    float _S2047 = min(cosine_20, cos(0.082199998199939728f));
-    float half2_2 = 0.5f * (1.0f - _S2047);
+    float _S2040 = min(cosine_20, cos(0.082199998199939728f));
+    float half2_2 = 0.5f * (1.0f - _S2040);
     float delta_4 = 133.33332824707031f * half2_2;
     float deltaNu_2 = pow(delta_4, -0.29174995422363281f);
     float off_1 = 1.0f - delta_4;
@@ -18755,70 +18888,70 @@ float OceanParticlePhaseAt_0(float cosine_20)
     }
     else
     {
-        float _S2048 = -0.29174995422363281f * off_1;
-        float _S2049 = 1.0f - deltaNu_2;
-        first_18 = (_S2048 - _S2049 + (delta_4 * _S2049 - _S2048) / half2_2) / (12.566370964050293f * off_1 * off_1 * deltaNu_2);
+        float _S2041 = -0.29174995422363281f * off_1;
+        float _S2042 = 1.0f - deltaNu_2;
+        first_18 = (_S2041 - _S2042 + (delta_4 * _S2042 - _S2041) / half2_2) / (12.566370964050293f * off_1 * off_1 * deltaNu_2);
     }
     float back_4 = pow(133.33332824707031f, -0.29174995422363281f);
-    return first_18 + (1.0f - back_4) / (6651.798828125f * back_4) * (3.0f * _S2047 * _S2047 - 1.0f);
+    return first_18 + (1.0f - back_4) / (6651.798828125f * back_4) * (3.0f * _S2040 * _S2040 - 1.0f);
 }
 
-float3 OceanWaterLit_0(float3 pure_3, float3 many_3, float3 normal_97, float3 into_3, float3 view_62, float3 toLight_23, float deviation_0)
+float3 OceanWaterLit_0(float3 pure_3, float3 many_3, float3 normal_97, float3 into_3, float3 view_62, float3 toLight_22, float deviation_0)
 {
     float shares_1;
     float3 sum_12;
-    float intoDotL_0 = dot(into_3, toLight_23);
+    float intoDotL_0 = dot(into_3, toLight_22);
     if(intoDotL_0 <= 0.0f)
     {
         return (float3)0.0f;
     }
-    float3 flat_4 = toLight_23 - intoDotL_0 * into_3;
+    float3 flat_4 = toLight_22 - intoDotL_0 * into_3;
     float flatLength_1 = length(flat_4);
-    bool _S2050;
+    bool _S2043;
     if(deviation_0 < 9.9999997473787516e-05f)
     {
-        _S2050 = true;
+        _S2043 = true;
     }
     else
     {
-        _S2050 = flatLength_1 < 9.9999997473787516e-05f;
+        _S2043 = flatLength_1 < 9.9999997473787516e-05f;
     }
-    if(_S2050)
+    if(_S2043)
     {
-        return OceanWaterAngles_0(pure_3, many_3, normal_97, into_3, view_62, toLight_23) * intoDotL_0;
+        return OceanWaterAngles_0(pure_3, many_3, normal_97, into_3, view_62, toLight_22) * intoDotL_0;
     }
-    float3 _S2051 = flat_4 / flatLength_1;
+    float3 _S2044 = flat_4 / flatLength_1;
     float seenUp_4;
-    float3 _S2052 = OceanSeen_0(normal_97, into_3, view_62, seenUp_4);
-    float3 _S2053 = (float3)0.0f;
+    float3 _S2045 = OceanSeen_0(normal_97, into_3, view_62, seenUp_4);
+    float3 _S2046 = (float3)0.0f;
     for(;;)
     {
         for(;;)
         {
             for(;;)
             {
-                float3 facet_2 = normalize(into_3 - -2.8569700717926025f * deviation_0 * _S2051);
-                float facetDotL_0 = dot(facet_2, toLight_23);
+                float3 facet_2 = normalize(into_3 - -2.8569700717926025f * deviation_0 * _S2044);
+                float facetDotL_0 = dot(facet_2, toLight_22);
                 if(facetDotL_0 <= 0.0f)
                 {
                     shares_1 = 0.0f;
-                    sum_12 = _S2053;
+                    sum_12 = _S2046;
                     break;
                 }
                 float share_23 = 0.011257399804890156f * facetDotL_0 / dot(facet_2, into_3);
-                float3 back_5 = 0.746268630027771f * toLight_23 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_0 * facetDotL_0)) - 0.746268630027771f * facetDotL_0) * facet_2;
+                float3 back_5 = 0.746268630027771f * toLight_22 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_0 * facetDotL_0)) - 0.746268630027771f * facetDotL_0) * facet_2;
                 float backUp_0 = dot(back_5, into_3);
                 if(backUp_0 <= 0.0f)
                 {
                     shares_1 = share_23;
-                    sum_12 = _S2053;
+                    sum_12 = _S2046;
                     break;
                 }
-                float cosine_21 = - dot(back_5, _S2052);
+                float cosine_21 = - dot(back_5, _S2045);
                 float particles_1 = OceanParticlePhaseAt_0(cosine_21) / OceanParticlePhase_0(-1.0f);
-                float3 _S2054 = share_23 * (2.0f * (particles_1 + pure_3 * (OceanPurePhase_0(cosine_21) / OceanPurePhase_0(-1.0f) - particles_1) + many_3 * (1.0f - cosine_21 * cosine_21))) / (backUp_0 + seenUp_4) * (1.0f - OceanFresnelIn_0(facetDotL_0));
+                float3 _S2047 = share_23 * (2.0f * (particles_1 + pure_3 * (OceanPurePhase_0(cosine_21) / OceanPurePhase_0(-1.0f) - particles_1) + many_3 * (1.0f - cosine_21 * cosine_21))) / (backUp_0 + seenUp_4) * (1.0f - OceanFresnelIn_0(facetDotL_0));
                 shares_1 = share_23;
-                sum_12 = _S2054;
+                sum_12 = _S2047;
                 break;
             }
             break;
@@ -18827,22 +18960,22 @@ float3 OceanWaterLit_0(float3 pure_3, float3 many_3, float3 normal_97, float3 in
         {
             for(;;)
             {
-                float3 facet_3 = normalize(into_3 - -1.3556262254714966f * deviation_0 * _S2051);
-                float facetDotL_1 = dot(facet_3, toLight_23);
+                float3 facet_3 = normalize(into_3 - -1.3556262254714966f * deviation_0 * _S2044);
+                float facetDotL_1 = dot(facet_3, toLight_22);
                 if(facetDotL_1 <= 0.0f)
                 {
                     break;
                 }
                 float share_24 = 0.22207589447498322f * facetDotL_1 / dot(facet_3, into_3);
                 float shares_2 = shares_1 + share_24;
-                float3 back_6 = 0.746268630027771f * toLight_23 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_1 * facetDotL_1)) - 0.746268630027771f * facetDotL_1) * facet_3;
+                float3 back_6 = 0.746268630027771f * toLight_22 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_1 * facetDotL_1)) - 0.746268630027771f * facetDotL_1) * facet_3;
                 float backUp_1 = dot(back_6, into_3);
                 if(backUp_1 <= 0.0f)
                 {
                     shares_1 = shares_2;
                     break;
                 }
-                float cosine_22 = - dot(back_6, _S2052);
+                float cosine_22 = - dot(back_6, _S2045);
                 float particles_2 = OceanParticlePhaseAt_0(cosine_22) / OceanParticlePhase_0(-1.0f);
                 float3 sum_13 = sum_12 + share_24 * (2.0f * (particles_2 + pure_3 * (OceanPurePhase_0(cosine_22) / OceanPurePhase_0(-1.0f) - particles_2) + many_3 * (1.0f - cosine_22 * cosine_22))) / (backUp_1 + seenUp_4) * (1.0f - OceanFresnelIn_0(facetDotL_1));
                 shares_1 = shares_2;
@@ -18855,22 +18988,22 @@ float3 OceanWaterLit_0(float3 pure_3, float3 many_3, float3 normal_97, float3 in
         {
             for(;;)
             {
-                float3 facet_4 = normalize(into_3 - 0.0f * deviation_0 * _S2051);
-                float facetDotL_2 = dot(facet_4, toLight_23);
+                float3 facet_4 = normalize(into_3 - 0.0f * deviation_0 * _S2044);
+                float facetDotL_2 = dot(facet_4, toLight_22);
                 if(facetDotL_2 <= 0.0f)
                 {
                     break;
                 }
                 float share_25 = 0.53333330154418945f * facetDotL_2 / dot(facet_4, into_3);
                 float shares_3 = shares_1 + share_25;
-                float3 back_7 = 0.746268630027771f * toLight_23 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_2 * facetDotL_2)) - 0.746268630027771f * facetDotL_2) * facet_4;
+                float3 back_7 = 0.746268630027771f * toLight_22 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_2 * facetDotL_2)) - 0.746268630027771f * facetDotL_2) * facet_4;
                 float backUp_2 = dot(back_7, into_3);
                 if(backUp_2 <= 0.0f)
                 {
                     shares_1 = shares_3;
                     break;
                 }
-                float cosine_23 = - dot(back_7, _S2052);
+                float cosine_23 = - dot(back_7, _S2045);
                 float particles_3 = OceanParticlePhaseAt_0(cosine_23) / OceanParticlePhase_0(-1.0f);
                 float3 sum_14 = sum_12 + share_25 * (2.0f * (particles_3 + pure_3 * (OceanPurePhase_0(cosine_23) / OceanPurePhase_0(-1.0f) - particles_3) + many_3 * (1.0f - cosine_23 * cosine_23))) / (backUp_2 + seenUp_4) * (1.0f - OceanFresnelIn_0(facetDotL_2));
                 shares_1 = shares_3;
@@ -18883,22 +19016,22 @@ float3 OceanWaterLit_0(float3 pure_3, float3 many_3, float3 normal_97, float3 in
         {
             for(;;)
             {
-                float3 facet_5 = normalize(into_3 - 1.3556262254714966f * deviation_0 * _S2051);
-                float facetDotL_3 = dot(facet_5, toLight_23);
+                float3 facet_5 = normalize(into_3 - 1.3556262254714966f * deviation_0 * _S2044);
+                float facetDotL_3 = dot(facet_5, toLight_22);
                 if(facetDotL_3 <= 0.0f)
                 {
                     break;
                 }
                 float share_26 = 0.22207589447498322f * facetDotL_3 / dot(facet_5, into_3);
                 float shares_4 = shares_1 + share_26;
-                float3 back_8 = 0.746268630027771f * toLight_23 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_3 * facetDotL_3)) - 0.746268630027771f * facetDotL_3) * facet_5;
+                float3 back_8 = 0.746268630027771f * toLight_22 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_3 * facetDotL_3)) - 0.746268630027771f * facetDotL_3) * facet_5;
                 float backUp_3 = dot(back_8, into_3);
                 if(backUp_3 <= 0.0f)
                 {
                     shares_1 = shares_4;
                     break;
                 }
-                float cosine_24 = - dot(back_8, _S2052);
+                float cosine_24 = - dot(back_8, _S2045);
                 float particles_4 = OceanParticlePhaseAt_0(cosine_24) / OceanParticlePhase_0(-1.0f);
                 float3 sum_15 = sum_12 + share_26 * (2.0f * (particles_4 + pure_3 * (OceanPurePhase_0(cosine_24) / OceanPurePhase_0(-1.0f) - particles_4) + many_3 * (1.0f - cosine_24 * cosine_24))) / (backUp_3 + seenUp_4) * (1.0f - OceanFresnelIn_0(facetDotL_3));
                 shares_1 = shares_4;
@@ -18911,22 +19044,22 @@ float3 OceanWaterLit_0(float3 pure_3, float3 many_3, float3 normal_97, float3 in
         {
             for(;;)
             {
-                float3 facet_6 = normalize(into_3 - 2.8569700717926025f * deviation_0 * _S2051);
-                float facetDotL_4 = dot(facet_6, toLight_23);
+                float3 facet_6 = normalize(into_3 - 2.8569700717926025f * deviation_0 * _S2044);
+                float facetDotL_4 = dot(facet_6, toLight_22);
                 if(facetDotL_4 <= 0.0f)
                 {
                     break;
                 }
                 float share_27 = 0.011257399804890156f * facetDotL_4 / dot(facet_6, into_3);
                 float shares_5 = shares_1 + share_27;
-                float3 back_9 = 0.746268630027771f * toLight_23 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_4 * facetDotL_4)) - 0.746268630027771f * facetDotL_4) * facet_6;
+                float3 back_9 = 0.746268630027771f * toLight_22 + (sqrt(1.0f - 0.55691689252853394f * (1.0f - facetDotL_4 * facetDotL_4)) - 0.746268630027771f * facetDotL_4) * facet_6;
                 float backUp_4 = dot(back_9, into_3);
                 if(backUp_4 <= 0.0f)
                 {
                     shares_1 = shares_5;
                     break;
                 }
-                float cosine_25 = - dot(back_9, _S2052);
+                float cosine_25 = - dot(back_9, _S2045);
                 float particles_5 = OceanParticlePhaseAt_0(cosine_25) / OceanParticlePhase_0(-1.0f);
                 float3 sum_16 = sum_12 + share_27 * (2.0f * (particles_5 + pure_3 * (OceanPurePhase_0(cosine_25) / OceanPurePhase_0(-1.0f) - particles_5) + many_3 * (1.0f - cosine_25 * cosine_25))) / (backUp_4 + seenUp_4) * (1.0f - OceanFresnelIn_0(facetDotL_4));
                 shares_1 = shares_5;
@@ -18946,66 +19079,66 @@ struct OceanSmooth_0
     float3 covariance_16;
 };
 
-OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S2058)
+OceanSmooth_0 OceanSmoothAt_0(uint _S2048, int _S2049, float2 _S2050, float _S2051)
 {
-    float4 _S2059;
+    float4 _S2052;
     float4 slopes_16;
     float dxz_15;
-    float3 _S2060;
-    float3 _S2061;
-    float3 _S2062;
-    float3 _S2063;
-    float4 _S2064 = (float4)0.0f;
-    OceanWaves_0 _S2065 = gSetModelInstances_gOceanData_0[_S2055][_S2056].waves_0;
-    float2 wind_3 = gSetModelInstances_gOceanData_0[_S2055][_S2056].waves_0.wind_0.xy;
+    float3 _S2053;
+    float3 _S2054;
+    float3 _S2055;
+    float3 _S2056;
+    float4 _S2057 = (float4)0.0f;
+    OceanWaves_0 _S2058 = gSetModelInstances_gOceanData_0[_S2048][_S2049].waves_0;
+    float2 wind_3 = gSetModelInstances_gOceanData_0[_S2048][_S2049].waves_0.wind_0.xy;
     OceanSmooth_0 smooth_1;
-    float4 _S2066 = gSetModelInstances_gOceanData_0[_S2055][_S2056].surface_0;
-    float _S2067 = gSetModelInstances_gOceanData_0[_S2055][_S2056].surface_0.z;
-    float _S2068 = gSetModelInstances_gOceanData_0[_S2055][_S2056].surface_0.w;
-    float _S2069 = wind_3.x;
-    float _S2070 = wind_3.y;
-    smooth_1.covariance_16 = 0.5f * _S2067 * (1.0f - _S2068) * float3(1.0f, 1.0f, 0.0f) + _S2067 * _S2068 * float3(_S2069 * _S2069, _S2070 * _S2070, _S2069 * _S2070);
+    float4 _S2059 = gSetModelInstances_gOceanData_0[_S2048][_S2049].surface_0;
+    float _S2060 = gSetModelInstances_gOceanData_0[_S2048][_S2049].surface_0.z;
+    float _S2061 = gSetModelInstances_gOceanData_0[_S2048][_S2049].surface_0.w;
+    float _S2062 = wind_3.x;
+    float _S2063 = wind_3.y;
+    smooth_1.covariance_16 = 0.5f * _S2060 * (1.0f - _S2061) * float3(1.0f, 1.0f, 0.0f) + _S2060 * _S2061 * float3(_S2062 * _S2062, _S2063 * _S2063, _S2062 * _S2063);
     for(;;)
     {
         for(;;)
         {
             for(;;)
             {
-                _S2059 = _S2065.cascadeSizes_0;
-                if(_S2058 >= (_S2065.cascadeSizes_0[0U]))
+                _S2052 = _S2058.cascadeSizes_0;
+                if(_S2051 >= (_S2058.cascadeSizes_0[0U]))
                 {
                     smooth_1.covariance_16 = smooth_1.covariance_16 + gSetGlobalTextures_gTextures_0[138U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], (float2)0.5f, log2(256.0f)).xyz;
-                    slopes_16 = _S2064;
+                    slopes_16 = _S2057;
                     dxz_15 = 0.0f;
                     break;
                 }
-                float texelsWide_0 = _S2058 * 256.0f / _S2065.cascadeSizes_0[0U];
-                float _S2071 = max(log2(texelsWide_0), 0.0f);
-                float _S2072 = saturate(texelsWide_0 - 1.0f);
-                OceanTiles_0 _S2073 = OceanTilesAt_0(_S2057, 0U, _S2065.cascadeSizes_0[0U]);
+                float texelsWide_0 = _S2051 * 256.0f / _S2058.cascadeSizes_0[0U];
+                float _S2064 = max(log2(texelsWide_0), 0.0f);
+                float _S2065 = saturate(texelsWide_0 - 1.0f);
+                OceanTiles_0 _S2066 = OceanTilesAt_0(_S2050, 0U, _S2058.cascadeSizes_0[0U]);
                 for(;;)
                 {
                     for(;;)
                     {
                         for(;;)
                         {
-                            _S2060 = _S2073.weights_0;
-                            if((_S2073.weights_0[0U]) <= 0.0f)
+                            _S2053 = _S2066.weights_0;
+                            if((_S2066.weights_0[0U]) <= 0.0f)
                             {
-                                slopes_16 = _S2064;
+                                slopes_16 = _S2057;
                                 dxz_15 = 0.0f;
                                 break;
                             }
-                            float2 uv_11 = _S2057 / _S2065.cascadeSizes_0[0U] + _S2073.offsets_0[0U];
-                            float4 copySlopes_0 = gSetGlobalTextures_gTextures_0[134U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_11, _S2071);
-                            float4 moments_3 = gSetGlobalTextures_gTextures_0[138U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_11, _S2071);
-                            float4 _S2074 = _S2073.weights_0[0U] * copySlopes_0;
-                            float _S2075 = _S2073.weights_0[0U] * moments_3.w;
-                            float _S2076 = copySlopes_0.x;
-                            float _S2077 = copySlopes_0.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2073.weights_0[0U] * _S2073.weights_0[0U] * _S2072 * float3(max(moments_3.x - _S2076 * _S2076, 0.0f), max(moments_3.y - _S2077 * _S2077, 0.0f), moments_3.z - _S2076 * _S2077);
-                            slopes_16 = _S2074;
-                            dxz_15 = _S2075;
+                            float2 uv_11 = _S2050 / _S2058.cascadeSizes_0[0U] + _S2066.offsets_0[0U];
+                            float4 copySlopes_0 = gSetGlobalTextures_gTextures_0[134U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_11, _S2064);
+                            float4 moments_3 = gSetGlobalTextures_gTextures_0[138U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_11, _S2064);
+                            float4 _S2067 = _S2066.weights_0[0U] * copySlopes_0;
+                            float _S2068 = _S2066.weights_0[0U] * moments_3.w;
+                            float _S2069 = copySlopes_0.x;
+                            float _S2070 = copySlopes_0.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2066.weights_0[0U] * _S2066.weights_0[0U] * _S2065 * float3(max(moments_3.x - _S2069 * _S2069, 0.0f), max(moments_3.y - _S2070 * _S2070, 0.0f), moments_3.z - _S2069 * _S2070);
+                            slopes_16 = _S2067;
+                            dxz_15 = _S2068;
                             break;
                         }
                         break;
@@ -19014,19 +19147,19 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
                     {
                         for(;;)
                         {
-                            float3 _S2078 = _S2060;
-                            if((_S2060[1U]) <= 0.0f)
+                            float3 _S2071 = _S2053;
+                            if((_S2053[1U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_12 = _S2057 / _S2065.cascadeSizes_0[0U] + _S2073.offsets_0[1U];
-                            float4 copySlopes_1 = gSetGlobalTextures_gTextures_0[134U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_12, _S2071);
-                            float4 moments_4 = gSetGlobalTextures_gTextures_0[138U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_12, _S2071);
-                            float4 slopes_17 = slopes_16 + _S2078[1U] * copySlopes_1;
-                            float dxz_16 = dxz_15 + _S2078[1U] * moments_4.w;
-                            float _S2079 = copySlopes_1.x;
-                            float _S2080 = copySlopes_1.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2078[1U] * _S2078[1U] * _S2072 * float3(max(moments_4.x - _S2079 * _S2079, 0.0f), max(moments_4.y - _S2080 * _S2080, 0.0f), moments_4.z - _S2079 * _S2080);
+                            float2 uv_12 = _S2050 / _S2058.cascadeSizes_0[0U] + _S2066.offsets_0[1U];
+                            float4 copySlopes_1 = gSetGlobalTextures_gTextures_0[134U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_12, _S2064);
+                            float4 moments_4 = gSetGlobalTextures_gTextures_0[138U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_12, _S2064);
+                            float4 slopes_17 = slopes_16 + _S2071[1U] * copySlopes_1;
+                            float dxz_16 = dxz_15 + _S2071[1U] * moments_4.w;
+                            float _S2072 = copySlopes_1.x;
+                            float _S2073 = copySlopes_1.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2071[1U] * _S2071[1U] * _S2065 * float3(max(moments_4.x - _S2072 * _S2072, 0.0f), max(moments_4.y - _S2073 * _S2073, 0.0f), moments_4.z - _S2072 * _S2073);
                             slopes_16 = slopes_17;
                             dxz_15 = dxz_16;
                             break;
@@ -19037,19 +19170,19 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
                     {
                         for(;;)
                         {
-                            float3 _S2081 = _S2060;
-                            if((_S2060[2U]) <= 0.0f)
+                            float3 _S2074 = _S2053;
+                            if((_S2053[2U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_13 = _S2057 / _S2065.cascadeSizes_0[0U] + _S2073.offsets_0[2U];
-                            float4 copySlopes_2 = gSetGlobalTextures_gTextures_0[134U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_13, _S2071);
-                            float4 moments_5 = gSetGlobalTextures_gTextures_0[138U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_13, _S2071);
-                            float4 slopes_18 = slopes_16 + _S2081[2U] * copySlopes_2;
-                            float dxz_17 = dxz_15 + _S2081[2U] * moments_5.w;
-                            float _S2082 = copySlopes_2.x;
-                            float _S2083 = copySlopes_2.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2081[2U] * _S2081[2U] * _S2072 * float3(max(moments_5.x - _S2082 * _S2082, 0.0f), max(moments_5.y - _S2083 * _S2083, 0.0f), moments_5.z - _S2082 * _S2083);
+                            float2 uv_13 = _S2050 / _S2058.cascadeSizes_0[0U] + _S2066.offsets_0[2U];
+                            float4 copySlopes_2 = gSetGlobalTextures_gTextures_0[134U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_13, _S2064);
+                            float4 moments_5 = gSetGlobalTextures_gTextures_0[138U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_13, _S2064);
+                            float4 slopes_18 = slopes_16 + _S2074[2U] * copySlopes_2;
+                            float dxz_17 = dxz_15 + _S2074[2U] * moments_5.w;
+                            float _S2075 = copySlopes_2.x;
+                            float _S2076 = copySlopes_2.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2074[2U] * _S2074[2U] * _S2065 * float3(max(moments_5.x - _S2075 * _S2075, 0.0f), max(moments_5.y - _S2076 * _S2076, 0.0f), moments_5.z - _S2075 * _S2076);
                             slopes_16 = slopes_18;
                             dxz_15 = dxz_17;
                             break;
@@ -19066,35 +19199,35 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
         {
             for(;;)
             {
-                float4 _S2084 = _S2059;
-                if(_S2058 >= (_S2059[1U]))
+                float4 _S2077 = _S2052;
+                if(_S2051 >= (_S2052[1U]))
                 {
                     smooth_1.covariance_16 = smooth_1.covariance_16 + gSetGlobalTextures_gTextures_0[139U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], (float2)0.5f, log2(256.0f)).xyz;
                     break;
                 }
-                float texelsWide_1 = _S2058 * 256.0f / _S2084[1U];
-                float _S2085 = max(log2(texelsWide_1), 0.0f);
-                float _S2086 = saturate(texelsWide_1 - 1.0f);
-                OceanTiles_0 _S2087 = OceanTilesAt_0(_S2057, 1U, _S2084[1U]);
+                float texelsWide_1 = _S2051 * 256.0f / _S2077[1U];
+                float _S2078 = max(log2(texelsWide_1), 0.0f);
+                float _S2079 = saturate(texelsWide_1 - 1.0f);
+                OceanTiles_0 _S2080 = OceanTilesAt_0(_S2050, 1U, _S2077[1U]);
                 for(;;)
                 {
                     for(;;)
                     {
                         for(;;)
                         {
-                            _S2061 = _S2087.weights_0;
-                            if((_S2087.weights_0[0U]) <= 0.0f)
+                            _S2054 = _S2080.weights_0;
+                            if((_S2080.weights_0[0U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_14 = _S2057 / _S2084[1U] + _S2087.offsets_0[0U];
-                            float4 copySlopes_3 = gSetGlobalTextures_gTextures_0[135U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_14, _S2085);
-                            float4 moments_6 = gSetGlobalTextures_gTextures_0[139U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_14, _S2085);
-                            float4 slopes_19 = slopes_16 + _S2087.weights_0[0U] * copySlopes_3;
-                            float dxz_18 = dxz_15 + _S2087.weights_0[0U] * moments_6.w;
-                            float _S2088 = copySlopes_3.x;
-                            float _S2089 = copySlopes_3.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2087.weights_0[0U] * _S2087.weights_0[0U] * _S2086 * float3(max(moments_6.x - _S2088 * _S2088, 0.0f), max(moments_6.y - _S2089 * _S2089, 0.0f), moments_6.z - _S2088 * _S2089);
+                            float2 uv_14 = _S2050 / _S2077[1U] + _S2080.offsets_0[0U];
+                            float4 copySlopes_3 = gSetGlobalTextures_gTextures_0[135U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_14, _S2078);
+                            float4 moments_6 = gSetGlobalTextures_gTextures_0[139U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_14, _S2078);
+                            float4 slopes_19 = slopes_16 + _S2080.weights_0[0U] * copySlopes_3;
+                            float dxz_18 = dxz_15 + _S2080.weights_0[0U] * moments_6.w;
+                            float _S2081 = copySlopes_3.x;
+                            float _S2082 = copySlopes_3.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2080.weights_0[0U] * _S2080.weights_0[0U] * _S2079 * float3(max(moments_6.x - _S2081 * _S2081, 0.0f), max(moments_6.y - _S2082 * _S2082, 0.0f), moments_6.z - _S2081 * _S2082);
                             slopes_16 = slopes_19;
                             dxz_15 = dxz_18;
                             break;
@@ -19105,19 +19238,19 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
                     {
                         for(;;)
                         {
-                            float3 _S2090 = _S2061;
-                            if((_S2061[1U]) <= 0.0f)
+                            float3 _S2083 = _S2054;
+                            if((_S2054[1U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_15 = _S2057 / _S2084[1U] + _S2087.offsets_0[1U];
-                            float4 copySlopes_4 = gSetGlobalTextures_gTextures_0[135U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_15, _S2085);
-                            float4 moments_7 = gSetGlobalTextures_gTextures_0[139U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_15, _S2085);
-                            float4 slopes_20 = slopes_16 + _S2090[1U] * copySlopes_4;
-                            float dxz_19 = dxz_15 + _S2090[1U] * moments_7.w;
-                            float _S2091 = copySlopes_4.x;
-                            float _S2092 = copySlopes_4.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2090[1U] * _S2090[1U] * _S2086 * float3(max(moments_7.x - _S2091 * _S2091, 0.0f), max(moments_7.y - _S2092 * _S2092, 0.0f), moments_7.z - _S2091 * _S2092);
+                            float2 uv_15 = _S2050 / _S2077[1U] + _S2080.offsets_0[1U];
+                            float4 copySlopes_4 = gSetGlobalTextures_gTextures_0[135U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_15, _S2078);
+                            float4 moments_7 = gSetGlobalTextures_gTextures_0[139U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_15, _S2078);
+                            float4 slopes_20 = slopes_16 + _S2083[1U] * copySlopes_4;
+                            float dxz_19 = dxz_15 + _S2083[1U] * moments_7.w;
+                            float _S2084 = copySlopes_4.x;
+                            float _S2085 = copySlopes_4.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2083[1U] * _S2083[1U] * _S2079 * float3(max(moments_7.x - _S2084 * _S2084, 0.0f), max(moments_7.y - _S2085 * _S2085, 0.0f), moments_7.z - _S2084 * _S2085);
                             slopes_16 = slopes_20;
                             dxz_15 = dxz_19;
                             break;
@@ -19128,19 +19261,19 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
                     {
                         for(;;)
                         {
-                            float3 _S2093 = _S2061;
-                            if((_S2061[2U]) <= 0.0f)
+                            float3 _S2086 = _S2054;
+                            if((_S2054[2U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_16 = _S2057 / _S2084[1U] + _S2087.offsets_0[2U];
-                            float4 copySlopes_5 = gSetGlobalTextures_gTextures_0[135U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_16, _S2085);
-                            float4 moments_8 = gSetGlobalTextures_gTextures_0[139U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_16, _S2085);
-                            float4 slopes_21 = slopes_16 + _S2093[2U] * copySlopes_5;
-                            float dxz_20 = dxz_15 + _S2093[2U] * moments_8.w;
-                            float _S2094 = copySlopes_5.x;
-                            float _S2095 = copySlopes_5.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2093[2U] * _S2093[2U] * _S2086 * float3(max(moments_8.x - _S2094 * _S2094, 0.0f), max(moments_8.y - _S2095 * _S2095, 0.0f), moments_8.z - _S2094 * _S2095);
+                            float2 uv_16 = _S2050 / _S2077[1U] + _S2080.offsets_0[2U];
+                            float4 copySlopes_5 = gSetGlobalTextures_gTextures_0[135U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_16, _S2078);
+                            float4 moments_8 = gSetGlobalTextures_gTextures_0[139U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_16, _S2078);
+                            float4 slopes_21 = slopes_16 + _S2086[2U] * copySlopes_5;
+                            float dxz_20 = dxz_15 + _S2086[2U] * moments_8.w;
+                            float _S2087 = copySlopes_5.x;
+                            float _S2088 = copySlopes_5.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2086[2U] * _S2086[2U] * _S2079 * float3(max(moments_8.x - _S2087 * _S2087, 0.0f), max(moments_8.y - _S2088 * _S2088, 0.0f), moments_8.z - _S2087 * _S2088);
                             slopes_16 = slopes_21;
                             dxz_15 = dxz_20;
                             break;
@@ -19157,35 +19290,35 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
         {
             for(;;)
             {
-                float4 _S2096 = _S2059;
-                if(_S2058 >= (_S2059[2U]))
+                float4 _S2089 = _S2052;
+                if(_S2051 >= (_S2052[2U]))
                 {
                     smooth_1.covariance_16 = smooth_1.covariance_16 + gSetGlobalTextures_gTextures_0[140U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], (float2)0.5f, log2(256.0f)).xyz;
                     break;
                 }
-                float texelsWide_2 = _S2058 * 256.0f / _S2096[2U];
-                float _S2097 = max(log2(texelsWide_2), 0.0f);
-                float _S2098 = saturate(texelsWide_2 - 1.0f);
-                OceanTiles_0 _S2099 = OceanTilesAt_0(_S2057, 2U, _S2096[2U]);
+                float texelsWide_2 = _S2051 * 256.0f / _S2089[2U];
+                float _S2090 = max(log2(texelsWide_2), 0.0f);
+                float _S2091 = saturate(texelsWide_2 - 1.0f);
+                OceanTiles_0 _S2092 = OceanTilesAt_0(_S2050, 2U, _S2089[2U]);
                 for(;;)
                 {
                     for(;;)
                     {
                         for(;;)
                         {
-                            _S2062 = _S2099.weights_0;
-                            if((_S2099.weights_0[0U]) <= 0.0f)
+                            _S2055 = _S2092.weights_0;
+                            if((_S2092.weights_0[0U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_17 = _S2057 / _S2096[2U] + _S2099.offsets_0[0U];
-                            float4 copySlopes_6 = gSetGlobalTextures_gTextures_0[136U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_17, _S2097);
-                            float4 moments_9 = gSetGlobalTextures_gTextures_0[140U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_17, _S2097);
-                            float4 slopes_22 = slopes_16 + _S2099.weights_0[0U] * copySlopes_6;
-                            float dxz_21 = dxz_15 + _S2099.weights_0[0U] * moments_9.w;
-                            float _S2100 = copySlopes_6.x;
-                            float _S2101 = copySlopes_6.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2099.weights_0[0U] * _S2099.weights_0[0U] * _S2098 * float3(max(moments_9.x - _S2100 * _S2100, 0.0f), max(moments_9.y - _S2101 * _S2101, 0.0f), moments_9.z - _S2100 * _S2101);
+                            float2 uv_17 = _S2050 / _S2089[2U] + _S2092.offsets_0[0U];
+                            float4 copySlopes_6 = gSetGlobalTextures_gTextures_0[136U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_17, _S2090);
+                            float4 moments_9 = gSetGlobalTextures_gTextures_0[140U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_17, _S2090);
+                            float4 slopes_22 = slopes_16 + _S2092.weights_0[0U] * copySlopes_6;
+                            float dxz_21 = dxz_15 + _S2092.weights_0[0U] * moments_9.w;
+                            float _S2093 = copySlopes_6.x;
+                            float _S2094 = copySlopes_6.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2092.weights_0[0U] * _S2092.weights_0[0U] * _S2091 * float3(max(moments_9.x - _S2093 * _S2093, 0.0f), max(moments_9.y - _S2094 * _S2094, 0.0f), moments_9.z - _S2093 * _S2094);
                             slopes_16 = slopes_22;
                             dxz_15 = dxz_21;
                             break;
@@ -19196,19 +19329,19 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
                     {
                         for(;;)
                         {
-                            float3 _S2102 = _S2062;
-                            if((_S2062[1U]) <= 0.0f)
+                            float3 _S2095 = _S2055;
+                            if((_S2055[1U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_18 = _S2057 / _S2096[2U] + _S2099.offsets_0[1U];
-                            float4 copySlopes_7 = gSetGlobalTextures_gTextures_0[136U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_18, _S2097);
-                            float4 moments_10 = gSetGlobalTextures_gTextures_0[140U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_18, _S2097);
-                            float4 slopes_23 = slopes_16 + _S2102[1U] * copySlopes_7;
-                            float dxz_22 = dxz_15 + _S2102[1U] * moments_10.w;
-                            float _S2103 = copySlopes_7.x;
-                            float _S2104 = copySlopes_7.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2102[1U] * _S2102[1U] * _S2098 * float3(max(moments_10.x - _S2103 * _S2103, 0.0f), max(moments_10.y - _S2104 * _S2104, 0.0f), moments_10.z - _S2103 * _S2104);
+                            float2 uv_18 = _S2050 / _S2089[2U] + _S2092.offsets_0[1U];
+                            float4 copySlopes_7 = gSetGlobalTextures_gTextures_0[136U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_18, _S2090);
+                            float4 moments_10 = gSetGlobalTextures_gTextures_0[140U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_18, _S2090);
+                            float4 slopes_23 = slopes_16 + _S2095[1U] * copySlopes_7;
+                            float dxz_22 = dxz_15 + _S2095[1U] * moments_10.w;
+                            float _S2096 = copySlopes_7.x;
+                            float _S2097 = copySlopes_7.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2095[1U] * _S2095[1U] * _S2091 * float3(max(moments_10.x - _S2096 * _S2096, 0.0f), max(moments_10.y - _S2097 * _S2097, 0.0f), moments_10.z - _S2096 * _S2097);
                             slopes_16 = slopes_23;
                             dxz_15 = dxz_22;
                             break;
@@ -19219,19 +19352,19 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
                     {
                         for(;;)
                         {
-                            float3 _S2105 = _S2062;
-                            if((_S2062[2U]) <= 0.0f)
+                            float3 _S2098 = _S2055;
+                            if((_S2055[2U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_19 = _S2057 / _S2096[2U] + _S2099.offsets_0[2U];
-                            float4 copySlopes_8 = gSetGlobalTextures_gTextures_0[136U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_19, _S2097);
-                            float4 moments_11 = gSetGlobalTextures_gTextures_0[140U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_19, _S2097);
-                            float4 slopes_24 = slopes_16 + _S2105[2U] * copySlopes_8;
-                            float dxz_23 = dxz_15 + _S2105[2U] * moments_11.w;
-                            float _S2106 = copySlopes_8.x;
-                            float _S2107 = copySlopes_8.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2105[2U] * _S2105[2U] * _S2098 * float3(max(moments_11.x - _S2106 * _S2106, 0.0f), max(moments_11.y - _S2107 * _S2107, 0.0f), moments_11.z - _S2106 * _S2107);
+                            float2 uv_19 = _S2050 / _S2089[2U] + _S2092.offsets_0[2U];
+                            float4 copySlopes_8 = gSetGlobalTextures_gTextures_0[136U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_19, _S2090);
+                            float4 moments_11 = gSetGlobalTextures_gTextures_0[140U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_19, _S2090);
+                            float4 slopes_24 = slopes_16 + _S2098[2U] * copySlopes_8;
+                            float dxz_23 = dxz_15 + _S2098[2U] * moments_11.w;
+                            float _S2099 = copySlopes_8.x;
+                            float _S2100 = copySlopes_8.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2098[2U] * _S2098[2U] * _S2091 * float3(max(moments_11.x - _S2099 * _S2099, 0.0f), max(moments_11.y - _S2100 * _S2100, 0.0f), moments_11.z - _S2099 * _S2100);
                             slopes_16 = slopes_24;
                             dxz_15 = dxz_23;
                             break;
@@ -19248,35 +19381,35 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
         {
             for(;;)
             {
-                float4 _S2108 = _S2059;
-                if(_S2058 >= (_S2059[3U]))
+                float4 _S2101 = _S2052;
+                if(_S2051 >= (_S2052[3U]))
                 {
                     smooth_1.covariance_16 = smooth_1.covariance_16 + gSetGlobalTextures_gTextures_0[141U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], (float2)0.5f, log2(256.0f)).xyz;
                     break;
                 }
-                float texelsWide_3 = _S2058 * 256.0f / _S2108[3U];
-                float _S2109 = max(log2(texelsWide_3), 0.0f);
-                float _S2110 = saturate(texelsWide_3 - 1.0f);
-                OceanTiles_0 _S2111 = OceanTilesAt_0(_S2057, 3U, _S2108[3U]);
+                float texelsWide_3 = _S2051 * 256.0f / _S2101[3U];
+                float _S2102 = max(log2(texelsWide_3), 0.0f);
+                float _S2103 = saturate(texelsWide_3 - 1.0f);
+                OceanTiles_0 _S2104 = OceanTilesAt_0(_S2050, 3U, _S2101[3U]);
                 for(;;)
                 {
                     for(;;)
                     {
                         for(;;)
                         {
-                            _S2063 = _S2111.weights_0;
-                            if((_S2111.weights_0[0U]) <= 0.0f)
+                            _S2056 = _S2104.weights_0;
+                            if((_S2104.weights_0[0U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_20 = _S2057 / _S2108[3U] + _S2111.offsets_0[0U];
-                            float4 copySlopes_9 = gSetGlobalTextures_gTextures_0[137U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_20, _S2109);
-                            float4 moments_12 = gSetGlobalTextures_gTextures_0[141U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_20, _S2109);
-                            float4 slopes_25 = slopes_16 + _S2111.weights_0[0U] * copySlopes_9;
-                            float dxz_24 = dxz_15 + _S2111.weights_0[0U] * moments_12.w;
-                            float _S2112 = copySlopes_9.x;
-                            float _S2113 = copySlopes_9.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2111.weights_0[0U] * _S2111.weights_0[0U] * _S2110 * float3(max(moments_12.x - _S2112 * _S2112, 0.0f), max(moments_12.y - _S2113 * _S2113, 0.0f), moments_12.z - _S2112 * _S2113);
+                            float2 uv_20 = _S2050 / _S2101[3U] + _S2104.offsets_0[0U];
+                            float4 copySlopes_9 = gSetGlobalTextures_gTextures_0[137U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_20, _S2102);
+                            float4 moments_12 = gSetGlobalTextures_gTextures_0[141U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_20, _S2102);
+                            float4 slopes_25 = slopes_16 + _S2104.weights_0[0U] * copySlopes_9;
+                            float dxz_24 = dxz_15 + _S2104.weights_0[0U] * moments_12.w;
+                            float _S2105 = copySlopes_9.x;
+                            float _S2106 = copySlopes_9.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2104.weights_0[0U] * _S2104.weights_0[0U] * _S2103 * float3(max(moments_12.x - _S2105 * _S2105, 0.0f), max(moments_12.y - _S2106 * _S2106, 0.0f), moments_12.z - _S2105 * _S2106);
                             slopes_16 = slopes_25;
                             dxz_15 = dxz_24;
                             break;
@@ -19287,19 +19420,19 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
                     {
                         for(;;)
                         {
-                            float3 _S2114 = _S2063;
-                            if((_S2063[1U]) <= 0.0f)
+                            float3 _S2107 = _S2056;
+                            if((_S2056[1U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_21 = _S2057 / _S2108[3U] + _S2111.offsets_0[1U];
-                            float4 copySlopes_10 = gSetGlobalTextures_gTextures_0[137U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_21, _S2109);
-                            float4 moments_13 = gSetGlobalTextures_gTextures_0[141U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_21, _S2109);
-                            float4 slopes_26 = slopes_16 + _S2114[1U] * copySlopes_10;
-                            float dxz_25 = dxz_15 + _S2114[1U] * moments_13.w;
-                            float _S2115 = copySlopes_10.x;
-                            float _S2116 = copySlopes_10.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2114[1U] * _S2114[1U] * _S2110 * float3(max(moments_13.x - _S2115 * _S2115, 0.0f), max(moments_13.y - _S2116 * _S2116, 0.0f), moments_13.z - _S2115 * _S2116);
+                            float2 uv_21 = _S2050 / _S2101[3U] + _S2104.offsets_0[1U];
+                            float4 copySlopes_10 = gSetGlobalTextures_gTextures_0[137U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_21, _S2102);
+                            float4 moments_13 = gSetGlobalTextures_gTextures_0[141U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_21, _S2102);
+                            float4 slopes_26 = slopes_16 + _S2107[1U] * copySlopes_10;
+                            float dxz_25 = dxz_15 + _S2107[1U] * moments_13.w;
+                            float _S2108 = copySlopes_10.x;
+                            float _S2109 = copySlopes_10.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2107[1U] * _S2107[1U] * _S2103 * float3(max(moments_13.x - _S2108 * _S2108, 0.0f), max(moments_13.y - _S2109 * _S2109, 0.0f), moments_13.z - _S2108 * _S2109);
                             slopes_16 = slopes_26;
                             dxz_15 = dxz_25;
                             break;
@@ -19310,19 +19443,19 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
                     {
                         for(;;)
                         {
-                            float3 _S2117 = _S2063;
-                            if((_S2063[2U]) <= 0.0f)
+                            float3 _S2110 = _S2056;
+                            if((_S2056[2U]) <= 0.0f)
                             {
                                 break;
                             }
-                            float2 uv_22 = _S2057 / _S2108[3U] + _S2111.offsets_0[2U];
-                            float4 copySlopes_11 = gSetGlobalTextures_gTextures_0[137U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_22, _S2109);
-                            float4 moments_14 = gSetGlobalTextures_gTextures_0[141U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_22, _S2109);
-                            float4 slopes_27 = slopes_16 + _S2117[2U] * copySlopes_11;
-                            float dxz_26 = dxz_15 + _S2117[2U] * moments_14.w;
-                            float _S2118 = copySlopes_11.x;
-                            float _S2119 = copySlopes_11.y;
-                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2117[2U] * _S2117[2U] * _S2110 * float3(max(moments_14.x - _S2118 * _S2118, 0.0f), max(moments_14.y - _S2119 * _S2119, 0.0f), moments_14.z - _S2118 * _S2119);
+                            float2 uv_22 = _S2050 / _S2101[3U] + _S2104.offsets_0[2U];
+                            float4 copySlopes_11 = gSetGlobalTextures_gTextures_0[137U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_22, _S2102);
+                            float4 moments_14 = gSetGlobalTextures_gTextures_0[141U].SampleLevel(gSetGlobalSamplers_gSamplers_0[2U], uv_22, _S2102);
+                            float4 slopes_27 = slopes_16 + _S2110[2U] * copySlopes_11;
+                            float dxz_26 = dxz_15 + _S2110[2U] * moments_14.w;
+                            float _S2111 = copySlopes_11.x;
+                            float _S2112 = copySlopes_11.y;
+                            smooth_1.covariance_16 = smooth_1.covariance_16 + _S2110[2U] * _S2110[2U] * _S2103 * float3(max(moments_14.x - _S2111 * _S2111, 0.0f), max(moments_14.y - _S2112 * _S2112, 0.0f), moments_14.z - _S2111 * _S2112);
                             slopes_16 = slopes_27;
                             dxz_15 = dxz_26;
                             break;
@@ -19337,101 +19470,101 @@ OceanSmooth_0 OceanSmoothAt_0(uint _S2055, int _S2056, float2 _S2057, float _S20
         }
         break;
     }
-    smooth_1.normal_98 = OceanSurfaceNormal_0(slopes_16, dxz_15, _S2057, _S2066.y);
+    smooth_1.normal_98 = OceanSurfaceNormal_0(slopes_16, dxz_15, _S2050, _S2059.y);
     return smooth_1;
 }
 
-float3 OceanWaterLight_1(Surface_0 surface_22, float3 view_63, float3 toLight_24, bool distant_0)
+float3 OceanWaterLight_1(Surface_0 surface_22, float3 view_63, float3 toLight_23, bool distant_0)
 {
-    float upDotL_1 = dot(surface_22.seaUp_0, toLight_24);
-    uint _S2120 = gPushConstants_0.frameIndex_0;
-    StructuredBuffer<OceanData_0 > _S2121 = gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0];
+    float upDotL_1 = dot(surface_22.seaUp_0, toLight_23);
+    uint _S2113 = gPushConstants_0.frameIndex_0;
+    StructuredBuffer<OceanData_0 > _S2114 = gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0];
     float3 seenNormal_0 = OceanSeenNormal_0(surface_22, view_63);
-    bool _S2122;
+    bool _S2115;
     if(distant_0)
     {
-        _S2122 = upDotL_1 > 0.0f;
+        _S2115 = upDotL_1 > 0.0f;
     }
     else
     {
-        _S2122 = false;
+        _S2115 = false;
     }
     float3 into_4;
     float deviation_1;
-    if(_S2122)
+    if(_S2115)
     {
         float seenUp_5;
         float3 seen_27 = OceanSeen_0(seenNormal_0, surface_22.seaUp_0, view_63, seenUp_5);
         float underL_1 = sqrt(1.0f - 0.55691689252853394f * (1.0f - upDotL_1 * upDotL_1));
-        float _S2123 = _S2121[int(0)].water_0.w;
-        float3 along_9 = _S2123 / (underL_1 + seenUp_5) * (seenUp_5 * (0.746268630027771f * toLight_24 + (underL_1 - 0.746268630027771f * upDotL_1) * surface_22.seaUp_0) - underL_1 * seen_27);
+        float _S2116 = _S2114[int(0)].water_0.w;
+        float3 along_9 = _S2116 / (underL_1 + seenUp_5) * (seenUp_5 * (0.746268630027771f * toLight_23 + (underL_1 - 0.746268630027771f * upDotL_1) * surface_22.seaUp_0) - underL_1 * seen_27);
         float3 along_10 = along_9 - dot(along_9, surface_22.seaUp_0) * surface_22.seaUp_0;
-        OceanSmooth_0 _S2124 = OceanSmoothAt_0(_S2120, int(0), surface_22.seaPlace_0 + along_10.xz, max(max(2.0f * length(along_10), 0.5f * _S2123), surface_22.seaWide_0));
-        float2 _S2125 = (toLight_24 - dot(_S2124.normal_98, toLight_24) * _S2124.normal_98).xz;
-        float2 azimuth_0 = _S2125 / max(length(_S2125), 9.99999997475242708e-07f);
-        float _S2126 = azimuth_0.x;
-        float _S2127 = azimuth_0.y;
-        float _S2128 = sqrt(max(_S2124.covariance_16.x * _S2126 * _S2126 + _S2124.covariance_16.y * _S2127 * _S2127 + 2.0f * _S2124.covariance_16.z * _S2126 * _S2127, 0.0f));
-        into_4 = _S2124.normal_98;
-        deviation_1 = _S2128;
+        OceanSmooth_0 _S2117 = OceanSmoothAt_0(_S2113, int(0), surface_22.seaPlace_0 + along_10.xz, max(max(2.0f * length(along_10), 0.5f * _S2116), surface_22.seaWide_0));
+        float2 _S2118 = (toLight_23 - dot(_S2117.normal_98, toLight_23) * _S2117.normal_98).xz;
+        float2 azimuth_0 = _S2118 / max(length(_S2118), 9.99999997475242708e-07f);
+        float _S2119 = azimuth_0.x;
+        float _S2120 = azimuth_0.y;
+        float _S2121 = sqrt(max(_S2117.covariance_16.x * _S2119 * _S2119 + _S2117.covariance_16.y * _S2120 * _S2120 + 2.0f * _S2117.covariance_16.z * _S2119 * _S2120, 0.0f));
+        into_4 = _S2117.normal_98;
+        deviation_1 = _S2121;
     }
     else
     {
         into_4 = surface_22.seaUp_0;
         deviation_1 = 0.0f;
     }
-    return surface_22.sea_3 * surface_22.diffuseColor_0 / 3.1415927410125732f * OceanWaterLit_0(_S2121[int(0)].waterPure_0.xyz, _S2121[int(0)].waterMany_0.xyz, seenNormal_0, into_4, view_63, toLight_24, deviation_1);
+    return surface_22.sea_3 * surface_22.diffuseColor_0 / 3.1415927410125732f * OceanWaterLit_0(_S2114[int(0)].waterPure_0.xyz, _S2114[int(0)].waterMany_0.xyz, seenNormal_0, into_4, view_63, toLight_23, deviation_1);
 }
 
-float3 OceanFoamLight_0(Surface_0 surface_23, float3 toLight_25, float nDotL_9)
+float3 OceanFoamLight_0(Surface_0 surface_23, float3 toLight_24, float nDotL_9)
 {
-    return surface_23.seaFoam_0 * (1.0f - surface_23.sea_3) * surface_23.diffuseColor_0 / 3.1415927410125732f * (saturate(dot(surface_23.seaUp_0, toLight_25)) - saturate(nDotL_9));
+    return surface_23.seaFoam_0 * (1.0f - surface_23.sea_3) * surface_23.diffuseColor_0 / 3.1415927410125732f * (saturate(dot(surface_23.seaUp_0, toLight_24)) - saturate(nDotL_9));
 }
 
 static float3 gShadingBeam_0 = (float3)0.0f;
 
 static float3 gShadingFocused_0 = (float3)0.0f;
 
-float3 EnvironmentSheenRadiance_0(int _S2129, float3 _S2130, float _S2131)
+float3 EnvironmentSheenRadiance_0(int _S2122, float3 _S2123, float _S2124)
 {
-    return gSetGlobalTextures_gTextures_0[14U].SampleLevel(gSetGlobalSamplers_gSamplers_0[gSetModelInstances_gEnvironment_0[_S2129].samplerId_1], EnvironmentCoordinates_0(EnvironmentDirection_0(_S2130)), _S2131 * (gSetModelInstances_gEnvironment_0[_S2129].sheenLevelCount_0 - 1.0f)).xyz * gPushConstants_0.environmentIntensity_0;
+    return gSetGlobalTextures_gTextures_0[14U].SampleLevel(gSetGlobalSamplers_gSamplers_0[gSetModelInstances_gEnvironment_0[_S2122].samplerId_1], EnvironmentCoordinates_0(EnvironmentDirection_0(_S2123)), _S2124 * (gSetModelInstances_gEnvironment_0[_S2122].sheenLevelCount_0 - 1.0f)).xyz * gPushConstants_0.environmentIntensity_0;
 }
 
 float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4 tracedBase_0, float4 tracedCoat_0)
 {
-    Surface_0 _S2132 = surface_24;
-    float3 normal_99 = _S2132.normal_29;
-    float roughness_35 = _S2132.roughness_11;
-    float _S2133 = max(dot(_S2132.normal_29, view_64), 9.9999997473787516e-05f);
+    Surface_0 _S2125 = surface_24;
+    float3 normal_99 = _S2125.normal_29;
+    float roughness_35 = _S2125.roughness_11;
+    float _S2126 = max(dot(_S2125.normal_29, view_64), 9.9999997473787516e-05f);
     float3 environmentSpecular_0 = EnvironmentSpecular_0(surface_24, view_64);
-    SurfaceUnderSpecular_0(_S2132, environmentSpecular_0);
-    float3 reflectionNormal_1 = ReflectionNormal_0(_S2132, view_64);
-    float3 _S2134 = - view_64;
-    float3 reflected_3 = DominantDirection_0(reflectionNormal_1, reflect(_S2134, reflectionNormal_1), roughness_35);
-    float3 _S2135 = 2.0f * _S2133 * normal_99 - view_64;
-    float3 _S2136 = EnvironmentRadiance_1(int(0), reflected_3, roughness_35);
+    SurfaceUnderSpecular_0(_S2125, environmentSpecular_0);
+    float3 reflectionNormal_1 = ReflectionNormal_0(_S2125, view_64);
+    float3 _S2127 = - view_64;
+    float3 reflected_3 = DominantDirection_0(reflectionNormal_1, reflect(_S2127, reflectionNormal_1), roughness_35);
+    float3 _S2128 = 2.0f * _S2126 * normal_99 - view_64;
+    float3 _S2129 = EnvironmentRadiance_1(int(0), reflected_3, roughness_35);
     float3 environmentRadiance_0;
-    if((_S2132.retroreflection_1) > 0.0f)
+    if((_S2125.retroreflection_1) > 0.0f)
     {
-        environmentRadiance_0 = lerp(_S2136, EnvironmentRadiance_1(int(0), DominantDirection_0(reflectionNormal_1, view_64, roughness_35), roughness_35), (float3)_S2132.retroreflection_1);
+        environmentRadiance_0 = lerp(_S2129, EnvironmentRadiance_1(int(0), DominantDirection_0(reflectionNormal_1, view_64, roughness_35), roughness_35), (float3)_S2125.retroreflection_1);
     }
     else
     {
-        environmentRadiance_0 = _S2136;
+        environmentRadiance_0 = _S2129;
     }
     float3 fogLight_6;
     float3 fogTransmittance_5;
     FogToSkyFrom_0(gPushConstants_0.frameIndex_0, int(0), reflected_3, position_112, roughness_35, fogLight_6, fogTransmittance_5);
-    float3 _S2137 = environmentRadiance_0 * fogTransmittance_5 + fogLight_6;
-    float3 water_5;
-    bool _S2138 = EnvironmentUnderWater_0(int(0), position_112, reflected_3, water_5);
-    if(_S2138)
+    float3 _S2130 = environmentRadiance_0 * fogTransmittance_5 + fogLight_6;
+    float3 water_4;
+    bool _S2131 = EnvironmentUnderWater_0(int(0), position_112, reflected_3, water_4);
+    if(_S2131)
     {
-        environmentRadiance_0 = water_5;
+        environmentRadiance_0 = water_4;
     }
     else
     {
-        environmentRadiance_0 = _S2137;
+        environmentRadiance_0 = _S2130;
     }
     uint debugView_4 = DebugView_0();
     if((DebugViewGi_0(debugView_4)) != 0U)
@@ -19450,10 +19583,10 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     float4 near_3 = GiNearAtFragment_0();
     if(debugView_4 == 38U)
     {
-        float _S2139 = near_3.w;
-        if(_S2139 > 0.0f)
+        float _S2132 = near_3.w;
+        if(_S2132 > 0.0f)
         {
-            environmentRadiance_0 = near_3.xyz / _S2139;
+            environmentRadiance_0 = near_3.xyz / _S2132;
         }
         else
         {
@@ -19461,10 +19594,10 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
         }
         return environmentRadiance_0;
     }
-    float _S2140 = near_3.w;
-    bool _S2141 = _S2140 >= 0.0f;
+    float _S2133 = near_3.w;
+    bool _S2134 = _S2133 >= 0.0f;
     bool gather_2;
-    if(_S2141)
+    if(_S2134)
     {
         gather_2 = (gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearGather_0) != 0U;
     }
@@ -19475,7 +19608,7 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     float gatherShare_0;
     if(gather_2)
     {
-        gatherShare_0 = smoothstep(0.019999999552965164f, 0.10000000149011612f, _S2140);
+        gatherShare_0 = smoothstep(0.019999999552965164f, 0.10000000149011612f, _S2133);
     }
     else
     {
@@ -19483,13 +19616,13 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     }
     bool gathered_1 = gatherShare_0 >= 1.0f;
     bool giMoving_0 = false;
-    float4 _S2142 = (float4)0.0f;
+    float4 _S2135 = (float4)0.0f;
     GiSample_0 gi_45;
-    gi_45.r_6 = _S2142;
-    gi_45.g_1 = _S2142;
-    gi_45.b_2 = _S2142;
-    gi_45.z_0 = _S2142;
-    gi_45.last_4 = _S2142;
+    gi_45.r_6 = _S2135;
+    gi_45.g_1 = _S2135;
+    gi_45.b_2 = _S2135;
+    gi_45.z_0 = _S2135;
+    gi_45.last_4 = _S2135;
     gi_45.valid_1 = false;
     gi_45.inside_0 = false;
     gi_45.held_0 = 0.0f;
@@ -19498,8 +19631,8 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     bool highlights_2;
     if(!gathered_1)
     {
-        GiSeen_0 _S2143 = GiSeenFragment_0();
-        if(_S2140 < 0.0f)
+        GiSeen_0 _S2136 = GiSeenFragment_0();
+        if(_S2133 < 0.0f)
         {
             highlights_2 = true;
         }
@@ -19507,8 +19640,8 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
         {
             highlights_2 = gather_2;
         }
-        GiSample_0 _S2144 = GiSampleSurface_0(position_112, normal_99, view_64, _S2143, highlights_2, giMoving_0, true);
-        gi_45 = _S2144;
+        GiSample_0 _S2137 = GiSampleSurface_0(position_112, normal_99, view_64, _S2136, highlights_2, giMoving_0, true);
+        gi_45 = _S2137;
     }
     float giTrust_1;
     if(gather_2)
@@ -19524,7 +19657,7 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     }
     else
     {
-        if(_S2141)
+        if(_S2134)
         {
             giTrust_1 = GiLookupTrust_1(gi_45, giMoving_0);
         }
@@ -19567,10 +19700,10 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     if(gather_2)
     {
         uint show_1 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearShow_0;
-        float3 light_57 = near_3.xyz / max(_S2140, 0.0010000000474974513f);
+        float3 light_56 = near_3.xyz / max(_S2133, 0.0010000000474974513f);
         if((gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].nearShow_0) == 0U)
         {
-            float3 _S2145 = EnvironmentIrradiance_0(int(0), normal_99, position_112.y);
+            float3 _S2138 = EnvironmentIrradiance_0(int(0), normal_99, position_112.y);
             if(gathered_1)
             {
                 tracedShare_1 = GiHeld_0(position_112);
@@ -19579,15 +19712,15 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
             {
                 tracedShare_1 = gi_45.held_0;
             }
-            diffuseEnvironment_0 = lerp(_S2145, light_57, (float3)tracedShare_1);
+            diffuseEnvironment_0 = lerp(_S2138, light_56, (float3)tracedShare_1);
         }
         else
         {
-            diffuseEnvironment_0 = light_57;
+            diffuseEnvironment_0 = light_56;
         }
         if(show_1 == 2U)
         {
-            indirect_7 = (float3)pow(saturate(_S2140), 2.2000000476837158f);
+            indirect_7 = (float3)pow(saturate(_S2133), 2.2000000476837158f);
         }
         else
         {
@@ -19654,24 +19787,24 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
         }
         return environmentRadiance_0;
     }
-    bool _S2146 = (indirect_7.x) >= 0.0f;
-    if(_S2146)
+    bool _S2139 = (indirect_7.x) >= 0.0f;
+    if(_S2139)
     {
-        float3 _S2147 = EnvironmentIrradiance_0(int(0), normal_99, position_112.y);
-        environmentRadiance_0 = ReflectionPredictedFrom_0(environmentRadiance_0, ReflectionPredictedIndirect_0(gi_45, indirect_7, saturate(Luminance_0(indirect_7) / max(Luminance_0(_S2147), 9.9999997473787516e-05f)), giTrust_1, ReflectionIndirectShare_0(roughness_35, EnvironmentSeenWhole_0(indirect_7, _S2147)), reflected_3));
+        float3 _S2140 = EnvironmentIrradiance_0(int(0), normal_99, position_112.y);
+        environmentRadiance_0 = ReflectionPredictedFrom_0(environmentRadiance_0, ReflectionPredictedIndirect_0(gi_45, indirect_7, saturate(Luminance_0(indirect_7) / max(Luminance_0(_S2140), 9.9999997473787516e-05f)), giTrust_1, ReflectionIndirectShare_0(roughness_35, EnvironmentSeenWhole_0(indirect_7, _S2140)), reflected_3));
     }
-    bool _S2148 = TracedReflectionsOn_0();
+    bool _S2141 = TracedReflectionsOn_0();
     bool coatShown_0;
     float untraced_0;
     float unshadowed_1;
     float coatGlossyShare_0;
-    if(_S2148)
+    if(_S2141)
     {
-        float strength_5 = Luminance_0(environmentSpecular_0) * _S2132.occlusion_1;
+        float strength_5 = Luminance_0(environmentSpecular_0) * _S2125.occlusion_1;
         if(TracedGlossyHere_0())
         {
-            bool _S2149 = debugView_4 == 0U;
-            if(_S2149)
+            bool _S2142 = debugView_4 == 0U;
+            if(_S2142)
             {
                 gather_2 = true;
             }
@@ -19704,11 +19837,11 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
                 tracedShare_1 = 0.0f;
             }
             float coatStrength_1 = 0.0f;
-            if((_S2132.clearcoat_1) > 0.0f)
+            if((_S2125.clearcoat_1) > 0.0f)
             {
-                float3 _S2150 = ClearcoatReflected_0(_S2132, view_64, coatStrength_1);
+                float3 _S2143 = ClearcoatReflected_0(_S2125, view_64, coatStrength_1);
             }
-            if(_S2149)
+            if(_S2142)
             {
                 gather_2 = true;
             }
@@ -19726,7 +19859,7 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
             }
             if(coatShown_0)
             {
-                gather_2 = (_S2132.clearcoat_1) > 0.0f;
+                gather_2 = (_S2125.clearcoat_1) > 0.0f;
             }
             else
             {
@@ -19734,13 +19867,13 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
             }
             if(gather_2)
             {
-                untraced_0 = TracedGlossyShare_0(_S2132.clearcoatRoughness_0, coatStrength_1);
+                untraced_0 = TracedGlossyShare_0(_S2125.clearcoatRoughness_0, coatStrength_1);
             }
             else
             {
                 untraced_0 = 0.0f;
             }
-            if((_S2132.clearcoatRoughness_0) > 0.15000000596046448f)
+            if((_S2125.clearcoatRoughness_0) > 0.15000000596046448f)
             {
                 gather_2 = true;
             }
@@ -19789,9 +19922,9 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
             float tracedShare_2 = TracedShare_1(roughness_35, strength_5);
             if((tracedBase_0.w) > 0.0f)
             {
-                float3 _S2151 = lerp(environmentRadiance_0, tracedBase_0.xyz, (float3)tracedShare_2);
+                float3 _S2144 = lerp(environmentRadiance_0, tracedBase_0.xyz, (float3)tracedShare_2);
                 tracedShare_1 = tracedShare_2;
-                environmentRadiance_0 = _S2151;
+                environmentRadiance_0 = _S2144;
             }
             else
             {
@@ -19830,73 +19963,73 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     }
     if(debugView_4 == 15U)
     {
-        return _S2132.occlusion_1 * environmentSpecular_0 * environmentRadiance_0;
+        return _S2125.occlusion_1 * environmentSpecular_0 * environmentRadiance_0;
     }
-    float3 _S2152 = _S2132.diffuseColor_0;
-    if(_S2146)
+    float3 _S2145 = _S2125.diffuseColor_0;
+    if(_S2139)
     {
     }
     else
     {
         indirect_7 = EnvironmentIrradiance_0(int(0), normal_99, position_112.y);
     }
-    float3 diffuseEnvironment_1 = _S2152 * indirect_7;
-    if((_S2132.sea_3) > 0.0f)
+    float3 diffuseEnvironment_1 = _S2145 * indirect_7;
+    if((_S2125.sea_3) > 0.0f)
     {
-        diffuseEnvironment_0 = diffuseEnvironment_1 * (1.0f - _S2132.sea_3 + _S2132.sea_3 * OceanWaterSky_0(gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0][int(0)].waterPure_0.xyz, gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0][int(0)].waterMany_0.xyz, OceanSeenNormal_0(_S2132, view_64), _S2132.seaUp_0, view_64));
+        diffuseEnvironment_0 = diffuseEnvironment_1 * (1.0f - _S2125.sea_3 + _S2125.sea_3 * OceanWaterSky_0(gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0][int(0)].waterPure_0.xyz, gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0][int(0)].waterMany_0.xyz, OceanSeenNormal_0(_S2125, view_64), _S2125.seaUp_0, view_64));
     }
     else
     {
         diffuseEnvironment_0 = diffuseEnvironment_1;
     }
-    if((_S2132.diffuseTransmission_1) > 0.0f)
+    if((_S2125.diffuseTransmission_1) > 0.0f)
     {
-        float3 _S2153 = - normal_99;
-        float3 behind_5 = GiIrradiance_0(position_112, _S2153, 0U, (float3)0.0f);
-        float3 _S2154 = _S2132.diffuseTransmissionColor_0;
+        float3 _S2146 = - normal_99;
+        float3 behind_5 = GiIrradiance_0(position_112, _S2146, 0U, (float3)0.0f);
+        float3 _S2147 = _S2125.diffuseTransmissionColor_0;
         if((behind_5.x) >= 0.0f)
         {
             indirect_7 = behind_5;
         }
         else
         {
-            indirect_7 = EnvironmentIrradiance_0(int(0), _S2153, position_112.y);
+            indirect_7 = EnvironmentIrradiance_0(int(0), _S2146, position_112.y);
         }
-        diffuseEnvironment_0 = lerp(diffuseEnvironment_0, _S2154 * indirect_7, (float3)_S2132.diffuseTransmission_1);
+        diffuseEnvironment_0 = lerp(diffuseEnvironment_0, _S2147 * indirect_7, (float3)_S2125.diffuseTransmission_1);
     }
-    float3 result_26 = _S2132.occlusion_1 * (diffuseEnvironment_0 + environmentSpecular_0 * environmentRadiance_0) + _S2132.transmitted_0 * (1.0f - environmentSpecular_0);
-    float _S2155 = max(_S2132.sheenColor_0.x, max(_S2132.sheenColor_0.y, _S2132.sheenColor_0.z));
-    float sheenAlbedoView_0 = SheenAlbedo_0(_S2133, _S2132.sheenRoughness_0);
-    bool _S2156 = _S2155 > 0.0f;
+    float3 result_26 = _S2125.occlusion_1 * (diffuseEnvironment_0 + environmentSpecular_0 * environmentRadiance_0) + _S2125.transmitted_0 * (1.0f - environmentSpecular_0);
+    float _S2148 = max(_S2125.sheenColor_0.x, max(_S2125.sheenColor_0.y, _S2125.sheenColor_0.z));
+    float sheenAlbedoView_0 = SheenAlbedo_0(_S2126, _S2125.sheenRoughness_0);
+    bool _S2149 = _S2148 > 0.0f;
     float3 result_27;
-    if(_S2156)
+    if(_S2149)
     {
-        result_27 = result_26 * (1.0f - _S2155 * sheenAlbedoView_0) + _S2132.occlusion_1 * _S2132.sheenColor_0 * sheenAlbedoView_0 * EnvironmentSheenRadiance_0(int(0), reflect(_S2134, normal_99), _S2132.sheenRoughness_0);
+        result_27 = result_26 * (1.0f - _S2148 * sheenAlbedoView_0) + _S2125.occlusion_1 * _S2125.sheenColor_0 * sheenAlbedoView_0 * EnvironmentSheenRadiance_0(int(0), reflect(_S2127, normal_99), _S2125.sheenRoughness_0);
     }
     else
     {
         result_27 = result_26;
     }
-    float coatFresnel_0 = ClearcoatFresnel_0(_S2132, view_64);
-    float _S2157 = max(dot(_S2132.clearcoatNormal_0, view_64), 9.9999997473787516e-05f);
-    float _S2158 = max(_S2132.clearcoatRoughness_0 * _S2132.clearcoatRoughness_0, 0.0010000000474974513f);
-    if((_S2132.clearcoat_1) > 0.0f)
+    float coatFresnel_0 = ClearcoatFresnel_0(_S2125, view_64);
+    float _S2150 = max(dot(_S2125.clearcoatNormal_0, view_64), 9.9999997473787516e-05f);
+    float _S2151 = max(_S2125.clearcoatRoughness_0 * _S2125.clearcoatRoughness_0, 0.0010000000474974513f);
+    if((_S2125.clearcoat_1) > 0.0f)
     {
-        gatherShare_0 = SpecularEnergyCompensation_0((float3)0.039999999105930328f, EnvironmentBrdfTerms_0(_S2132.clearcoatRoughness_0, _S2157)).x;
+        gatherShare_0 = SpecularEnergyCompensation_0((float3)0.039999999105930328f, EnvironmentBrdfTerms_0(_S2125.clearcoatRoughness_0, _S2150)).x;
     }
     else
     {
         gatherShare_0 = 1.0f;
     }
     float3 attenuation_8;
-    if((_S2132.clearcoat_1) > 0.0f)
+    if((_S2125.clearcoat_1) > 0.0f)
     {
         float coatStrength_2;
-        float3 coatReflected_0 = ClearcoatReflected_0(_S2132, view_64, coatStrength_2);
-        float3 _S2159 = EnvironmentRadiance_1(int(0), coatReflected_0, _S2132.clearcoatRoughness_0);
-        if(_S2148)
+        float3 coatReflected_0 = ClearcoatReflected_0(_S2125, view_64, coatStrength_2);
+        float3 _S2152 = EnvironmentRadiance_1(int(0), coatReflected_0, _S2125.clearcoatRoughness_0);
+        if(_S2141)
         {
-            untraced_0 = TracedShare_1(_S2132.clearcoatRoughness_0, coatStrength_2);
+            untraced_0 = TracedShare_1(_S2125.clearcoatRoughness_0, coatStrength_2);
         }
         else
         {
@@ -19906,25 +20039,25 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
         {
             if(coatGlossyShare_0 > 0.0f)
             {
-                attenuation_8 = _S2159 * (1.0f - coatGlossyShare_0);
+                attenuation_8 = _S2152 * (1.0f - coatGlossyShare_0);
             }
             else
             {
-                attenuation_8 = _S2159;
+                attenuation_8 = _S2152;
             }
         }
         else
         {
             if((tracedCoat_0.w) > 0.0f)
             {
-                attenuation_8 = lerp(_S2159, tracedCoat_0.xyz, (float3)untraced_0);
+                attenuation_8 = lerp(_S2152, tracedCoat_0.xyz, (float3)untraced_0);
             }
             else
             {
-                attenuation_8 = _S2159;
+                attenuation_8 = _S2152;
             }
         }
-        result_27 = result_27 * (1.0f - coatFresnel_0) + _S2132.occlusion_1 * _S2132.clearcoat_1 * EnvironmentBrdf_0((float3)0.039999999105930328f, 1.0f, _S2132.clearcoatRoughness_0, _S2157) * attenuation_8;
+        result_27 = result_27 * (1.0f - coatFresnel_0) + _S2125.occlusion_1 * _S2125.clearcoat_1 * EnvironmentBrdf_0((float3)0.039999999105930328f, 1.0f, _S2125.clearcoatRoughness_0, _S2150) * attenuation_8;
     }
     if(debugView_4 == 13U)
     {
@@ -19942,8 +20075,8 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     {
         untraced_0 = 1.0f - TracedGlossyShare_0(roughness_35, 1.0f);
     }
-    bool _S2160 = (emitted_4.x) >= 0.0f;
-    if(_S2160)
+    bool _S2153 = (emitted_4.x) >= 0.0f;
+    if(_S2153)
     {
         gather_2 = untraced_0 > 0.0f;
     }
@@ -19961,17 +20094,17 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     }
     if(highlights_2)
     {
-        float3 _S2161 = EmitterSpecular_0(_S2132, view_64, position_112);
-        environmentRadiance_0 = _S2161;
+        float3 _S2154 = EmitterSpecular_0(_S2125, view_64, position_112);
+        environmentRadiance_0 = _S2154;
     }
     else
     {
         environmentRadiance_0 = (float3)0.0f;
     }
     float3 specular_8 = EmitterSpecularOverFrames_0(environmentRadiance_0, highlights_2);
-    if(_S2160)
+    if(_S2153)
     {
-        result_27 = result_27 + _S2132.diffuseColor_0 * emitted_4;
+        result_27 = result_27 + _S2125.diffuseColor_0 * emitted_4;
     }
     if(highlights_2)
     {
@@ -19979,7 +20112,7 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
     }
     uint clusterFirst_2;
     uint clusterCount_2;
-    bool _S2162 = ClusterLights_0(position_112, clusterFirst_2, clusterCount_2);
+    bool _S2155 = ClusterLights_0(position_112, clusterFirst_2, clusterCount_2);
     if(debugView_4 == 10U)
     {
         if(clusterCount_2 == 0U)
@@ -19993,7 +20126,7 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
         return environmentRadiance_0;
     }
     uint clusterIt_2;
-    uint lightIt_5;
+    uint lightIt_4;
     if(debugView_4 == 9U)
     {
         clusterIt_2 = 0U;
@@ -20008,26 +20141,26 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
             {
                 break;
             }
-            if(_S2162)
+            if(_S2155)
             {
-                lightIt_5 = gSetModelInstances_gClusterLights_0[gPushConstants_0.frameIndex_0].Load(clusterFirst_2 + clusterIt_2);
+                lightIt_4 = gSetModelInstances_gClusterLights_0[gPushConstants_0.frameIndex_0].Load(clusterFirst_2 + clusterIt_2);
             }
             else
             {
-                lightIt_5 = clusterIt_2;
+                lightIt_4 = clusterIt_2;
             }
-            LightData_0 light_58 = gSetModelInstances_gLights_0.Load(lightIt_5);
-            float3 toLight_26;
-            float _S2163 = LightFalloff_0(light_58, position_112, toLight_26);
-            float weight_22 = _S2163 * saturate(dot(normal_99, toLight_26)) * Luminance_0(light_58.intensity_0.xyz);
+            LightData_0 light_57 = gSetModelInstances_gLights_0.Load(lightIt_4);
+            float3 toLight_25;
+            float _S2156 = LightFalloff_0(light_57, position_112, toLight_25);
+            float weight_22 = _S2156 * saturate(dot(normal_99, toLight_25)) * Luminance_0(light_57.intensity_0.xyz);
             if(weight_22 <= 0.0f)
             {
                 clusterIt_2 = clusterIt_2 + 1U;
                 continue;
             }
             float unshadowed_2 = unshadowed_1 + weight_22;
-            float3 _S2164 = ShadowFactor_0(lightIt_5, light_58, position_112, _S2132.geometryNormal_7, toLight_26);
-            float reaching_1 = reaching_0 + weight_22 * Luminance_0(_S2164);
+            float3 _S2157 = ShadowFactor_0(lightIt_4, light_57, position_112, _S2125.geometryNormal_7, toLight_25);
+            float reaching_1 = reaching_0 + weight_22 * Luminance_0(_S2157);
             unshadowed_1 = unshadowed_2;
             reaching_0 = reaching_1;
             clusterIt_2 = clusterIt_2 + 1U;
@@ -20042,7 +20175,7 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
         }
         return environmentRadiance_0;
     }
-    gShadingAway_0 = _S2132.geometryNormal_7.xz;
+    gShadingAway_0 = _S2125.geometryNormal_7.xz;
     clusterIt_2 = 0U;
     for(;;)
     {
@@ -20053,77 +20186,77 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
         {
             break;
         }
-        if(_S2162)
+        if(_S2155)
         {
-            lightIt_5 = gSetModelInstances_gClusterLights_0[gPushConstants_0.frameIndex_0].Load(clusterFirst_2 + clusterIt_2);
+            lightIt_4 = gSetModelInstances_gClusterLights_0[gPushConstants_0.frameIndex_0].Load(clusterFirst_2 + clusterIt_2);
         }
         else
         {
-            lightIt_5 = clusterIt_2;
+            lightIt_4 = clusterIt_2;
         }
-        if(LightOutOfRange_0(lightIt_5, position_112))
+        if(LightOutOfRange_0(lightIt_4, position_112))
         {
             clusterIt_2 = clusterIt_2 + 1U;
             continue;
         }
-        LightData_0 light_59 = gSetModelInstances_gLights_0.Load(lightIt_5);
-        float3 toLight_27;
-        float3 _S2165 = (float3)0.0f;
-        float3 unfocused_6 = _S2165;
+        LightData_0 light_58 = gSetModelInstances_gLights_0.Load(lightIt_4);
+        float3 toLight_26;
+        float3 _S2158 = (float3)0.0f;
+        float3 unfocused_6 = _S2158;
         float swing_6 = 0.0f;
-        if((_S2132.sea_3) > 0.0f)
+        if((_S2125.sea_3) > 0.0f)
         {
             gather_2 = true;
         }
         else
         {
-            gather_2 = (_S2132.seaFoam_0) > 0.0f;
+            gather_2 = (_S2125.seaFoam_0) > 0.0f;
         }
         if(gather_2)
         {
-            float3 _S2166 = LightAttenuation_0(lightIt_5, light_59, position_112, _S2132.geometryNormal_7, toLight_27);
-            environmentRadiance_0 = _S2166;
+            float3 _S2159 = LightAttenuation_0(lightIt_4, light_58, position_112, _S2125.geometryNormal_7, toLight_26);
+            environmentRadiance_0 = _S2159;
         }
         else
         {
-            float3 _S2167 = LightAttenuationWater_0(lightIt_5, light_59, position_112, _S2132.geometryNormal_7, toLight_27, unfocused_6, swing_6);
-            environmentRadiance_0 = _S2167;
+            float3 _S2160 = LightAttenuationWater_0(lightIt_4, light_58, position_112, _S2125.geometryNormal_7, toLight_26, unfocused_6, swing_6);
+            environmentRadiance_0 = _S2160;
         }
-        float3 toMirror_3 = _S2165;
-        float3 mirroredUnfocused_0 = _S2165;
+        float3 toMirror_3 = _S2158;
+        float3 mirroredUnfocused_0 = _S2158;
         float mirroredSwing_0 = 0.0f;
-        if((_S2132.sea_3) > 0.0f)
+        if((_S2125.sea_3) > 0.0f)
         {
             highlights_2 = true;
         }
         else
         {
-            highlights_2 = (_S2132.seaFoam_0) > 0.0f;
+            highlights_2 = (_S2125.seaFoam_0) > 0.0f;
         }
         if(highlights_2)
         {
-            indirect_7 = _S2165;
+            indirect_7 = _S2158;
         }
         else
         {
-            float3 _S2168 = LightMirror_0(lightIt_5, light_59, position_112, _S2132.geometryNormal_7, toMirror_3, mirroredUnfocused_0, mirroredSwing_0);
-            indirect_7 = _S2168;
+            float3 _S2161 = LightMirror_0(lightIt_4, light_58, position_112, _S2125.geometryNormal_7, toMirror_3, mirroredUnfocused_0, mirroredSwing_0);
+            indirect_7 = _S2161;
         }
-        uint _S2169;
+        uint _S2162;
         if(Skipped_0(12288U))
         {
-            _S2169 = 1U;
+            _S2162 = 1U;
         }
         else
         {
-            _S2169 = 2U;
+            _S2162 = 2U;
         }
         attenuation_8 = environmentRadiance_0;
         uint wayIt_0 = 0U;
         float3 result_28 = result_27;
         for(;;)
         {
-            if(wayIt_0 < _S2169)
+            if(wayIt_0 < _S2162)
             {
             }
             else
@@ -20132,7 +20265,7 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
             }
             if(wayIt_0 == 1U)
             {
-                toLight_27 = toMirror_3;
+                toLight_26 = toMirror_3;
                 unfocused_6 = mirroredUnfocused_0;
                 swing_6 = mirroredSwing_0;
                 attenuation_8 = indirect_7;
@@ -20142,27 +20275,27 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
                 wayIt_0 = wayIt_0 + 1U;
                 continue;
             }
-            float3 halfway_2 = normalize(toLight_27 + view_64);
+            float3 halfway_2 = normalize(toLight_26 + view_64);
             float vDotH_0 = saturate(dot(view_64, halfway_2));
-            float nDotL_10 = dot(normal_99, toLight_27);
+            float nDotL_10 = dot(normal_99, toLight_26);
             float3 lit_15;
             float3 lit_16;
             if(nDotL_10 > 0.0f)
             {
                 float nDotH_5 = saturate(dot(normal_99, halfway_2));
-                float3 lit_17 = BaseLobe_0(_S2132, view_64, toLight_27, nDotL_10);
-                if((_S2132.retroreflection_1) > 0.0f)
+                float3 lit_17 = BaseLobe_0(_S2125, view_64, toLight_26, nDotL_10);
+                if((_S2125.retroreflection_1) > 0.0f)
                 {
-                    lit_15 = lerp(lit_17, BaseLobe_0(_S2132, _S2135, toLight_27, nDotL_10), (float3)_S2132.retroreflection_1);
+                    lit_15 = lerp(lit_17, BaseLobe_0(_S2125, _S2128, toLight_26, nDotL_10), (float3)_S2125.retroreflection_1);
                 }
                 else
                 {
                     lit_15 = lit_17;
                 }
                 float3 lit_18 = lit_15 * nDotL_10;
-                if(_S2156)
+                if(_S2149)
                 {
-                    lit_16 = lit_18 * min(1.0f - _S2155 * sheenAlbedoView_0, 1.0f - _S2155 * SheenAlbedo_0(nDotL_10, _S2132.sheenRoughness_0)) + _S2132.sheenColor_0 * DistributionCharlie_0(nDotH_5, _S2132.sheenRoughness_0) * VisibilitySheen_0(nDotL_10, _S2133, _S2132.sheenRoughness_0) * nDotL_10;
+                    lit_16 = lit_18 * min(1.0f - _S2148 * sheenAlbedoView_0, 1.0f - _S2148 * SheenAlbedo_0(nDotL_10, _S2125.sheenRoughness_0)) + _S2125.sheenColor_0 * DistributionCharlie_0(nDotH_5, _S2125.sheenRoughness_0) * VisibilitySheen_0(nDotL_10, _S2126, _S2125.sheenRoughness_0) * nDotL_10;
                 }
                 else
                 {
@@ -20172,26 +20305,26 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
             }
             else
             {
-                lit_15 = _S2165;
+                lit_15 = _S2158;
             }
-            if((_S2132.sea_3) > 0.0f)
+            if((_S2125.sea_3) > 0.0f)
             {
-                lit_16 = lit_15 + OceanWaterLight_1(_S2132, view_64, toLight_27, (light_59.type_0) == 0U);
+                lit_16 = lit_15 + OceanWaterLight_1(_S2125, view_64, toLight_26, (light_58.type_0) == 0U);
             }
             else
             {
                 lit_16 = lit_15;
             }
             float3 lit_19;
-            if((_S2132.seaFoam_0) > 0.0f)
+            if((_S2125.seaFoam_0) > 0.0f)
             {
-                lit_19 = lit_16 + OceanFoamLight_0(_S2132, toLight_27, nDotL_10);
+                lit_19 = lit_16 + OceanFoamLight_0(_S2125, toLight_26, nDotL_10);
             }
             else
             {
                 lit_19 = lit_16;
             }
-            if((_S2132.diffuseTransmission_1) > 0.0f)
+            if((_S2125.diffuseTransmission_1) > 0.0f)
             {
                 coatShown_0 = nDotL_10 < 0.0f;
             }
@@ -20202,20 +20335,20 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
             float3 lit_20;
             if(coatShown_0)
             {
-                lit_20 = lit_19 + _S2132.diffuseTransmission_1 * _S2132.diffuseTransmissionColor_0 / 3.1415927410125732f * - nDotL_10;
+                lit_20 = lit_19 + _S2125.diffuseTransmission_1 * _S2125.diffuseTransmissionColor_0 / 3.1415927410125732f * - nDotL_10;
             }
             else
             {
                 lit_20 = lit_19;
             }
-            float coatNDotL_0 = dot(_S2132.clearcoatNormal_0, toLight_27);
+            float coatNDotL_0 = dot(_S2125.clearcoatNormal_0, toLight_26);
             float3 lit_21;
-            if((_S2132.clearcoat_1) > 0.0f)
+            if((_S2125.clearcoat_1) > 0.0f)
             {
                 float3 lit_22 = lit_20 * (1.0f - coatFresnel_0);
                 if(coatNDotL_0 > 0.0f)
                 {
-                    lit_21 = lit_22 + _S2132.clearcoat_1 * gatherShare_0 * FresnelSchlick_0((float3)0.039999999105930328f, 1.0f, vDotH_0) * DistributionGgx_0(saturate(dot(_S2132.clearcoatNormal_0, halfway_2)), _S2158) * VisibilitySmithGgxCorrelated_0(coatNDotL_0, _S2157, _S2158) * coatNDotL_0;
+                    lit_21 = lit_22 + _S2125.clearcoat_1 * gatherShare_0 * FresnelSchlick_0((float3)0.039999999105930328f, 1.0f, vDotH_0) * DistributionGgx_0(saturate(dot(_S2125.clearcoatNormal_0, halfway_2)), _S2151) * VisibilitySmithGgxCorrelated_0(coatNDotL_0, _S2150, _S2151) * coatNDotL_0;
                 }
                 else
                 {
@@ -20226,9 +20359,9 @@ float3 Shade_0(Surface_0 surface_24, float3 view_64, float3 position_112, float4
             {
                 lit_21 = lit_20;
             }
-            float3 _S2170 = lit_21 * light_59.intensity_0.xyz;
-            float3 result_29 = result_28 + _S2170 * attenuation_8;
-            float3 beam_0 = _S2170 * unfocused_6;
+            float3 _S2163 = lit_21 * light_58.intensity_0.xyz;
+            float3 result_29 = result_28 + _S2163 * attenuation_8;
+            float3 beam_0 = _S2163 * unfocused_6;
             gShadingBeam_0 = gShadingBeam_0 + beam_0;
             gShadingFocused_0 = gShadingFocused_0 + beam_0 * swing_6;
             result_28 = result_29;
@@ -20251,46 +20384,46 @@ struct VertexOutput_0
     nointerpolation uint visibilityInstance_0 : VISIBILITY_INSTANCE;
 };
 
-bool MaterialOcean_0(uint _S2171)
+bool MaterialOcean_0(uint _S2164)
 {
-    bool _S2172;
+    bool _S2165;
     if(!Skipped_0(4096U))
     {
-        _S2172 = (gSetMaterial_gMaterialData_0[_S2171].ocean_0) == 1U;
+        _S2165 = (gSetMaterial_gMaterialData_0[_S2164].ocean_0) == 1U;
     }
     else
     {
-        _S2172 = false;
+        _S2165 = false;
     }
-    return _S2172;
+    return _S2165;
 }
 
-bool MaterialSeabed_0(uint _S2173)
+bool MaterialSeabed_0(uint _S2166)
 {
-    bool _S2174;
+    bool _S2167;
     if(!Skipped_0(4096U))
     {
-        _S2174 = (gSetMaterial_gMaterialData_0[_S2173].ocean_0) == 2U;
+        _S2167 = (gSetMaterial_gMaterialData_0[_S2166].ocean_0) == 2U;
     }
     else
     {
-        _S2174 = false;
+        _S2167 = false;
     }
-    return _S2174;
+    return _S2167;
 }
 
-bool Layer_0(uint _S2175, uint _S2176)
+bool Layer_0(uint _S2168, uint _S2169)
 {
-    return ((gSetMaterial_gMaterialData_0[_S2175].flags_0) & _S2176) != 0U;
+    return ((gSetMaterial_gMaterialData_0[_S2168].flags_0) & _S2169) != 0U;
 }
 
-float3 MultiscatterColor_0(uint _S2177, float4 _S2178)
+float3 MultiscatterColor_0(uint _S2170, float4 _S2171)
 {
-    float3 multiscatter_2 = gSetMaterial_gMaterialData_0[_S2177].multiscatterColor_0.xyz;
+    float3 multiscatter_2 = gSetMaterial_gMaterialData_0[_S2170].multiscatterColor_0.xyz;
     float3 multiscatter_3;
-    if(((gSetMaterial_gMaterialData_0[_S2177].flags_0) & 2147483648U) != 0U)
+    if(((gSetMaterial_gMaterialData_0[_S2170].flags_0) & 2147483648U) != 0U)
     {
-        multiscatter_3 = multiscatter_2 * SampleView_1(gSetMaterial_gMaterialData_0[_S2177].multiscatterColorView_0, _S2178).xyz;
+        multiscatter_3 = multiscatter_2 * SampleView_1(gSetMaterial_gMaterialData_0[_S2170].multiscatterColorView_0, _S2171).xyz;
     }
     else
     {
@@ -20303,8 +20436,8 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
 {
     VertexP3fN3fTa4fT014fC4f_0 v_10 = input_0.vertex_0;
     uint materialId_3 = input_0.materialId_2;
-    float2 _S2179 = float2(1.0f, 0.0f);
-    float3 _S2180 = float3(0.0f, 1.0f, 0.0f);
+    float2 _S2172 = float2(1.0f, 0.0f);
+    float3 _S2173 = float3(0.0f, 1.0f, 0.0f);
     float oceanBubbles_0;
     float oceanFoam_0;
     float oceanRoughness_0;
@@ -20329,20 +20462,20 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         oceanBubbles_0 = 0.0f;
         oceanFoam_0 = 0.0f;
         oceanRoughness_0 = 0.0f;
-        oceanUp_0 = _S2180;
+        oceanUp_0 = _S2173;
         oceanWide_0 = 0.0f;
         oceanAnisotropy_0 = 0.0f;
-        oceanAlong_0 = _S2179;
+        oceanAlong_0 = _S2172;
     }
     if(MaterialSeabed_0(input_0.materialId_2))
     {
         v_10.normal_1 = SeabedNormal_0(v_10.texCoord01_0.xy);
     }
-    float4 _S2181 = gSetMaterial_gMaterialData_0[materialId_3].color_0;
+    float4 _S2174 = gSetMaterial_gMaterialData_0[materialId_3].color_0;
     float4 color_21 = v_10.color_1 * gSetMaterial_gMaterialData_0[materialId_3].color_0;
     if(MaterialOcean_0(input_0.materialId_2))
     {
-        color_21.xyz = lerp(color_21.xyz, gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0][int(0)].bubbleWater_0.xyz * _S2181.xyz, (float3)oceanBubbles_0);
+        color_21.xyz = lerp(color_21.xyz, gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0][int(0)].bubbleWater_0.xyz * _S2174.xyz, (float3)oceanBubbles_0);
     }
     float3 waterColor_0 = color_21.xyz;
     color_21.xyz = lerp(color_21.xyz, (float3)0.40000000596046448f, (float3)oceanFoam_0);
@@ -20355,12 +20488,12 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     {
         sea_5 = 0.0f;
     }
-    float _S2182 = gSetMaterial_gMaterialData_0[materialId_3].checker_0;
+    float _S2175 = gSetMaterial_gMaterialData_0[materialId_3].checker_0;
     if((gSetMaterial_gMaterialData_0[materialId_3].checker_0) != 0.0f)
     {
-        color_21.xyz = color_21.xyz * GroundPattern_0(v_10.texCoord01_0.xy, _S2182, gSetMaterial_gMaterialData_0[materialId_3].groundPattern_0);
+        color_21.xyz = color_21.xyz * GroundPattern_0(v_10.texCoord01_0.xy, _S2175, gSetMaterial_gMaterialData_0[materialId_3].groundPattern_0);
     }
-    uint _S2183 = gSetMaterial_gMaterialData_0[materialId_3].flags_0;
+    uint _S2176 = gSetMaterial_gMaterialData_0[materialId_3].flags_0;
     if(((gSetMaterial_gMaterialData_0[materialId_3].flags_0) & 1U) != 0U)
     {
         float4 sample_19 = SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].baseColorView_0, v_10.texCoord01_0);
@@ -20371,7 +20504,7 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         color_21 = color_21 * sample_19;
     }
     bool unlit_0;
-    if((_S2183 & 2U) != 0U)
+    if((_S2176 & 2U) != 0U)
     {
         unlit_0 = (SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].alphaView_0, v_10.texCoord01_0).x) < (gSetMaterial_gMaterialData_0[materialId_3].alphaCutoff_0);
     }
@@ -20398,7 +20531,7 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     }
     else
     {
-        unlit_0 = (_S2183 & 64U) != 0U;
+        unlit_0 = (_S2176 & 64U) != 0U;
     }
     float3 normal_100;
     if(unlit_0)
@@ -20410,16 +20543,16 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         normal_100 = normalize(v_10.normal_1);
     }
     float3 geometryNormal_20 = faceSign_2 * normal_100;
-    bool _S2184;
+    bool _S2177;
     if(!unlit_0)
     {
-        _S2184 = (_S2183 & 4U) != 0U;
+        _S2177 = (_S2176 & 4U) != 0U;
     }
     else
     {
-        _S2184 = false;
+        _S2177 = false;
     }
-    if(_S2184)
+    if(_S2177)
     {
         normal_100 = NormalFromMap_0(gSetMaterial_gMaterialData_0[materialId_3].normalView_0, gSetMaterial_gMaterialData_0[materialId_3].normalScale_0, normal_100, v_10.tangent_0, v_10.position_0, v_10.texCoord01_0, faceSign_2);
     }
@@ -20427,10 +20560,10 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     {
         normal_100 = geometryNormal_20;
     }
-    float4 _S2185 = gSetMaterial_gMaterialData_0[materialId_3].emissive_0;
+    float4 _S2178 = gSetMaterial_gMaterialData_0[materialId_3].emissive_0;
     float3 emissive_1 = gSetMaterial_gMaterialData_0[materialId_3].emissive_0.xyz;
     float3 emissive_2;
-    if((_S2183 & 8U) != 0U)
+    if((_S2176 & 8U) != 0U)
     {
         emissive_2 = emissive_1 * EmissiveTexel_0(SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].emissiveView_0, v_10.texCoord01_0).xyz);
     }
@@ -20454,7 +20587,7 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         {
             return float4(0.0f, 0.0f, 0.0f, float(input_0.materialId_2 + 1U));
         }
-        if((_S2183 & 64U) != 0U)
+        if((_S2176 & 64U) != 0U)
         {
             unlitEmissive_0 = (float3)0.0f;
         }
@@ -20463,8 +20596,8 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
             unlitEmissive_0 = emissive_2;
         }
         float3 value_6;
-        bool _S2186 = DebugSurfaceValue_0(debugView_5, color_21.xyz, normal_100, geometryNormal_20, 1.0f, 0.0f, 1.0f, input_0.materialId_2, v_10.texCoord01_0.xy, value_6);
-        if(_S2186)
+        bool _S2179 = DebugSurfaceValue_0(debugView_5, color_21.xyz, normal_100, geometryNormal_20, 1.0f, 0.0f, 1.0f, input_0.materialId_2, v_10.texCoord01_0.xy, value_6);
+        if(_S2179)
         {
             return float4(value_6, color_21.w);
         }
@@ -20493,7 +20626,7 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         roughness_36 = gSetMaterial_gMaterialData_0[materialId_3].roughness_0;
     }
     float metallic_8;
-    if((_S2183 & 32U) != 0U)
+    if((_S2176 & 32U) != 0U)
     {
         float2 sample_20 = SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].metallicRoughnessView_0, v_10.texCoord01_0).xy;
         float roughness_37 = roughness_36 * sample_20.x;
@@ -20505,18 +20638,18 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         metallic_8 = metallic_7;
     }
     float occlusion_2;
-    if((_S2183 & 16U) != 0U)
+    if((_S2176 & 16U) != 0U)
     {
-        occlusion_2 = lerp(1.0f, SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].occlusionView_0, v_10.texCoord01_0).x, _S2185.w);
+        occlusion_2 = lerp(1.0f, SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].occlusionView_0, v_10.texCoord01_0).x, _S2178.w);
     }
     else
     {
         occlusion_2 = 1.0f;
     }
-    float _S2187 = 1.0f - oceanFoam_0;
-    float specular_9 = gSetMaterial_gMaterialData_0[materialId_3].specular_0 * _S2187;
+    float _S2180 = 1.0f - oceanFoam_0;
+    float specular_9 = gSetMaterial_gMaterialData_0[materialId_3].specular_0 * _S2180;
     float specular_10;
-    if((_S2183 & 128U) != 0U)
+    if((_S2176 & 128U) != 0U)
     {
         specular_10 = specular_9 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].specularView_0, v_10.texCoord01_0).x;
     }
@@ -20524,10 +20657,10 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     {
         specular_10 = specular_9;
     }
-    float4 _S2188 = gSetMaterial_gMaterialData_0[materialId_3].specularColor_0;
+    float4 _S2181 = gSetMaterial_gMaterialData_0[materialId_3].specularColor_0;
     float4 specularColor_3 = float4(gSetMaterial_gMaterialData_0[materialId_3].specularColor_0.xyz, 1.0f);
     float4 specularColor_4;
-    if((_S2183 & 256U) != 0U)
+    if((_S2176 & 256U) != 0U)
     {
         specularColor_4 = specularColor_3 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].specularColorView_0, v_10.texCoord01_0);
     }
@@ -20557,41 +20690,41 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     surface_25.clearcoatNormal_0 = geometryNormal_20;
     if(Layer_0(input_0.materialId_2, 1024U))
     {
-        float4 _S2189 = gSetMaterial_gMaterialData_0[materialId_3].clearcoat_0;
+        float4 _S2182 = gSetMaterial_gMaterialData_0[materialId_3].clearcoat_0;
         surface_25.clearcoat_1 = gSetMaterial_gMaterialData_0[materialId_3].clearcoat_0.x;
-        if((_S2183 & 2048U) != 0U)
+        if((_S2176 & 2048U) != 0U)
         {
             surface_25.clearcoat_1 = surface_25.clearcoat_1 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].clearcoatView_0, v_10.texCoord01_0).x;
         }
-        surface_25.clearcoatRoughness_0 = _S2189.y;
-        if((_S2183 & 4096U) != 0U)
+        surface_25.clearcoatRoughness_0 = _S2182.y;
+        if((_S2176 & 4096U) != 0U)
         {
             surface_25.clearcoatRoughness_0 = surface_25.clearcoatRoughness_0 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].clearcoatRoughnessView_0, v_10.texCoord01_0).x;
         }
-        if((_S2183 & 8192U) != 0U)
+        if((_S2176 & 8192U) != 0U)
         {
-            surface_25.clearcoatNormal_0 = NormalFromMap_0(gSetMaterial_gMaterialData_0[materialId_3].clearcoatNormalView_0, _S2189.z, normalize(v_10.normal_1), v_10.tangent_0, v_10.position_0, v_10.texCoord01_0, faceSign_2);
+            surface_25.clearcoatNormal_0 = NormalFromMap_0(gSetMaterial_gMaterialData_0[materialId_3].clearcoatNormalView_0, _S2182.z, normalize(v_10.normal_1), v_10.tangent_0, v_10.position_0, v_10.texCoord01_0, faceSign_2);
         }
     }
-    float3 _S2190 = (float3)0.0f;
-    surface_25.sheenColor_0 = _S2190;
+    float3 _S2183 = (float3)0.0f;
+    surface_25.sheenColor_0 = _S2183;
     surface_25.sheenRoughness_0 = 0.0f;
     if(Layer_0(input_0.materialId_2, 16384U))
     {
-        float4 _S2191 = gSetMaterial_gMaterialData_0[materialId_3].sheen_0;
+        float4 _S2184 = gSetMaterial_gMaterialData_0[materialId_3].sheen_0;
         surface_25.sheenColor_0 = gSetMaterial_gMaterialData_0[materialId_3].sheen_0.xyz;
-        if((_S2183 & 32768U) != 0U)
+        if((_S2176 & 32768U) != 0U)
         {
             surface_25.sheenColor_0 = surface_25.sheenColor_0 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].sheenColorView_0, v_10.texCoord01_0).xyz;
         }
-        surface_25.sheenRoughness_0 = _S2191.w;
-        if((_S2183 & 65536U) != 0U)
+        surface_25.sheenRoughness_0 = _S2184.w;
+        if((_S2176 & 65536U) != 0U)
         {
             surface_25.sheenRoughness_0 = surface_25.sheenRoughness_0 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].sheenRoughnessView_0, v_10.texCoord01_0).x;
         }
     }
     float outsideIor_2 = SurroundingIor_0(v_10.position_0);
-    if((_S2183 & 512U) != 0U)
+    if((_S2176 & 512U) != 0U)
     {
         surface_25.f0_4 = specularColor_4.xyz;
         surface_25.f90_3 = 1.0f;
@@ -20600,15 +20733,15 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     }
     else
     {
-        float3 _S2192 = (float3)metallic_8;
-        surface_25.f0_4 = lerp(DielectricFresnel0_0(_S2188.w, outsideIor_2, specularColor_4.xyz, specular_10), color_21.xyz, _S2192);
+        float3 _S2185 = (float3)metallic_8;
+        surface_25.f0_4 = lerp(DielectricFresnel0_0(_S2181.w, outsideIor_2, specularColor_4.xyz, specular_10), color_21.xyz, _S2185);
         surface_25.f90_3 = lerp(specular_10, 1.0f, metallic_8);
-        surface_25.diffuseColor_0 = lerp(color_21.xyz, _S2190, _S2192);
+        surface_25.diffuseColor_0 = lerp(color_21.xyz, _S2183, _S2185);
         surface_25.roughness_11 = roughness_36;
     }
     uint viewId_8 = gShadingViewId_0;
     float3 view_65 = normalize(gSetView_gViewData_0[gPushConstants_0.frameIndex_0][gShadingViewId_0].eyePosition_0.xyz - v_10.position_0);
-    surface_25.transmitted_0 = _S2190;
+    surface_25.transmitted_0 = _S2183;
     gShadingTransmissive_0 = false;
     if(Layer_0(input_0.materialId_2, 131072U))
     {
@@ -20624,10 +20757,10 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     float transmissionThickness_0;
     if(unlit_0)
     {
-        float4 _S2193 = gSetMaterial_gMaterialData_0[materialId_3].transmission_0;
+        float4 _S2186 = gSetMaterial_gMaterialData_0[materialId_3].transmission_0;
         float transmission_3 = gSetMaterial_gMaterialData_0[materialId_3].transmission_0.x;
         gShadingTransmissive_0 = transmission_3 > 0.0f;
-        if((_S2183 & 262144U) != 0U)
+        if((_S2176 & 262144U) != 0U)
         {
             transmissionSpread_0 = transmission_3 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].transmissionView_0, v_10.texCoord01_0).x;
         }
@@ -20635,8 +20768,8 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         {
             transmissionSpread_0 = transmission_3;
         }
-        float transmissionThickness_1 = _S2193.y;
-        if((_S2183 & 524288U) != 0U)
+        float transmissionThickness_1 = _S2186.y;
+        if((_S2176 & 524288U) != 0U)
         {
             transmissionIor_0 = transmissionThickness_1 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].thicknessView_0, v_10.texCoord01_0).x;
         }
@@ -20645,13 +20778,13 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
             transmissionIor_0 = transmissionThickness_1;
         }
         float transmissionThickness_2 = transmissionIor_0 * input_0.modelScale_0;
-        float transmissionIor_1 = _S2188.w;
-        float _S2194 = (transmissionIor_1 - 1.0f) * 0.02500000037252903f * _S2193.w;
+        float transmissionIor_1 = _S2181.w;
+        float _S2187 = (transmissionIor_1 - 1.0f) * 0.02500000037252903f * _S2186.w;
         surface_25.diffuseColor_0 = surface_25.diffuseColor_0 * (1.0f - transmissionSpread_0);
-        float _S2195 = transmissionSpread_0;
-        transmissionSpread_0 = _S2194;
+        float _S2188 = transmissionSpread_0;
+        transmissionSpread_0 = _S2187;
         transmissionIor_0 = transmissionIor_1;
-        transmission_2 = _S2195;
+        transmission_2 = _S2188;
         transmissionThickness_0 = transmissionThickness_2;
     }
     else
@@ -20662,8 +20795,8 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         transmissionThickness_0 = 0.0f;
     }
     surface_25.anisotropy_2 = 0.0f;
-    surface_25.anisotropyT_0 = _S2190;
-    surface_25.anisotropyB_0 = _S2190;
+    surface_25.anisotropyT_0 = _S2183;
+    surface_25.anisotropyB_0 = _S2183;
     float thickness_7;
     if(Layer_0(input_0.materialId_2, 1048576U))
     {
@@ -20674,36 +20807,36 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         frameView_0.samplerId_0 = 0U;
         frameView_0.texCoordSet_0 = 0U;
         frameView_0.flags_1 = 0U;
-        float4 _S2196 = gSetMaterial_gMaterialData_0[materialId_3].anisotropy_0;
+        float4 _S2189 = gSetMaterial_gMaterialData_0[materialId_3].anisotropy_0;
         float strength_6 = gSetMaterial_gMaterialData_0[materialId_3].anisotropy_0.x;
         float2 direction_46;
-        if((_S2183 & 2097152U) != 0U)
+        if((_S2176 & 2097152U) != 0U)
         {
-            TextureView_0 _S2197 = gSetMaterial_gTextureViews_0.Load(gSetMaterial_gMaterialData_0[materialId_3].anisotropyView_0);
-            frameView_0 = _S2197;
-            float3 sample_21 = SampleView_0(_S2197, ViewTexCoord_0(_S2197, v_10.texCoord01_0)).xyz;
+            TextureView_0 _S2190 = gSetMaterial_gTextureViews_0.Load(gSetMaterial_gMaterialData_0[materialId_3].anisotropyView_0);
+            frameView_0 = _S2190;
+            float3 sample_21 = SampleView_0(_S2190, ViewTexCoord_0(_S2190, v_10.texCoord01_0)).xyz;
             float strength_7 = strength_6 * sample_21.z;
             direction_46 = sample_21.xy * 2.0f - 1.0f;
             thickness_7 = strength_7;
         }
         else
         {
-            direction_46 = _S2179;
+            direction_46 = _S2172;
             thickness_7 = strength_6;
         }
-        float _S2198 = _S2196.y;
-        float _S2199 = direction_46.x;
-        float _S2200 = _S2196.z;
-        float _S2201 = direction_46.y;
+        float _S2191 = _S2189.y;
+        float _S2192 = direction_46.x;
+        float _S2193 = _S2189.z;
+        float _S2194 = direction_46.y;
         float3x3 frame_4 = SurfaceFrame_0(normalize(v_10.normal_1), v_10.tangent_0, v_10.position_0, v_10.texCoord01_0, frameView_0, faceSign_2);
-        float3 t_18 = (_S2198 * _S2199 - _S2200 * _S2201) * frame_4[int(0)] - (_S2200 * _S2199 + _S2198 * _S2201) * frame_4[int(1)];
+        float3 t_18 = (_S2191 * _S2192 - _S2193 * _S2194) * frame_4[int(0)] - (_S2193 * _S2192 + _S2191 * _S2194) * frame_4[int(1)];
         float3 t_19 = t_18 - normal_100 * dot(normal_100, t_18);
         if((dot(t_19, t_19)) > 9.99999993922529029e-09f)
         {
             surface_25.anisotropy_2 = saturate(thickness_7);
-            float3 _S2202 = normalize(t_19);
-            surface_25.anisotropyT_0 = _S2202;
-            surface_25.anisotropyB_0 = cross(normal_100, _S2202);
+            float3 _S2195 = normalize(t_19);
+            surface_25.anisotropyT_0 = _S2195;
+            surface_25.anisotropyB_0 = cross(normal_100, _S2195);
         }
     }
     if(MaterialOcean_0(input_0.materialId_2))
@@ -20720,55 +20853,55 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         float3 t_21 = t_20 - normal_100 * dot(normal_100, t_20);
         if((dot(t_21, t_21)) > 9.99999993922529029e-09f)
         {
-            surface_25.anisotropy_2 = oceanAnisotropy_0 * _S2187;
-            float3 _S2203 = normalize(t_21);
-            surface_25.anisotropyT_0 = _S2203;
-            surface_25.anisotropyB_0 = cross(normal_100, _S2203);
+            surface_25.anisotropy_2 = oceanAnisotropy_0 * _S2180;
+            float3 _S2196 = normalize(t_21);
+            surface_25.anisotropyT_0 = _S2196;
+            surface_25.anisotropyB_0 = cross(normal_100, _S2196);
         }
     }
     surface_25.iridescence_1 = 0.0f;
-    surface_25.iridescenceFresnel_0 = _S2190;
+    surface_25.iridescenceFresnel_0 = _S2183;
     if(Layer_0(input_0.materialId_2, 4194304U))
     {
-        float4 _S2204 = gSetMaterial_gMaterialData_0[materialId_3].iridescence_0;
+        float4 _S2197 = gSetMaterial_gMaterialData_0[materialId_3].iridescence_0;
         surface_25.iridescence_1 = gSetMaterial_gMaterialData_0[materialId_3].iridescence_0.x;
-        if((_S2183 & 8388608U) != 0U)
+        if((_S2176 & 8388608U) != 0U)
         {
             surface_25.iridescence_1 = surface_25.iridescence_1 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].iridescenceView_0, v_10.texCoord01_0).x;
         }
-        float _S2205 = _S2204.w;
-        if((_S2183 & 16777216U) != 0U)
+        float _S2198 = _S2197.w;
+        if((_S2176 & 16777216U) != 0U)
         {
-            thickness_7 = lerp(_S2204.z, _S2205, SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].iridescenceThicknessView_0, v_10.texCoord01_0).x);
+            thickness_7 = lerp(_S2197.z, _S2198, SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].iridescenceThicknessView_0, v_10.texCoord01_0).x);
         }
         else
         {
-            thickness_7 = _S2205;
+            thickness_7 = _S2198;
         }
-        surface_25.iridescenceFresnel_0 = IridescenceFresnel_0(outsideIor_2, _S2204.y, max(dot(normal_100, view_65), 9.9999997473787516e-05f), thickness_7, surface_25.f0_4);
+        surface_25.iridescenceFresnel_0 = IridescenceFresnel_0(outsideIor_2, _S2197.y, max(dot(normal_100, view_65), 9.9999997473787516e-05f), thickness_7, surface_25.f0_4);
     }
     surface_25.diffuseTransmission_1 = 0.0f;
-    surface_25.diffuseTransmissionColor_0 = _S2190;
+    surface_25.diffuseTransmissionColor_0 = _S2183;
     if(Layer_0(input_0.materialId_2, 33554432U))
     {
-        float4 _S2206 = gSetMaterial_gMaterialData_0[materialId_3].diffuseTransmission_0;
+        float4 _S2199 = gSetMaterial_gMaterialData_0[materialId_3].diffuseTransmission_0;
         surface_25.diffuseTransmission_1 = gSetMaterial_gMaterialData_0[materialId_3].diffuseTransmission_0.w;
-        if((_S2183 & 67108864U) != 0U)
+        if((_S2176 & 67108864U) != 0U)
         {
             surface_25.diffuseTransmission_1 = surface_25.diffuseTransmission_1 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].diffuseTransmissionView_0, v_10.texCoord01_0).x;
         }
-        surface_25.diffuseTransmissionColor_0 = _S2206.xyz;
-        if((_S2183 & 134217728U) != 0U)
+        surface_25.diffuseTransmissionColor_0 = _S2199.xyz;
+        if((_S2176 & 134217728U) != 0U)
         {
             surface_25.diffuseTransmissionColor_0 = surface_25.diffuseTransmissionColor_0 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].diffuseTransmissionColorView_0, v_10.texCoord01_0).xyz;
         }
     }
-    float3 _S2207 = (float3)1.0f;
+    float3 _S2200 = (float3)1.0f;
     if((surface_25.diffuseTransmission_1) > 0.0f)
     {
-        float4 _S2208 = gSetMaterial_gMaterialData_0[materialId_3].transmission_0;
+        float4 _S2201 = gSetMaterial_gMaterialData_0[materialId_3].transmission_0;
         float thickness_8 = gSetMaterial_gMaterialData_0[materialId_3].transmission_0.y;
-        if((_S2183 & 524288U) != 0U)
+        if((_S2176 & 524288U) != 0U)
         {
             thickness_7 = thickness_8 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].thicknessView_0, v_10.texCoord01_0).x;
         }
@@ -20776,28 +20909,28 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
         {
             thickness_7 = thickness_8;
         }
-        unlitEmissive_0 = VolumeAttenuation_0(gSetMaterial_gMaterialData_0[materialId_3].attenuationColor_0.xyz, _S2208.z, thickness_7 * input_0.modelScale_0);
+        unlitEmissive_0 = VolumeAttenuation_0(gSetMaterial_gMaterialData_0[materialId_3].attenuationColor_0.xyz, _S2201.z, thickness_7 * input_0.modelScale_0);
     }
     else
     {
-        unlitEmissive_0 = _S2207;
+        unlitEmissive_0 = _S2200;
     }
     surface_25.retroreflection_1 = 0.0f;
     if(Layer_0(input_0.materialId_2, 268435456U))
     {
         surface_25.retroreflection_1 = gSetMaterial_gMaterialData_0[materialId_3].retroreflection_0;
-        if((_S2183 & 536870912U) != 0U)
+        if((_S2176 & 536870912U) != 0U)
         {
             surface_25.retroreflection_1 = surface_25.retroreflection_1 * SampleView_1(gSetMaterial_gMaterialData_0[materialId_3].retroreflectionView_0, v_10.texCoord01_0).x;
         }
     }
     float3 value_7;
-    bool _S2209 = DebugSurfaceValue_0(debugView_5, color_21.xyz, normal_100, geometryNormal_20, surface_25.roughness_11, metallic_8, occlusion_2, input_0.materialId_2, v_10.texCoord01_0.xy, value_7);
-    if(_S2209)
+    bool _S2202 = DebugSurfaceValue_0(debugView_5, color_21.xyz, normal_100, geometryNormal_20, surface_25.roughness_11, metallic_8, occlusion_2, input_0.materialId_2, v_10.texCoord01_0.xy, value_7);
+    if(_S2202)
     {
         return float4(value_7, color_21.w);
     }
-    float3 scattered_1 = _S2190;
+    float3 scattered_1 = _S2183;
     if(Layer_0(input_0.materialId_2, 1073741824U))
     {
         unlit_0 = (surface_25.diffuseTransmission_1) > 0.0f;
@@ -20808,7 +20941,7 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     }
     if(unlit_0)
     {
-        float3 _S2210 = MultiscatterColor_0(input_0.materialId_2, v_10.texCoord01_0);
+        float3 _S2203 = MultiscatterColor_0(input_0.materialId_2, v_10.texCoord01_0);
         if(scatterPass_0)
         {
             float measured_0 = ScatterThickness_0(input_0.hPos_0.xy, viewId_8, v_10.position_0);
@@ -20816,17 +20949,17 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
             {
                 unlitEmissive_0 = VolumeAttenuation_0(gSetMaterial_gMaterialData_0[materialId_3].attenuationColor_0.xyz, gSetMaterial_gMaterialData_0[materialId_3].transmission_0.z, measured_0);
             }
-            float3 _S2211 = ScatterLight_0(surface_25, view_65, v_10.position_0, _S2210, unlitEmissive_0);
-            return float4(_S2211, float(input_0.materialId_2 + 1U));
+            float3 _S2204 = ScatterLight_0(surface_25, view_65, v_10.position_0, _S2203, unlitEmissive_0);
+            return float4(_S2204, float(input_0.materialId_2 + 1U));
         }
-        bool _S2212 = ScatteredLight_0(input_0.hPos_0.xy, input_0.materialId_2, scattered_1);
-        if(!_S2212)
+        bool _S2205 = ScatteredLight_0(input_0.hPos_0.xy, input_0.materialId_2, scattered_1);
+        if(!_S2205)
         {
-            float3 _S2213 = ScatterLight_0(surface_25, view_65, v_10.position_0, _S2210, unlitEmissive_0);
-            scattered_1 = _S2213;
+            float3 _S2206 = ScatterLight_0(surface_25, view_65, v_10.position_0, _S2203, unlitEmissive_0);
+            scattered_1 = _S2206;
         }
         scattered_1 = scattered_1 * ((1.0f - metallic_8) * (1.0f - surface_25.iridescence_1) * (1.0f - transmission_2) * (1.0f - ClearcoatFresnel_0(surface_25, view_65)));
-        unlitEmissive_0 = _S2190;
+        unlitEmissive_0 = _S2183;
     }
     else
     {
@@ -20835,8 +20968,8 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
             return float4(0.0f, 0.0f, 0.0f, float(input_0.materialId_2 + 1U));
         }
     }
-    float _S2214 = 1.0f - metallic_8;
-    surface_25.diffuseTransmissionColor_0 = surface_25.diffuseTransmissionColor_0 * (unlitEmissive_0 * _S2214 * (1.0f - transmission_2));
+    float _S2207 = 1.0f - metallic_8;
+    surface_25.diffuseTransmissionColor_0 = surface_25.diffuseTransmissionColor_0 * (unlitEmissive_0 * _S2207 * (1.0f - transmission_2));
     float3 emissive_3 = emissive_2 * (1.0f - ClearcoatFresnel_0(surface_25, view_65));
     if(debugView_5 == 11U)
     {
@@ -20908,8 +21041,8 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     }
     if(unlit_0)
     {
-        bool _S2215 = FragmentHelper_0();
-        unlit_0 = !_S2215;
+        bool _S2208 = FragmentHelper_0();
+        unlit_0 = !_S2208;
     }
     else
     {
@@ -20929,7 +21062,7 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
             {
                 break;
             }
-            directions_1[rayIt_3] = _S2190;
+            directions_1[rayIt_3] = _S2183;
             rayIt_3 = rayIt_3 + 1U;
         }
         float  shares_6[int(2)];
@@ -20947,7 +21080,7 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
             {
                 break;
             }
-            uint _S2216 = 2U + channel_1;
+            uint _S2209 = 2U + channel_1;
             if(transmission_2 > 0.0f)
             {
                 if(dispersion_1)
@@ -20965,14 +21098,14 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
             }
             if(unlit_0)
             {
-                bool _S2217 = TransmittedTraced_0(normal_100, view_65, v_10.position_0, surface_25.roughness_11, oceanUp_0[channel_1], transmissionThickness_0, viewId_8, channel_1, directions_1[_S2216]);
-                _S2184 = _S2217;
+                bool _S2210 = TransmittedTraced_0(normal_100, view_65, v_10.position_0, surface_25.roughness_11, oceanUp_0[channel_1], transmissionThickness_0, viewId_8, channel_1, directions_1[_S2209]);
+                _S2177 = _S2210;
             }
             else
             {
-                _S2184 = false;
+                _S2177 = false;
             }
-            tracing_0[_S2216] = _S2184;
+            tracing_0[_S2209] = _S2177;
             channel_1 = channel_1 + 1U;
         }
         TracedFragmentRays_0(v_10.position_0, geometryNormal_20, directions_1, tracing_0, TransmissionSolid_0(transmissionThickness_0), gSetMaterial_gMaterialData_0[materialId_3].attenuationColor_0.xyz, gSetMaterial_gMaterialData_0[materialId_3].transmission_0.z, traced_6);
@@ -20983,7 +21116,7 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
     }
     if(transmission_2 > 0.0f)
     {
-        float3 light_60;
+        float3 light_59;
         channel_1 = 0U;
         for(;;)
         {
@@ -21005,15 +21138,15 @@ float4 ShadeFragment_0(VertexOutput_0 input_0, bool isFrontFace_0, bool scatterP
             float3 channelLight_0 = TransmittedLight_0(normal_100, view_65, v_10.position_0, surface_25.roughness_11, oceanUp_0[channel_1], transmissionThickness_0, gSetMaterial_gMaterialData_0[materialId_3].attenuationColor_0.xyz, gSetMaterial_gMaterialData_0[materialId_3].transmission_0.z, viewId_8, traced_6[2U + channel_1]);
             if(dispersion_1)
             {
-                light_60[channel_1] = channelLight_0[channel_1];
+                light_59[channel_1] = channelLight_0[channel_1];
             }
             else
             {
-                light_60 = channelLight_0;
+                light_59 = channelLight_0;
             }
             channel_1 = channel_1 + 1U;
         }
-        surface_25.transmitted_0 = transmission_2 * _S2214 * color_21.xyz * light_60;
+        surface_25.transmitted_0 = transmission_2 * _S2207 * color_21.xyz * light_59;
     }
     float3 shaded_0 = Shade_0(surface_25, view_65, v_10.position_0, traced_6[0U], traced_6[1U]);
     if(debugView_5 != 0U)
@@ -21043,8 +21176,8 @@ void FragmentTransparent(VertexOutput_0 input_1, bool isFrontFace_1 : SV_IsFront
     gFragmentGiSides_0 = false;
     gFragmentEmitters_0 = false;
     float4 color_23 = ShadeFragment_0(input_1, isFrontFace_1, false);
-    float _S2218 = color_23.w;
-    if(_S2218 <= 0.0f)
+    float _S2211 = color_23.w;
+    if(_S2211 <= 0.0f)
     {
         return;
     }
@@ -21057,9 +21190,9 @@ void FragmentTransparent(VertexOutput_0 input_1, bool isFrontFace_1 : SV_IsFront
     uint next_6;
     InterlockedExchange(gSetGlobalBuffers_gOitHeads_0[uint(input_1.hPos_0.y) * gPushConstants_0.framebufferWidth_0 + uint(input_1.hPos_0.x)], node_3, next_6);
     OitNode_0 result_30;
-    float _S2219 = saturate(_S2218);
-    result_30.color_2 = PackR11G11B10_0(color_23.xyz * _S2219);
-    result_30.alphaDepth_0 = (uint(_S2219 * 255.0f + 0.5f) << int(24)) | ((1065353216U - asuint(saturate(input_1.hPos_0.z))) >> int(6));
+    float _S2212 = saturate(_S2211);
+    result_30.color_2 = PackR11G11B10_0(color_23.xyz * _S2212);
+    result_30.alphaDepth_0 = (uint(_S2212 * 255.0f + 0.5f) << int(24)) | ((1065353216U - asuint(saturate(input_1.hPos_0.z))) >> int(6));
     result_30.next_0 = next_6;
     gSetGlobalBuffers_gOitNodes_0[node_3] = result_30;
     return;

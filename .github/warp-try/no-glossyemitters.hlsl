@@ -15861,115 +15861,7 @@ float EmitterDensity_0(float3 position_90, float3 normal_78, float3 point_15)
 
 float3 TracedGlossyEmitters_0(float3 position_91, float3 geometryNormal_18, float3 normal_79, float3 view_51, float alpha_7, float push_2, float nearest2_5, float3 take_1, float least_3, uint2 pixel_13, bool balanced_0)
 {
-    EmitterRandom_0 random_12 = EmitterRandomAt_0(pixel_13 ^ uint2(32586U, 7047U), TracedFrame_0());
-    EmitterReservoir_0 reservoir_5 = EmitterEmpty_0();
-    EmitterPoint_0 chosen_2;
-    float3 _S1820 = (float3)0.0f;
-    chosen_2.position_62 = _S1820;
-    chosen_2.normal_52 = _S1820;
-    chosen_2.emission_7 = _S1820;
-    chosen_2.area_1 = 0.0f;
-    chosen_2.doubleSided_0 = false;
-    float chosenGives_0 = 0.0f;
-    float chosenLobe_0 = 0.0f;
-    uint candidateIt_3 = 0U;
-    for(;;)
-    {
-        if(candidateIt_3 < 1U)
-        {
-        }
-        else
-        {
-            break;
-        }
-        float probability_6;
-        uint triangle_5 = EmitterPick_0(random_12, position_91, normal_79, probability_6);
-        float2 barycentrics_6 = EmitterBarycentrics_0(random_12);
-        if(triangle_5 == 4294967295U)
-        {
-            candidateIt_3 = candidateIt_3 + 1U;
-            continue;
-        }
-        EmitterPoint_0 point_16 = EmitterPointAt_0(triangle_5, barycentrics_6);
-        float3 offset_10 = point_16.position_62 - position_91;
-        float distance2_3 = dot(offset_10, offset_10);
-        float3 toPoint_4 = offset_10 * rsqrt(max(distance2_3, 1.00000000317107685e-30f));
-        float emitted_2 = - dot(point_16.normal_52, toPoint_4);
-        float emitted_3;
-        if(point_16.doubleSided_0)
-        {
-            emitted_3 = abs(emitted_2);
-        }
-        else
-        {
-            emitted_3 = emitted_2;
-        }
-        float lobe_3;
-        if((dot(geometryNormal_18, toPoint_4)) > 0.0f)
-        {
-            lobe_3 = TracedGlossyDensity_0(normal_79, view_51, alpha_7, toPoint_4);
-        }
-        else
-        {
-            lobe_3 = 0.0f;
-        }
-        float gives_1 = lobe_3 * max(emitted_3, 0.0f) / max(distance2_3, nearest2_5);
-        float target_3 = Luminance_0(point_16.emission_7) * gives_1;
-        bool _S1821 = EmitterReservoir_Add_0(reservoir_5, triangle_5, barycentrics_6, target_3, target_3 * point_16.area_1 / max(probability_6, 1.00000000317107685e-30f), random_12);
-        float chosenGives_1;
-        float chosenLobe_1;
-        if(_S1821)
-        {
-            chosen_2 = point_16;
-            chosenGives_1 = gives_1;
-            chosenLobe_1 = lobe_3;
-        }
-        else
-        {
-            chosenGives_1 = chosenGives_0;
-            chosenLobe_1 = chosenLobe_0;
-        }
-        chosenGives_0 = chosenGives_1;
-        chosenLobe_0 = chosenLobe_1;
-        candidateIt_3 = candidateIt_3 + 1U;
-    }
-    reservoir_5.count_8 = 1.0f;
-    EmitterReservoir_Finish_0(reservoir_5);
-    if((reservoir_5.triangle_0) == 4294967295U)
-    {
-        return _S1820;
-    }
-    float3 estimate_0 = chosen_2.emission_7 * chosenGives_0 * reservoir_5.weight_7;
-    float3 estimate_1;
-    if(balanced_0)
-    {
-        float light_43 = EmitterDensity_0(position_91, normal_79, chosen_2.position_62);
-        estimate_1 = estimate_0 * (light_43 / (light_43 + chosenLobe_0));
-    }
-    else
-    {
-        estimate_1 = estimate_0;
-    }
-    float takes_0 = Luminance_0(take_1 * estimate_1);
-    if(takes_0 < least_3)
-    {
-        float chance_0 = takes_0 / least_3;
-        float _S1822 = EmitterRandom_Next_0(random_12);
-        if(!(_S1822 < chance_0))
-        {
-            return _S1820;
-        }
-        estimate_1 = estimate_1 / chance_0;
-    }
-    float3 origin_22 = position_91 + geometryNormal_18 * push_2;
-    float3 ray_6 = chosen_2.position_62 - origin_22;
-    float span_2 = length(ray_6);
-    float _S1823 = ShadowOccluder_0(origin_22, ray_6 / max(span_2, 1.00000000317107685e-30f), span_2 * 0.99900001287460327f, (gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0)).movingBvh_1) != 0U);
-    if(_S1823 >= 0.0f)
-    {
-        return _S1820;
-    }
-    return estimate_1;
+    return (float3)0;
 }
 
 float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, float roughness_29, uint queryCount_0, bool reflection_1, TracedLobe_0 lobe_4, float3 take_2, float least_4, out float t_9, out bool valid_3, out bool moving_11, out float3 highlights_0, out float3 own_0)
@@ -20533,7 +20425,7 @@ bool MaterialSeabed_0(uint _S2173)
 
 bool Layer_0(uint _S2175, uint _S2176)
 {
-    return false;
+    return ((gSetMaterial_gMaterialData_0[_S2175].flags_0) & _S2176) != 0U;
 }
 
 float3 MultiscatterColor_0(uint _S2177, float4 _S2178)

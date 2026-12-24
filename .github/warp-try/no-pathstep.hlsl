@@ -10768,107 +10768,7 @@ GlassSurface_0 GlassSurfaceAt_0(float3 origin_15, float3 direction_29, BvhHit_0 
 
 bool GlassPathStep_0(inout GlassPath_0 path_1, GlassSurface_0 surface_12, uint frameIndex_11, bool alongPath_0)
 {
-    if(path_1.inside_2)
-    {
-        if(alongPath_0)
-        {
-            path_1.throughput_0 = path_1.throughput_0 * VolumeAttenuation_0(path_1.attenuationColor_2, path_1.attenuationDistance_1, distance(path_1.origin_14, surface_12.position_46));
-        }
-        float3 refracted_0 = refract(path_1.direction_28, surface_12.normal_40, surface_12.ior_6);
-        if((dot(refracted_0, refracted_0)) == 0.0f)
-        {
-            path_1.direction_28 = reflect(path_1.direction_28, surface_12.normal_40);
-            path_1.origin_14 = surface_12.position_46 + surface_12.normal_40 * surface_12.eps_0;
-            return true;
-        }
-        float3 refracted_1 = normalize(refracted_0);
-        path_1.throughput_0 = path_1.throughput_0 * (1.0f - FresnelSchlick_0((float3)surface_12.f0_5, 1.0f, saturate(dot(refracted_1, - surface_12.normal_40))).x);
-        path_1.direction_28 = refracted_1;
-        path_1.origin_14 = surface_12.position_46 - surface_12.normal_40 * surface_12.eps_0;
-        path_1.inside_2 = false;
-        return true;
-    }
-    float3 color_13 = surface_12.material_0.color_0.xyz * surface_12.vertexColor_0;
-    float3 color_14;
-    if(((surface_12.material_0.flags_0) & 1U) != 0U)
-    {
-        TextureView_0 textureView_0 = gSetMaterial_gTextureViews_0.Load(surface_12.material_0.baseColorView_0);
-        float4 _S1308 = SampleViewLevel_0(textureView_0, ViewTexCoord_0(textureView_0, surface_12.texCoord01_9), 0.0f);
-        color_14 = color_13 * _S1308.xyz;
-    }
-    else
-    {
-        color_14 = color_13;
-    }
-    float metallic_5;
-    if(((surface_12.material_0.flags_0) & 32U) != 0U)
-    {
-        TextureView_0 textureView_1 = gSetMaterial_gTextureViews_0.Load(surface_12.material_0.metallicRoughnessView_0);
-        float4 _S1309 = SampleViewLevel_0(textureView_1, ViewTexCoord_0(textureView_1, surface_12.texCoord01_9), 0.0f);
-        metallic_5 = surface_12.material_0.metallic_0 * _S1309.y;
-    }
-    else
-    {
-        metallic_5 = surface_12.material_0.metallic_0;
-    }
-    float transmission_1;
-    if(((surface_12.material_0.flags_0) & 131072U) != 0U)
-    {
-        transmission_1 = surface_12.material_0.transmission_0.x;
-    }
-    else
-    {
-        transmission_1 = 0.0f;
-    }
-    if(((surface_12.material_0.flags_0) & 262144U) != 0U)
-    {
-        TextureView_0 textureView_2 = gSetMaterial_gTextureViews_0.Load(surface_12.material_0.transmissionView_0);
-        float4 _S1310 = SampleViewLevel_0(textureView_2, ViewTexCoord_0(textureView_2, surface_12.texCoord01_9), 0.0f);
-        transmission_1 = transmission_1 * _S1310.x;
-    }
-    float _S1311 = 1.0f - FresnelSchlick_0((float3)surface_12.f0_5, 1.0f, saturate(dot(- path_1.direction_28, surface_12.normal_40))).x;
-    float3 _S1312 = path_1.throughput_0 * (transmission_1 * (1.0f - metallic_5) * color_14 * _S1311);
-    path_1.throughput_0 = _S1312;
-    if(all(_S1312 <= 0.0f))
-    {
-        return false;
-    }
-    float _S1313 = surface_12.material_0.transmission_0.y;
-    if(!TransmissionSolid_0(_S1313))
-    {
-        path_1.throughput_0 = path_1.throughput_0 * _S1311;
-        path_1.origin_14 = surface_12.position_46 + path_1.direction_28 * surface_12.eps_0;
-        return true;
-    }
-    float thickness_4;
-    if(((surface_12.material_0.flags_0) & 524288U) != 0U)
-    {
-        TextureView_0 textureView_3 = gSetMaterial_gTextureViews_0.Load(surface_12.material_0.thicknessView_0);
-        float4 _S1314 = SampleViewLevel_0(textureView_3, ViewTexCoord_0(textureView_3, surface_12.texCoord01_9), 0.0f);
-        thickness_4 = _S1313 * _S1314.x;
-    }
-    else
-    {
-        thickness_4 = _S1313;
-    }
-    if((surface_12.normalInstance_1) != 4294967295U)
-    {
-        ModelInstance_0 _S1315 = gSetModelInstances_gModelInstances_0[frameIndex_11].Load(surface_12.normalInstance_1);
-        thickness_4 = thickness_4 * pow(abs(determinant(float3x3(_S1315.modelTransform_0[int(0)].xyz, _S1315.modelTransform_0[int(1)].xyz, _S1315.modelTransform_0[int(2)].xyz))), 0.3333333432674408f);
-    }
-    if(alongPath_0)
-    {
-        path_1.attenuationColor_2 = surface_12.material_0.attenuationColor_0.xyz;
-        path_1.attenuationDistance_1 = surface_12.material_0.transmission_0.z;
-    }
-    else
-    {
-        path_1.throughput_0 = path_1.throughput_0 * VolumeAttenuation_0(surface_12.material_0.attenuationColor_0.xyz, surface_12.material_0.transmission_0.z, thickness_4);
-    }
-    path_1.direction_28 = normalize(refract(path_1.direction_28, surface_12.normal_40, 1.0f / surface_12.ior_6));
-    path_1.origin_14 = surface_12.position_46 - surface_12.normal_40 * surface_12.eps_0;
-    path_1.inside_2 = true;
-    return true;
+    return (bool)0;
 }
 
 float3 EmitterUnpackNormal_0(float packed_0)
@@ -17495,7 +17395,120 @@ float4 GiMarch_0(GiData_0 gi_31, float3 origin_25, float3 direction_42, float en
 
 float3 GiPixelReference_0(float3 position_96, float3 normal_82, float3 view_54)
 {
-    return (float3)0;
+    uint clipCount_4 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0;
+    GiData_0 last_10 = GiClip_0(gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].clipCount_0 - 1U);
+    float _S1933 = length(float3(last_10.volumeSize_0.xyz)) * last_10.volumeOrigin_0.w;
+    float3 sum_9;
+    if((abs(normal_82.y)) < 0.89999997615814209f)
+    {
+        sum_9 = cross(normal_82, float3(0.0f, 1.0f, 0.0f));
+    }
+    else
+    {
+        sum_9 = cross(normal_82, float3(1.0f, 0.0f, 0.0f));
+    }
+    float3 tangent_6 = normalize(sum_9);
+    float3 _S1934 = cross(normal_82, tangent_6);
+    uint kRays_0 = gSetModelInstances_gGi_0[gPushConstants_0.frameIndex_0][int(0)].referenceRayCount_0;
+    uint hash_10 = ((asuint(position_96.x * 7919.0f) * 73856093U) ^ (asuint(position_96.y * 7919.0f) * 19349663U)) ^ (asuint(position_96.z * 7919.0f) * 83492791U);
+    uint hash_11 = (hash_10 ^ (hash_10 >> int(16))) * 73244475U;
+    float _S1935 = float(hash_11 & 65535U) / 6.5536e+04f * 6.2831854820251465f;
+    float _S1936 = float(hash_11 >> int(16)) / 6.5536e+04f;
+    float3 _S1937 = (float3)0.0f;
+    uint rayFirst_1 = 0U;
+    uint clipIt_15 = 0U;
+    float remaining_9 = 1.0f;
+    sum_9 = _S1937;
+    for(;;)
+    {
+        bool _S1938;
+        if(clipIt_15 < clipCount_4)
+        {
+            _S1938 = rayFirst_1 < kRays_0;
+        }
+        else
+        {
+            _S1938 = false;
+        }
+        if(_S1938)
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint _S1939 = clipIt_15 + 1U;
+        bool _S1940 = _S1939 == clipCount_4;
+        float weight_17;
+        if(_S1940)
+        {
+            weight_17 = 1.0f;
+        }
+        else
+        {
+            weight_17 = GiClipWeight_0(GiClipViewAt_0(clipIt_15), position_96);
+        }
+        if(weight_17 <= 0.0f)
+        {
+            clipIt_15 = _S1939;
+            continue;
+        }
+        uint rayEnd_0;
+        if(_S1940)
+        {
+            rayEnd_0 = kRays_0;
+        }
+        else
+        {
+            rayEnd_0 = min(rayFirst_1 + uint(round(remaining_9 * weight_17 * float(kRays_0))), kRays_0);
+        }
+        float remaining_10 = remaining_9 * (1.0f - weight_17);
+        if(rayEnd_0 <= rayFirst_1)
+        {
+            remaining_9 = remaining_10;
+            clipIt_15 = _S1939;
+            continue;
+        }
+        GiData_0 gi_32 = GiClip_0(clipIt_15);
+        float3 _S1941 = GiReferenceOrigin_0(gi_32, position_96, normal_82, view_54);
+        uint rayIt_2 = rayFirst_1;
+        float3 sum_10 = sum_9;
+        for(;;)
+        {
+            if(rayIt_2 < rayEnd_0)
+            {
+            }
+            else
+            {
+                break;
+            }
+            float _S1942 = float(rayIt_2);
+            float u_11 = frac((_S1942 + _S1936) / float(kRays_0));
+            float r_14 = sqrt(u_11);
+            float phi_1 = _S1942 * 2.3999631404876709f + _S1935;
+            float3 direction_43 = normalize(tangent_6 * (r_14 * cos(phi_1)) + _S1934 * (r_14 * sin(phi_1)) + normal_82 * sqrt(max(1.0f - u_11, 0.0f)));
+            GiRayHit_0 hit_21;
+            bool _S1943 = GiTraceBvh_0(gi_32, _S1941, direction_43, _S1933, 0.0f, hit_21, false, -1.0f);
+            float4 traced_5;
+            if(_S1943)
+            {
+                traced_5 = hit_21.radiance_9;
+            }
+            else
+            {
+                float4 _S1944 = GiMarch_0(gi_32, _S1941, direction_43, _S1933, false, 0.0f);
+                traced_5 = _S1944;
+            }
+            float3 sum_11 = sum_10 + (traced_5.xyz + traced_5.w * EnvironmentRadianceSeenAt_0(int(0), direction_43, _S1941));
+            rayIt_2 = rayIt_2 + 1U;
+            sum_10 = sum_11;
+        }
+        rayFirst_1 = rayEnd_0;
+        remaining_9 = remaining_10;
+        sum_9 = sum_10;
+        clipIt_15 = _S1939;
+    }
+    return sum_9 / float(kRays_0);
 }
 
 float3 DebugClipColor_0(uint level_22)

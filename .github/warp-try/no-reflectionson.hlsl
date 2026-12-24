@@ -3639,8 +3639,85 @@ float3 FogSourceToward_0(uint _S348, int _S349, float3 _S350, float _S351, float
 
 void FogToSky_0(uint _S353, int _S354, float3 _S355, float _S356, float _S357, float _S358, out float3 _S359, out float3 _S360)
 {
-    _S359 = (float3)0;
-    _S360 = (float3)0;
+    StructuredBuffer<AerialPerspectiveData_0 > _S361 = gSetModelInstances_gAerialPerspectiveData_0[_S353];
+    float3 _S362 = (float3)0.0f;
+    _S359 = _S362;
+    _S360 = (float3)1.0f;
+    bool _S363;
+    if((_S361[_S354].enabled_2) == 0U)
+    {
+        _S363 = true;
+    }
+    else
+    {
+        _S363 = (_S361[_S354].fog_0.x) <= 0.0f;
+    }
+    if(_S363)
+    {
+        return;
+    }
+    float _S364 = AerialPerspectiveAltitude_0(_S353, _S354, _S356);
+    float _S365 = min(2.0f * _S357 * _S357, 1.0f);
+    float3 airDepth_0;
+    float through_0;
+    float depth_3;
+    if(_S365 < 0.0010000000474974513f)
+    {
+        float lowest_0;
+        bool sky_0;
+        float _S366 = FogDepthAlongDirection_0(_S353, _S354, _S355, _S364, lowest_0, sky_0);
+        float _S367 = exp(- _S366);
+        if(sky_0)
+        {
+            _S363 = (_S361[_S354].skyAir_0) != 0U;
+        }
+        else
+        {
+            _S363 = false;
+        }
+        if(_S363)
+        {
+            _S363 = _S366 > 9.99999997475242708e-07f;
+        }
+        else
+        {
+            _S363 = false;
+        }
+        if(_S363)
+        {
+            airDepth_0 = SkyMediumAlong_0(lowest_0, lowest_0, gSetModelInstances_gEnvironment_0[int(0)].skyAtmosphere_0.x).extinction_3 * (_S366 / max(FogExtinction_1(_S353, _S354, lowest_0), 9.999999960041972e-13f));
+        }
+        else
+        {
+            airDepth_0 = _S362;
+        }
+        through_0 = _S367;
+        depth_3 = _S366;
+    }
+    else
+    {
+        float _S368 = FogDepthToSky_1(_S353, _S354, _S364, 1.0f);
+        float _S369 = FogDepthToGround_1(_S353, _S354, _S364, 1.0f);
+        float upLeast_0 = _S368 / max(FogDepthToSky_1(_S353, _S354, _S364, 0.0f), 9.999999960041972e-13f);
+        float downLeast_0 = _S369 / max(FogDepthToGround_1(_S353, _S354, _S364, 0.0f), 9.999999960041972e-13f);
+        float _S370 = _S355.y;
+        float _S371 = max(_S370 - _S365, -1.0f);
+        float _S372 = min(_S370 + _S365, 1.0f);
+        through_0 = saturate((FogThroughIntegral_0(_S368, upLeast_0, max(_S372, 0.0f)) - FogThroughIntegral_0(_S368, upLeast_0, max(_S371, 0.0f)) + FogThroughIntegral_0(_S369, downLeast_0, max(- _S371, 0.0f)) - FogThroughIntegral_0(_S369, downLeast_0, max(- _S372, 0.0f))) / max(_S372 - _S371, 9.99999997475242708e-07f));
+        airDepth_0 = _S362;
+        depth_3 = 0.0f;
+    }
+    float3 _S373 = _S361[_S354].fogScattering_0.xyz * FogSourceToward_0(_S353, _S354, _S355, _S364, _S358);
+    _S359 = _S373 * (1.0f - through_0);
+    _S360 = (float3)through_0;
+    if(any(airDepth_0 > 0.0f))
+    {
+        float3 both_0 = airDepth_0 + depth_3;
+        float3 _S374 = exp(- both_0);
+        float3 hidden_0 = 1.0f - _S374;
+        _S359 = _S373 * (depth_3 / both_0) * hidden_0 + SkyGlow_0(int(0), EnvironmentDirection_0(_S355)) * gPushConstants_0.environmentIntensity_0 * (airDepth_0 / both_0 * hidden_0 + _S374 - through_0);
+    }
+    return;
 }
 
 float3 EnvironmentRadiance_0(int _S375, float3 _S376, float _S377, float _S378)
@@ -10277,16 +10354,7 @@ TracedIndirectRequest_0 TracedIndirectNone_0()
 
 bool GlassReflectionsOn_0()
 {
-    bool _S1272;
-    if(!Skipped_0(1024U))
-    {
-        _S1272 = ((gPushConstants_0.traced_0) & 262144U) != 0U;
-    }
-    else
-    {
-        _S1272 = false;
-    }
-    return _S1272;
+    return (bool)0;
 }
 
 float TracedConeLevel_0(TextureView_0 view_38, float4  texCoords_0[int(3)], float worldArea_0, float width_5)

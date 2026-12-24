@@ -10464,170 +10464,8 @@ struct GlassPath_0
 
 bool TracedMirror_0(inout GlassPath_0 path_0, BvhHit_0 hit_13, uint bounce_3, float coneWidth_0, out TracedLobe_0 lobe_2)
 {
-    lobe_2 = TracedLobeNone_0();
-    bool _S1285;
-    if(!BvhHitSomething_0(hit_13))
-    {
-        _S1285 = true;
-    }
-    else
-    {
-        _S1285 = hit_13.capped_0;
-    }
-    if(_S1285)
-    {
-        _S1285 = true;
-    }
-    else
-    {
-        if(!hit_13.frontFace_0)
-        {
-            _S1285 = ((hit_13.flags_3) & 1U) == 0U;
-        }
-        else
-        {
-            _S1285 = false;
-        }
-    }
-    if(_S1285)
-    {
-        return false;
-    }
-    uint _S1286 = (hit_13.flags_3) >> 8U;
-    float _S1287 = gSetMaterial_gMaterialData_0[_S1286].metallic_0;
-    if((gSetMaterial_gMaterialData_0[_S1286].metallic_0) < 0.5f)
-    {
-        _S1285 = true;
-    }
-    else
-    {
-        _S1285 = ((gSetMaterial_gMaterialData_0[_S1286].flags_0) & 512U) != 0U;
-    }
-    if(_S1285)
-    {
-        return false;
-    }
-    VertexP3fN3fTa4fT014fC4f_0 _S1288 = gSetGlobalBuffers_gVertexBuffer_0.Load(gSetGlobalBuffers_gIndexBuffer_0.Load(hit_13.firstIndex_0));
-    VertexP3fN3fTa4fT014fC4f_0 _S1289 = gSetGlobalBuffers_gVertexBuffer_0.Load(gSetGlobalBuffers_gIndexBuffer_0.Load(hit_13.firstIndex_0 + 1U));
-    VertexP3fN3fTa4fT014fC4f_0 _S1290 = gSetGlobalBuffers_gVertexBuffer_0.Load(gSetGlobalBuffers_gIndexBuffer_0.Load(hit_13.firstIndex_0 + 2U));
-    float _S1291 = hit_13.barycentrics_0.x;
-    float _S1292 = hit_13.barycentrics_0.y;
-    float _S1293 = 1.0f - _S1291 - _S1292;
-    float3 weights_3 = float3(_S1293, _S1291, _S1292);
-    float4  texCoords_2[int(3)] = { _S1288.texCoord01_0, _S1289.texCoord01_0, _S1290.texCoord01_0 };
-    float3  positions_0[int(3)];
-    positions_0[int(0)] = _S1288.position_0;
-    positions_0[int(1)] = _S1289.position_0;
-    positions_0[int(2)] = _S1290.position_0;
-    float3 view_41 = - path_0.direction_28;
-    float3 geometryNormal_11;
-    if((dot(hit_13.normal_2, view_41)) >= 0.0f)
-    {
-        geometryNormal_11 = hit_13.normal_2;
-    }
-    else
-    {
-        geometryNormal_11 = - hit_13.normal_2;
-    }
-    float3 normal_37;
-    if((hit_13.modelInstance_0) != 4294967295U)
-    {
-        ModelInstance_0 instance_7 = gSetModelInstances_gModelInstances_0[gPushConstants_0.frameIndex_0].Load(hit_13.modelInstance_0);
-        uint cornerIt_4 = 0U;
-        for(;;)
-        {
-            if(cornerIt_4 < 3U)
-            {
-            }
-            else
-            {
-                break;
-            }
-            positions_0[cornerIt_4] = mul(instance_7.modelTransform_0, float4(positions_0[cornerIt_4], 1.0f)).xyz;
-            cornerIt_4 = cornerIt_4 + 1U;
-        }
-        float3 interpolated_0 = _S1288.normal_1 * _S1293 + _S1289.normal_1 * _S1291 + _S1290.normal_1 * _S1292;
-        if((dot(interpolated_0, interpolated_0)) > 9.99999993922529029e-09f)
-        {
-            float3 placed_0 = normalize(mul(instance_7.inverseTransposeModelTransform_0, float4(interpolated_0, 0.0f)).xyz);
-            if((dot(placed_0, geometryNormal_11)) < 0.0f)
-            {
-                normal_37 = - placed_0;
-            }
-            else
-            {
-                normal_37 = placed_0;
-            }
-        }
-        else
-        {
-            normal_37 = geometryNormal_11;
-        }
-    }
-    else
-    {
-        normal_37 = geometryNormal_11;
-    }
-    float worldArea_2 = length(cross(positions_0[int(1)] - positions_0[int(0)], positions_0[int(2)] - positions_0[int(0)])) * 0.5f;
-    float roughness_21 = gSetMaterial_gMaterialData_0[_S1286].roughness_0;
-    uint _S1294 = gSetMaterial_gMaterialData_0[_S1286].flags_0;
-    float metallic_4;
-    float roughness_22;
-    if(((gSetMaterial_gMaterialData_0[_S1286].flags_0) & 32U) != 0U)
-    {
-        float4 _S1295 = TracedSample_0(gSetMaterial_gMaterialData_0[_S1286].metallicRoughnessView_0, texCoords_2, weights_3, worldArea_2, coneWidth_0);
-        float2 sample_7 = _S1295.xy;
-        float roughness_23 = roughness_21 * sample_7.x;
-        metallic_4 = _S1287 * sample_7.y;
-        roughness_22 = roughness_23;
-    }
-    else
-    {
-        metallic_4 = _S1287;
-        roughness_22 = roughness_21;
-    }
-    if(metallic_4 < 0.5f)
-    {
-        _S1285 = true;
-    }
-    else
-    {
-        _S1285 = roughness_22 > 0.44999998807907104f;
-    }
-    if(_S1285)
-    {
-        return false;
-    }
-    float3 color_11 = (_S1288.color_1.xyz * _S1293 + _S1289.color_1.xyz * _S1291 + _S1290.color_1.xyz * _S1292) * gSetMaterial_gMaterialData_0[_S1286].color_0.xyz;
-    float3 color_12;
-    if((_S1294 & 1U) != 0U)
-    {
-        float4 _S1296 = TracedSample_0(gSetMaterial_gMaterialData_0[_S1286].baseColorView_0, texCoords_2, weights_3, worldArea_2, coneWidth_0);
-        color_12 = color_11 * _S1296.xyz;
-    }
-    else
-    {
-        color_12 = color_11;
-    }
-    float3 position_45 = path_0.origin_14 + path_0.direction_28 * hit_13.t_0;
-    float3 specular_3 = EnvironmentBrdf_0(lerp((float3)0.039999999105930328f, color_12, (float3)metallic_4), 1.0f, roughness_22, max(dot(normal_37, view_41), 9.9999997473787516e-05f));
-    float _S1297 = max(roughness_22 * roughness_22, 0.0010000000474974513f);
-    EmitterRandom_0 random_4 = EmitterRandomAt_0(gFragmentPixel_0 ^ uint2(15470U + bounce_3 * 40503U, 42319U), TracedFrame_0());
-    float _S1298 = EmitterRandom_Next_0(random_4);
-    float _S1299 = EmitterRandom_Next_0(random_4);
-    float2 u_5 = float2(_S1298, _S1299);
-    path_0.throughput_0 = path_0.throughput_0 * specular_3;
-    path_0.direction_28 = TracedAboveGeometry_0(TracedLobeReflection_0(normal_37, view_41, _S1297, u_5), geometryNormal_11);
-    path_0.origin_14 = position_45 + geometryNormal_11 * max(9.9999997473787516e-05f * hit_13.t_0, 9.9999997473787516e-05f);
-    lobe_2.position_43 = position_45;
-    lobe_2.geometryNormal_10 = geometryNormal_11;
-    lobe_2.normal_34 = normal_37;
-    lobe_2.view_37 = view_41;
-    lobe_2.alpha_1 = _S1297;
-    lobe_2.through_7 = path_0.throughput_0;
-    lobe_2.direction_25 = path_0.direction_28;
-    lobe_2.drawn_3 = true;
-    return true;
+    lobe_2 = (TracedLobe_0)0;
+    return (bool)0;
 }
 
 float3 GlassPlacedNormal_0(float3 vertexNormal_0, BvhHit_0 glass_1, uint frameIndex_8)
@@ -11654,8 +11492,100 @@ void AerialPerspectiveAt_0(uint _S1472, int _S1473, float2 _S1474, uint _S1475, 
 
 bool TracedScreenSeen_0(float3 position_48, float3 normal_42, float3 direction_30, uint materialIndex_0, out float3 radiance_12)
 {
-    radiance_12 = (float3)0;
-    return (bool)0;
+    float3 _S1489 = (float3)0.0f;
+    radiance_12 = _S1489;
+    StructuredBuffer<ViewData_0 > _S1490 = gSetView_gViewData_0[gPushConstants_0.frameIndex_0];
+    uint _S1491 = gShadingViewId_0;
+    uint _S1492 = gSetMaterial_gMaterialData_0[materialIndex_0].flags_0;
+    bool metal_0;
+    if(((gSetMaterial_gMaterialData_0[materialIndex_0].flags_0) & 512U) != 0U)
+    {
+        metal_0 = true;
+    }
+    else
+    {
+        metal_0 = (gSetMaterial_gMaterialData_0[materialIndex_0].metallic_0) >= 0.5f;
+    }
+    float alpha_3;
+    if((_S1492 & 544U) != 0U)
+    {
+        alpha_3 = 0.0f;
+    }
+    else
+    {
+        alpha_3 = gSetMaterial_gMaterialData_0[materialIndex_0].roughness_0 * gSetMaterial_gMaterialData_0[materialIndex_0].roughness_0;
+    }
+    float _S1493;
+    if(metal_0)
+    {
+        _S1493 = 0.035000000149011612f;
+    }
+    else
+    {
+        _S1493 = 0.51999998092651367f;
+    }
+    float3 _S1494 = _S1490[_S1491].eyePosition_0.xyz;
+    if((dot(direction_30, normalize(position_48 - _S1494))) < (cos(max(alpha_3, _S1493))))
+    {
+        return false;
+    }
+    float4 clip_21 = mul(_S1490[_S1491].viewProjection_1, float4(position_48, 1.0f));
+    float _S1495 = clip_21.w;
+    if(_S1495 <= 0.0f)
+    {
+        return false;
+    }
+    float2 local_6 = clip_21.xy / _S1495 * 0.5f + 0.5f;
+    float2 _S1496 = _S1490[_S1491].viewport_0.zw;
+    float2 _S1497 = _S1490[_S1491].viewport_0.xy;
+    float2 at_29 = local_6 * _S1496 + _S1497;
+    if(any(at_29 < _S1497))
+    {
+        metal_0 = true;
+    }
+    else
+    {
+        metal_0 = any(at_29 >= (_S1497 + _S1496));
+    }
+    if(metal_0)
+    {
+        return false;
+    }
+    int3 texel_4 = int3(int2(at_29), int(0));
+    float2 seen_8 = gSetGlobalTextures_gTextures_0[114U].Load(texel_4).xy;
+    float expected_0 = distance(_S1494, position_48);
+    float _S1498 = seen_8.x;
+    if(_S1498 < 0.0f)
+    {
+        metal_0 = true;
+    }
+    else
+    {
+        metal_0 = (abs(_S1498 - expected_0)) > (0.0099999997764825821f * expected_0);
+    }
+    if(metal_0)
+    {
+        metal_0 = true;
+    }
+    else
+    {
+        metal_0 = (dot(EmitterUnpackNormal_0(seen_8.y), normal_42)) < 0.89999997615814209f;
+    }
+    if(metal_0)
+    {
+        return false;
+    }
+    float4 copied_0 = gSetGlobalTextures_gTextures_0[13U].Load(texel_4);
+    radiance_12 = TransmissionDecompress_0(copied_0.xyz, _S1490[_S1491].exposure_1);
+    uint _S1499 = gPushConstants_0.frameIndex_0;
+    if((gSetModelInstances_gAerialPerspectiveData_0[gPushConstants_0.frameIndex_0][int(0)].enabled_2) != 0U)
+    {
+        float3 airLight_3;
+        float3 airTransmittance_1;
+        AerialPerspectiveAt_0(_S1499, int(0), local_6, gShadingViewId_0, expected_0, airLight_3, airTransmittance_1);
+        radiance_12 = max(radiance_12 - copied_0.w * airLight_3, _S1489) / max(airTransmittance_1, (float3)9.99999997475242708e-07f);
+    }
+    return true;
 }
 
 void SurfaceUnderSpecular_0(inout Surface_0 surface_13, float3 specular_4)

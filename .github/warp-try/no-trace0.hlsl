@@ -797,91 +797,8 @@ void BvhRayQueryCorners_0(uint instance_1, uint4 geometry_1, uint primitive_1, o
 
 BvhHit_0 BvhTraceInstances_0(float3 origin_0, float3 direction_1, float tmax_1, bool anyHit_0, uint mask_0, out uint instance_2)
 {
-    instance_2 = 4294967295U;
-    RayDesc ray_0;
-    ray_0.Origin = origin_0;
-    ray_0.TMin = 0.0f;
-    ray_0.Direction = direction_1;
-    ray_0.TMax = tmax_1;
-    RayQuery<512U > query_0;
-    uint _S14 = gPushConstants_0.frameIndex_0;
-    uint _S15;
-    if(anyHit_0)
-    {
-        _S15 = 4U;
-    }
-    else
-    {
-        _S15 = 0U;
-    }
-    query_0.TraceRayInline(gSetModelInstances_gBvhScene_0[_S14], _S15, mask_0, ray_0);
-    for(;;)
-    {
-        bool _S16 = query_0.Proceed();
-        if(_S16)
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint _S17 = query_0.CandidateInstanceID();
-        uint _S18 = query_0.CandidateGeometryIndex();
-        uint4 geometry_2 = BvhRayQueryGeometry_0(_S17, _S18);
-        uint _S19 = geometry_2.x;
-        uint _S20 = geometry_2.y;
-        uint _S21 = query_0.CandidatePrimitiveIndex();
-        uint _S22 = _S20 + _S21 * 3U;
-        float2 _S23 = query_0.CandidateTriangleBarycentrics();
-        bool _S24 = GiAlphaMask_Accept_0(_S19, _S22, _S23);
-        if(_S24)
-        {
-            query_0.CommitNonOpaqueTriangleHit();
-        }
-    }
-    uint _S25 = query_0.CommittedStatus();
-    if(_S25 != 1U)
-    {
-        return BvhNothing_0(tmax_1);
-    }
-    uint _S26 = query_0.CommittedInstanceIndex();
-    instance_2 = _S26;
-    uint _S27 = query_0.CommittedInstanceID();
-    uint _S28 = query_0.CommittedGeometryIndex();
-    uint4 geometry_3 = BvhRayQueryGeometry_0(_S27, _S28);
-    uint primitive_2 = query_0.CommittedPrimitiveIndex();
-    uint _S29 = query_0.CommittedInstanceIndex();
-    float3  corners_1[int(3)];
-    BvhRayQueryCorners_0(_S29, geometry_3, primitive_2, corners_1);
-    BvhHit_0 hit_1 = BvhNothing_0(tmax_1);
-    float _S30 = query_0.CommittedRayT();
-    hit_1.t_0 = _S30;
-    float2 _S31 = query_0.CommittedTriangleBarycentrics();
-    hit_1.barycentrics_0 = _S31;
-    hit_1.primitive_0 = primitive_2;
-    hit_1.flags_3 = geometry_3.x;
-    hit_1.firstIndex_0 = geometry_3.y + primitive_2 * 3U;
-    bool _S32 = BvhRayQueryMoving_0(_S26);
-    hit_1.moves_0 = _S32;
-    if(!_S32)
-    {
-        hit_1.modelInstance_0 = geometry_3.z;
-    }
-    hit_1.normalInstance_0 = geometry_3.w;
-    float3 normal_3 = normalize(cross(corners_1[int(1)] - corners_1[int(0)], corners_1[int(2)] - corners_1[int(0)]));
-    bool _S33 = (dot(normal_3, direction_1)) < 0.0f;
-    hit_1.frontFace_0 = _S33;
-    float3 _S34;
-    if(_S33)
-    {
-        _S34 = normal_3;
-    }
-    else
-    {
-        _S34 = - normal_3;
-    }
-    hit_1.normal_2 = _S34;
-    return hit_1;
+    instance_2 = (uint)0;
+    return (BvhHit_0)0;
 }
 
 BvhHit_0 BvhTraceInstances_1(float3 origin_1, float3 direction_2, float tmax_2, bool anyHit_1, uint mask_1)
@@ -6092,7 +6009,1501 @@ uint OceanWhitecapCut_0(uint _S631, int _S632)
 
 OceanPixel_0 OceanPixelAt_0(float2 place_6)
 {
-    return (OceanPixel_0)0;
+    float4 _S635;
+    float2 _S636;
+    float2 _S637;
+    float2 _S638;
+    float2 _S639;
+    float2 _S640;
+    float _S641;
+    float4 _S642;
+    float2 raggedTexels_0;
+    float3 _S643;
+    float2 shorter_0;
+    bool _S644;
+    float4 slopes_3;
+    float4 slopesAcross_0;
+    float3 covariance_2;
+    float dxz_3;
+    float dense_1;
+    float lace_1;
+    float streaks_1;
+    float newest_0;
+    float bubbles_1;
+    float4 blurred_0;
+    float3 beyond_1;
+    float under_3;
+    float _S645;
+    float _S646;
+    float _S647;
+    float _S648;
+    float _S649;
+    float3 _S650;
+    float _S651;
+    float _S652;
+    float _S653;
+    float _S654;
+    float _S655;
+    float3 _S656;
+    float _S657;
+    float _S658;
+    float _S659;
+    float _S660;
+    float _S661;
+    float3 _S662;
+    float _S663;
+    float _S664;
+    float _S665;
+    float _S666;
+    float _S667;
+    uint frameIndex_4 = gPushConstants_0.frameIndex_0;
+    StructuredBuffer<OceanData_0 > _S668 = gSetModelInstances_gOceanData_0[gPushConstants_0.frameIndex_0];
+    float4 derivatives_1 = FirstTexCoordDerivatives_0(place_6) * (exp2((gSetView_gViewData_0[gPushConstants_0.frameIndex_0][gShadingViewId_0].textureLodBias_0)));
+    float4 _S669 = (float4)0.0f;
+    OceanWaves_0 _S670 = _S668[int(0)].waves_0;
+    float2 wind_2 = _S668[int(0)].waves_0.wind_0.xy;
+    float4 _S671 = _S668[int(0)].surface_0;
+    float _S672 = _S668[int(0)].surface_0.z;
+    float _S673 = _S668[int(0)].surface_0.w;
+    float _S674 = wind_2.x;
+    float _S675 = wind_2.y;
+    float3 _S676 = 0.5f * _S672 * (1.0f - _S673) * float3(1.0f, 1.0f, 0.0f) + _S672 * _S673 * float3(_S674 * _S674, _S675 * _S675, _S674 * _S675);
+    float2 _S677 = (float2)0.0f;
+    float _S678 = max(OceanFoamDrawn_0(_S668[int(0)].waves_0.wind_0.z), _S668[int(0)].foamTrailStreaks_0);
+    float2 raggedTexels_1 = OceanFoamRagged_0(place_6);
+    uint _S679 = 126U + _S668[int(0)].parity_0 * 4U;
+    uint _S680 = OceanWhitecapCut_0(gPushConstants_0.frameIndex_0, int(0));
+    for(;;)
+    {
+        for(;;)
+        {
+            for(;;)
+            {
+                _S635 = _S670.cascadeSizes_0;
+                float2 _S681 = place_6 / _S670.cascadeSizes_0[0U];
+                float2 _S682 = derivatives_1.xy;
+                _S636 = _S682;
+                float2 dx_1 = _S682 / _S670.cascadeSizes_0[0U];
+                float2 _S683 = derivatives_1.zw;
+                _S637 = _S683;
+                float2 dy_1 = _S683 / _S670.cascadeSizes_0[0U];
+                float wide_1 = sqrt(max(dot(dx_1, dx_1), dot(dy_1, dy_1))) * 256.0f;
+                float _S684 = saturate(wide_1 - 1.0f);
+                float _S685 = saturate(2.0f - 2.0f * wide_1);
+                OceanTiles_0 _S686 = OceanTilesAt_0(place_6, 0U, _S670.cascadeSizes_0[0U]);
+                bool _S687 = OceanBreaks_0(frameIndex_4, int(0), 0U);
+                float2 alongStill_0 = wind_2 * 0.0078125f;
+                _S638 = alongStill_0;
+                float2 _S688 = float2(- _S675, _S674);
+                _S639 = _S688;
+                float2 acrossStill_0 = _S688 / 256.0f;
+                float longer_0 = 1.0f + 5.0f * _S678;
+                float2 _S689 = alongStill_0 * longer_0;
+                _S640 = _S689;
+                float _S690 = sqrt(longer_0);
+                _S641 = _S690;
+                float2 _S691 = acrossStill_0 / _S690;
+                float4 _S692 = _S668[int(0)].breakingSpeeds_0;
+                _S642 = _S668[int(0)].breakingSpeeds_0;
+                float2 _S693 = wind_2 * (0.62831854820251465f * _S668[int(0)].breakingSpeeds_0[0U] * _S668[int(0)].breakingSpeeds_0[0U] / (9.8100004196166992f * _S670.cascadeSizes_0[0U]));
+                if(_S687)
+                {
+                    raggedTexels_0 = raggedTexels_1 + (OceanFoamRaggedTexels_0(place_6, _S670.cascadeSizes_0[0U] / 256.0f, 0U) - wind_2 * (_S668[int(0)].breakLead_0 * _S692[0U]));
+                }
+                else
+                {
+                    raggedTexels_0 = raggedTexels_1;
+                }
+                float2 _S694 = dx_1 * max(1.0f, 0.00390625f / max(length(dx_1), 9.999999960041972e-13f));
+                float2 _S695 = dy_1 * max(1.0f, 0.00390625f / max(length(dy_1), 9.999999960041972e-13f));
+                for(;;)
+                {
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            _S643 = _S686.weights_0;
+                            if((_S686.weights_0[0U]) <= 0.0f)
+                            {
+                                slopes_3 = _S669;
+                                dxz_3 = 0.0f;
+                                covariance_2 = _S676;
+                                slopesAcross_0 = _S669;
+                                shorter_0 = _S677;
+                                dense_1 = 0.0f;
+                                lace_1 = 0.0f;
+                                streaks_1 = 0.0f;
+                                newest_0 = 0.0f;
+                                bubbles_1 = 0.0f;
+                                break;
+                            }
+                            float2 _S696 = _S681 + _S686.offsets_0[0U];
+                            OceanPixelCopy_0 copy_1 = OceanPixelCopyAt_0(_S679, 0U, gSetGlobalSamplers_gSamplers_0[2U], _S696, dx_1, dy_1, _S684, _S685);
+                            float4 _S697 = _S686.weights_0[0U] * copy_1.slopes_0;
+                            float tileDxz_0;
+                            float4 _S698 = OceanTileSlopes_0(copy_1.displacement_0.xyz, float2(_S686.gradientsX_0[0U], _S686.gradientsZ_0[0U]), tileDxz_0);
+                            float4 _S699 = _S697 + _S698;
+                            float _S700 = _S686.weights_0[0U] * copy_1.dxz_0 + tileDxz_0;
+                            float _S701 = _S686.weights_0[0U] * _S686.weights_0[0U];
+                            float3 covariance_3 = _S676 + _S701 * copy_1.covariance_0;
+                            float4 _S702 = _S686.weights_0[0U] * copy_1.across_3;
+                            if(!_S687)
+                            {
+                                _S644 = true;
+                            }
+                            else
+                            {
+                                _S644 = 0U == _S680;
+                            }
+                            if(_S644)
+                            {
+                                float2 divergence_0 = float2(copy_1.slopes_0.z + copy_1.slopes_0.w, copy_1.displacement_0.w);
+                                if(_S687)
+                                {
+                                    float4 longer_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S696, dx_1, dy_1);
+                                    float _S703 = longer_1.x + longer_1.y;
+                                    float2 _S704 = divergence_0 - float2(_S703, longer_1.w);
+                                    divergence_0 = _S704;
+                                    divergence_0[int(1)] = divergence_0[int(1)] - 2.0f * _S703 * _S704.x;
+                                }
+                                shorter_0 = float2(_S686.weights_0[0U] * divergence_0.x, _S701 * max(divergence_0.y - divergence_0.x * divergence_0.x, 0.0f));
+                            }
+                            else
+                            {
+                                shorter_0 = _S677;
+                            }
+                            if(_S687)
+                            {
+                                float2 at_12 = raggedTexels_0 / _S670.cascadeSizes_0[0U] + _S686.offsets_0[0U];
+                                bool _S705 = 0U == _S680;
+                                if(_S705)
+                                {
+                                    slopes_3 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_12, _S694, _S695);
+                                }
+                                else
+                                {
+                                    slopes_3 = float4(gSetGlobalTextures_gTextures_0[134U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_12, _S694, _S695).zw, gSetGlobalTextures_gTextures_0[138U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_12, _S694, _S695).w, gSetGlobalTextures_gTextures_0[_S679].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_12, _S694, _S695).w);
+                                }
+                                float divergence_1 = slopes_3.x + slopes_3.y;
+                                float _S706 = max(slopes_3.w - divergence_1 * divergence_1, 0.0f);
+                                float _S707 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_0 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(slopes_3.xyz), _S706);
+                                if(_S705)
+                                {
+                                    covariance_2 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_12 + _S693, _S694, _S695).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S708 = at_12 + _S693;
+                                    covariance_2 = float3(gSetGlobalTextures_gTextures_0[134U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S708, _S694, _S695).zw, gSetGlobalTextures_gTextures_0[138U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S708, _S694, _S695).w);
+                                }
+                                float front_0 = whitecap_0 * (1.0f - OceanWhitecaps_0(_S707, OceanJacobian_0(covariance_2), _S706));
+                                float4 plain_0 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_12, dx_1, dy_1);
+                                float fresh_0 = plain_0.z;
+                                float2 spread_1 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_12, dx_1 + _S689 * 2.0f, dy_1 + _S691 * 2.0f).xy;
+                                float old_0 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_12, dx_1 + _S689 * 6.0f, dy_1 + _S691 * 6.0f).w;
+                                float _S709 = plain_0.x - fresh_0;
+                                float _S710 = 1.0f - _S678;
+                                float wake_0 = fresh_0 + _S709 * _S710;
+                                float _S711 = _S701 * (1.0f - (1.0f - (front_0 + 0.69999998807907104f * (whitecap_0 - front_0))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_0));
+                                float _S712 = spread_1.y;
+                                float _S713 = _S701 * saturate(0.30000001192092896f * wake_0 + _S710 * (_S712 + old_0));
+                                float _S714 = _S701 * saturate(_S678 * (_S709 + _S712 + old_0));
+                                float _S715 = _S701 * max(whitecap_0, fresh_0);
+                                float _S716 = spread_1.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    dxz_3 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_12, dx_1 + alongStill_0 * 2.0f, dy_1 + acrossStill_0 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    dxz_3 = _S716;
+                                }
+                                float _S717 = _S701 * max(whitecap_0 * whitecap_0, dxz_3 * dxz_3);
+                                dxz_3 = _S711;
+                                dense_1 = _S713;
+                                lace_1 = _S714;
+                                streaks_1 = _S715;
+                                newest_0 = _S717;
+                            }
+                            else
+                            {
+                                dxz_3 = 0.0f;
+                                dense_1 = 0.0f;
+                                lace_1 = 0.0f;
+                                streaks_1 = 0.0f;
+                                newest_0 = 0.0f;
+                            }
+                            float _S718 = dxz_3;
+                            float _S719 = dense_1;
+                            float _S720 = lace_1;
+                            float _S721 = streaks_1;
+                            float _S722 = newest_0;
+                            slopes_3 = _S699;
+                            dxz_3 = _S700;
+                            covariance_2 = covariance_3;
+                            slopesAcross_0 = _S702;
+                            dense_1 = _S718;
+                            lace_1 = _S719;
+                            streaks_1 = _S720;
+                            newest_0 = _S721;
+                            bubbles_1 = _S722;
+                            break;
+                        }
+                        break;
+                    }
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            float3 _S723 = _S643;
+                            if((_S643[1U]) <= 0.0f)
+                            {
+                                break;
+                            }
+                            float2 _S724 = _S681 + _S686.offsets_0[1U];
+                            OceanPixelCopy_0 copy_2 = OceanPixelCopyAt_0(_S679, 0U, gSetGlobalSamplers_gSamplers_0[2U], _S724, dx_1, dy_1, _S684, _S685);
+                            float4 _S725 = _S723[1U] * copy_2.slopes_0;
+                            float tileDxz_1;
+                            float4 _S726 = OceanTileSlopes_0(copy_2.displacement_0.xyz, float2(_S686.gradientsX_0[1U], _S686.gradientsZ_0[1U]), tileDxz_1);
+                            float4 slopes_4 = slopes_3 + (_S725 + _S726);
+                            float dxz_4 = dxz_3 + (_S723[1U] * copy_2.dxz_0 + tileDxz_1);
+                            float _S727 = _S723[1U] * _S723[1U];
+                            float3 covariance_4 = covariance_2 + _S727 * copy_2.covariance_0;
+                            float4 slopesAcross_1 = slopesAcross_0 + _S723[1U] * copy_2.across_3;
+                            if(!_S687)
+                            {
+                                _S644 = true;
+                            }
+                            else
+                            {
+                                _S644 = 0U == _S680;
+                            }
+                            if(_S644)
+                            {
+                                float2 divergence_2 = float2(copy_2.slopes_0.z + copy_2.slopes_0.w, copy_2.displacement_0.w);
+                                if(_S687)
+                                {
+                                    float4 longer_2 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S724, dx_1, dy_1);
+                                    float _S728 = longer_2.x + longer_2.y;
+                                    float2 _S729 = divergence_2 - float2(_S728, longer_2.w);
+                                    divergence_2 = _S729;
+                                    divergence_2[int(1)] = divergence_2[int(1)] - 2.0f * _S728 * _S729.x;
+                                }
+                                shorter_0 = shorter_0 + float2(_S723[1U] * divergence_2.x, _S727 * max(divergence_2.y - divergence_2.x * divergence_2.x, 0.0f));
+                            }
+                            if(_S687)
+                            {
+                                float2 at_13 = raggedTexels_0 / _S670.cascadeSizes_0[0U] + _S686.offsets_0[1U];
+                                bool _S730 = 0U == _S680;
+                                if(_S730)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_13, _S694, _S695);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[134U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_13, _S694, _S695).zw, gSetGlobalTextures_gTextures_0[138U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_13, _S694, _S695).w, gSetGlobalTextures_gTextures_0[_S679].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_13, _S694, _S695).w);
+                                }
+                                float divergence_3 = blurred_0.x + blurred_0.y;
+                                float _S731 = max(blurred_0.w - divergence_3 * divergence_3, 0.0f);
+                                float _S732 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_1 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S731);
+                                if(_S730)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_13 + _S693, _S694, _S695).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S733 = at_13 + _S693;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[134U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S733, _S694, _S695).zw, gSetGlobalTextures_gTextures_0[138U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S733, _S694, _S695).w);
+                                }
+                                float front_1 = whitecap_1 * (1.0f - OceanWhitecaps_0(_S732, OceanJacobian_0(beyond_1), _S731));
+                                float4 plain_1 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_13, dx_1, dy_1);
+                                float fresh_1 = plain_1.z;
+                                float2 spread_2 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_13, dx_1 + _S689 * 2.0f, dy_1 + _S691 * 2.0f).xy;
+                                float old_1 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_13, dx_1 + _S689 * 6.0f, dy_1 + _S691 * 6.0f).w;
+                                float _S734 = plain_1.x - fresh_1;
+                                float _S735 = 1.0f - _S678;
+                                float wake_1 = fresh_1 + _S734 * _S735;
+                                float dense_2 = dense_1 + _S727 * (1.0f - (1.0f - (front_1 + 0.69999998807907104f * (whitecap_1 - front_1))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_1));
+                                float _S736 = spread_2.y;
+                                float lace_2 = lace_1 + _S727 * saturate(0.30000001192092896f * wake_1 + _S735 * (_S736 + old_1));
+                                float streaks_2 = streaks_1 + _S727 * saturate(_S678 * (_S734 + _S736 + old_1));
+                                float newest_1 = newest_0 + _S727 * max(whitecap_1, fresh_1);
+                                float _S737 = spread_2.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_13, dx_1 + alongStill_0 * 2.0f, dy_1 + acrossStill_0 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S737;
+                                }
+                                float bubbles_2 = bubbles_1 + _S727 * max(whitecap_1 * whitecap_1, under_3 * under_3);
+                                dense_1 = dense_2;
+                                lace_1 = lace_2;
+                                streaks_1 = streaks_2;
+                                newest_0 = newest_1;
+                                bubbles_1 = bubbles_2;
+                            }
+                            slopes_3 = slopes_4;
+                            dxz_3 = dxz_4;
+                            covariance_2 = covariance_4;
+                            slopesAcross_0 = slopesAcross_1;
+                            break;
+                        }
+                        break;
+                    }
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            float3 _S738 = _S643;
+                            if((_S643[2U]) <= 0.0f)
+                            {
+                                break;
+                            }
+                            float2 _S739 = _S681 + _S686.offsets_0[2U];
+                            OceanPixelCopy_0 copy_3 = OceanPixelCopyAt_0(_S679, 0U, gSetGlobalSamplers_gSamplers_0[2U], _S739, dx_1, dy_1, _S684, _S685);
+                            float4 _S740 = _S738[2U] * copy_3.slopes_0;
+                            float tileDxz_2;
+                            float4 _S741 = OceanTileSlopes_0(copy_3.displacement_0.xyz, float2(_S686.gradientsX_0[2U], _S686.gradientsZ_0[2U]), tileDxz_2);
+                            float4 slopes_5 = slopes_3 + (_S740 + _S741);
+                            float dxz_5 = dxz_3 + (_S738[2U] * copy_3.dxz_0 + tileDxz_2);
+                            float _S742 = _S738[2U] * _S738[2U];
+                            float3 covariance_5 = covariance_2 + _S742 * copy_3.covariance_0;
+                            float4 slopesAcross_2 = slopesAcross_0 + _S738[2U] * copy_3.across_3;
+                            if(!_S687)
+                            {
+                                _S644 = true;
+                            }
+                            else
+                            {
+                                _S644 = 0U == _S680;
+                            }
+                            if(_S644)
+                            {
+                                float2 divergence_4 = float2(copy_3.slopes_0.z + copy_3.slopes_0.w, copy_3.displacement_0.w);
+                                if(_S687)
+                                {
+                                    float4 longer_3 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S739, dx_1, dy_1);
+                                    float _S743 = longer_3.x + longer_3.y;
+                                    float2 _S744 = divergence_4 - float2(_S743, longer_3.w);
+                                    divergence_4 = _S744;
+                                    divergence_4[int(1)] = divergence_4[int(1)] - 2.0f * _S743 * _S744.x;
+                                }
+                                shorter_0 = shorter_0 + float2(_S738[2U] * divergence_4.x, _S742 * max(divergence_4.y - divergence_4.x * divergence_4.x, 0.0f));
+                            }
+                            if(_S687)
+                            {
+                                float2 at_14 = raggedTexels_0 / _S670.cascadeSizes_0[0U] + _S686.offsets_0[2U];
+                                bool _S745 = 0U == _S680;
+                                if(_S745)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_14, _S694, _S695);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[134U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_14, _S694, _S695).zw, gSetGlobalTextures_gTextures_0[138U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_14, _S694, _S695).w, gSetGlobalTextures_gTextures_0[_S679].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_14, _S694, _S695).w);
+                                }
+                                float divergence_5 = blurred_0.x + blurred_0.y;
+                                float _S746 = max(blurred_0.w - divergence_5 * divergence_5, 0.0f);
+                                float _S747 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_2 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S746);
+                                if(_S745)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_14 + _S693, _S694, _S695).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S748 = at_14 + _S693;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[134U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S748, _S694, _S695).zw, gSetGlobalTextures_gTextures_0[138U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S748, _S694, _S695).w);
+                                }
+                                float front_2 = whitecap_2 * (1.0f - OceanWhitecaps_0(_S747, OceanJacobian_0(beyond_1), _S746));
+                                float4 plain_2 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_14, dx_1, dy_1);
+                                float fresh_2 = plain_2.z;
+                                float2 spread_3 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_14, dx_1 + _S689 * 2.0f, dy_1 + _S691 * 2.0f).xy;
+                                float old_2 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_14, dx_1 + _S689 * 6.0f, dy_1 + _S691 * 6.0f).w;
+                                float _S749 = plain_2.x - fresh_2;
+                                float _S750 = 1.0f - _S678;
+                                float wake_2 = fresh_2 + _S749 * _S750;
+                                float dense_3 = dense_1 + _S742 * (1.0f - (1.0f - (front_2 + 0.69999998807907104f * (whitecap_2 - front_2))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_2));
+                                float _S751 = spread_3.y;
+                                float lace_3 = lace_1 + _S742 * saturate(0.30000001192092896f * wake_2 + _S750 * (_S751 + old_2));
+                                float streaks_3 = streaks_1 + _S742 * saturate(_S678 * (_S749 + _S751 + old_2));
+                                float newest_2 = newest_0 + _S742 * max(whitecap_2, fresh_2);
+                                float _S752 = spread_3.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[143U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_14, dx_1 + alongStill_0 * 2.0f, dy_1 + acrossStill_0 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S752;
+                                }
+                                float bubbles_3 = bubbles_1 + _S742 * max(whitecap_2 * whitecap_2, under_3 * under_3);
+                                dense_1 = dense_3;
+                                lace_1 = lace_3;
+                                streaks_1 = streaks_3;
+                                newest_0 = newest_2;
+                                bubbles_1 = bubbles_3;
+                            }
+                            slopes_3 = slopes_5;
+                            dxz_3 = dxz_5;
+                            covariance_2 = covariance_5;
+                            slopesAcross_0 = slopesAcross_2;
+                            break;
+                        }
+                        break;
+                    }
+                    break;
+                }
+                _S645 = 1.0f - dense_1;
+                _S646 = 1.0f - lace_1;
+                _S647 = 1.0f - streaks_1;
+                _S648 = 1.0f - newest_0;
+                _S649 = 1.0f - bubbles_1;
+                break;
+            }
+            break;
+        }
+        for(;;)
+        {
+            for(;;)
+            {
+                float4 _S753 = _S635;
+                float2 _S754 = place_6 / _S635[1U];
+                float2 dx_2 = _S636 / _S635[1U];
+                float2 dy_2 = _S637 / _S635[1U];
+                float wide_2 = sqrt(max(dot(dx_2, dx_2), dot(dy_2, dy_2))) * 256.0f;
+                float _S755 = saturate(wide_2 - 1.0f);
+                float _S756 = saturate(2.0f - 2.0f * wide_2);
+                OceanTiles_0 _S757 = OceanTilesAt_0(place_6, 1U, _S635[1U]);
+                bool _S758 = OceanBreaks_0(frameIndex_4, int(0), 1U);
+                float2 acrossStill_1 = _S639 / 256.0f;
+                float2 _S759 = acrossStill_1 / _S641;
+                float4 _S760 = _S642;
+                float2 _S761 = wind_2 * (0.62831854820251465f * _S642[1U] * _S642[1U] / (9.8100004196166992f * _S635[1U]));
+                if(_S758)
+                {
+                    raggedTexels_0 = raggedTexels_1 + (OceanFoamRaggedTexels_0(place_6, _S753[1U] / 256.0f, 1U) - wind_2 * (_S668[int(0)].breakLead_0 * _S760[1U]));
+                }
+                else
+                {
+                    raggedTexels_0 = raggedTexels_1;
+                }
+                float2 _S762 = dx_2 * max(1.0f, 0.00390625f / max(length(dx_2), 9.999999960041972e-13f));
+                float2 _S763 = dy_2 * max(1.0f, 0.00390625f / max(length(dy_2), 9.999999960041972e-13f));
+                for(;;)
+                {
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            _S650 = _S757.weights_0;
+                            if((_S757.weights_0[0U]) <= 0.0f)
+                            {
+                                dense_1 = 0.0f;
+                                lace_1 = 0.0f;
+                                streaks_1 = 0.0f;
+                                newest_0 = 0.0f;
+                                bubbles_1 = 0.0f;
+                                break;
+                            }
+                            uint _S764 = _S679 + 1U;
+                            float2 _S765 = _S754 + _S757.offsets_0[0U];
+                            OceanPixelCopy_0 copy_4 = OceanPixelCopyAt_0(_S764, 1U, gSetGlobalSamplers_gSamplers_0[2U], _S765, dx_2, dy_2, _S755, _S756);
+                            float4 _S766 = _S757.weights_0[0U] * copy_4.slopes_0;
+                            float tileDxz_3;
+                            float4 _S767 = OceanTileSlopes_0(copy_4.displacement_0.xyz, float2(_S757.gradientsX_0[0U], _S757.gradientsZ_0[0U]), tileDxz_3);
+                            float4 slopes_6 = slopes_3 + (_S766 + _S767);
+                            float dxz_6 = dxz_3 + (_S757.weights_0[0U] * copy_4.dxz_0 + tileDxz_3);
+                            float _S768 = _S757.weights_0[0U] * _S757.weights_0[0U];
+                            float3 covariance_6 = covariance_2 + _S768 * copy_4.covariance_0;
+                            float4 slopesAcross_3 = slopesAcross_0 + _S757.weights_0[0U] * copy_4.across_3;
+                            if(!_S758)
+                            {
+                                _S644 = true;
+                            }
+                            else
+                            {
+                                _S644 = 1U == _S680;
+                            }
+                            if(_S644)
+                            {
+                                float2 divergence_6 = float2(copy_4.slopes_0.z + copy_4.slopes_0.w, copy_4.displacement_0.w);
+                                if(_S758)
+                                {
+                                    float4 longer_4 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S765, dx_2, dy_2);
+                                    float _S769 = longer_4.x + longer_4.y;
+                                    float2 _S770 = divergence_6 - float2(_S769, longer_4.w);
+                                    divergence_6 = _S770;
+                                    divergence_6[int(1)] = divergence_6[int(1)] - 2.0f * _S769 * _S770.x;
+                                }
+                                shorter_0 = shorter_0 + float2(_S757.weights_0[0U] * divergence_6.x, _S768 * max(divergence_6.y - divergence_6.x * divergence_6.x, 0.0f));
+                            }
+                            if(_S758)
+                            {
+                                float2 at_15 = raggedTexels_0 / _S753[1U] + _S757.offsets_0[0U];
+                                bool _S771 = 1U == _S680;
+                                if(_S771)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_15, _S762, _S763);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[135U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_15, _S762, _S763).zw, gSetGlobalTextures_gTextures_0[139U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_15, _S762, _S763).w, gSetGlobalTextures_gTextures_0[_S764].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_15, _S762, _S763).w);
+                                }
+                                float divergence_7 = blurred_0.x + blurred_0.y;
+                                float _S772 = max(blurred_0.w - divergence_7 * divergence_7, 0.0f);
+                                float _S773 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_3 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S772);
+                                if(_S771)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_15 + _S761, _S762, _S763).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S774 = at_15 + _S761;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[135U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S774, _S762, _S763).zw, gSetGlobalTextures_gTextures_0[139U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S774, _S762, _S763).w);
+                                }
+                                float front_3 = whitecap_3 * (1.0f - OceanWhitecaps_0(_S773, OceanJacobian_0(beyond_1), _S772));
+                                float4 plain_3 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_15, dx_2, dy_2);
+                                float fresh_3 = plain_3.z;
+                                float2 spread_4 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_15, dx_2 + _S640 * 2.0f, dy_2 + _S759 * 2.0f).xy;
+                                float old_3 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_15, dx_2 + _S640 * 6.0f, dy_2 + _S759 * 6.0f).w;
+                                float _S775 = plain_3.x - fresh_3;
+                                float _S776 = 1.0f - _S678;
+                                float wake_3 = fresh_3 + _S775 * _S776;
+                                float _S777 = _S768 * (1.0f - (1.0f - (front_3 + 0.69999998807907104f * (whitecap_3 - front_3))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_3));
+                                float _S778 = spread_4.y;
+                                float _S779 = _S768 * saturate(0.30000001192092896f * wake_3 + _S776 * (_S778 + old_3));
+                                float _S780 = _S768 * saturate(_S678 * (_S775 + _S778 + old_3));
+                                float _S781 = _S768 * max(whitecap_3, fresh_3);
+                                float _S782 = spread_4.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_15, dx_2 + _S638 * 2.0f, dy_2 + acrossStill_1 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S782;
+                                }
+                                float _S783 = _S768 * max(whitecap_3 * whitecap_3, under_3 * under_3);
+                                dense_1 = _S777;
+                                lace_1 = _S779;
+                                streaks_1 = _S780;
+                                newest_0 = _S781;
+                                bubbles_1 = _S783;
+                            }
+                            else
+                            {
+                                dense_1 = 0.0f;
+                                lace_1 = 0.0f;
+                                streaks_1 = 0.0f;
+                                newest_0 = 0.0f;
+                                bubbles_1 = 0.0f;
+                            }
+                            slopes_3 = slopes_6;
+                            dxz_3 = dxz_6;
+                            covariance_2 = covariance_6;
+                            slopesAcross_0 = slopesAcross_3;
+                            break;
+                        }
+                        break;
+                    }
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            float3 _S784 = _S650;
+                            if((_S650[1U]) <= 0.0f)
+                            {
+                                break;
+                            }
+                            uint _S785 = _S679 + 1U;
+                            float2 _S786 = _S754 + _S757.offsets_0[1U];
+                            OceanPixelCopy_0 copy_5 = OceanPixelCopyAt_0(_S785, 1U, gSetGlobalSamplers_gSamplers_0[2U], _S786, dx_2, dy_2, _S755, _S756);
+                            float4 _S787 = _S784[1U] * copy_5.slopes_0;
+                            float tileDxz_4;
+                            float4 _S788 = OceanTileSlopes_0(copy_5.displacement_0.xyz, float2(_S757.gradientsX_0[1U], _S757.gradientsZ_0[1U]), tileDxz_4);
+                            float4 slopes_7 = slopes_3 + (_S787 + _S788);
+                            float dxz_7 = dxz_3 + (_S784[1U] * copy_5.dxz_0 + tileDxz_4);
+                            float _S789 = _S784[1U] * _S784[1U];
+                            float3 covariance_7 = covariance_2 + _S789 * copy_5.covariance_0;
+                            float4 slopesAcross_4 = slopesAcross_0 + _S784[1U] * copy_5.across_3;
+                            if(!_S758)
+                            {
+                                _S644 = true;
+                            }
+                            else
+                            {
+                                _S644 = 1U == _S680;
+                            }
+                            if(_S644)
+                            {
+                                float2 divergence_8 = float2(copy_5.slopes_0.z + copy_5.slopes_0.w, copy_5.displacement_0.w);
+                                if(_S758)
+                                {
+                                    float4 longer_5 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S786, dx_2, dy_2);
+                                    float _S790 = longer_5.x + longer_5.y;
+                                    float2 _S791 = divergence_8 - float2(_S790, longer_5.w);
+                                    divergence_8 = _S791;
+                                    divergence_8[int(1)] = divergence_8[int(1)] - 2.0f * _S790 * _S791.x;
+                                }
+                                shorter_0 = shorter_0 + float2(_S784[1U] * divergence_8.x, _S789 * max(divergence_8.y - divergence_8.x * divergence_8.x, 0.0f));
+                            }
+                            if(_S758)
+                            {
+                                float2 at_16 = raggedTexels_0 / _S753[1U] + _S757.offsets_0[1U];
+                                bool _S792 = 1U == _S680;
+                                if(_S792)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_16, _S762, _S763);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[135U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_16, _S762, _S763).zw, gSetGlobalTextures_gTextures_0[139U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_16, _S762, _S763).w, gSetGlobalTextures_gTextures_0[_S785].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_16, _S762, _S763).w);
+                                }
+                                float divergence_9 = blurred_0.x + blurred_0.y;
+                                float _S793 = max(blurred_0.w - divergence_9 * divergence_9, 0.0f);
+                                float _S794 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_4 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S793);
+                                if(_S792)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_16 + _S761, _S762, _S763).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S795 = at_16 + _S761;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[135U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S795, _S762, _S763).zw, gSetGlobalTextures_gTextures_0[139U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S795, _S762, _S763).w);
+                                }
+                                float front_4 = whitecap_4 * (1.0f - OceanWhitecaps_0(_S794, OceanJacobian_0(beyond_1), _S793));
+                                float4 plain_4 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_16, dx_2, dy_2);
+                                float fresh_4 = plain_4.z;
+                                float2 spread_5 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_16, dx_2 + _S640 * 2.0f, dy_2 + _S759 * 2.0f).xy;
+                                float old_4 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_16, dx_2 + _S640 * 6.0f, dy_2 + _S759 * 6.0f).w;
+                                float _S796 = plain_4.x - fresh_4;
+                                float _S797 = 1.0f - _S678;
+                                float wake_4 = fresh_4 + _S796 * _S797;
+                                float dense_4 = dense_1 + _S789 * (1.0f - (1.0f - (front_4 + 0.69999998807907104f * (whitecap_4 - front_4))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_4));
+                                float _S798 = spread_5.y;
+                                float lace_4 = lace_1 + _S789 * saturate(0.30000001192092896f * wake_4 + _S797 * (_S798 + old_4));
+                                float streaks_4 = streaks_1 + _S789 * saturate(_S678 * (_S796 + _S798 + old_4));
+                                float newest_3 = newest_0 + _S789 * max(whitecap_4, fresh_4);
+                                float _S799 = spread_5.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_16, dx_2 + _S638 * 2.0f, dy_2 + acrossStill_1 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S799;
+                                }
+                                float bubbles_4 = bubbles_1 + _S789 * max(whitecap_4 * whitecap_4, under_3 * under_3);
+                                dense_1 = dense_4;
+                                lace_1 = lace_4;
+                                streaks_1 = streaks_4;
+                                newest_0 = newest_3;
+                                bubbles_1 = bubbles_4;
+                            }
+                            slopes_3 = slopes_7;
+                            dxz_3 = dxz_7;
+                            covariance_2 = covariance_7;
+                            slopesAcross_0 = slopesAcross_4;
+                            break;
+                        }
+                        break;
+                    }
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            float3 _S800 = _S650;
+                            if((_S650[2U]) <= 0.0f)
+                            {
+                                break;
+                            }
+                            uint _S801 = _S679 + 1U;
+                            float2 _S802 = _S754 + _S757.offsets_0[2U];
+                            OceanPixelCopy_0 copy_6 = OceanPixelCopyAt_0(_S801, 1U, gSetGlobalSamplers_gSamplers_0[2U], _S802, dx_2, dy_2, _S755, _S756);
+                            float4 _S803 = _S800[2U] * copy_6.slopes_0;
+                            float tileDxz_5;
+                            float4 _S804 = OceanTileSlopes_0(copy_6.displacement_0.xyz, float2(_S757.gradientsX_0[2U], _S757.gradientsZ_0[2U]), tileDxz_5);
+                            float4 slopes_8 = slopes_3 + (_S803 + _S804);
+                            float dxz_8 = dxz_3 + (_S800[2U] * copy_6.dxz_0 + tileDxz_5);
+                            float _S805 = _S800[2U] * _S800[2U];
+                            float3 covariance_8 = covariance_2 + _S805 * copy_6.covariance_0;
+                            float4 slopesAcross_5 = slopesAcross_0 + _S800[2U] * copy_6.across_3;
+                            if(!_S758)
+                            {
+                                _S644 = true;
+                            }
+                            else
+                            {
+                                _S644 = 1U == _S680;
+                            }
+                            if(_S644)
+                            {
+                                float2 divergence_10 = float2(copy_6.slopes_0.z + copy_6.slopes_0.w, copy_6.displacement_0.w);
+                                if(_S758)
+                                {
+                                    float4 longer_6 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S802, dx_2, dy_2);
+                                    float _S806 = longer_6.x + longer_6.y;
+                                    float2 _S807 = divergence_10 - float2(_S806, longer_6.w);
+                                    divergence_10 = _S807;
+                                    divergence_10[int(1)] = divergence_10[int(1)] - 2.0f * _S806 * _S807.x;
+                                }
+                                shorter_0 = shorter_0 + float2(_S800[2U] * divergence_10.x, _S805 * max(divergence_10.y - divergence_10.x * divergence_10.x, 0.0f));
+                            }
+                            if(_S758)
+                            {
+                                float2 at_17 = raggedTexels_0 / _S753[1U] + _S757.offsets_0[2U];
+                                bool _S808 = 1U == _S680;
+                                if(_S808)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_17, _S762, _S763);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[135U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_17, _S762, _S763).zw, gSetGlobalTextures_gTextures_0[139U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_17, _S762, _S763).w, gSetGlobalTextures_gTextures_0[_S801].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_17, _S762, _S763).w);
+                                }
+                                float divergence_11 = blurred_0.x + blurred_0.y;
+                                float _S809 = max(blurred_0.w - divergence_11 * divergence_11, 0.0f);
+                                float _S810 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_5 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S809);
+                                if(_S808)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_17 + _S761, _S762, _S763).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S811 = at_17 + _S761;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[135U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S811, _S762, _S763).zw, gSetGlobalTextures_gTextures_0[139U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S811, _S762, _S763).w);
+                                }
+                                float front_5 = whitecap_5 * (1.0f - OceanWhitecaps_0(_S810, OceanJacobian_0(beyond_1), _S809));
+                                float4 plain_5 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_17, dx_2, dy_2);
+                                float fresh_5 = plain_5.z;
+                                float2 spread_6 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_17, dx_2 + _S640 * 2.0f, dy_2 + _S759 * 2.0f).xy;
+                                float old_5 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_17, dx_2 + _S640 * 6.0f, dy_2 + _S759 * 6.0f).w;
+                                float _S812 = plain_5.x - fresh_5;
+                                float _S813 = 1.0f - _S678;
+                                float wake_5 = fresh_5 + _S812 * _S813;
+                                float dense_5 = dense_1 + _S805 * (1.0f - (1.0f - (front_5 + 0.69999998807907104f * (whitecap_5 - front_5))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_5));
+                                float _S814 = spread_6.y;
+                                float lace_5 = lace_1 + _S805 * saturate(0.30000001192092896f * wake_5 + _S813 * (_S814 + old_5));
+                                float streaks_5 = streaks_1 + _S805 * saturate(_S678 * (_S812 + _S814 + old_5));
+                                float newest_4 = newest_0 + _S805 * max(whitecap_5, fresh_5);
+                                float _S815 = spread_6.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[144U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_17, dx_2 + _S638 * 2.0f, dy_2 + acrossStill_1 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S815;
+                                }
+                                float bubbles_5 = bubbles_1 + _S805 * max(whitecap_5 * whitecap_5, under_3 * under_3);
+                                dense_1 = dense_5;
+                                lace_1 = lace_5;
+                                streaks_1 = streaks_5;
+                                newest_0 = newest_4;
+                                bubbles_1 = bubbles_5;
+                            }
+                            slopes_3 = slopes_8;
+                            dxz_3 = dxz_8;
+                            covariance_2 = covariance_8;
+                            slopesAcross_0 = slopesAcross_5;
+                            break;
+                        }
+                        break;
+                    }
+                    break;
+                }
+                _S651 = _S645 * (1.0f - dense_1);
+                _S652 = _S646 * (1.0f - lace_1);
+                _S653 = _S647 * (1.0f - streaks_1);
+                _S654 = _S648 * (1.0f - newest_0);
+                _S655 = _S649 * (1.0f - bubbles_1);
+                break;
+            }
+            break;
+        }
+        for(;;)
+        {
+            for(;;)
+            {
+                float4 _S816 = _S635;
+                float2 _S817 = place_6 / _S635[2U];
+                float2 dx_3 = _S636 / _S635[2U];
+                float2 dy_3 = _S637 / _S635[2U];
+                float wide_3 = sqrt(max(dot(dx_3, dx_3), dot(dy_3, dy_3))) * 256.0f;
+                float _S818 = saturate(wide_3 - 1.0f);
+                float _S819 = saturate(2.0f - 2.0f * wide_3);
+                OceanTiles_0 _S820 = OceanTilesAt_0(place_6, 2U, _S635[2U]);
+                bool _S821 = OceanBreaks_0(frameIndex_4, int(0), 2U);
+                float2 acrossStill_2 = _S639 / 256.0f;
+                float2 _S822 = acrossStill_2 / _S641;
+                float4 _S823 = _S642;
+                float2 _S824 = wind_2 * (0.62831854820251465f * _S642[2U] * _S642[2U] / (9.8100004196166992f * _S635[2U]));
+                if(_S821)
+                {
+                    raggedTexels_0 = raggedTexels_1 + (OceanFoamRaggedTexels_0(place_6, _S816[2U] / 256.0f, 2U) - wind_2 * (_S668[int(0)].breakLead_0 * _S823[2U]));
+                }
+                else
+                {
+                    raggedTexels_0 = raggedTexels_1;
+                }
+                float2 _S825 = dx_3 * max(1.0f, 0.00390625f / max(length(dx_3), 9.999999960041972e-13f));
+                float2 _S826 = dy_3 * max(1.0f, 0.00390625f / max(length(dy_3), 9.999999960041972e-13f));
+                for(;;)
+                {
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            _S656 = _S820.weights_0;
+                            if((_S820.weights_0[0U]) <= 0.0f)
+                            {
+                                dense_1 = 0.0f;
+                                lace_1 = 0.0f;
+                                streaks_1 = 0.0f;
+                                newest_0 = 0.0f;
+                                bubbles_1 = 0.0f;
+                                break;
+                            }
+                            uint _S827 = _S679 + 2U;
+                            float2 _S828 = _S817 + _S820.offsets_0[0U];
+                            OceanPixelCopy_0 copy_7 = OceanPixelCopyAt_0(_S827, 2U, gSetGlobalSamplers_gSamplers_0[2U], _S828, dx_3, dy_3, _S818, _S819);
+                            float4 _S829 = _S820.weights_0[0U] * copy_7.slopes_0;
+                            float tileDxz_6;
+                            float4 _S830 = OceanTileSlopes_0(copy_7.displacement_0.xyz, float2(_S820.gradientsX_0[0U], _S820.gradientsZ_0[0U]), tileDxz_6);
+                            float4 slopes_9 = slopes_3 + (_S829 + _S830);
+                            float dxz_9 = dxz_3 + (_S820.weights_0[0U] * copy_7.dxz_0 + tileDxz_6);
+                            float _S831 = _S820.weights_0[0U] * _S820.weights_0[0U];
+                            float3 covariance_9 = covariance_2 + _S831 * copy_7.covariance_0;
+                            float4 slopesAcross_6 = slopesAcross_0 + _S820.weights_0[0U] * copy_7.across_3;
+                            if(!_S821)
+                            {
+                                _S644 = true;
+                            }
+                            else
+                            {
+                                _S644 = 2U == _S680;
+                            }
+                            if(_S644)
+                            {
+                                float2 divergence_12 = float2(copy_7.slopes_0.z + copy_7.slopes_0.w, copy_7.displacement_0.w);
+                                if(_S821)
+                                {
+                                    float4 longer_7 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S828, dx_3, dy_3);
+                                    float _S832 = longer_7.x + longer_7.y;
+                                    float2 _S833 = divergence_12 - float2(_S832, longer_7.w);
+                                    divergence_12 = _S833;
+                                    divergence_12[int(1)] = divergence_12[int(1)] - 2.0f * _S832 * _S833.x;
+                                }
+                                shorter_0 = shorter_0 + float2(_S820.weights_0[0U] * divergence_12.x, _S831 * max(divergence_12.y - divergence_12.x * divergence_12.x, 0.0f));
+                            }
+                            if(_S821)
+                            {
+                                float2 at_18 = raggedTexels_0 / _S816[2U] + _S820.offsets_0[0U];
+                                bool _S834 = 2U == _S680;
+                                if(_S834)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_18, _S825, _S826);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[136U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_18, _S825, _S826).zw, gSetGlobalTextures_gTextures_0[140U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_18, _S825, _S826).w, gSetGlobalTextures_gTextures_0[_S827].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_18, _S825, _S826).w);
+                                }
+                                float divergence_13 = blurred_0.x + blurred_0.y;
+                                float _S835 = max(blurred_0.w - divergence_13 * divergence_13, 0.0f);
+                                float _S836 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_6 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S835);
+                                if(_S834)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_18 + _S824, _S825, _S826).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S837 = at_18 + _S824;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[136U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S837, _S825, _S826).zw, gSetGlobalTextures_gTextures_0[140U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S837, _S825, _S826).w);
+                                }
+                                float front_6 = whitecap_6 * (1.0f - OceanWhitecaps_0(_S836, OceanJacobian_0(beyond_1), _S835));
+                                float4 plain_6 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_18, dx_3, dy_3);
+                                float fresh_6 = plain_6.z;
+                                float2 spread_7 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_18, dx_3 + _S640 * 2.0f, dy_3 + _S822 * 2.0f).xy;
+                                float old_6 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_18, dx_3 + _S640 * 6.0f, dy_3 + _S822 * 6.0f).w;
+                                float _S838 = plain_6.x - fresh_6;
+                                float _S839 = 1.0f - _S678;
+                                float wake_6 = fresh_6 + _S838 * _S839;
+                                float _S840 = _S831 * (1.0f - (1.0f - (front_6 + 0.69999998807907104f * (whitecap_6 - front_6))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_6));
+                                float _S841 = spread_7.y;
+                                float _S842 = _S831 * saturate(0.30000001192092896f * wake_6 + _S839 * (_S841 + old_6));
+                                float _S843 = _S831 * saturate(_S678 * (_S838 + _S841 + old_6));
+                                float _S844 = _S831 * max(whitecap_6, fresh_6);
+                                float _S845 = spread_7.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_18, dx_3 + _S638 * 2.0f, dy_3 + acrossStill_2 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S845;
+                                }
+                                float _S846 = _S831 * max(whitecap_6 * whitecap_6, under_3 * under_3);
+                                dense_1 = _S840;
+                                lace_1 = _S842;
+                                streaks_1 = _S843;
+                                newest_0 = _S844;
+                                bubbles_1 = _S846;
+                            }
+                            else
+                            {
+                                dense_1 = 0.0f;
+                                lace_1 = 0.0f;
+                                streaks_1 = 0.0f;
+                                newest_0 = 0.0f;
+                                bubbles_1 = 0.0f;
+                            }
+                            slopes_3 = slopes_9;
+                            dxz_3 = dxz_9;
+                            covariance_2 = covariance_9;
+                            slopesAcross_0 = slopesAcross_6;
+                            break;
+                        }
+                        break;
+                    }
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            float3 _S847 = _S656;
+                            if((_S656[1U]) <= 0.0f)
+                            {
+                                break;
+                            }
+                            uint _S848 = _S679 + 2U;
+                            float2 _S849 = _S817 + _S820.offsets_0[1U];
+                            OceanPixelCopy_0 copy_8 = OceanPixelCopyAt_0(_S848, 2U, gSetGlobalSamplers_gSamplers_0[2U], _S849, dx_3, dy_3, _S818, _S819);
+                            float4 _S850 = _S847[1U] * copy_8.slopes_0;
+                            float tileDxz_7;
+                            float4 _S851 = OceanTileSlopes_0(copy_8.displacement_0.xyz, float2(_S820.gradientsX_0[1U], _S820.gradientsZ_0[1U]), tileDxz_7);
+                            float4 slopes_10 = slopes_3 + (_S850 + _S851);
+                            float dxz_10 = dxz_3 + (_S847[1U] * copy_8.dxz_0 + tileDxz_7);
+                            float _S852 = _S847[1U] * _S847[1U];
+                            float3 covariance_10 = covariance_2 + _S852 * copy_8.covariance_0;
+                            float4 slopesAcross_7 = slopesAcross_0 + _S847[1U] * copy_8.across_3;
+                            if(!_S821)
+                            {
+                                _S644 = true;
+                            }
+                            else
+                            {
+                                _S644 = 2U == _S680;
+                            }
+                            if(_S644)
+                            {
+                                float2 divergence_14 = float2(copy_8.slopes_0.z + copy_8.slopes_0.w, copy_8.displacement_0.w);
+                                if(_S821)
+                                {
+                                    float4 longer_8 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S849, dx_3, dy_3);
+                                    float _S853 = longer_8.x + longer_8.y;
+                                    float2 _S854 = divergence_14 - float2(_S853, longer_8.w);
+                                    divergence_14 = _S854;
+                                    divergence_14[int(1)] = divergence_14[int(1)] - 2.0f * _S853 * _S854.x;
+                                }
+                                shorter_0 = shorter_0 + float2(_S847[1U] * divergence_14.x, _S852 * max(divergence_14.y - divergence_14.x * divergence_14.x, 0.0f));
+                            }
+                            if(_S821)
+                            {
+                                float2 at_19 = raggedTexels_0 / _S816[2U] + _S820.offsets_0[1U];
+                                bool _S855 = 2U == _S680;
+                                if(_S855)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_19, _S825, _S826);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[136U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_19, _S825, _S826).zw, gSetGlobalTextures_gTextures_0[140U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_19, _S825, _S826).w, gSetGlobalTextures_gTextures_0[_S848].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_19, _S825, _S826).w);
+                                }
+                                float divergence_15 = blurred_0.x + blurred_0.y;
+                                float _S856 = max(blurred_0.w - divergence_15 * divergence_15, 0.0f);
+                                float _S857 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_7 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S856);
+                                if(_S855)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_19 + _S824, _S825, _S826).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S858 = at_19 + _S824;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[136U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S858, _S825, _S826).zw, gSetGlobalTextures_gTextures_0[140U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S858, _S825, _S826).w);
+                                }
+                                float front_7 = whitecap_7 * (1.0f - OceanWhitecaps_0(_S857, OceanJacobian_0(beyond_1), _S856));
+                                float4 plain_7 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_19, dx_3, dy_3);
+                                float fresh_7 = plain_7.z;
+                                float2 spread_8 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_19, dx_3 + _S640 * 2.0f, dy_3 + _S822 * 2.0f).xy;
+                                float old_7 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_19, dx_3 + _S640 * 6.0f, dy_3 + _S822 * 6.0f).w;
+                                float _S859 = plain_7.x - fresh_7;
+                                float _S860 = 1.0f - _S678;
+                                float wake_7 = fresh_7 + _S859 * _S860;
+                                float dense_6 = dense_1 + _S852 * (1.0f - (1.0f - (front_7 + 0.69999998807907104f * (whitecap_7 - front_7))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_7));
+                                float _S861 = spread_8.y;
+                                float lace_6 = lace_1 + _S852 * saturate(0.30000001192092896f * wake_7 + _S860 * (_S861 + old_7));
+                                float streaks_6 = streaks_1 + _S852 * saturate(_S678 * (_S859 + _S861 + old_7));
+                                float newest_5 = newest_0 + _S852 * max(whitecap_7, fresh_7);
+                                float _S862 = spread_8.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_19, dx_3 + _S638 * 2.0f, dy_3 + acrossStill_2 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S862;
+                                }
+                                float bubbles_6 = bubbles_1 + _S852 * max(whitecap_7 * whitecap_7, under_3 * under_3);
+                                dense_1 = dense_6;
+                                lace_1 = lace_6;
+                                streaks_1 = streaks_6;
+                                newest_0 = newest_5;
+                                bubbles_1 = bubbles_6;
+                            }
+                            slopes_3 = slopes_10;
+                            dxz_3 = dxz_10;
+                            covariance_2 = covariance_10;
+                            slopesAcross_0 = slopesAcross_7;
+                            break;
+                        }
+                        break;
+                    }
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            float3 _S863 = _S656;
+                            if((_S656[2U]) <= 0.0f)
+                            {
+                                break;
+                            }
+                            uint _S864 = _S679 + 2U;
+                            float2 _S865 = _S817 + _S820.offsets_0[2U];
+                            OceanPixelCopy_0 copy_9 = OceanPixelCopyAt_0(_S864, 2U, gSetGlobalSamplers_gSamplers_0[2U], _S865, dx_3, dy_3, _S818, _S819);
+                            float4 _S866 = _S863[2U] * copy_9.slopes_0;
+                            float tileDxz_8;
+                            float4 _S867 = OceanTileSlopes_0(copy_9.displacement_0.xyz, float2(_S820.gradientsX_0[2U], _S820.gradientsZ_0[2U]), tileDxz_8);
+                            float4 slopes_11 = slopes_3 + (_S866 + _S867);
+                            float dxz_11 = dxz_3 + (_S863[2U] * copy_9.dxz_0 + tileDxz_8);
+                            float _S868 = _S863[2U] * _S863[2U];
+                            float3 covariance_11 = covariance_2 + _S868 * copy_9.covariance_0;
+                            float4 slopesAcross_8 = slopesAcross_0 + _S863[2U] * copy_9.across_3;
+                            if(!_S821)
+                            {
+                                _S644 = true;
+                            }
+                            else
+                            {
+                                _S644 = 2U == _S680;
+                            }
+                            if(_S644)
+                            {
+                                float2 divergence_16 = float2(copy_9.slopes_0.z + copy_9.slopes_0.w, copy_9.displacement_0.w);
+                                if(_S821)
+                                {
+                                    float4 longer_9 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S865, dx_3, dy_3);
+                                    float _S869 = longer_9.x + longer_9.y;
+                                    float2 _S870 = divergence_16 - float2(_S869, longer_9.w);
+                                    divergence_16 = _S870;
+                                    divergence_16[int(1)] = divergence_16[int(1)] - 2.0f * _S869 * _S870.x;
+                                }
+                                shorter_0 = shorter_0 + float2(_S863[2U] * divergence_16.x, _S868 * max(divergence_16.y - divergence_16.x * divergence_16.x, 0.0f));
+                            }
+                            if(_S821)
+                            {
+                                float2 at_20 = raggedTexels_0 / _S816[2U] + _S820.offsets_0[2U];
+                                bool _S871 = 2U == _S680;
+                                if(_S871)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_20, _S825, _S826);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[136U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_20, _S825, _S826).zw, gSetGlobalTextures_gTextures_0[140U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_20, _S825, _S826).w, gSetGlobalTextures_gTextures_0[_S864].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_20, _S825, _S826).w);
+                                }
+                                float divergence_17 = blurred_0.x + blurred_0.y;
+                                float _S872 = max(blurred_0.w - divergence_17 * divergence_17, 0.0f);
+                                float _S873 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_8 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S872);
+                                if(_S871)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_20 + _S824, _S825, _S826).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S874 = at_20 + _S824;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[136U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S874, _S825, _S826).zw, gSetGlobalTextures_gTextures_0[140U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S874, _S825, _S826).w);
+                                }
+                                float front_8 = whitecap_8 * (1.0f - OceanWhitecaps_0(_S873, OceanJacobian_0(beyond_1), _S872));
+                                float4 plain_8 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_20, dx_3, dy_3);
+                                float fresh_8 = plain_8.z;
+                                float2 spread_9 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_20, dx_3 + _S640 * 2.0f, dy_3 + _S822 * 2.0f).xy;
+                                float old_8 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_20, dx_3 + _S640 * 6.0f, dy_3 + _S822 * 6.0f).w;
+                                float _S875 = plain_8.x - fresh_8;
+                                float _S876 = 1.0f - _S678;
+                                float wake_8 = fresh_8 + _S875 * _S876;
+                                float dense_7 = dense_1 + _S868 * (1.0f - (1.0f - (front_8 + 0.69999998807907104f * (whitecap_8 - front_8))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_8));
+                                float _S877 = spread_9.y;
+                                float lace_7 = lace_1 + _S868 * saturate(0.30000001192092896f * wake_8 + _S876 * (_S877 + old_8));
+                                float streaks_7 = streaks_1 + _S868 * saturate(_S678 * (_S875 + _S877 + old_8));
+                                float newest_6 = newest_0 + _S868 * max(whitecap_8, fresh_8);
+                                float _S878 = spread_9.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[145U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_20, dx_3 + _S638 * 2.0f, dy_3 + acrossStill_2 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S878;
+                                }
+                                float bubbles_7 = bubbles_1 + _S868 * max(whitecap_8 * whitecap_8, under_3 * under_3);
+                                dense_1 = dense_7;
+                                lace_1 = lace_7;
+                                streaks_1 = streaks_7;
+                                newest_0 = newest_6;
+                                bubbles_1 = bubbles_7;
+                            }
+                            slopes_3 = slopes_11;
+                            dxz_3 = dxz_11;
+                            covariance_2 = covariance_11;
+                            slopesAcross_0 = slopesAcross_8;
+                            break;
+                        }
+                        break;
+                    }
+                    break;
+                }
+                _S657 = _S651 * (1.0f - dense_1);
+                _S658 = _S652 * (1.0f - lace_1);
+                _S659 = _S653 * (1.0f - streaks_1);
+                _S660 = _S654 * (1.0f - newest_0);
+                _S661 = _S655 * (1.0f - bubbles_1);
+                break;
+            }
+            break;
+        }
+        for(;;)
+        {
+            for(;;)
+            {
+                float4 _S879 = _S635;
+                float2 _S880 = place_6 / _S635[3U];
+                float2 dx_4 = _S636 / _S635[3U];
+                float2 dy_4 = _S637 / _S635[3U];
+                float wide_4 = sqrt(max(dot(dx_4, dx_4), dot(dy_4, dy_4))) * 256.0f;
+                float _S881 = saturate(wide_4 - 1.0f);
+                float _S882 = saturate(2.0f - 2.0f * wide_4);
+                OceanTiles_0 _S883 = OceanTilesAt_0(place_6, 3U, _S635[3U]);
+                bool _S884 = OceanBreaks_0(frameIndex_4, int(0), 3U);
+                float2 acrossStill_3 = _S639 / 256.0f;
+                float2 _S885 = acrossStill_3 / _S641;
+                float4 _S886 = _S642;
+                float2 _S887 = wind_2 * (0.62831854820251465f * _S642[3U] * _S642[3U] / (9.8100004196166992f * _S635[3U]));
+                if(_S884)
+                {
+                    raggedTexels_0 = raggedTexels_1 + (OceanFoamRaggedTexels_0(place_6, _S879[3U] / 256.0f, 3U) - wind_2 * (_S668[int(0)].breakLead_0 * _S886[3U]));
+                }
+                else
+                {
+                    raggedTexels_0 = raggedTexels_1;
+                }
+                float2 _S888 = dx_4 * max(1.0f, 0.00390625f / max(length(dx_4), 9.999999960041972e-13f));
+                float2 _S889 = dy_4 * max(1.0f, 0.00390625f / max(length(dy_4), 9.999999960041972e-13f));
+                for(;;)
+                {
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            _S662 = _S883.weights_0;
+                            if((_S883.weights_0[0U]) <= 0.0f)
+                            {
+                                dense_1 = 0.0f;
+                                lace_1 = 0.0f;
+                                streaks_1 = 0.0f;
+                                newest_0 = 0.0f;
+                                bubbles_1 = 0.0f;
+                                break;
+                            }
+                            uint _S890 = _S679 + 3U;
+                            OceanPixelCopy_0 copy_10 = OceanPixelCopyAt_0(_S890, 3U, gSetGlobalSamplers_gSamplers_0[2U], _S880 + _S883.offsets_0[0U], dx_4, dy_4, _S881, _S882);
+                            float4 _S891 = _S883.weights_0[0U] * copy_10.slopes_0;
+                            float tileDxz_9;
+                            float4 _S892 = OceanTileSlopes_0(copy_10.displacement_0.xyz, float2(_S883.gradientsX_0[0U], _S883.gradientsZ_0[0U]), tileDxz_9);
+                            float4 slopes_12 = slopes_3 + (_S891 + _S892);
+                            float dxz_12 = dxz_3 + (_S883.weights_0[0U] * copy_10.dxz_0 + tileDxz_9);
+                            float _S893 = _S883.weights_0[0U] * _S883.weights_0[0U];
+                            float3 covariance_12 = covariance_2 + _S893 * copy_10.covariance_0;
+                            float4 slopesAcross_9 = slopesAcross_0 + _S883.weights_0[0U] * copy_10.across_3;
+                            if(_S884)
+                            {
+                                float2 at_21 = raggedTexels_0 / _S879[3U] + _S883.offsets_0[0U];
+                                bool _S894 = 3U == _S680;
+                                if(_S894)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_21, _S888, _S889);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[137U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_21, _S888, _S889).zw, gSetGlobalTextures_gTextures_0[141U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_21, _S888, _S889).w, gSetGlobalTextures_gTextures_0[_S890].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_21, _S888, _S889).w);
+                                }
+                                float divergence_18 = blurred_0.x + blurred_0.y;
+                                float _S895 = max(blurred_0.w - divergence_18 * divergence_18, 0.0f);
+                                float _S896 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_9 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S895);
+                                if(_S894)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_21 + _S887, _S888, _S889).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S897 = at_21 + _S887;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[137U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S897, _S888, _S889).zw, gSetGlobalTextures_gTextures_0[141U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S897, _S888, _S889).w);
+                                }
+                                float front_9 = whitecap_9 * (1.0f - OceanWhitecaps_0(_S896, OceanJacobian_0(beyond_1), _S895));
+                                float4 plain_9 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_21, dx_4, dy_4);
+                                float fresh_9 = plain_9.z;
+                                float2 spread_10 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_21, dx_4 + _S640 * 2.0f, dy_4 + _S885 * 2.0f).xy;
+                                float old_9 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_21, dx_4 + _S640 * 6.0f, dy_4 + _S885 * 6.0f).w;
+                                float _S898 = plain_9.x - fresh_9;
+                                float _S899 = 1.0f - _S678;
+                                float wake_9 = fresh_9 + _S898 * _S899;
+                                float _S900 = _S893 * (1.0f - (1.0f - (front_9 + 0.69999998807907104f * (whitecap_9 - front_9))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_9));
+                                float _S901 = spread_10.y;
+                                float _S902 = _S893 * saturate(0.30000001192092896f * wake_9 + _S899 * (_S901 + old_9));
+                                float _S903 = _S893 * saturate(_S678 * (_S898 + _S901 + old_9));
+                                float _S904 = _S893 * max(whitecap_9, fresh_9);
+                                float _S905 = spread_10.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_21, dx_4 + _S638 * 2.0f, dy_4 + acrossStill_3 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S905;
+                                }
+                                float _S906 = _S893 * max(whitecap_9 * whitecap_9, under_3 * under_3);
+                                dense_1 = _S900;
+                                lace_1 = _S902;
+                                streaks_1 = _S903;
+                                newest_0 = _S904;
+                                bubbles_1 = _S906;
+                            }
+                            else
+                            {
+                                dense_1 = 0.0f;
+                                lace_1 = 0.0f;
+                                streaks_1 = 0.0f;
+                                newest_0 = 0.0f;
+                                bubbles_1 = 0.0f;
+                            }
+                            slopes_3 = slopes_12;
+                            dxz_3 = dxz_12;
+                            covariance_2 = covariance_12;
+                            slopesAcross_0 = slopesAcross_9;
+                            break;
+                        }
+                        break;
+                    }
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            float3 _S907 = _S662;
+                            if((_S662[1U]) <= 0.0f)
+                            {
+                                break;
+                            }
+                            uint _S908 = _S679 + 3U;
+                            OceanPixelCopy_0 copy_11 = OceanPixelCopyAt_0(_S908, 3U, gSetGlobalSamplers_gSamplers_0[2U], _S880 + _S883.offsets_0[1U], dx_4, dy_4, _S881, _S882);
+                            float4 _S909 = _S907[1U] * copy_11.slopes_0;
+                            float tileDxz_10;
+                            float4 _S910 = OceanTileSlopes_0(copy_11.displacement_0.xyz, float2(_S883.gradientsX_0[1U], _S883.gradientsZ_0[1U]), tileDxz_10);
+                            float4 slopes_13 = slopes_3 + (_S909 + _S910);
+                            float dxz_13 = dxz_3 + (_S907[1U] * copy_11.dxz_0 + tileDxz_10);
+                            float _S911 = _S907[1U] * _S907[1U];
+                            float3 covariance_13 = covariance_2 + _S911 * copy_11.covariance_0;
+                            float4 slopesAcross_10 = slopesAcross_0 + _S907[1U] * copy_11.across_3;
+                            if(_S884)
+                            {
+                                float2 at_22 = raggedTexels_0 / _S879[3U] + _S883.offsets_0[1U];
+                                bool _S912 = 3U == _S680;
+                                if(_S912)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_22, _S888, _S889);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[137U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_22, _S888, _S889).zw, gSetGlobalTextures_gTextures_0[141U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_22, _S888, _S889).w, gSetGlobalTextures_gTextures_0[_S908].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_22, _S888, _S889).w);
+                                }
+                                float divergence_19 = blurred_0.x + blurred_0.y;
+                                float _S913 = max(blurred_0.w - divergence_19 * divergence_19, 0.0f);
+                                float _S914 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_10 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S913);
+                                if(_S912)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_22 + _S887, _S888, _S889).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S915 = at_22 + _S887;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[137U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S915, _S888, _S889).zw, gSetGlobalTextures_gTextures_0[141U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S915, _S888, _S889).w);
+                                }
+                                float front_10 = whitecap_10 * (1.0f - OceanWhitecaps_0(_S914, OceanJacobian_0(beyond_1), _S913));
+                                float4 plain_10 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_22, dx_4, dy_4);
+                                float fresh_10 = plain_10.z;
+                                float2 spread_11 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_22, dx_4 + _S640 * 2.0f, dy_4 + _S885 * 2.0f).xy;
+                                float old_10 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_22, dx_4 + _S640 * 6.0f, dy_4 + _S885 * 6.0f).w;
+                                float _S916 = plain_10.x - fresh_10;
+                                float _S917 = 1.0f - _S678;
+                                float wake_10 = fresh_10 + _S916 * _S917;
+                                float dense_8 = dense_1 + _S911 * (1.0f - (1.0f - (front_10 + 0.69999998807907104f * (whitecap_10 - front_10))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_10));
+                                float _S918 = spread_11.y;
+                                float lace_8 = lace_1 + _S911 * saturate(0.30000001192092896f * wake_10 + _S917 * (_S918 + old_10));
+                                float streaks_8 = streaks_1 + _S911 * saturate(_S678 * (_S916 + _S918 + old_10));
+                                float newest_7 = newest_0 + _S911 * max(whitecap_10, fresh_10);
+                                float _S919 = spread_11.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_22, dx_4 + _S638 * 2.0f, dy_4 + acrossStill_3 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S919;
+                                }
+                                float bubbles_8 = bubbles_1 + _S911 * max(whitecap_10 * whitecap_10, under_3 * under_3);
+                                dense_1 = dense_8;
+                                lace_1 = lace_8;
+                                streaks_1 = streaks_8;
+                                newest_0 = newest_7;
+                                bubbles_1 = bubbles_8;
+                            }
+                            slopes_3 = slopes_13;
+                            dxz_3 = dxz_13;
+                            covariance_2 = covariance_13;
+                            slopesAcross_0 = slopesAcross_10;
+                            break;
+                        }
+                        break;
+                    }
+                    for(;;)
+                    {
+                        for(;;)
+                        {
+                            float3 _S920 = _S662;
+                            if((_S662[2U]) <= 0.0f)
+                            {
+                                break;
+                            }
+                            uint _S921 = _S679 + 3U;
+                            OceanPixelCopy_0 copy_12 = OceanPixelCopyAt_0(_S921, 3U, gSetGlobalSamplers_gSamplers_0[2U], _S880 + _S883.offsets_0[2U], dx_4, dy_4, _S881, _S882);
+                            float4 _S922 = _S920[2U] * copy_12.slopes_0;
+                            float tileDxz_11;
+                            float4 _S923 = OceanTileSlopes_0(copy_12.displacement_0.xyz, float2(_S883.gradientsX_0[2U], _S883.gradientsZ_0[2U]), tileDxz_11);
+                            float4 slopes_14 = slopes_3 + (_S922 + _S923);
+                            float dxz_14 = dxz_3 + (_S920[2U] * copy_12.dxz_0 + tileDxz_11);
+                            float _S924 = _S920[2U] * _S920[2U];
+                            float3 covariance_14 = covariance_2 + _S924 * copy_12.covariance_0;
+                            float4 slopesAcross_11 = slopesAcross_0 + _S920[2U] * copy_12.across_3;
+                            if(_S884)
+                            {
+                                float2 at_23 = raggedTexels_0 / _S879[3U] + _S883.offsets_0[2U];
+                                bool _S925 = 3U == _S680;
+                                if(_S925)
+                                {
+                                    blurred_0 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_23, _S888, _S889);
+                                }
+                                else
+                                {
+                                    blurred_0 = float4(gSetGlobalTextures_gTextures_0[137U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_23, _S888, _S889).zw, gSetGlobalTextures_gTextures_0[141U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_23, _S888, _S889).w, gSetGlobalTextures_gTextures_0[_S921].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_23, _S888, _S889).w);
+                                }
+                                float divergence_20 = blurred_0.x + blurred_0.y;
+                                float _S926 = max(blurred_0.w - divergence_20 * divergence_20, 0.0f);
+                                float _S927 = _S668[int(0)].whitecapThreshold_0;
+                                float whitecap_11 = OceanWhitecaps_0(_S668[int(0)].whitecapThreshold_0, OceanJacobian_0(blurred_0.xyz), _S926);
+                                if(_S925)
+                                {
+                                    beyond_1 = gSetGlobalTextures_gTextures_0[142U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_23 + _S887, _S888, _S889).xyz;
+                                }
+                                else
+                                {
+                                    float2 _S928 = at_23 + _S887;
+                                    beyond_1 = float3(gSetGlobalTextures_gTextures_0[137U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S928, _S888, _S889).zw, gSetGlobalTextures_gTextures_0[141U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], _S928, _S888, _S889).w);
+                                }
+                                float front_11 = whitecap_11 * (1.0f - OceanWhitecaps_0(_S927, OceanJacobian_0(beyond_1), _S926));
+                                float4 plain_11 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_23, dx_4, dy_4);
+                                float fresh_11 = plain_11.z;
+                                float2 spread_12 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_23, dx_4 + _S640 * 2.0f, dy_4 + _S885 * 2.0f).xy;
+                                float old_11 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_23, dx_4 + _S640 * 6.0f, dy_4 + _S885 * 6.0f).w;
+                                float _S929 = plain_11.x - fresh_11;
+                                float _S930 = 1.0f - _S678;
+                                float wake_11 = fresh_11 + _S929 * _S930;
+                                float dense_9 = dense_1 + _S924 * (1.0f - (1.0f - (front_11 + 0.69999998807907104f * (whitecap_11 - front_11))) * (1.0f - 0.69999998807907104f * saturate(_S668[int(0)].foamTrails_0) * wake_11));
+                                float _S931 = spread_12.y;
+                                float lace_9 = lace_1 + _S924 * saturate(0.30000001192092896f * wake_11 + _S930 * (_S931 + old_11));
+                                float streaks_9 = streaks_1 + _S924 * saturate(_S678 * (_S929 + _S931 + old_11));
+                                float newest_8 = newest_0 + _S924 * max(whitecap_11, fresh_11);
+                                float _S932 = spread_12.x;
+                                if(_S678 > 0.0f)
+                                {
+                                    under_3 = gSetGlobalTextures_gTextures_0[146U].SampleGrad(gSetGlobalSamplers_gSamplers_0[2U], at_23, dx_4 + _S638 * 2.0f, dy_4 + acrossStill_3 * 2.0f).x;
+                                }
+                                else
+                                {
+                                    under_3 = _S932;
+                                }
+                                float bubbles_9 = bubbles_1 + _S924 * max(whitecap_11 * whitecap_11, under_3 * under_3);
+                                dense_1 = dense_9;
+                                lace_1 = lace_9;
+                                streaks_1 = streaks_9;
+                                newest_0 = newest_8;
+                                bubbles_1 = bubbles_9;
+                            }
+                            slopesAcross_0 = slopesAcross_11;
+                            covariance_2 = covariance_14;
+                            slopes_3 = slopes_14;
+                            dxz_3 = dxz_14;
+                            break;
+                        }
+                        break;
+                    }
+                    break;
+                }
+                _S663 = _S657 * (1.0f - dense_1);
+                _S664 = _S658 * (1.0f - lace_1);
+                _S665 = _S659 * (1.0f - streaks_1);
+                _S666 = _S660 * (1.0f - newest_0);
+                _S667 = _S661 * (1.0f - bubbles_1);
+                break;
+            }
+            break;
+        }
+        break;
+    }
+    float2 _S933 = slopesAcross_0.xz;
+    float2 _S934 = slopesAcross_0.yw;
+    float3 covariance_15 = covariance_2 + float3(dot(_S933, _S933), dot(_S934, _S934), slopesAcross_0.x * slopesAcross_0.y + slopesAcross_0.z * slopesAcross_0.w) / 12.0f;
+    OceanPixel_0 pixel_5;
+    float _S935 = _S671.y;
+    pixel_5.normal_22 = OceanSurfaceNormal_0(slopes_3, dxz_3, place_6, _S935);
+    float4 lobe_0 = OceanLobe_0(covariance_15);
+    pixel_5.roughness_8 = lobe_0.x;
+    pixel_5.anisotropy_1 = lobe_0.y;
+    pixel_5.along_4 = lobe_0.zw;
+    pixel_5.foam_0 = OceanFoam_0(place_6, wind_2, 6.2831854820251465f / (_S668[int(0)].whitecapWaveNumber_0 * 8.8000001907348633f), OceanFoamGathered_0(1.0f - _S663, float3(4.0f * shorter_0.x, 16.0f * float2(shorter_0.y, _S668[int(0)].shorterDivergence_0))), saturate((1.0f - _S664) * _S668[int(0)].foamTrails_0), saturate((1.0f - _S665) * _S666 * _S668[int(0)].foamTrails_0), float2(_S668[int(0)].foamTrailBlur_0, _S668[int(0)].foamTrailCurl_0), max(length(_S636), length(_S637)), _S670.timeSteps_0, _S670.timeRest_0);
+    pixel_5.bubbles_0 = 1.0f - _S667;
+    pixel_5.up_0 = normalize(float3(place_6.x, _S935, place_6.y));
+    pixel_5.wide_0 = sqrt(max(dot(_S636, _S636), dot(_S637, _S637)));
+    return pixel_5;
 }
 
 float3 NoiseHash_0(int3 p_2)

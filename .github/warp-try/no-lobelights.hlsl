@@ -13461,8 +13461,388 @@ bool PathSamples_0()
 
 float3 TracedHitRadiance_0(float3 direction_36, BvhHit_0 hit_16, float3 position_68, float coneWidth_1, out TracedIndirectRequest_0 indirect_0)
 {
-    indirect_0 = (TracedIndirectRequest_0)0;
-    return (float3)0;
+    float3 radiance_13;
+    indirect_0 = TracedIndirectNone_0();
+    uint frameIndex_16 = gPushConstants_0.frameIndex_0;
+    uint _S1641 = (hit_16.flags_3) >> 8U;
+    VertexP3fN3fTa4fT014fC4f_0 _S1642 = gSetGlobalBuffers_gVertexBuffer_0.Load(gSetGlobalBuffers_gIndexBuffer_0.Load(hit_16.firstIndex_0));
+    VertexP3fN3fTa4fT014fC4f_0 _S1643 = gSetGlobalBuffers_gVertexBuffer_0.Load(gSetGlobalBuffers_gIndexBuffer_0.Load(hit_16.firstIndex_0 + 1U));
+    VertexP3fN3fTa4fT014fC4f_0 _S1644 = gSetGlobalBuffers_gVertexBuffer_0.Load(gSetGlobalBuffers_gIndexBuffer_0.Load(hit_16.firstIndex_0 + 2U));
+    float _S1645 = hit_16.barycentrics_0.x;
+    float _S1646 = hit_16.barycentrics_0.y;
+    float _S1647 = 1.0f - _S1645 - _S1646;
+    float3 weights_11 = float3(_S1647, _S1645, _S1646);
+    float4  texCoords_3[int(3)] = { _S1642.texCoord01_0, _S1643.texCoord01_0, _S1644.texCoord01_0 };
+    float3  positions_4[int(3)];
+    positions_4[int(0)] = _S1642.position_0;
+    positions_4[int(1)] = _S1643.position_0;
+    positions_4[int(2)] = _S1644.position_0;
+    uint lightIt_3;
+    float3 normal_59;
+    if((hit_16.modelInstance_0) != 4294967295U)
+    {
+        ModelInstance_0 instance_8 = gSetModelInstances_gModelInstances_0[frameIndex_16].Load(hit_16.modelInstance_0);
+        lightIt_3 = 0U;
+        for(;;)
+        {
+            if(lightIt_3 < 3U)
+            {
+            }
+            else
+            {
+                break;
+            }
+            positions_4[lightIt_3] = mul(instance_8.modelTransform_0, float4(positions_4[lightIt_3], 1.0f)).xyz;
+            lightIt_3 = lightIt_3 + 1U;
+        }
+        float3 interpolated_1 = _S1642.normal_1 * _S1647 + _S1643.normal_1 * _S1645 + _S1644.normal_1 * _S1646;
+        if((dot(interpolated_1, interpolated_1)) > 9.99999993922529029e-09f)
+        {
+            float3 placed_1 = normalize(mul(instance_8.inverseTransposeModelTransform_0, float4(interpolated_1, 0.0f)).xyz);
+            if((dot(placed_1, hit_16.normal_2)) < 0.0f)
+            {
+                normal_59 = - placed_1;
+            }
+            else
+            {
+                normal_59 = placed_1;
+            }
+        }
+        else
+        {
+            normal_59 = hit_16.normal_2;
+        }
+    }
+    else
+    {
+        normal_59 = hit_16.normal_2;
+    }
+    float worldArea_3 = length(cross(positions_4[int(1)] - positions_4[int(0)], positions_4[int(2)] - positions_4[int(0)])) * 0.5f;
+    float4 color_16 = (_S1642.color_1 * _S1647 + _S1643.color_1 * _S1645 + _S1644.color_1 * _S1646) * gSetMaterial_gMaterialData_0[_S1641].color_0;
+    uint _S1648 = gSetMaterial_gMaterialData_0[_S1641].flags_0;
+    float4 color_17;
+    if(((gSetMaterial_gMaterialData_0[_S1641].flags_0) & 1U) != 0U)
+    {
+        float4 _S1649 = TracedSample_0(gSetMaterial_gMaterialData_0[_S1641].baseColorView_0, texCoords_3, weights_11, worldArea_3, coneWidth_1);
+        color_17 = color_16 * _S1649;
+    }
+    else
+    {
+        color_17 = color_16;
+    }
+    float3 emission_8 = gSetMaterial_gMaterialData_0[_S1641].emissive_0.xyz;
+    bool _S1650;
+    if(any(emission_8 > 0.0f))
+    {
+        _S1650 = (_S1648 & 8U) != 0U;
+    }
+    else
+    {
+        _S1650 = false;
+    }
+    float3 emission_9;
+    if(_S1650)
+    {
+        float4 _S1651 = TracedSample_0(gSetMaterial_gMaterialData_0[_S1641].emissiveView_0, texCoords_3, weights_11, worldArea_3, coneWidth_1);
+        emission_9 = emission_8 * EmissiveTexel_0(_S1651.xyz);
+    }
+    else
+    {
+        emission_9 = emission_8;
+    }
+    if((_S1648 & 64U) != 0U)
+    {
+        return color_17.xyz;
+    }
+    Surface_0 surface_16;
+    surface_16.occlusion_1 = 1.0f;
+    surface_16.normal_29 = normal_59;
+    surface_16.geometryNormal_7 = hit_16.normal_2;
+    surface_16.clearcoat_1 = 0.0f;
+    surface_16.clearcoatRoughness_0 = 0.0f;
+    surface_16.clearcoatNormal_0 = normal_59;
+    float3 _S1652 = (float3)0.0f;
+    surface_16.sheenColor_0 = _S1652;
+    surface_16.sheenRoughness_0 = 0.0f;
+    surface_16.transmitted_0 = _S1652;
+    surface_16.anisotropy_2 = 0.0f;
+    surface_16.anisotropyT_0 = _S1652;
+    surface_16.anisotropyB_0 = _S1652;
+    surface_16.iridescence_1 = 0.0f;
+    surface_16.iridescenceFresnel_0 = _S1652;
+    surface_16.diffuseTransmission_1 = 0.0f;
+    surface_16.diffuseTransmissionColor_0 = _S1652;
+    surface_16.retroreflection_1 = 0.0f;
+    surface_16.sea_3 = 0.0f;
+    surface_16.seaUp_0 = float3(0.0f, 1.0f, 0.0f);
+    surface_16.seaPlace_0 = (float2)0.0f;
+    surface_16.seaWide_0 = 0.0f;
+    surface_16.seaFoam_0 = 0.0f;
+    float4 _S1653 = gSetMaterial_gMaterialData_0[_S1641].specularColor_0;
+    float4 specularColor_2 = float4(gSetMaterial_gMaterialData_0[_S1641].specularColor_0.xyz, 1.0f);
+    float side_1;
+    float reach_6;
+    if((_S1648 & 512U) != 0U)
+    {
+        surface_16.f0_4 = specularColor_2.xyz;
+        surface_16.f90_3 = 1.0f;
+        surface_16.diffuseColor_0 = color_17.xyz;
+        surface_16.roughness_11 = 1.0f - saturate(gSetMaterial_gMaterialData_0[_S1641].roughness_0);
+    }
+    else
+    {
+        float metallic_6 = gSetMaterial_gMaterialData_0[_S1641].metallic_0;
+        float roughness_24 = gSetMaterial_gMaterialData_0[_S1641].roughness_0;
+        if((_S1648 & 32U) != 0U)
+        {
+            float4 _S1654 = TracedSample_0(gSetMaterial_gMaterialData_0[_S1641].metallicRoughnessView_0, texCoords_3, weights_11, worldArea_3, coneWidth_1);
+            float2 sample_8 = _S1654.xy;
+            float roughness_25 = roughness_24 * sample_8.x;
+            side_1 = metallic_6 * sample_8.y;
+            reach_6 = roughness_25;
+        }
+        else
+        {
+            side_1 = metallic_6;
+            reach_6 = roughness_24;
+        }
+        float3 _S1655 = color_17.xyz;
+        float3 _S1656 = (float3)side_1;
+        surface_16.f0_4 = lerp(DielectricFresnel0_0(_S1653.w, SurroundingIor_0(position_68), specularColor_2.xyz, gSetMaterial_gMaterialData_0[_S1641].specular_0), _S1655, _S1656);
+        surface_16.f90_3 = lerp(gSetMaterial_gMaterialData_0[_S1641].specular_0, 1.0f, side_1);
+        surface_16.diffuseColor_0 = lerp(_S1655, _S1652, _S1656);
+        surface_16.roughness_11 = reach_6;
+    }
+    float3 view_45 = - direction_36;
+    float3 specularShare_0 = EnvironmentBrdf_0(surface_16.f0_4, surface_16.f90_3, surface_16.roughness_11, max(dot(normal_59, view_45), 9.9999997473787516e-05f));
+    SurfaceUnderSpecular_0(surface_16, specularShare_0);
+    gTracedHitEmission_0 = emission_9;
+    gTracedHitPoint_0 = position_68;
+    if(any(emission_9 > 0.0f))
+    {
+        _S1650 = EmittersLight_0();
+    }
+    else
+    {
+        _S1650 = false;
+    }
+    gTracedHitEmitter_0 = _S1650;
+    bool cells_4;
+    uint2 _S1657 = TracedLightRange_0(position_68, cells_4);
+    bool _S1658 = ((gPushConstants_0.shadows_0) & 2U) != 0U;
+    float _S1659 = max(1.5f * coneWidth_1, 9.9999997473787516e-05f * hit_16.t_0);
+    lightIt_3 = 0U;
+    float3 radiance_14 = emission_9;
+    for(;;)
+    {
+        if(lightIt_3 < (_S1657.y))
+        {
+        }
+        else
+        {
+            break;
+        }
+        uint lightIndex_12;
+        if(cells_4)
+        {
+            lightIndex_12 = gSetModelInstances_gGiLightIndices_0[frameIndex_16].Load(_S1657.x + lightIt_3);
+        }
+        else
+        {
+            lightIndex_12 = lightIt_3;
+        }
+        LightData_0 light_39 = gSetModelInstances_gLights_0.Load(lightIndex_12);
+        float3 toMirror_2;
+        float3 mirrored_2 = LightMirror_1(lightIndex_12, light_39, position_68, hit_16.normal_2, toMirror_2);
+        float mirrorNDotL_0 = dot(normal_59, toMirror_2);
+        if(any(mirrored_2 > 0.0f))
+        {
+            _S1650 = mirrorNDotL_0 > 0.0f;
+        }
+        else
+        {
+            _S1650 = false;
+        }
+        if(_S1650)
+        {
+            radiance_13 = radiance_14 + BaseLobe_0(surface_16, view_45, toMirror_2, mirrorNDotL_0) * mirrorNDotL_0 * light_39.intensity_0.xyz * mirrored_2;
+        }
+        else
+        {
+            radiance_13 = radiance_14;
+        }
+        float3 toLight_20;
+        float falloff_2 = LightFalloff_0(light_39, position_68, toLight_20);
+        float nDotL_6 = dot(normal_59, toLight_20);
+        bool _S1660;
+        if(falloff_2 <= 0.0f)
+        {
+            _S1660 = true;
+        }
+        else
+        {
+            _S1660 = nDotL_6 <= 0.0f;
+        }
+        if(_S1660)
+        {
+            radiance_14 = radiance_13;
+            lightIt_3 = lightIt_3 + 1U;
+            continue;
+        }
+        float3 _S1661 = (float3)1.0f;
+        float3 through_9;
+        if((LightWaterHeld_0(lightIndex_12, light_39, position_68)) < 1.0f)
+        {
+            if((dot(hit_16.normal_2, toLight_20)) >= 0.0f)
+            {
+                side_1 = 1.0f;
+            }
+            else
+            {
+                side_1 = -1.0f;
+            }
+            if((light_39.type_0) == 0U)
+            {
+                reach_6 = 1.00000001504746622e+30f;
+            }
+            else
+            {
+                reach_6 = distance(light_39.positionRange_0.xyz, position_68) - _S1659;
+            }
+            float _S1662 = ShadowOccluder_0(position_68 + hit_16.normal_2 * side_1 * _S1659, toLight_20, reach_6, true);
+            if(_S1662 >= 0.0f)
+            {
+                through_9 = _S1652;
+            }
+            else
+            {
+                through_9 = _S1661;
+            }
+            ShadowMapPlace_0 place_18;
+            bool _S1663;
+            if(any(through_9 > 0.0f))
+            {
+                _S1663 = _S1658;
+            }
+            else
+            {
+                _S1663 = false;
+            }
+            bool _S1664;
+            if(_S1663)
+            {
+                uint _S1665 = PlaceInShadowMap_0(lightIndex_12, light_39, position_68, hit_16.normal_2, toLight_20, place_18);
+                _S1664 = _S1665 == 0U;
+            }
+            else
+            {
+                _S1664 = false;
+            }
+            float3 through_10;
+            if(_S1664)
+            {
+                through_10 = ShadowTransmittance_0(place_18, true);
+            }
+            else
+            {
+                through_10 = through_9;
+            }
+            through_9 = through_10;
+        }
+        else
+        {
+            through_9 = _S1661;
+        }
+        float3 through_11 = LightWater_1(lightIndex_12, light_39, position_68, hit_16.normal_2, toLight_20, through_9);
+        if(all(through_11 <= 0.0f))
+        {
+            radiance_14 = radiance_13;
+            lightIt_3 = lightIt_3 + 1U;
+            continue;
+        }
+        float nDotL_7 = dot(normal_59, toLight_20);
+        if(nDotL_7 <= 0.0f)
+        {
+            radiance_14 = radiance_13;
+            lightIt_3 = lightIt_3 + 1U;
+            continue;
+        }
+        radiance_14 = radiance_13 + BaseLobe_0(surface_16, view_45, toLight_20, nDotL_7) * nDotL_7 * light_39.intensity_0.xyz * falloff_2 * through_11;
+        lightIt_3 = lightIt_3 + 1U;
+    }
+    if(EmittersLight_0())
+    {
+        if(any((surface_16.diffuseColor_0) > 0.0f))
+        {
+            bool hidden_4;
+            float3 seen_10 = TracedEmitterSeen_0(position_68, normal_59, hidden_4);
+            if((seen_10.x) < 0.0f)
+            {
+                bool kept_19;
+                float3 seen_11 = TracedEmitterKept_0(position_68, normal_59, hit_16.normal_2, kept_19);
+                if(hidden_4)
+                {
+                    _S1650 = EmitterCausticsTraced_0();
+                }
+                else
+                {
+                    _S1650 = false;
+                }
+                if(_S1650)
+                {
+                    float _S1666 = max(coneWidth_1, _S1659);
+                    float3 _S1667 = TracedEmitterHidden_0(position_68, normal_59, hit_16.normal_2, _S1659, _S1666 * _S1666, seen_11, kept_19);
+                    radiance_13 = _S1667;
+                }
+                else
+                {
+                    radiance_13 = seen_11;
+                }
+            }
+            else
+            {
+                radiance_13 = seen_10;
+            }
+            radiance_14 = radiance_14 + surface_16.diffuseColor_0 * radiance_13;
+        }
+        if(!PathSamples_0())
+        {
+            _S1650 = (Luminance_0(specularShare_0)) >= 0.10000000149011612f;
+        }
+        else
+        {
+            _S1650 = false;
+        }
+        if(_S1650)
+        {
+            EmitterRandom_0 random_11 = EmitterRandomAt_0(gFragmentPixel_0 ^ uint2(9541U, 62609U), gSetModelInstances_gEmitterData_0[frameIndex_16].Load(int(0)).frame_0);
+            float _S1668 = max(coneWidth_1, _S1659);
+            float _S1669 = _S1668 * _S1668;
+            EmitterReservoir_0 reservoir_4 = EmitterCandidates_0(position_68, normal_59, 2U, _S1669, random_11);
+            bool visible_5;
+            bool throughGlass_2;
+            float3 irradiance_2 = EmitterShade_0(reservoir_4, position_68, normal_59, _S1659, _S1669, true, true, false, visible_5, throughGlass_2);
+            if(visible_5)
+            {
+                Surface_0 specular_6 = surface_16;
+                specular_6.diffuseColor_0 = _S1652;
+                EmitterPoint_0 _S1670 = EmitterPointAt_0(reservoir_4.triangle_0, reservoir_4.barycentrics_3);
+                float3 toPoint_3 = normalize(_S1670.position_62 - position_68);
+                radiance_14 = radiance_14 + BaseLobe_0(specular_6, view_45, toPoint_3, max(dot(normal_59, toPoint_3), 9.9999997473787516e-05f)) * irradiance_2;
+            }
+        }
+    }
+    indirect_0.wanted_0 = true;
+    indirect_0.position_44 = position_68;
+    indirect_0.normal_35 = normal_59;
+    indirect_0.direction_26 = direction_36;
+    indirect_0.roughness_20 = surface_16.roughness_11;
+    indirect_0.nearNormal_0 = hit_16.normal_2;
+    indirect_0.nearBias_0 = _S1659;
+    indirect_0.width_4 = coneWidth_1;
+    indirect_0.diffuse_1 = surface_16.diffuseColor_0;
+    indirect_0.specular_2 = specularShare_0;
+    return radiance_14;
 }
 
 float3 TracedShade_0(BvhHit_0 hit_17, float3 origin_21, float3 direction_37, TracedCone_0 cone_4, float roughness_26, bool fromGlass_0, out float t_7, out bool valid_2, out bool moving_6, out TracedIndirectRequest_0 indirect_1)
@@ -15289,100 +15669,7 @@ float TracedGlossyDensity_0(float3 normal_76, float3 view_50, float alpha_6, flo
 
 float3 TracedLobeLights_0(TracedLobe_0 at_40)
 {
-    uint frameIndex_20 = gPushConstants_0.frameIndex_0;
-    bool cells_5;
-    uint2 _S1806 = TracedLightRange_0(at_40.position_43, cells_5);
-    float _S1807 = 0.0010000000474974513f / max(gSetView_gViewData_0[gPushConstants_0.frameIndex_0][gShadingViewId_0].exposure_1, 9.99999997475242708e-07f);
-    float3 _S1808 = (float3)0.0f;
-    uint lightIt_4 = 0U;
-    float3 total_7 = _S1808;
-    for(;;)
-    {
-        if(lightIt_4 < (_S1806.y))
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint lightIndex_13;
-        if(cells_5)
-        {
-            lightIndex_13 = gSetModelInstances_gGiLightIndices_0[frameIndex_20].Load(_S1806.x + lightIt_4);
-        }
-        else
-        {
-            lightIndex_13 = lightIt_4;
-        }
-        LightData_0 light_42 = gSetModelInstances_gLights_0.Load(lightIndex_13);
-        float3 toLight_21;
-        float falloff_3 = LightFalloff_0(light_42, at_40.position_43, toLight_21);
-        bool _S1809;
-        if(falloff_3 <= 0.0f)
-        {
-            _S1809 = true;
-        }
-        else
-        {
-            _S1809 = (dot(at_40.geometryNormal_10, toLight_21)) <= 0.0f;
-        }
-        if(_S1809)
-        {
-            lightIt_4 = lightIt_4 + 1U;
-            continue;
-        }
-        float3 _S1810 = light_42.intensity_0.xyz;
-        float3 gives_0 = at_40.through_7 * TracedGlossyDensity_0(at_40.normal_34, at_40.view_37, at_40.alpha_1, toLight_21) * _S1810 * falloff_3;
-        if(!((Luminance_0(gives_0)) >= _S1807))
-        {
-            lightIt_4 = lightIt_4 + 1U;
-            continue;
-        }
-        float shadow_7;
-        if((LightWaterHeld_0(lightIndex_13, light_42, at_40.position_43)) < 1.0f)
-        {
-            float reach_7;
-            if((light_42.type_0) == 0U)
-            {
-                reach_7 = 1.00000001504746622e+30f;
-            }
-            else
-            {
-                reach_7 = distance(light_42.positionRange_0.xyz, at_40.position_43) - at_40.push_0;
-            }
-            float _S1811 = ShadowOccluder_0(at_40.position_43 + at_40.geometryNormal_10 * at_40.push_0, toLight_21, reach_7, true);
-            if(_S1811 >= 0.0f)
-            {
-                shadow_7 = 0.0f;
-            }
-            else
-            {
-                shadow_7 = 1.0f;
-            }
-        }
-        else
-        {
-            shadow_7 = 1.0f;
-        }
-        float3 water_3 = LightWater_1(lightIndex_13, light_42, at_40.position_43, at_40.geometryNormal_10, toLight_21, (float3)shadow_7);
-        if(all(water_3 <= 0.0f))
-        {
-            lightIt_4 = lightIt_4 + 1U;
-            continue;
-        }
-        float3 _S1812;
-        if(any(water_3 != 1.0f))
-        {
-            _S1812 = at_40.through_7 * TracedGlossyDensity_0(at_40.normal_34, at_40.view_37, at_40.alpha_1, toLight_21) * _S1810 * falloff_3 * water_3;
-        }
-        else
-        {
-            _S1812 = gives_0;
-        }
-        total_7 = total_7 + _S1812;
-        lightIt_4 = lightIt_4 + 1U;
-    }
-    return total_7;
+    return (float3)0;
 }
 
 float EmitterWalk_0(float3 position_89, float3 normal_77, float3 point_14, out uint triangle_3)
