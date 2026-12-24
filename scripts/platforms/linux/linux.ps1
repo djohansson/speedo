@@ -46,7 +46,7 @@ Install-AptPackage libglu1-mesa-dev
 Install-AptPackage libwayland-dev
 Install-AptPackage xorg-dev
 Install-AptPackage libxkbcommon-dev
-Install-AptPackage cmake
+Install-CMake
 # the repository's large files (images, models, fonts) are Git LFS's, in the B2 bucket (see scripts/lfs-b2.ps1)
 Install-AptPackage git-lfs
 
