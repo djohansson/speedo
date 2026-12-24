@@ -450,7 +450,8 @@ private:
 	// one it replaces kept until no frame in flight can use it
 	void InternalReplaceBuffer(
 		Buffer& buffer, Pipeline& pipeline, std::string_view name, std::string_view binding, size_t size,
-		rhi::BufferUsage usage = rhi::BufferUsage::kStorage | rhi::BufferUsage::kTransferDestination); // the GI Clear pass fills them
+		rhi::BufferUsage usage = rhi::BufferUsage::kStorage | rhi::BufferUsage::kTransferDestination, // the GI Clear pass fills them
+		uint32_t bindingIndex = 0); // its place in an array of buffers
 
 	// records a list's draws for the views (each in its viewport); prepass: the main list's opaque draws as the pre-pass's
 	// (myPrepassList, the same runs and culled commands), or the transmissive phase's as its own (myTransmissivePrepassList)
@@ -955,8 +956,8 @@ private:
 	uint32_t myGiMovingJobBase = 0;
 	uint32_t myGiMovingJobCount = 0;
 	uint32_t myGiMovingTriangleCount = 0;
-	Buffer myGiStaticVoxelBuffer;
-	FrameGraph::BufferId myGiStaticVoxels;
+	std::array<Buffer, 2> myGiStaticVoxelBuffers; // as myGiVoxelBuffers
+	std::array<FrameGraph::BufferId, 2> myGiStaticVoxels{};
 	FrameGraph::PassId myGiKeepPass;
 	// the static voxels' direct light (gGiDirect) is made again when the lights change: the last frame's lights,
 	// and the fog they come through (see AerialPerspectiveData::fog)
@@ -1005,8 +1006,8 @@ private:
 	// blocks of the clipmap they were made for
 	Buffer myGiCacheBuffer;
 	FrameGraph::BufferId myGiCache;
-	Buffer myGiCacheRecordBuffer;
-	FrameGraph::BufferId myGiCacheRecords;
+	std::array<Buffer, SHADER_TYPES_GI_CACHE_RECORD_WORD_COUNT> myGiCacheRecordBuffers;
+	std::array<FrameGraph::BufferId, SHADER_TYPES_GI_CACHE_RECORD_WORD_COUNT> myGiCacheRecords{};
 	Buffer myGiCacheTableBuffer;
 	FrameGraph::BufferId myGiCacheTables;
 	Buffer myGiCacheFreeBuffer;
@@ -1550,7 +1551,7 @@ private:
 	bool myGiEmittersLit = false;
 	FrameGraph::PassId myGiRestorePass;
 	FrameGraph::PassId myGiVoxelizeMovingPass;
-	Buffer myGiVoxelBuffer;
+	std::array<Buffer, 2> myGiVoxelBuffers; // the voxels' halves: GiVoxelSurface, GiVoxelEmission
 	Buffer myGiRadianceBuffer; // the voxels' radiance: the frame's, the static voxels' direct, its kept part (GiData::voxelFirst)
 	Buffer myGiDirectBuffer;
 	Buffer myGiKeptBuffer;
@@ -1574,7 +1575,7 @@ private:
 	GrowingBuffers myGiJobs;
 	GrowingBuffers myGiLightCells;
 	GrowingBuffers myGiLightIndices;
-	FrameGraph::BufferId myGiVoxels;
+	std::array<FrameGraph::BufferId, 2> myGiVoxels{};
 	FrameGraph::BufferId myGiRadiance;
 	FrameGraph::BufferId myGiDirect;
 	FrameGraph::BufferId myGiKept;

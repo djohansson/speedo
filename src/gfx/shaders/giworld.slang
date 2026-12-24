@@ -695,7 +695,7 @@ float GiWorldReach(GiClipView clip, float3 from, float3 to)
 		}
 		if (!GiInside(voxel, size))
 			return 1.0;
-		GiVoxel found = gGiVoxels[clip.voxelFirst + GiVoxelIndex(uint3(voxel), size)];
+		GiVoxel found = GiLoadVoxel(clip.voxelFirst + GiVoxelIndex(uint3(voxel), size));
 		if ((found.albedo >> 24) != 0u)
 		{
 			if (!clear && dot(GiVoxelNormal(found.normal), direction) > -kGiWorldReachFacing)

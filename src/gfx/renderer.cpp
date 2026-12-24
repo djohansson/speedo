@@ -126,8 +126,8 @@ constexpr uint64_t kVisibilityRecountFrameCount = 16;
 // the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
 // pools grow by at least
 constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
-// (a page of a filter pass's records: 3 words of 4 a voxel, see GiCacheStoreTap)
-constexpr uint64_t kGiCacheRecordPageSize = 64 * 3 * 4 * sizeof(uint32_t);
+// (a page of a filter pass's records in each of their buffers: a uint4 a voxel, see GiCacheStoreTap)
+constexpr uint64_t kGiCacheRecordPageSize = 64 * 4 * sizeof(uint32_t);
 constexpr uint32_t kGiCachePageStep = 1024;
 // the frames after a reset of the indirect lighting before its voxels take the probes' light (see InternalPlanGi), and
 // where the rays trace the triangles, whose probes' depth maps aren't provisional
@@ -888,7 +888,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		myVisibilityStatisticsId = myGraph.ImportBuffer("Visibility Statistics");
 	myGiStatisticsId = myGraph.ImportBuffer("GI Statistics");
 	// the indirect lighting's (see InternalPlanGi): the persistent buffers, a texel each until a model is voxelized
-	myGiVoxels = myGraph.ImportBuffer("GI Voxels");
+	myGiVoxels = {myGraph.ImportBuffer("GI Voxels"), myGraph.ImportBuffer("GI Voxel Emission")};
 	myGiRadiance = myGraph.ImportBuffer("GI Radiance");
 	myGiDirect = myGraph.ImportBuffer("GI Direct");
 	myGiKept = myGraph.ImportBuffer("GI Kept");
@@ -899,16 +899,19 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiFlags = myGraph.ImportBuffer("GI Flags");
 	myGiVisibility = myGraph.ImportBuffer("GI Visibility");
 	myGiCache = myGraph.ImportBuffer("GI Cache");
-	myGiCacheRecords = myGraph.ImportBuffer("GI Cache Records");
+	for (uint32_t wordIt = 0; wordIt < myGiCacheRecords.size(); wordIt++)
+		myGiCacheRecords[wordIt] = myGraph.ImportBuffer(std::format("GI Cache Records {}", wordIt));
 	myGiCacheTables = myGraph.ImportBuffer("GI Cache Tables");
 	myGiCacheFree = myGraph.ImportBuffer("GI Cache Free");
 	myGiWorld = myGraph.ImportBuffer("GI World");
 	for (uint32_t volumeIt = 0; volumeIt < SHADER_TYPES_GI_VOLUME_COUNT; volumeIt++)
 		myGiVolumes[volumeIt] = myGraph.ImportImage(std::format("GI Volume {}", volumeIt));
-	myGiStaticVoxels = myGraph.ImportBuffer("GI Static Voxels");
+	myGiStaticVoxels = {myGraph.ImportBuffer("GI Static Voxels"), myGraph.ImportBuffer("GI Static Voxel Emission")};
 	for (auto [buffer, name, size] : std::array{
-			 std::tuple{&myGiVoxelBuffer, "GI Voxels", sizeof(GiVoxel)},
-			 std::tuple{&myGiStaticVoxelBuffer, "GI Static Voxels", sizeof(GiVoxel)},
+			 std::tuple{&myGiVoxelBuffers[0], "GI Voxels", sizeof(GiVoxelSurface)},
+			 std::tuple{&myGiVoxelBuffers[1], "GI Voxel Emission", sizeof(GiVoxelEmission)},
+			 std::tuple{&myGiStaticVoxelBuffers[0], "GI Static Voxels", sizeof(GiVoxelSurface)},
+			 std::tuple{&myGiStaticVoxelBuffers[1], "GI Static Voxel Emission", sizeof(GiVoxelEmission)},
 			 std::tuple{&myGiRadianceBuffer, "GI Radiance", 2 * sizeof(uint32_t)},
 			 std::tuple{&myGiDirectBuffer, "GI Direct", 2 * sizeof(uint32_t)},
 			 std::tuple{&myGiKeptBuffer, "GI Kept", 2 * sizeof(uint32_t)},
@@ -919,7 +922,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			 std::tuple{&myGiFlagBuffer, "GI Flags", sizeof(uint32_t)},
 			 std::tuple{&myGiVisibilityBuffer, "GI Visibility", sizeof(uint32_t)},
 			 std::tuple{&myGiCacheBuffer, "GI Cache", 4 * 4 * sizeof(uint32_t)},
-			 std::tuple{&myGiCacheRecordBuffer, "GI Cache Records", 3 * 4 * sizeof(uint32_t)},
+			 std::tuple{&myGiCacheRecordBuffers[0], "GI Cache Records 0", 4 * sizeof(uint32_t)},
+			 std::tuple{&myGiCacheRecordBuffers[1], "GI Cache Records 1", 4 * sizeof(uint32_t)},
+			 std::tuple{&myGiCacheRecordBuffers[2], "GI Cache Records 2", 4 * sizeof(uint32_t)},
 			 std::tuple{&myGiCacheTableBuffer, "GI Cache Tables", sizeof(uint32_t)},
 			 std::tuple{&myGiCacheFreeBuffer, "GI Cache Free", 2 * sizeof(uint32_t)},
 			 std::tuple{&myGiWorldBuffer, "GI World", SHADER_TYPES_GI_WORLD_COUNTER_COUNT * sizeof(uint32_t)}})
@@ -1754,7 +1759,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				useCulled(builder);
 				// the indirect lighting's probes, and the voxels (where they are inside something)
 				builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
-				builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
+				for (auto buffer : myGiVoxels)
+					builder.Use(buffer, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
 				// sampled in the general layout the resolve writes them in (see gGiVolumes)
 				for (auto volume : myGiVolumes)
 					builder.Use(volume, ResourceUse::Storage(PipelineStage::kFragmentShader, Access::kShaderRead));
@@ -1958,7 +1964,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"GI Clear",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			for (auto buffer : {myGiVoxels, myGiStaticVoxels, myGiRadiance, myGiDirect, myGiKept, myGiAhead, myGiRays, myGiIrradiance, myGiProbeDepth, myGiFlags, myGiVisibility, myGiCache})
+			for (auto buffer : {myGiVoxels[0], myGiVoxels[1], myGiStaticVoxels[0], myGiStaticVoxels[1], myGiRadiance, myGiDirect, myGiKept, myGiAhead, myGiRays, myGiIrradiance, myGiProbeDepth, myGiFlags, myGiVisibility, myGiCache})
 				builder.Use(buffer, ResourceUse::TransferDestination());
 			// the volumes too: the resolve writes only the blocks near a surface, and a lookup's filter reaches into the
 			// ones beside them
@@ -1968,7 +1974,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassContext& context)
 		{
 			CommandEncoder encoder(context.cmd);
-			for (auto buffer : {myGiVoxels, myGiStaticVoxels, myGiRadiance, myGiDirect, myGiKept, myGiAhead, myGiRays, myGiIrradiance, myGiProbeDepth, myGiFlags, myGiVisibility, myGiCache})
+			for (auto buffer : {myGiVoxels[0], myGiVoxels[1], myGiStaticVoxels[0], myGiStaticVoxels[1], myGiRadiance, myGiDirect, myGiKept, myGiAhead, myGiRays, myGiIrradiance, myGiProbeDepth, myGiFlags, myGiVisibility, myGiCache})
 				encoder.FillBuffer(context.graph.GetBuffer(buffer), 0, 0, 0);
 			for (auto volume : myGiVolumes)
 				context.graph.GetImage(volume).Clear(context.cmd, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}}, ImageLayout::kTransferDestination);
@@ -1979,8 +1985,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"GI Shift",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.Use(myGiStaticVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			for (auto buffer : myGiStaticVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			// (what the voxels kept, carried with them through the frame's radiance: see ComputeGiShift)
 			builder.Use(myGiKept, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiRadiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
@@ -2000,7 +2008,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiVoxelizePass = myGraph.AddPass(
 		"GI Voxelize",
 		[this](FrameGraph::PassBuilder& builder)
-		{ builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite)); },
+		{
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+		},
 		[this, giKernel, clips](FrameGraph::PassContext& context)
 		{
 			clips(
@@ -2016,8 +2027,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"GI Keep",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.Use(myGiVoxels, ResourceUse::TransferSource());
-			builder.Use(myGiStaticVoxels, ResourceUse::TransferDestination());
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::TransferSource());
+			for (auto buffer : myGiStaticVoxels)
+				builder.Use(buffer, ResourceUse::TransferDestination());
 		},
 		[this, clips](FrameGraph::PassContext& context)
 		{
@@ -2025,9 +2038,11 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			clips(
 				[&](uint32_t clip, const gi::Layout& layout)
 				{
+					static_assert(sizeof(GiVoxelSurface) == sizeof(GiVoxelEmission));
 					if (myGiClipJobs[clip].voxelize)
-						CommandEncoder(context.cmd).CopyBuffer(
-							myGiVoxelBuffer, myGiStaticVoxelBuffer, layout.voxelCount * sizeof(GiVoxel), layout.data.voxelFirst * sizeof(GiVoxel));
+						for (size_t halfIt = 0; halfIt < myGiVoxelBuffers.size(); halfIt++)
+							CommandEncoder(context.cmd).CopyBuffer(
+								myGiVoxelBuffers[halfIt], myGiStaticVoxelBuffers[halfIt], layout.voxelCount * sizeof(GiVoxelSurface), layout.data.voxelFirst * sizeof(GiVoxelSurface));
 				});
 		});
 	// the static voxels' direct light, kept (gGiDirect, and its part the lights don't change, gGiKept): when a clip is
@@ -2036,7 +2051,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"GI Light Static",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
@@ -2068,8 +2084,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"GI Restore",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.Use(myGiStaticVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
+			for (auto buffer : myGiStaticVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderWrite));
 			builder.Use(myGiFlags, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 		},
 		[this, giKernel, clips](FrameGraph::PassContext& context)
@@ -2080,7 +2098,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiVoxelizeMovingPass = myGraph.AddPass(
 		"GI Voxelize Moving",
 		[this](FrameGraph::PassBuilder& builder)
-		{ builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite)); },
+		{
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
+		},
 		[this, giKernel, clips](FrameGraph::PassContext& context)
 		{
 			clips(
@@ -2118,8 +2139,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
-			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myGiStaticVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiStaticVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiFlags, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 		},
 		[this, kernel](FrameGraph::PassContext& context)
@@ -2149,7 +2172,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			if (myAsyncComputeWork == AsyncComputeWork::kTracing)
 				builder.AsyncCompute();
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
-			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto shadow : myCloudShadow) // the clouds' (see LightClouds)
 				builder.Use(shadow, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myOceanLightImage, ResourceUse::Sampled(PipelineStage::kComputeShader)); // the Ocean Light volume's (see LightWater)
@@ -2169,9 +2193,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiProbeDepth, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiFlags, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiVisibility, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
-			for (auto buffer : {myGiCache, myGiCacheRecords, myGiCacheTables, myGiCacheFree})
+			for (auto buffer : {myGiCache, myGiCacheRecords[0], myGiCacheRecords[1], myGiCacheRecords[2], myGiCacheTables, myGiCacheFree})
 				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
-			builder.Use(myGiStaticVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiStaticVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiStatisticsId, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			for (auto volume : myGiVolumes)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
@@ -2401,7 +2426,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
-			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiRadiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto volume : myGiVolumes)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -2557,7 +2583,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		{
 			builder.Use(myDepth, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			builder.Use(myPrepassNormal, ResourceUse::Sampled(PipelineStage::kComputeShader));
-			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiDirect, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto volume : myGiVolumes)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -2973,7 +3000,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(image, ResourceUse::Sampled(PipelineStage::kComputeShader));
 			// what Main's fragments read
 			builder.Use(myGiIrradiance, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
-			builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+			for (auto buffer : myGiVoxels)
+				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			for (auto volume : myGiVolumes)
 				builder.Use(volume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 			builder.Use(myGiWorld, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -3170,7 +3198,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 				builder.Use(myFogVolume, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(mySkyEyeView, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				builder.Use(myOceanEnvironment, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead)); // and the water's (see OceanEnvironmentAt)
-				builder.Use(myGiVoxels, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
+				for (auto buffer : myGiVoxels)
+					builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
 				// the emitters' light the view gathered where a hit is on the screen (see TracedEmitterSeen), and the
 				// caustics' cells where the screen hides it (TracedEmitterHidden)
 				for (auto image : {myEmitterHistory[0], myEmitterHistory[1], myEmitterPixelSurfaces[0], myEmitterPixelSurfaces[1]})
@@ -4246,14 +4275,16 @@ Renderer::~Renderer()
 	if (myCollectTimings && myGiStatisticFrameCount > 0)
 	{
 		auto bytes = [](const Buffer& buffer) { return static_cast<uint64_t>(buffer.GetDesc().size); };
-		uint64_t voxels = bytes(myGiVoxelBuffer) + bytes(myGiStaticVoxelBuffer) + bytes(myGiRadianceBuffer) + bytes(myGiDirectBuffer) +
+		uint64_t voxels = bytes(myGiVoxelBuffers[0]) + bytes(myGiVoxelBuffers[1]) + bytes(myGiStaticVoxelBuffers[0]) + bytes(myGiStaticVoxelBuffers[1]) + bytes(myGiRadianceBuffer) + bytes(myGiDirectBuffer) +
 						  bytes(myGiKeptBuffer) + bytes(myGiAheadBuffer) + bytes(myGiFlagBuffer);
 		uint64_t probes = bytes(myGiRayBuffer) + bytes(myGiIrradianceBuffer) + bytes(myGiProbeDepthBuffer) + bytes(myGiVisibilityBuffer);
 		uint64_t volumes = 0;
 		for (const auto& volume : myGiVolumeImages)
 			if (volume.image)
 				volumes += rhi::PackedByteCount(volume.image->GetDesc().format, volume.image->GetDesc().extent);
-		uint64_t cache = bytes(myGiCacheBuffer) + bytes(myGiCacheRecordBuffer) + bytes(myGiCacheTableBuffer) + bytes(myGiCacheFreeBuffer);
+		uint64_t cache = bytes(myGiCacheBuffer) + bytes(myGiCacheTableBuffer) + bytes(myGiCacheFreeBuffer);
+		for (const auto& records : myGiCacheRecordBuffers)
+			cache += bytes(records);
 		constexpr double kMiB = 1024.0 * 1024.0;
 		std::println(
 			"indirect lighting, memory: {:.1f} MB, the voxels {:.1f} (their radiance, direct and kept light, leads, flags), the probes "
@@ -5116,7 +5147,8 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 	pipeline.SetDescriptorData(
 		mainLayout, "gCullVisibility", BufferBinding{.buffer = myCullVisibilityBuffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
 	for (auto [name, buffer] : std::array{
-			 std::pair{"gGiVoxels", &myGiVoxelBuffer},
+			 std::pair{"gGiVoxels", &myGiVoxelBuffers[0]},
+			 std::pair{"gGiVoxelEmission", &myGiVoxelBuffers[1]},
 			 std::pair{"gGiRadiance", &myGiRadianceBuffer},
 			 std::pair{"gGiDirect", &myGiDirectBuffer},
 			 std::pair{"gGiKept", &myGiKeptBuffer},
@@ -5127,12 +5159,15 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{"gGiFlags", &myGiFlagBuffer},
 			 std::pair{"gGiVisibility", &myGiVisibilityBuffer},
 			 std::pair{"gGiCache", &myGiCacheBuffer},
-			 std::pair{"gGiCacheRecords", &myGiCacheRecordBuffer},
 			 std::pair{"gGiCacheBlocks", &myGiCacheTableBuffer},
 			 std::pair{"gGiCacheFree", &myGiCacheFreeBuffer},
 			 std::pair{"gGiWorld", &myGiWorldBuffer},
-			 std::pair{"gGiStaticVoxels", &myGiStaticVoxelBuffer}})
+			 std::pair{"gGiStaticVoxels", &myGiStaticVoxelBuffers[0]},
+			 std::pair{"gGiStaticVoxelEmission", &myGiStaticVoxelBuffers[1]}})
 		pipeline.SetDescriptorData(mainLayout, name, BufferBinding{.buffer = *buffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+	for (uint32_t wordIt = 0; wordIt < myGiCacheRecordBuffers.size(); wordIt++)
+		pipeline.SetDescriptorData(
+			mainLayout, "gGiCacheRecords", BufferBinding{.buffer = myGiCacheRecordBuffers[wordIt], .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, wordIt);
 	// a voxel each until a model is voxelized (a depth of 2: a volume)
 	if (!myGiVolumeImages[0].image)
 		InternalReplaceGiVolumes(pipeline, glm::uvec3(1, 1, 2));
@@ -7063,7 +7098,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myFrameStatisticsThisFrame.occlusion = myOcclusionThisFrame;
 	myFrameStatisticsThisFrame.shadowOcclusion = myShadowOcclusionThisFrame;
 	myFrameStatistics.Write().Get() = myFrameStatisticsThisFrame;
-	myGraph.Bind(myGiVoxels, myGiVoxelBuffer);
+	for (size_t halfIt = 0; halfIt < myGiVoxels.size(); halfIt++)
+		myGraph.Bind(myGiVoxels[halfIt], myGiVoxelBuffers[halfIt]);
 	myGraph.Bind(myGiRadiance, myGiRadianceBuffer);
 	myGraph.Bind(myGiDirect, myGiDirectBuffer);
 	myGraph.Bind(myGiKept, myGiKeptBuffer);
@@ -7074,7 +7110,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myGraph.Bind(myGiFlags, myGiFlagBuffer);
 	myGraph.Bind(myGiVisibility, myGiVisibilityBuffer);
 	myGraph.Bind(myGiCache, myGiCacheBuffer);
-	myGraph.Bind(myGiCacheRecords, myGiCacheRecordBuffer);
+	for (uint32_t wordIt = 0; wordIt < myGiCacheRecords.size(); wordIt++)
+		myGraph.Bind(myGiCacheRecords[wordIt], myGiCacheRecordBuffers[wordIt]);
 	myGraph.Bind(myGiCacheTables, myGiCacheTableBuffer);
 	myGraph.Bind(myGiCacheFree, myGiCacheFreeBuffer);
 	myGraph.Bind(myGiWorld, myGiWorldBuffer);
@@ -7112,7 +7149,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myGraph.Bind(myEmitterPixelSurfaces[historyIt], *myEmitterPixelSurfaceImages[historyIt].image);
 		myGraph.Bind(myEmitterSpecular[historyIt], *myEmitterSpecularImages[historyIt].image);
 	}
-	myGraph.Bind(myGiStaticVoxels, myGiStaticVoxelBuffer);
+	for (size_t halfIt = 0; halfIt < myGiStaticVoxels.size(); halfIt++)
+		myGraph.Bind(myGiStaticVoxels[halfIt], myGiStaticVoxelBuffers[halfIt]);
 	myGraph.Bind(myEmitterReservoirs, myEmitterReservoirBuffer);
 	myGraph.Bind(myEmitterCausticCells, myEmitterCausticCellBuffer);
 
@@ -7613,13 +7651,14 @@ std::optional<CulledDraws> Renderer::InternalCulledDraws(ListId list, uint32_t v
 }
 
 void Renderer::InternalReplaceBuffer(
-	Buffer& buffer, Pipeline& pipeline, std::string_view name, std::string_view binding, size_t size, BufferUsage usage)
+	Buffer& buffer, Pipeline& pipeline, std::string_view name, std::string_view binding, size_t size, BufferUsage usage, uint32_t bindingIndex)
 {
 	auto& device = pipeline.GetDevice();
 	Buffer replacement(BufferCreateDesc{
 		device.CreateDeviceObjectCreateDesc(std::string(name)), std::max<size_t>(size, 16), usage, MemoryProperty::kDeviceLocal});
 	if (!binding.empty())
-		pipeline.SetDescriptorData(pipeline.GetLayoutHandle("Main"), binding, BufferBinding{.buffer = replacement, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+		pipeline.SetDescriptorData(
+			pipeline.GetLayoutHandle("Main"), binding, BufferBinding{.buffer = replacement, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, bindingIndex);
 	myRetiredBuffers.emplace_back(myFrameCount, std::exchange(buffer, std::move(replacement)));
 }
 
@@ -8016,8 +8055,10 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		if (total.voxelCount != previous.voxelCount)
 		{
 			constexpr auto kVoxelUsage = BufferUsage::kStorage | BufferUsage::kTransferSource | BufferUsage::kTransferDestination;
-			InternalReplaceBuffer(myGiVoxelBuffer, pipeline, "GI Voxels", "gGiVoxels", total.voxelCount * sizeof(GiVoxel), kVoxelUsage);
-			InternalReplaceBuffer(myGiStaticVoxelBuffer, pipeline, "GI Static Voxels", "gGiStaticVoxels", total.voxelCount * sizeof(GiVoxel), kVoxelUsage);
+			InternalReplaceBuffer(myGiVoxelBuffers[0], pipeline, "GI Voxels", "gGiVoxels", total.voxelCount * sizeof(GiVoxelSurface), kVoxelUsage);
+			InternalReplaceBuffer(myGiVoxelBuffers[1], pipeline, "GI Voxel Emission", "gGiVoxelEmission", total.voxelCount * sizeof(GiVoxelEmission), kVoxelUsage);
+			InternalReplaceBuffer(myGiStaticVoxelBuffers[0], pipeline, "GI Static Voxels", "gGiStaticVoxels", total.voxelCount * sizeof(GiVoxelSurface), kVoxelUsage);
+			InternalReplaceBuffer(myGiStaticVoxelBuffers[1], pipeline, "GI Static Voxel Emission", "gGiStaticVoxelEmission", total.voxelCount * sizeof(GiVoxelEmission), kVoxelUsage);
 			// which probes each voxel sees, in two halves as the probes (see GiData::visibilityFirst)
 			InternalReplaceBuffer(
 				myGiVisibilityBuffer, pipeline, "GI Visibility", "gGiVisibility", 2 * static_cast<uint64_t>(total.voxelCount) * sizeof(uint32_t), kVoxelUsage);
@@ -8080,13 +8121,21 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		{ return static_cast<uint32_t>((count * 5 / 4 + kGiCachePageStep) / kGiCachePageStep * kGiCachePageStep); };
 		auto replace = [&](Buffer& buffer, std::string_view name, std::string_view binding, uint64_t size)
 		{ InternalReplaceBuffer(buffer, pipeline, name, binding, size, kCacheUsage); };
+		// the filter's records, in two halves, a buffer per uint4 of one
+		auto replaceRecords = [&](uint64_t pageCount)
+		{
+			for (uint32_t wordIt = 0; wordIt < myGiCacheRecordBuffers.size(); wordIt++)
+				InternalReplaceBuffer(
+					myGiCacheRecordBuffers[wordIt], pipeline, std::format("GI Cache Records {}", wordIt), "gGiCacheRecords",
+					2 * pageCount * kGiCacheRecordPageSize, kCacheUsage, wordIt);
+		};
 		uint32_t blockCount = myGiClipmap.total.flagCount;
 		if (!frame.giSurfaceCache)
 		{
 			if (myGiCachePageCapacity != 0)
 			{
 				replace(myGiCacheBuffer, "GI Cache", "gGiCache", 4 * 4 * sizeof(uint32_t));
-				replace(myGiCacheRecordBuffer, "GI Cache Records", "gGiCacheRecords", 3 * 4 * sizeof(uint32_t));
+				replaceRecords(0);
 				replace(myGiCacheTableBuffer, "GI Cache Tables", "gGiCacheBlocks", sizeof(uint32_t));
 				replace(myGiCacheFreeBuffer, "GI Cache Free", "gGiCacheFree", 2 * sizeof(uint32_t));
 				myGiCachePageCapacity = 0;
@@ -8102,7 +8151,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 			myGiCacheBlocksCounted = 0;
 			myGiCacheActiveBlocksCounted = 0;
 			replace(myGiCacheBuffer, "GI Cache", "gGiCache", myGiCachePageCapacity * kGiCachePageSize);
-			replace(myGiCacheRecordBuffer, "GI Cache Records", "gGiCacheRecords", 2 * myGiCacheRecordCapacity * kGiCacheRecordPageSize);
+			replaceRecords(myGiCacheRecordCapacity);
 			// a frame's page table and the last frame's (two words a block), then the records'
 			replace(myGiCacheTableBuffer, "GI Cache Tables", "gGiCacheBlocks", 5 * static_cast<uint64_t>(blockCount) * sizeof(uint32_t));
 			replace(myGiCacheFreeBuffer, "GI Cache Free", "gGiCacheFree", (2 + static_cast<uint64_t>(myGiCachePageCapacity)) * sizeof(uint32_t));
@@ -8130,7 +8179,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 			if (myGiCacheActiveBlocksCounted > myGiCacheRecordCapacity)
 			{
 				myGiCacheRecordCapacity = capacityFor(myGiCacheActiveBlocksCounted);
-				replace(myGiCacheRecordBuffer, "GI Cache Records", "gGiCacheRecords", 2 * myGiCacheRecordCapacity * kGiCacheRecordPageSize);
+				replaceRecords(myGiCacheRecordCapacity);
 			}
 		}
 		myGiCachePrepareThreadCount = std::max(myGiCacheInit ? 5 * myGiCacheBlockCount : 0U, myGiCachePageCapacity);

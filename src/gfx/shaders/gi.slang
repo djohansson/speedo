@@ -111,6 +111,31 @@ uint3 GiLevelSize(GiData gi, uint level)
 	return GiLevelVoxels(gi.volumeSize.xyz, level);
 }
 
+// a voxel as it is read whole, and its two halves as they are stored (see GiVoxelSurface); what only asks whether
+// something is in it, or for its normal, reads gGiVoxels alone
+struct GiVoxel
+{
+	uint albedo;
+	uint normal;
+	uint emissionRG;
+	uint emissionB;
+};
+
+GiVoxel GiJoinVoxel(GiVoxelSurface surface, GiVoxelEmission emission)
+{
+	GiVoxel voxel;
+	voxel.albedo = surface.albedo;
+	voxel.normal = surface.normal;
+	voxel.emissionRG = emission.emissionRG;
+	voxel.emissionB = emission.emissionB;
+	return voxel;
+}
+
+GiVoxel GiLoadVoxel(uint index)
+{
+	return GiJoinVoxel(gGiVoxels[index], gGiVoxelEmission[index]);
+}
+
 // which of its triangles' faces wrote a voxel (see ComputeGiVoxelize): 1 the front's (it is behind the front face, and
 // stands for the back side), 2 the back's (in front of it: the front side), 3 both
 uint GiVoxelFaces(GiVoxel voxel)
@@ -353,7 +378,7 @@ float GiHeld(float3 position)
 // a clip's voxel (level 0)
 GiVoxel GiVoxelAt(GiData gi, uint3 voxel)
 {
-	return gGiVoxels[gi.voxelFirst + GiVoxelIndex(voxel, GiLevelSize(gi, 0))];
+	return GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(voxel, GiLevelSize(gi, 0)));
 }
 
 // a voxel's radiance (rgb) and whether something is in it (a), 0 outside the volume
@@ -481,7 +506,7 @@ float4 GiMarch(GiData gi, float3 origin, float3 direction, float end, bool skipE
 				{
 					// the voxel a back face alone wrote is a surface's shell on its open side (see GiOccluderHit): passed, and
 					// what the ray sees of the surface when the twin behind it is met
-					if (GiVoxelFaces(gGiVoxels[clip.voxelFirst + index]) == 2u)
+					if (GiVoxelFaces(GiLoadVoxel(clip.voxelFirst + index)) == 2u)
 					{
 						passedT = t;
 						passedRadiance = found.rgb;
@@ -494,7 +519,7 @@ float4 GiMarch(GiData gi, float3 origin, float3 direction, float end, bool skipE
 						float hit = travelled + t * clip.volumeOrigin.w;
 						if (hit < emissionReach)
 						{
-							GiVoxel met = gGiVoxels[clip.voxelFirst + index];
+							GiVoxel met = GiLoadVoxel(clip.voxelFirst + index);
 							float3 emission = float3(GiUnpackHalf2(met.emissionRG), GiUnpackHalf2(met.emissionB).x);
 							radiance = max(radiance - emission * (1.0 - (hit * hit) / (emissionReach * emissionReach)), 0.0);
 						}
@@ -576,7 +601,7 @@ float GiOccluderHit(GiData gi, float3 origin, float3 direction, float distance, 
 				left = true;
 				break;
 			}
-			GiVoxel found = gGiVoxels[clip.voxelFirst + GiVoxelIndex(uint3(voxel), size)];
+			GiVoxel found = GiLoadVoxel(clip.voxelFirst + GiVoxelIndex(uint3(voxel), size));
 			if ((found.albedo >> 24) != 0u && !first)
 			{
 				uint faces = GiVoxelFaces(found);
@@ -653,7 +678,7 @@ float4 GiOccluderHitDebug(GiData gi, float3 origin, float3 direction, float dist
 				left = true;
 				break;
 			}
-			GiVoxel found = gGiVoxels[clip.voxelFirst + GiVoxelIndex(uint3(voxel), size)];
+			GiVoxel found = GiLoadVoxel(clip.voxelFirst + GiVoxelIndex(uint3(voxel), size));
 			if ((found.albedo >> 24) != 0u)
 				return float4(travelled + t * clip.volumeOrigin.w, float(clipIt), float(steps), float(voxel.y));
 			steps++;
@@ -940,7 +965,7 @@ bool GiHitVoxel<let kTests : int>(GiClipView clip, float3 coordinate, float3 nor
 		float4 found = GiUnpackRgba16(gGiRadiance[candidate]);
 		if (found.a <= 0.0)
 			continue;
-		GiVoxel met = gGiVoxels[candidate];
+		GiVoxel met = GiLoadVoxel(candidate);
 		// never one marked apart (kGiRadianceApart, see ComputeGiCacheFilter) whose light was gathered where the hit isn't
 		// seen (GiApexSees, a ray each): the other side of a sheet thinner than a voxel, or a place past it. bathroom2's
 		// niche under the window is a box of double sided sheets that stands out behind the back wall into the bright
@@ -996,7 +1021,7 @@ bool GiHitVoxel<let kTests : int>(GiClipView clip, float3 coordinate, float3 nor
 	// (last: a refused one, for want of another: see GiHitVoxelFrom)
 	last = other == ~0u;
 	radiance = GiUnpackRgba16(gGiRadiance[index]);
-	voxel = gGiVoxels[index];
+	voxel = GiLoadVoxel(index);
 	return true;
 }
 
@@ -1385,7 +1410,7 @@ float3 GiHitLitAt<let kTests : int>(
 	float3 voxelAlbedo = GiUnpackRgba8(voxel.albedo).rgb;
 	float3 reflected = max(radiance.rgb - voxelEmission, 0.0);
 	bool back = !hit.frontFace && (hit.flags & SHADER_TYPES_BVH_TRIANGLE_FLAG_DOUBLE_SIDED) == 0u;
-	GiVoxel kept = gGiStaticVoxels[index];
+	GiVoxelSurface kept = gGiStaticVoxels[index];
 	if (lit && !back && kept.albedo == voxel.albedo && kept.normal == voxel.normal)
 	{
 		// (and the emitters' light the voxel keeps as the hit's own normal takes it, rather than the voxel's: GiPackKept)
@@ -1475,8 +1500,9 @@ void ComputeGiShift(uint3 dispatchId: SV_DispatchThreadID)
 		return;
 	int3 at = int3(threadId.x % size.x, (threadId.x / size.x) % size.y, threadId.x / (size.x * size.y));
 	int3 from = at + gi.scroll.xyz;
-	gGiVoxels[gi.voxelFirst + threadId.x] =
-		GiInside(from, size) ? gGiStaticVoxels[gi.voxelFirst + GiVoxelIndex(uint3(from), size)] : (GiVoxel)0;
+	uint fromIndex = gi.voxelFirst + GiVoxelIndex(uint3(from), size);
+	gGiVoxels[gi.voxelFirst + threadId.x] = GiInside(from, size) ? gGiStaticVoxels[fromIndex] : (GiVoxelSurface)0;
+	gGiVoxelEmission[gi.voxelFirst + threadId.x] = GiInside(from, size) ? gGiStaticVoxelEmission[fromIndex] : (GiVoxelEmission)0;
 	// and what the voxel kept (gGiKept: the emitters' light, how far it is open), carried to its new place for
 	// ComputeGiLightStatic to keep (GiData::keptCarried), through the frame's radiance, which that makes anew: 0 where
 	// the voxel scrolled in, which has none
@@ -1521,12 +1547,12 @@ void GiVoxelizeWrite(GiData gi, uint3 size, int3 at, GiVoxel voxel, uint sideIt,
 		gGiFlags[GiFlagIndex(gi, GiVoxelIndex(uint3(at) >> SHADER_TYPES_GI_FLAG_LEVEL, GiLevelSize(gi, SHADER_TYPES_GI_FLAG_LEVEL))) + 1u] = gi.frameStamp;
 	InterlockedMax(gGiVoxels[index].albedo, voxel.albedo);
 	InterlockedMax(gGiVoxels[index].normal, voxel.normal | GiPackVoxelPlane(dot(exact, corner - (float3(at) + 0.5)) - 0.5));
-	InterlockedMax(gGiVoxels[index].emissionRG, voxel.emissionRG);
-	InterlockedMax(gGiVoxels[index].emissionB, voxel.emissionB & 0xFFFFu);
+	InterlockedMax(gGiVoxelEmission[index].emissionRG, voxel.emissionRG);
+	InterlockedMax(gGiVoxelEmission[index].emissionB, voxel.emissionB & 0xFFFFu);
 	// and which of the triangle's faces wrote it (bits 16 and 17): both, the voxel is a thin wall's, whose normal is
 	// either face's (see GiOccluderHit); whether a double sided one did (bit 18, see kGiVoxelDoubleSided); and which way
 	// the side faces (voxel.emissionB's upper bits, see GiVoxelFacings)
-	InterlockedOr(gGiVoxels[index].emissionB, ((sideIt + 1u) << 16) | (doubleSided ? kGiVoxelDoubleSided : 0u) | (voxel.emissionB & 0x7FF80000u));
+	InterlockedOr(gGiVoxelEmission[index].emissionB, ((sideIt + 1u) << 16) | (doubleSided ? kGiVoxelDoubleSided : 0u) | (voxel.emissionB & 0x7FF80000u));
 }
 
 // a long triangle's side (q0, q1, q2: its corners in voxel coordinates, half a voxel behind the face) voxelized by
@@ -2136,7 +2162,7 @@ void ComputeGiLightStatic(uint3 dispatchId: SV_DispatchThreadID)
 	uint voxelIndex = threadId.x * max(gi.relightPhaseCount, 1u) + gi.relightPhase;
 	if (voxelIndex >= size.x * size.y * size.z)
 		return;
-	GiVoxel voxel = gGiVoxels[gi.voxelFirst + voxelIndex];
+	GiVoxel voxel = GiLoadVoxel(gi.voxelFirst + voxelIndex);
 	float4 albedo = GiUnpackRgba8(voxel.albedo);
 	float3 radiance = 0.0;
 	// how far it is open, in voxels (the direct radiance's alpha, and kept: GiPackKept)
@@ -2209,6 +2235,7 @@ void ComputeGiRestore(uint3 dispatchId: SV_DispatchThreadID)
 			continue;
 		uint index = gi.voxelFirst + GiVoxelIndex(at, size);
 		gGiVoxels[index] = gGiStaticVoxels[index];
+		gGiVoxelEmission[index] = gGiStaticVoxelEmission[index];
 	}
 }
 
@@ -2237,7 +2264,7 @@ void ComputeGiLight(uint3 dispatchId: SV_DispatchThreadID)
 			return;
 	}
 	uint index = gi.voxelFirst + threadId.x;
-	GiVoxel voxel = gGiVoxels[index];
+	GiVoxel voxel = GiLoadVoxel(index);
 	float4 albedo = GiUnpackRgba8(voxel.albedo);
 	if (albedo.a == 0.0)
 	{
@@ -2253,7 +2280,7 @@ void ComputeGiLight(uint3 dispatchId: SV_DispatchThreadID)
 	// interior +0.73 stops over its emission, see visualtest.ps1), and a gpu skipped a few (KosmicKrisp +0.866); both
 	// +0.881 since
 	gGiFlags[flagIndex] = (gi.frameStamp << SHADER_TYPES_GI_FLAG_STAMP_SHIFT) | (gGiFlags[flagIndex] & 0xFu);
-	GiVoxel kept = gGiStaticVoxels[index];
+	GiVoxelSurface kept = gGiStaticVoxels[index];
 	bool still = kept.albedo == voxel.albedo && kept.normal == voxel.normal;
 	float4 direct = GiUnpackRgba16(gGiDirect[gi.voxelFirst + threadId.x]);
 	// how far it is open along its normal (see GiOpenAlong): a static voxel's as kept, a moving one's as far as it reaches
@@ -2521,7 +2548,7 @@ float3 GiCornerAway(GiData gi, float3 position)
 		int3 voxel = corner - 1 + int3(cornerIt & 1, (cornerIt >> 1) & 1, cornerIt >> 2);
 		if (!GiInside(voxel, size))
 			continue;
-		GiVoxel found = gGiVoxels[gi.voxelFirst + GiVoxelIndex(uint3(voxel), size)];
+		GiVoxel found = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(uint3(voxel), size));
 		if ((found.albedo >> 24) != 0u)
 			away += GiVoxelNormal(found.normal);
 	}
@@ -4114,7 +4141,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 	{
 		// anchored (GiCacheAnchored): each ray from the surface under the voxel (GiCacheAnchor), normal the voxel's own
 		bool anchored = surface && GiCacheAnchored(gi);
-		GiVoxel anchorVoxel = gGiVoxels[gi.voxelFirst + GiVoxelIndex(at, size)];
+		GiVoxel anchorVoxel = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(at, size));
 		uint drawnFacings = (anchorVoxel.emissionB >> kGiVoxelDrawnShift) & 0x3Fu;
 		// (where its own surface is along its normal, where a drawn side wrote it: see the anchors past its edge below)
 		bool anchorPlaneKept = (anchorVoxel.normal & kGiVoxelNormalDrawn) != 0u;
@@ -4359,7 +4386,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 		// light of the window's plane behind the wall, and the niche's corner voxel took it across the end's sheet (29
 		// where it is 0), then its neighbours from it: the niche's back corner twice as bright as its wall (the user's
 		// report, 2026-11-17)
-		GiVoxel own = gGiVoxels[voxelIndex];
+		GiVoxel own = GiLoadVoxel(voxelIndex);
 		uint otherFacings = GiVoxelOtherFacings(own, normal);
 		float ownPlane = (own.normal & kGiVoxelNormalDrawn) != 0u ? GiVoxelPlane(own.normal) : -0.5;
 		float3 light = entry.emitterLight;
@@ -4375,7 +4402,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 			if (!GiInside(neighbour, size))
 				continue;
 			uint neighbourIndex = gi.voxelFirst + GiVoxelIndex(uint3(neighbour), size);
-			GiVoxel beside = gGiVoxels[neighbourIndex];
+			GiVoxel beside = GiLoadVoxel(neighbourIndex);
 			uint2 theirs = gGiKept[neighbourIndex];
 			if ((beside.albedo >> 24) == 0u || GiKeptInside(theirs))
 				continue;
@@ -4398,7 +4425,7 @@ void GiCacheUpdate(GiData gi, uint3 at, uint3 size, uint blockIndex, uint page, 
 	if (dumped)
 	{
 		float3 voxelCenter = gi.volumeOrigin.xyz + (float3(at) + 0.5) * gi.volumeOrigin.w;
-		GiVoxel voxel = gGiVoxels[gi.voxelFirst + GiVoxelIndex(at, size)];
+		GiVoxel voxel = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(at, size));
 		float3 voxelNormal = GiVoxelNormal(voxel.normal);
 		float values[30] = {
 			float(entry.count), float(entry.inside) / float(kGiCacheInsideScale), 0.0, 0.0, 0.0,
@@ -4444,7 +4471,7 @@ GiCacheTap GiCacheNoTap()
 // the confidence and the open side
 GiCacheTap GiCacheLoadTap(uint index)
 {
-	uint4 words[3] = {gGiCacheRecords[index * 3u], gGiCacheRecords[index * 3u + 1u], gGiCacheRecords[index * 3u + 2u]};
+	uint4 words[3] = {gGiCacheRecords[0][index], gGiCacheRecords[1][index], gGiCacheRecords[2][index]};
 	GiCacheTap tap;
 	GiCacheUnpackFaces(words, tap.faces);
 	tap.variance = asfloat(words[2].y);
@@ -4458,9 +4485,9 @@ void GiCacheStoreTap(uint index, GiCacheTap tap)
 {
 	uint packed[9];
 	GiCachePackFaces(tap.faces, packed);
-	gGiCacheRecords[index * 3u] = uint4(packed[0], packed[1], packed[2], packed[3]);
-	gGiCacheRecords[index * 3u + 1u] = uint4(packed[4], packed[5], packed[6], packed[7]);
-	gGiCacheRecords[index * 3u + 2u] = uint4(packed[8], asuint(tap.variance), asuint(tap.confidence), GiCachePackNormal(tap.normal) | (tap.anchor << 16));
+	gGiCacheRecords[0][index] = uint4(packed[0], packed[1], packed[2], packed[3]);
+	gGiCacheRecords[1][index] = uint4(packed[4], packed[5], packed[6], packed[7]);
+	gGiCacheRecords[2][index] = uint4(packed[8], asuint(tap.variance), asuint(tap.confidence), GiCachePackNormal(tap.normal) | (tap.anchor << 16));
 }
 
 // an entry as the filter takes it unfiltered: in a block the filter doesn't run in (not active, see ComputeGiResolve),
@@ -4497,8 +4524,8 @@ GiCacheTap GiCacheReadTap(GiData gi, uint half, uint3 at, uint3 blocks)
 	if (gi.moving != 0u && gGiFlags[GiFlagIndex(gi, blockIndex) + 1u] == gi.frameStamp)
 	{
 		uint voxelIndex = gi.voxelFirst + GiVoxelIndex(at, GiLevelSize(gi, 0));
-		GiVoxel held = gGiVoxels[voxelIndex];
-		GiVoxel kept = gGiStaticVoxels[voxelIndex];
+		GiVoxel held = GiLoadVoxel(voxelIndex);
+		GiVoxelSurface kept = gGiStaticVoxels[voxelIndex];
 		if (held.albedo != kept.albedo || held.normal != kept.normal)
 			return GiCacheNoTap();
 	}
@@ -4538,13 +4565,13 @@ bool GiCacheFilterBlocked(GiData gi, uint3 at, uint3 size, int3 unit, int step, 
 		int3 between = int3(at) + unit * k + out;
 		if (!GiInside(between, size))
 			continue;
-		GiVoxel voxel = gGiVoxels[gi.voxelFirst + GiVoxelIndex(uint3(between), size)];
+		GiVoxel voxel = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(uint3(between), size));
 		if ((voxel.albedo >> 24) != 0u && abs(dot(GiVoxelNormal(voxel.normal), way)) > 0.5)
 			return true;
 		int3 beside = int3(at) + unit * k;
 		if (!GiInside(beside, size))
 			continue;
-		uint facings = (gGiVoxels[gi.voxelFirst + GiVoxelIndex(uint3(beside), size)].emissionB >> kGiVoxelDrawnShift) & 0x3Fu & ~ownFacings;
+		uint facings = (gGiVoxelEmission[gi.voxelFirst + GiVoxelIndex(uint3(beside), size)].emissionB >> kGiVoxelDrawnShift) & 0x3Fu & ~ownFacings;
 		for (uint facingIt = 0; facingIt < 6u && facings != 0u; facingIt++)
 			if ((facings & (1u << facingIt)) != 0u && dot(way, GiFacingAxis(facingIt)) < -0.5)
 				return true;
@@ -4752,7 +4779,7 @@ void ComputeGiCacheFilter(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIn
 	// and a voxel's height apart, 8 times as bright and noisy enough to pass for the wall's noise: the wall's last voxel
 	// took a share of them and showed twice its light (a bright corner, the user's report, 2026-11-17)
 	bool sides = gi.cacheThin != 0u && GiCacheAnchored(gi) && !spread;
-	GiVoxel own = gGiVoxels[gi.voxelFirst + GiVoxelIndex(at, size)];
+	GiVoxel own = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(at, size));
 	uint drawnFacings = sides ? GiVoxelOtherFacings(own, self.normal) : 0u;
 	// and where the voxel's own surface is, along its open side from its center (GiVoxelPlane, a drawn side's; half a
 	// voxel back otherwise): a tap further back than kGiFilterBehind of a voxel behind it is on the surface's other
@@ -4855,7 +4882,7 @@ void ComputeGiCacheFilter(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIn
 	seen = weight;
 	// a voxel between the two sides of something thinner than a voxel says so (the volumes' spare channel: its weight
 	// again), for the lookups that read it to look for the ones of the side they aren't on (GiFarSides; GiData::cacheThin)
-	GiVoxel shown = gGiVoxels[gi.voxelFirst + GiVoxelIndex(at, size)];
+	GiVoxel shown = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(at, size));
 	bool sided = gi.cacheThin != 0u && GiCacheAnchored(gi) && !spread && GiVoxelSided(shown, gi.cacheThin > 1u);
 	// only where the other side's light is another: its voxel is the one behind this one's surface, a voxel back along
 	// the axes its normal is along, whose normal is the other way. marked whatever the other side held, every lookup
@@ -4882,7 +4909,7 @@ void ComputeGiCacheFilter(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIn
 			// line up the side where it meets the wall, the user's report, 2026-11-17)
 			if (other.confidence <= 0.0)
 			{
-				GiVoxel across = gGiVoxels[gi.voxelFirst + GiVoxelIndex(uint3(neighbour), size)];
+				GiVoxel across = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(uint3(neighbour), size));
 				sided = (across.albedo >> 24) != 0u && dot(GiVoxelNormal(across.normal), facing) < -0.5;
 				continue;
 			}
@@ -4944,7 +4971,7 @@ void ComputeGiCacheFilter(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIn
 			int3 neighbour = int3(at) + int3(GiFacingAxis(faceIt));
 			if (!GiInside(neighbour, size))
 				continue;
-			GiVoxel beside = gGiVoxels[gi.voxelFirst + GiVoxelIndex(uint3(neighbour), size)];
+			GiVoxel beside = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(uint3(neighbour), size));
 			if ((beside.albedo >> 24) == 0u)
 				continue;
 			// (or a surface stacked over its own within a voxel, beside it along its normal:
@@ -4967,7 +4994,7 @@ void ComputeGiCacheFilter(uint3 groupId: SV_GroupID, uint groupIndex: SV_GroupIn
 				if (!GiInside(neighbour, size))
 					continue;
 				uint index = gi.voxelFirst + GiVoxelIndex(uint3(neighbour), size);
-				GiVoxel beside = gGiVoxels[index];
+				GiVoxel beside = GiLoadVoxel(index);
 				// (but a thin sheet's other side, the voxel behind it along its normal facing the other way, which is always
 				// apart and which GiFarSides sees to: marked too, every lookup by bathroom2's double sided walls traced. those of
 				// the same surface beside it alone left out a voxel at the pillar's face, whose normal is the face's, its apex
@@ -5288,7 +5315,7 @@ void GiResolve<let kDepthMaps : bool>(uint3 groupId, uint groupIndex)
 		return;
 
 	float3 center = gi.volumeOrigin.xyz + (float3(at) + 0.5) * gi.volumeOrigin.w;
-	GiVoxel voxel = gGiVoxels[gi.voxelFirst + GiVoxelIndex(at, size)];
+	GiVoxel voxel = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(at, size));
 	// a voxel a single sided triangle's front face wrote holds its back side, which is never drawn (outside a room's
 	// walls, inside a solid): it holds no light for the lookups, though a drawn side wrote it too (a voxel can't tell
 	// which of it is whose). resolved for that side, the probes there lit it, and a lookup at a surface beside it, whose
@@ -5709,7 +5736,7 @@ uint GiFarSides(GiClipView gi, float3 coordinate, float3 normal, float3 surface)
 		int3 at = base + corner;
 		if (share.x * share.y * share.z <= 0.0 || !GiInside(at, size))
 			continue;
-		GiVoxel voxel = gGiVoxels[gi.voxelFirst + GiVoxelIndex(uint3(at), size)];
+		GiVoxel voxel = GiLoadVoxel(gi.voxelFirst + GiVoxelIndex(uint3(at), size));
 		float3 offset = coordinate - (float3(at) + 0.5);
 		// (one behind a single sided surface, by the ways the sides never drawn that wrote it face: the surface is within a
 		// voxel of its center that way back, so a point more than kGiBehindReach of a voxel back is taken to be in front
@@ -5773,7 +5800,7 @@ bool GiClipSees(GiClipView gi, float3 position, float3 normal, int3 at)
 {
 	uint3 size = gi.volumeSize.xyz;
 	uint index = gi.voxelFirst + GiVoxelIndex(uint3(at), size);
-	GiVoxel voxel = gGiVoxels[index];
+	GiVoxel voxel = GiLoadVoxel(index);
 	float3 point = position + normal * (kGiSidesPush * gi.volumeOrigin.w);
 	// (one ray, from either: a second place the triangles are traced from made the shaders that make a hit's masks,
 	// GiSeenAt, more than Apple's compiler takes through KosmicKrisp, the transmissive fragments' pipeline failing to
@@ -5935,7 +5962,7 @@ uint GiSidesBlock(GiClipView clip, float3 normal, int3 base, bool facings, out u
 		insideBits |= 1u << cornerIt;
 		if (facings)
 		{
-			GiVoxel held = gGiVoxels[clip.voxelFirst + GiVoxelIndex(uint3(at), size)];
+			GiVoxel held = GiLoadVoxel(clip.voxelFirst + GiVoxelIndex(uint3(at), size));
 			if ((held.albedo >> 24) != 0u)
 			{
 				float facing = dot(GiVoxelNormal(held.normal), normal);
@@ -5962,7 +5989,7 @@ uint GiSidesBlock(GiClipView clip, float3 normal, int3 base, bool facings, out u
 				bool behind = false;
 				if (GiInside(back, size))
 				{
-					GiVoxel under = gGiVoxels[clip.voxelFirst + GiVoxelIndex(uint3(back), size)];
+					GiVoxel under = GiLoadVoxel(clip.voxelFirst + GiVoxelIndex(uint3(back), size));
 					behind = (under.albedo >> 24) != 0u && dot(GiVoxelNormal(under.normal), normal) >= kGiOwnCosine;
 				}
 				if (!behind)
@@ -6392,7 +6419,7 @@ bool GiHitSample(GiData walk, float3 position, float3 normal, float3 from, out G
 	uint clipIndex;
 	if (!GiHitVoxelFrom<kGiHitTraced>(walk.clip, walk.clipCount, position, normal, from, index, radiance, voxel, clipIndex))
 		return false;
-	GiVoxel kept = gGiStaticVoxels[index];
+	GiVoxelSurface kept = gGiStaticVoxels[index];
 	if (kept.albedo != voxel.albedo || kept.normal != voxel.normal)
 		return false;
 	GiClipView clip = GiClipViewAt(clipIndex);
@@ -6534,8 +6561,8 @@ bool GiMovingSurface(float3 position, float3 normal)
 			if (!GiInside(at, size) || gGiFlags[GiFlagIndex(gi, GiVoxelIndex(uint3(at) >> SHADER_TYPES_GI_FLAG_LEVEL, blocks)) + 1u] != gi.frameStamp)
 				continue;
 			uint index = gi.voxelFirst + GiVoxelIndex(uint3(at), size);
-			GiVoxel held = gGiVoxels[index];
-			GiVoxel kept = gGiStaticVoxels[index];
+			GiVoxel held = GiLoadVoxel(index);
+			GiVoxelSurface kept = gGiStaticVoxels[index];
 			if (held.albedo != kept.albedo || held.normal != kept.normal)
 				return true;
 		}
@@ -6775,7 +6802,7 @@ bool GiTraceVoxels(float3 origin, float3 direction, out uint hitClip, out uint h
 			if ((gGiVoxels[index].albedo >> 24) != 0u)
 			{
 				// a back face's shell voxel passed, the surface where its twin follows (see GiOccluderHit)
-				if (GiVoxelFaces(gGiVoxels[index]) == 2u)
+				if (GiVoxelFaces(GiLoadVoxel(index)) == 2u)
 				{
 					passedT = t;
 					passedIndex = index;
@@ -6820,7 +6847,7 @@ float3 GiVoxelWorldDebug(float3 eye, float3 direction, uint debugView)
 	uint index;
 	if (!GiTraceVoxels(eye, direction, clip, index))
 		return debugView == SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD ? EnvironmentRadiance(gEnvironment[0], direction, 0.0) : float3(0.05, 0.1, 0.2);
-	GiVoxel voxel = gGiVoxels[index];
+	GiVoxel voxel = GiLoadVoxel(index);
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD_ALBEDO)
 		return GiUnpackRgba8(voxel.albedo).rgb;
 	if (debugView == SHADER_TYPES_DEBUG_VIEW_GI_VOXEL_WORLD_NORMAL)

@@ -63,6 +63,9 @@ SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_REACH, 4);
 SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_STAMP_SHIFT, 8u);
 SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_CACHE_ACTIVE, 16u);
 SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_WORD_COUNT, 3u);
+// the uint4s of a surface cache filter's record (see GiCacheLoadTap), a buffer each (gGiCacheRecords): as one buffer they
+// were past the binding range GiVoxelSurface's comment gives, in split screen
+SHADER_CONSTANT(SHADER_TYPES_GI_CACHE_RECORD_WORD_COUNT, 3u);
 // how the indirect lighting's rays find what they meet (GiData::trace): traversing the model's BVHs (gBvhNodes of what
 // doesn't move, gBvhMovingNodes of what does, see bvh.slang; the default), reading the voxels' radiance where they hit,
 // or walking the voxels (View > Rendering Features > Global Illumination... > Rays, SPEEDO_GI_TRACE=voxels; see GiMarch)
@@ -203,10 +206,17 @@ SHADER_CONSTANT(SHADER_TYPES_GI_DUMP_CACHE_FIRST, 451u);
 SHADER_CONSTANT(SHADER_TYPES_GI_DUMP_AROUND_FIRST, 540u);
 SHADER_CONSTANT(SHADER_TYPES_GI_DUMP_AROUND_FLOAT_COUNT, 14u);
 
-SHADER_PUBLIC struct GiVoxel
+// a voxel, stored as two halves of 8 bytes, a buffer each (gGiVoxels, gGiVoxelEmission: see GiLoadVoxel): as one, split
+// screen's clips (a set per view) were past a storage buffer's binding range where maxStorageBufferRange is 128 MiB, the
+// least Vulkan allows (lavapipe)
+SHADER_PUBLIC struct GiVoxelSurface
 {
 	alignas(4) UINT1(albedo); // rgba8: the diffuse albedo, linear, and 255 in a where something is
 	alignas(4) UINT1(normal); // the normal, octahedral, with where its side's surface is (see GiPackVoxelNormal)
+};
+
+SHADER_PUBLIC struct GiVoxelEmission
+{
 	alignas(4) UINT1(emissionRG); // half2
 	// half; bits 16 and 17 which faces of a triangle wrote it (both: a thin wall's voxel), bit 18 whether a double sided
 	// one did, bits 19 to 30 which way the sides that wrote it face (see GiVoxelFacings)

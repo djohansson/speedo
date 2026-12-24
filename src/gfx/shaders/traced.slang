@@ -932,13 +932,13 @@ float3 TracedEmitterKeptIn(GiClipView clip, bool moves, float3 position, float3 
 			if (any(at < 0) || any(at >= int3(size)))
 				continue;
 			uint index = clip.voxelFirst + GiVoxelIndex(uint3(at), size);
-			GiVoxel voxel = gGiVoxels[index];
+			GiVoxel voxel = GiLoadVoxel(index);
 			if ((voxel.albedo >> 24) == 0u || dot(GiVoxelNormal(voxel.normal), geometryNormal) < 0.5)
 				continue;
 			bool still = true;
 			if (moves)
 			{
-				GiVoxel kept = gGiStaticVoxels[index];
+				GiVoxelSurface kept = gGiStaticVoxels[index];
 				still = kept.albedo == voxel.albedo && kept.normal == voxel.normal;
 			}
 			uint2 kept = gGiKept[index];

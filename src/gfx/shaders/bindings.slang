@@ -228,7 +228,8 @@ struct ModelInstancesSet
 	// the share of its rays that met a surface's back, blended: inside above kGiInsideShare), in two halves (see
 	// GiData::probeFirst)
 	StructuredBuffer<GiData> gGi[SHADER_TYPES_FRAME_COUNT];
-	RWStructuredBuffer<GiVoxel> gGiVoxels;
+	RWStructuredBuffer<GiVoxelSurface> gGiVoxels; // (and their other half: see GiLoadVoxel)
+	RWStructuredBuffer<GiVoxelEmission> gGiVoxelEmission;
 	// a voxel's radiance, a uint2 each at GiData::voxelFirst: the frame's, the static voxels' direct, and its part the
 	// lights don't change (see GiData::voxelFirst)
 	RWStructuredBuffer<uint2> gGiRadiance;
@@ -250,7 +251,8 @@ struct ModelInstancesSet
 	// in two halves as the irradiance
 	RWStructuredBuffer<uint> gGiProbeDepth; // per texel: the mean distance, its spread and the nearest (see GiPackDepth)
 	// the static voxels kept, which the clips that move shift theirs from (see ComputeGiShift)
-	RWStructuredBuffer<GiVoxel> gGiStaticVoxels;
+	RWStructuredBuffer<GiVoxelSurface> gGiStaticVoxels;
+	RWStructuredBuffer<GiVoxelEmission> gGiStaticVoxelEmission;
 	// per block of voxels of each clip, whether anything is voxelized near it (see SHADER_TYPES_GI_FLAG_LEVEL)
 	RWStructuredBuffer<uint> gGiFlags;
 	// what the probes' update counts (SHADER_TYPES_GI_STATISTIC_*), host visible, per frame index
@@ -275,11 +277,12 @@ struct ModelInstancesSet
 	RWStructuredBuffer<uint> gShadowTraceTiles;
 	// the surface cache (see GiCacheEntry): per voxel near a surface, the irradiance along the axes its own rays saw,
 	// accumulated over frames, 3 uint4 an entry, in pages of a block's 64 entries (GiData::cachePageCapacity); the
-	// filter's records of this frame's active blocks, in two halves (GiData::cacheRecordCapacity); the blocks' pages and
+	// filter's records of this frame's active blocks, in two halves (GiData::cacheRecordCapacity), a buffer per
+	// uint4 of a record; the blocks' pages and
 	// records (GiData::cacheTableFirst); and the free pages (the count, the records taken this frame, then the pages: see
 	// GiCachePopPage)
 	RWStructuredBuffer<uint4> gGiCache;
-	RWStructuredBuffer<uint4> gGiCacheRecords;
+	RWStructuredBuffer<uint4> gGiCacheRecords[SHADER_TYPES_GI_CACHE_RECORD_WORD_COUNT];
 	RWStructuredBuffer<uint> gGiCacheBlocks;
 	RWStructuredBuffer<uint> gGiCacheFree;
 	// the frame's emitters (see EmitterData), per frame index

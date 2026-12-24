@@ -86,6 +86,7 @@
 #define gCullStatistics gSetModelInstances.gCullStatistics
 #define gGi gSetModelInstances.gGi
 #define gGiVoxels gSetModelInstances.gGiVoxels
+#define gGiVoxelEmission gSetModelInstances.gGiVoxelEmission
 #define gGiRadiance gSetModelInstances.gGiRadiance
 #define gGiDirect gSetModelInstances.gGiDirect
 #define gGiKept gSetModelInstances.gGiKept
@@ -98,6 +99,7 @@
 #define gGiLightIndices gSetModelInstances.gGiLightIndices
 #define gGiProbeDepth gSetModelInstances.gGiProbeDepth
 #define gGiStaticVoxels gSetModelInstances.gGiStaticVoxels
+#define gGiStaticVoxelEmission gSetModelInstances.gGiStaticVoxelEmission
 #define gGiFlags gSetModelInstances.gGiFlags
 #define gGiStatistics gSetModelInstances.gGiStatistics
 #define gAirDump gSetModelInstances.gAirDump
