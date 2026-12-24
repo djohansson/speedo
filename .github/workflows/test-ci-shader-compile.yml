@@ -22,21 +22,15 @@ concurrency:
 
 jobs:
   d3d12:
-    name: Emitters, ${{ matrix.name }}
+    name: WARP under the debugger, ${{ matrix.name }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "as before 6a0fa2b6b", id: before, debug: "1", only: emitters }
-          - { name: "the fog without the sky glow", id: noglow, debug: "1", only: emitters }
-          - { name: "the fog without the air medium", id: noair, debug: "1", only: emitters }
-          - { name: "the glow without its branch", id: always, debug: "1", only: emitters }
-          - { name: "the fog depth with one exit", id: oneexit, debug: "1", only: emitters }
-          - { name: "DXC structurizes returns", id: returns, debug: "1", only: emitters }
-          - { name: "DXC without licm", id: licm, debug: "1", only: emitters }
-          - { name: "WARP 1.0.23", id: warp23, debug: "1", only: emitters }
+          - { name: "with debug information", id: cdb, debug: "1" }
+          - { name: "without debug information", id: cdbnodebug, debug: "0" }
     env:
       TRIPLET: x64-windows-clang
     defaults:
@@ -49,11 +43,23 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - name: The variant
+      # first, so that a runner without it ends at once
+      - name: The debugger
         run: |
-          git apply .github/warp-variants/${{ matrix.id }}.patch
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          git diff
+          $find = { Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName }
+          $cdb = & $find
+          if (-not $cdb) {
+            $setup = Get-ChildItem 'C:/ProgramData/Package Cache' -Recurse -Filter winsdksetup.exe -ErrorAction SilentlyContinue | Select-Object -Last 1 -ExpandProperty FullName
+            Write-Host "the SDK setup: $setup"
+            if ($setup) { Start-Process $setup -ArgumentList '/features OptionId.WindowsDesktopDebuggers /quiet /norestart' -Wait; $cdb = & $find }
+          }
+          if (-not $cdb) {
+            winget install --id Microsoft.WindowsSDK.10.0.26100 --accept-source-agreements --accept-package-agreements --silent --override '/features OptionId.WindowsDesktopDebuggers /quiet /norestart'
+            $cdb = & $find
+          }
+          if (-not $cdb) { Write-Error 'no cdb'; exit 1 }
+          Write-Host "cdb: $cdb"
+          "CDB=$cdb" >> $env:GITHUB_ENV
 
       - name: Cache test assets
         uses: actions/cache/restore@v6
@@ -78,23 +84,26 @@ jobs:
           $null = & scripts/fetch-test-assets.ps1 -Minimal
           exit $LASTEXITCODE
 
-      - name: Emitters on WARP
+      - name: The client under the debugger
+        timeout-minutes: 90
         env:
           SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
-          SPEEDO_GRAPHICS_API: d3d12
-          SPEEDO_RAY_QUERY: '1'
-          SPEEDO_GPU_HANG_TIMEOUT: '1800'
           SPEEDO_SHADER_DEBUG_INFO: ${{ matrix.debug }}
-        run: |
-          $env:SPEEDO_D3D12_WARP = & scripts/fetch-warp.ps1
-          if ($LASTEXITCODE -ne 0 -or -not $env:SPEEDO_D3D12_WARP) { Write-Error 'no WARP'; exit 1 }
-          Write-Host "WARP: $env:SPEEDO_D3D12_WARP"
-          ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest-warp" -TimeoutSeconds 1800 -Jobs 1 -Only ${{ matrix.only }}
+        run: ./.github/warp-debug.ps1
+
+      - name: Keep the shaders
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: shaders-${{ matrix.id }}
+          path: .speedo/shader-cache
+          include-hidden-files: true
+          if-no-files-found: ignore
 
       - name: Upload logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
           name: logs-d3d12-${{ matrix.id }}
-          path: ${{ runner.temp }}/visualtest-warp
+          path: ${{ runner.temp }}/warp-debug
           if-no-files-found: ignore
