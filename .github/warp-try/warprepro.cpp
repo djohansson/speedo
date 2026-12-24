@@ -18,8 +18,9 @@
 #pragma comment(lib, "dxguid")
 static std::vector<char> Read(const char* p) { std::ifstream f(p, std::ios::binary); return {std::istreambuf_iterator<char>(f), {}}; }
 static void Check(HRESULT r, const char* w) { if (FAILED(r)) { printf("RESULT error %08lx %s\n", (unsigned long)r, w); fflush(stdout); ExitProcess(2); } }
-int main(int, char** a)
+static DWORD WINAPI Run(void* arguments)
 {
+	char** a = static_cast<char**>(arguments);
 	auto start = std::chrono::steady_clock::now();
 	auto seconds = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); };
 	if (!LoadLibraryExA(a[1], nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) Check(E_FAIL, "warp");
@@ -102,4 +103,11 @@ int main(int, char** a)
 	const HRESULT reason = device->GetDeviceRemovedReason();
 	printf("RESULT %s %08lx in %.1f s\n", reason == S_OK ? "passes" : "FAILS", (unsigned long)reason, seconds()); fflush(stdout);
 	ExitProcess(reason == S_OK ? 0 : 1);
+}
+// (on a stack of 512 MB: WARP's compiler recurses block by block)
+int main(int, char** a)
+{
+	HANDLE thread = CreateThread(nullptr, 512u << 20, Run, a, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+	WaitForSingleObject(thread, INFINITE);
+	return 3;
 }
