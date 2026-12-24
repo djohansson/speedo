@@ -22,17 +22,15 @@ concurrency:
 
 jobs:
   d3d12:
-    name: Emitters at ${{ matrix.name }}
+    name: SkyGlow fixed, ${{ matrix.name }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "commit 32, de7e92b97", id: c32, ref: de7e92b9728cad137d3a280c90ae5c624a74547e }
-          - { name: "commit 33, 6a0fa2b6b", id: c33, ref: 6a0fa2b6bb480b5f3bc0d982563aeef19eebe3c2 }
-          - { name: "commit 34, 4996c5d6d", id: c34, ref: 4996c5d6d6b58dfa920b159009a98f3dbb2db1be }
-          - { name: "commit 35, 0a80c6d2a", id: c35, ref: 0a80c6d2a1426703881ef336bdc682e7d0f0cf4d }
+          - { name: "the four checks", id: fix, debug: "1", only: "traced-shadows,shadow-atlas,emitters,ray-queries" }
+          - { name: "emitters, no debug information", id: fixnodebug, debug: "0", only: emitters }
     env:
       TRIPLET: x64-windows-clang
     defaults:
@@ -40,8 +38,6 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.ref }}
 
       - name: The commit
         run: git log -1 --format='testing %h %ad %s'
@@ -75,11 +71,12 @@ jobs:
           SPEEDO_GRAPHICS_API: d3d12
           SPEEDO_RAY_QUERY: '1'
           SPEEDO_GPU_HANG_TIMEOUT: '1800'
+          SPEEDO_SHADER_DEBUG_INFO: ${{ matrix.debug }}
         run: |
           $env:SPEEDO_D3D12_WARP = & scripts/fetch-warp.ps1
           if ($LASTEXITCODE -ne 0 -or -not $env:SPEEDO_D3D12_WARP) { Write-Error 'no WARP'; exit 1 }
           Write-Host "WARP: $env:SPEEDO_D3D12_WARP"
-          ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest-warp" -TimeoutSeconds 1800 -Jobs 1 -Only emitters
+          ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest-warp" -TimeoutSeconds 1800 -Jobs 1 -Only ${{ matrix.only }}
 
       - name: Upload logs
         if: ${{ always() }}
