@@ -10,6 +10,7 @@ cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /std:c++20 /E
 if ($LASTEXITCODE) { throw 'cl' }
 Copy-Item "$out/dxc/bin/x64/*.dll" $out
 & $dxc -nologo -T vs_6_8 -E Vertex -enable-16bit-types -Fo "$out/vertex.dxil" "$here/vertex.hlsl"; if ($LASTEXITCODE) { throw 'vertex' }
+$cdb = Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName; Write-Host "cdb: $cdb"
 $variants = Get-Content "$here/variants.txt" | Where-Object { $_ -and $_ -notmatch '^#' }
 $results = $variants | ForEach-Object -ThrottleLimit 2 -Parallel {
 	$name, $source, $options = $_.Split('|').Trim(); $out = $using:out; $here = $using:here
@@ -18,6 +19,9 @@ $results = $variants | ForEach-Object -ThrottleLimit 2 -Parallel {
 	else { & $using:dxc -nologo -no-warnings -T ps_6_8 -E FragmentTransparent -HV 2021 -enable-16bit-types @($options.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) -Fo $code "$here/$source" *> "$out/$name.dxc.log"
 		if ($LASTEXITCODE) { return "{0,-24} DXC FAILED {1}" -f $name, ((Get-Content "$out/$name.dxc.log" -TotalCount 3) -join ' ') } }
 	$compiled = $clock.Elapsed.TotalSeconds
+	if ($options -match 'cdb') {
+		& $using:cdb -G -y (Split-Path $using:dll) -cf "$here/cdb.txt" "$out/warprepro.exe" $using:dll "$out/vertex.dxil" $code *> "$out/$name.cdb.log"
+		return "{0,-24} under the debugger: {1}" -f $name, ((Select-String "$out/$name.cdb.log" -Pattern '^RESULT|^== |^pipeline|Access violation' | ForEach-Object Line) -join ' / ') }
 	$process = Start-Process "$out/warprepro.exe" -ArgumentList $using:dll, "$out/vertex.dxil", $code -NoNewWindow -PassThru -RedirectStandardOutput "$out/$name.log"
 	$null = $process.Handle
 	if (-not $process.WaitForExit(1500000)) { $process.Kill(); return "{0,-24} no end in 25 minutes: {1}" -f $name, ((Get-Content "$out/$name.log") -join ' / ') }

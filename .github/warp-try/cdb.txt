@@ -1,0 +1,13 @@
+.lines -d
+sxi eh
+sxd ld
+bu d3d10warp!CProgram::AbortBuild ".printf \"\\n== AbortBuild hr %08x\\n\", @edx; kn 20; gc"
+bu d3d10warp!WarpPlatform::RecordError ".printf \"\\n== RecordError hr %08x line %d, from \", @ecx, @r8d; ln @rdx; kc 30; gc"
+g
+.echo == STOPPED
+.lastevent
+r
+u @rip-20 L12
+kn 60
+~*kc 16
+q

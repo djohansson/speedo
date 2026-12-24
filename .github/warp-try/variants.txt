@@ -1,11 +1,6 @@
 # name | source | dxc's options
-client1 | client1.dxil |
-client2 | client2.dxil |
-client3 | client3.dxil |
-client4 | client4.dxil |
-base | transparent.hlsl | -O1 -opt-disable sink -opt-disable gvn
-nolifetimes | transparent.hlsl | -O1 -opt-disable sink -opt-disable gvn -disable-lifetime-markers
-plain | transparent.hlsl | -O1
-o3 | transparent.hlsl | -O3 -opt-disable sink -opt-disable gvn
-structurize | transparent.hlsl | -O1 -opt-disable sink -opt-disable gvn -opt-enable structurize-returns
-od | transparent.hlsl | -Od
+o3nolifetimes | transparent.hlsl | -O3 -opt-disable sink -opt-disable gvn -disable-lifetime-markers
+odnolifetimes | transparent.hlsl | -Od -disable-lifetime-markers
+client1cdb | client1.dxil | cdb
+client2cdb | client2.dxil | cdb
+client3cdb | client3.dxil | cdb

@@ -1,0 +1,82 @@
+# TEMPORARY, never for master: D3D12's visual checks on WARP without DXC's lifetime markers
+name: Test D3D12 checks
+
+on:
+  push:
+    branches: [test/ci-shader-compile]
+    paths: ['src/**', '.github/workflows/test-d3d12.yml']
+
+permissions:
+  contents: read
+
+env:
+  SPEEDO_PROFILER_APP: '0'
+  SPEEDO_SHADER_CACHE: .speedo/shader-cache
+  SPEEDO_SHADER_TIMINGS: '1'
+
+jobs:
+  d3d12:
+    name: D3D12, ${{ matrix.name }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "no lifetime markers, with debug information", id: nolifedebug, debug: "1", only: "emitters, traced-shadows, shadow-atlas, ray-queries" }
+          - { name: "no lifetime markers, without debug information", id: nolife, debug: "0", only: "emitters, traced-shadows, shadow-atlas, ray-queries" }
+    env:
+      TRIPLET: x64-windows-clang
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # (the patches' line ends and the sources' as they are in the repository)
+      - name: Line ends
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      - name: Cache test assets
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/test-assets
+          key: test-assets-${{ hashFiles('resources/test-asset-manifests/**', 'scripts/fetch-test-assets.ps1') }}
+          restore-keys: test-assets-
+
+      - name: Setup
+        run: ./setup.ps1
+
+      - name: Build profile
+        run: |
+          cmake --preset "$env:TRIPLET-profile"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "build/$env:TRIPLET-profile"
+
+      - name: Fetch test assets
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
+        run: |
+          $null = & scripts/fetch-test-assets.ps1 -Minimal
+          exit $LASTEXITCODE
+
+      - name: Checks on WARP
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
+          SPEEDO_GRAPHICS_API: d3d12
+          SPEEDO_RAY_QUERY: '1'
+          SPEEDO_GPU_HANG_TIMEOUT: '1800'
+          SPEEDO_SHADER_DEBUG_INFO: ${{ matrix.debug }}
+        run: |
+          $env:SPEEDO_D3D12_WARP = & scripts/fetch-warp.ps1
+          if ($LASTEXITCODE -ne 0 -or -not $env:SPEEDO_D3D12_WARP) { Write-Error 'no WARP'; exit 1 }
+          Write-Host "WARP: $env:SPEEDO_D3D12_WARP"
+          ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest-warp" -TimeoutSeconds 1800 -Jobs 1 -Only ${{ matrix.only }}
+
+      - name: Upload logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-d3d12-${{ matrix.id }}
+          path: ${{ runner.temp }}/visualtest-warp
+          if-no-files-found: ignore
