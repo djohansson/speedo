@@ -1,6 +1,4 @@
-# TEMPORARY, never for master: runs on its own branch alone, to find the commit since v1.0.2 with which the D3D12 job's
-# emitters check loses the device in Main Transmissive on WARP (run 51357768943): the check at commits of master between the
-# two, each as it was then. Reads the shared caches, writes none
+# TEMPORARY, never for master: a pixel shader's variants on WARP, to find what of it WARP's compiler fails on
 name: Test CI shader compile
 
 on:
@@ -9,110 +7,25 @@ on:
 
 permissions:
   contents: read
-  actions: read
-
-env:
-  SPEEDO_PROFILER_APP: '0'
-  SPEEDO_SHADER_CACHE: .speedo/shader-cache
-  SPEEDO_SHADER_TIMINGS: '1'
-
-# (a group of its own: the macOS job of this workflow's first run goes on)
-concurrency:
-  group: d3d12-abort-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
-  d3d12:
-    name: WARP under the debugger, ${{ matrix.name }}
+  try:
+    name: A shader's variants on WARP
     runs-on: windows-2025-vs2026
-    timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "the abort, with debug information", id: abort, debug: "1" }
-    env:
-      TRIPLET: x64-windows-clang
+    timeout-minutes: 120
     defaults:
       run:
         shell: pwsh
     steps:
-      # (the patches' line ends and the sources' as they are in the repository)
-      - name: Line ends
-        run: git config --global core.autocrlf false
-
       - uses: actions/checkout@v7
-
-      # first, so that a runner without it ends at once
-      - name: The debugger
-        run: |
-          $find = { Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName }
-          $cdb = & $find
-          if (-not $cdb) {
-            $setup = Get-ChildItem 'C:/ProgramData/Package Cache' -Recurse -Filter winsdksetup.exe -ErrorAction SilentlyContinue | Select-Object -Last 1 -ExpandProperty FullName
-            Write-Host "the SDK setup: $setup"
-            if ($setup) { Start-Process $setup -ArgumentList '/features OptionId.WindowsDesktopDebuggers /quiet /norestart' -Wait; $cdb = & $find }
-          }
-          if (-not $cdb) {
-            winget install --id Microsoft.WindowsSDK.10.0.26100 --accept-source-agreements --accept-package-agreements --silent --override '/features OptionId.WindowsDesktopDebuggers /quiet /norestart'
-            $cdb = & $find
-          }
-          if (-not $cdb) { Write-Error 'no cdb'; exit 1 }
-          Write-Host "cdb: $cdb"
-          "CDB=$cdb" >> $env:GITHUB_ENV
-
-      - name: Cache test assets
-        uses: actions/cache/restore@v6
         with:
-          path: ${{ runner.temp }}/test-assets
-          key: test-assets-${{ hashFiles('resources/test-asset-manifests/**', 'scripts/fetch-test-assets.ps1') }}
-          restore-keys: test-assets-
-
-      - name: Setup
-        run: ./setup.ps1
-
-      - name: Build profile
-        run: |
-          cmake --preset "$env:TRIPLET-profile"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build "build/$env:TRIPLET-profile"
-
-      - name: Fetch test assets
-        env:
-          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
-        run: |
-          $null = & scripts/fetch-test-assets.ps1 -Minimal
-          exit $LASTEXITCODE
-
-      # the last run's compiled shaders, so that only what changed is compiled
-      - name: Take the last run's shaders
-        uses: actions/download-artifact@v8
-        with:
-          name: shaders-cdb
-          path: .speedo/shader-cache
-          run-id: 51604920489
-          github-token: ${{ github.token }}
-
-      - name: The client under the debugger
-        timeout-minutes: 90
-        env:
-          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
-          SPEEDO_SHADER_DEBUG_INFO: ${{ matrix.debug }}
-        run: ./.github/warp-debug.ps1
-
-      - name: Keep the shaders
+          sparse-checkout: .github
+      - name: The variants
+        run: ./.github/warp-try/try.ps1
+      - name: Upload
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
-          name: shaders-${{ matrix.id }}
-          path: .speedo/shader-cache
-          include-hidden-files: true
-          if-no-files-found: ignore
-
-      - name: Upload logs
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: logs-d3d12-${{ matrix.id }}
-          path: ${{ runner.temp }}/warp-debug
+          name: warp-try
+          path: ${{ runner.temp }}/warp-try
           if-no-files-found: ignore
