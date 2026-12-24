@@ -1,0 +1,26 @@
+diff --git a/src/gfx/shaders/aerialperspective.slang b/src/gfx/shaders/aerialperspective.slang
+index feb4a6a2e..1c0eb6e40 100644
+--- a/src/gfx/shaders/aerialperspective.slang
++++ b/src/gfx/shaders/aerialperspective.slang
+@@ -1002,14 +1002,17 @@ float FogDepthAlongDirection(AerialPerspectiveData data, float3 direction, float
+ 	float dip = sqrt(altitude * (2.0 * radius + altitude)) / (radius + altitude);
+ 	lowest = altitude;
+ 	sky = fall <= dip;
++	float along;
+ 	if (fall <= 0.0)
+-		return FogDepthToSky(data, altitude, direction.y);
+-	if (fall <= dip)
++		along = FogDepthToSky(data, altitude, direction.y);
++	else if (fall <= dip)
+ 	{
+ 		lowest = max(altitude - (radius + altitude) * fall * fall / (1.0 + sqrt(1.0 - fall * fall)), 0.0);
+-		return 2.0 * FogDepthToSky(data, lowest, 0.0) - FogDepthToSky(data, altitude, fall);
++		along = 2.0 * FogDepthToSky(data, lowest, 0.0) - FogDepthToSky(data, altitude, fall);
+ 	}
+-	return FogDepthToGround(data, altitude, fall);
++	else
++		along = FogDepthToGround(data, altitude, fall);
++	return along;
+ }
+ 
+ // the sun's share of what the fog scatters toward a direction's start at an altitude (km), per unit of its optical depth

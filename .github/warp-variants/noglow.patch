@@ -1,0 +1,13 @@
+diff --git a/src/gfx/shaders/aerialperspective.slang b/src/gfx/shaders/aerialperspective.slang
+index feb4a6a2e..dfc6e3069 100644
+--- a/src/gfx/shaders/aerialperspective.slang
++++ b/src/gfx/shaders/aerialperspective.slang
+@@ -1201,7 +1201,7 @@ void FogToSky(AerialPerspectiveData data, float3 direction, float y, float rough
+ 	{
+ 		float3 both = airDepth + depth;
+ 		float3 hidden = 1.0 - exp(-both);
+-		float3 glow = SkyGlow(gEnvironment[0], EnvironmentDirection(direction)) * gPushConstants.environmentIntensity;
++		float3 glow = data.fogScattering.rgb;
+ 		light = data.fogScattering.rgb * source * (depth / both) * hidden + glow * (airDepth / both * hidden + exp(-both) - through);
+ 	}
+ }

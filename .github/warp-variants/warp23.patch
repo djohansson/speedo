@@ -1,0 +1,15 @@
+diff --git a/scripts/fetch-warp.ps1 b/scripts/fetch-warp.ps1
+index 18a4843a8..52a3b6edf 100644
+--- a/scripts/fetch-warp.ps1
++++ b/scripts/fetch-warp.ps1
+@@ -30,8 +30,8 @@ $ProgressPreference = 'SilentlyContinue'
+ 
+ # 1.0.22 (2026-10-27): 1.0.18 and later need DXC's options in gfx/shadercompiler.h (kDxcOptions) around a bug of their
+ # compiler's; check the client on a new one (scripts/visualtest.ps1 on it) before moving the pin
+-$version = '1.0.22'
+-$sha256 = 'afc058f4d1066edc4231a38f3ab3592b1930f7287d4ac700e6a056e0874bb0be'
++$version = '1.0.23'
++$sha256 = '700769c2beeea43561f0a0e4337532fbd712be37db8a005ab72f17823f34f3f5'
+ 
+ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+ if (-not $Dir)

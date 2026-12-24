@@ -22,25 +22,38 @@ concurrency:
 
 jobs:
   d3d12:
-    name: SkyGlow fixed, ${{ matrix.name }}
+    name: Emitters, ${{ matrix.name }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "the four checks", id: fix, debug: "1", only: "traced-shadows,shadow-atlas,emitters,ray-queries" }
-          - { name: "emitters, no debug information", id: fixnodebug, debug: "0", only: emitters }
+          - { name: "as before 6a0fa2b6b", id: before, debug: "1", only: emitters }
+          - { name: "the fog without the sky glow", id: noglow, debug: "1", only: emitters }
+          - { name: "the fog without the air medium", id: noair, debug: "1", only: emitters }
+          - { name: "the glow without its branch", id: always, debug: "1", only: emitters }
+          - { name: "the fog depth with one exit", id: oneexit, debug: "1", only: emitters }
+          - { name: "DXC structurizes returns", id: returns, debug: "1", only: emitters }
+          - { name: "DXC without licm", id: licm, debug: "1", only: emitters }
+          - { name: "WARP 1.0.23", id: warp23, debug: "1", only: emitters }
     env:
       TRIPLET: x64-windows-clang
     defaults:
       run:
         shell: pwsh
     steps:
+      # (the patches' line ends and the sources' as they are in the repository)
+      - name: Line ends
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v7
 
-      - name: The commit
-        run: git log -1 --format='testing %h %ad %s'
+      - name: The variant
+        run: |
+          git apply .github/warp-variants/${{ matrix.id }}.patch
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          git diff
 
       - name: Cache test assets
         uses: actions/cache/restore@v6

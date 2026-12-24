@@ -1,0 +1,15 @@
+diff --git a/src/gfx/shaders/aerialperspective.slang b/src/gfx/shaders/aerialperspective.slang
+index feb4a6a2e..ec64adb01 100644
+--- a/src/gfx/shaders/aerialperspective.slang
++++ b/src/gfx/shaders/aerialperspective.slang
+@@ -1197,9 +1197,8 @@ void FogToSky(AerialPerspectiveData data, float3 direction, float y, float rough
+ 	// horizon was the fog's light, and a far cloud or shore next to it the volume's mean, a fifth brighter by day in the
+ 	// default haze (the gaps between the far clouds at the ocean's horizon dark dashes: the user's report). what is past
+ 	// the air (the disks, the stars) through the fog alone, as transmittance has it
+-	if (any(airDepth > 0.0))
+ 	{
+-		float3 both = airDepth + depth;
++		float3 both = max(airDepth + depth, 1e-12);
+ 		float3 hidden = 1.0 - exp(-both);
+ 		float3 glow = SkyGlow(gEnvironment[0], EnvironmentDirection(direction)) * gPushConstants.environmentIntensity;
+ 		light = data.fogScattering.rgb * source * (depth / both) * hidden + glow * (airDepth / both * hidden + exp(-both) - through);
