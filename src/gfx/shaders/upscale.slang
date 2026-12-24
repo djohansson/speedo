@@ -588,6 +588,7 @@ void ComputeUpscaleShadingChange(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float2 mipUv = UpscaleClampUv(uv, size, UpscaleTextureSize(SHADER_TYPES_UPSCALE_SHADING_CHANGE_MIP_TEXTURE));
 	float scale = 1.0 + float(kUpscaleShadingChangeMipStart / kUpscaleShadingChangeMipCount);
 	float shadingChange = 0.0;
+	[ForceUnroll]
 	for (int level = kUpscaleShadingChangeMipStart; level < kUpscaleShadingChangeMipCount; level++)
 	{
 		float2 sampled =
