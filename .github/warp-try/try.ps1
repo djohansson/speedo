@@ -12,6 +12,7 @@ Copy-Item "$out/dxc/bin/x64/*.dll" $out
 & $dxc -nologo -T vs_6_8 -E Vertex -enable-16bit-types -Fo "$out/vertex.dxil" "$here/vertex.hlsl"; if ($LASTEXITCODE) { throw 'vertex' }
 $cdb = Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName; Write-Host "cdb: $cdb"
 $variants = Get-Content "$here/variants.txt" | Where-Object { $_ -and $_ -notmatch '^#' }
+$shard = [int]$env:SHARD; $shards = [int]$env:SHARDS; $index = 0; $variants = @($variants | Where-Object { ($index++ % $shards) -eq $shard })
 $results = $variants | ForEach-Object -ThrottleLimit 2 -Parallel {
 	$name, $source, $options = $_.Split('|').Trim(); $out = $using:out; $here = $using:here
 	$code = "$out/$name.dxil"; $clock = [Diagnostics.Stopwatch]::StartNew()

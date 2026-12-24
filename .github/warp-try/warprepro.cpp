@@ -90,6 +90,9 @@ static DWORD WINAPI Run(void* arguments)
 	D3D12_RESOURCE_DESC texture{D3D12_RESOURCE_DIMENSION_TEXTURE2D, 0, 8, 8, 1, 1, DXGI_FORMAT_D32_FLOAT, {1, 0}, D3D12_TEXTURE_LAYOUT_UNKNOWN, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL};
 	ID3D12Resource* depth; Check(device->CreateCommittedResource(&properties, D3D12_HEAP_FLAG_NONE, &texture, D3D12_RESOURCE_STATE_DEPTH_WRITE, nullptr, IID_PPV_ARGS(&depth)), "depth");
 	auto dsv = depthHeap->GetCPUDescriptorHandleForHeapStart(); device->CreateDepthStencilView(depth, nullptr, dsv);
+	// (WARP reports the device it lost at the next memory mapped)
+	D3D12_HEAP_PROPERTIES upload{D3D12_HEAP_TYPE_UPLOAD}; D3D12_RESOURCE_DESC bufferDesc{D3D12_RESOURCE_DIMENSION_BUFFER, 0, 65536, 1, 1, 1, DXGI_FORMAT_UNKNOWN, {1, 0}, D3D12_TEXTURE_LAYOUT_ROW_MAJOR};
+	ID3D12Resource* mapped; Check(device->CreateCommittedResource(&upload, D3D12_HEAP_FLAG_NONE, &bufferDesc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&mapped)), "buffer");
 	D3D12_COMMAND_QUEUE_DESC queueDesc{}; ID3D12CommandQueue* queue; Check(device->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&queue)), "queue");
 	ID3D12CommandAllocator* allocator; Check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator)), "allocator");
 	ID3D12GraphicsCommandList* list; Check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, pipeline, IID_PPV_ARGS(&list)), "list");
@@ -100,7 +103,8 @@ static DWORD WINAPI Run(void* arguments)
 	list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST); list->DrawInstanced(3, 1, 0, 0); Check(list->Close(), "close");
 	ID3D12CommandList* lists[]{list}; queue->ExecuteCommandLists(1, lists);
 	ID3D12Fence* fence; Check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)), "fence"); queue->Signal(fence, 1); fence->SetEventOnCompletion(1, nullptr);
-	const HRESULT reason = device->GetDeviceRemovedReason();
+	void* data = nullptr; const HRESULT map = mapped->Map(0, nullptr, &data);
+	const HRESULT removed = device->GetDeviceRemovedReason(); const HRESULT reason = removed != S_OK ? removed : map;
 	printf("RESULT %s %08lx in %.1f s\n", reason == S_OK ? "passes" : "FAILS", (unsigned long)reason, seconds()); fflush(stdout);
 	ExitProcess(reason == S_OK ? 0 : 1);
 }

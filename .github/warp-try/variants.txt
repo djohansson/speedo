@@ -1,13 +1,29 @@
-# name | source | dxc's options
 client1 | client1.dxil |
 client2 | client2.dxil |
 client3 | client3.dxil |
 client4 | client4.dxil |
-client1cdb | client1.dxil | cdb
-o3 | transparent.hlsl | -O3 -opt-disable sink -opt-disable gvn
-o3nolifetimes | transparent.hlsl | -O3 -opt-disable sink -opt-disable gvn -disable-lifetime-markers
-o1 | transparent.hlsl | -O1 -opt-disable sink -opt-disable gvn
-o3plain | transparent.hlsl | -O3
-structurize | transparent.hlsl | -O3 -opt-disable sink -opt-disable gvn -opt-enable structurize-returns
-nolicm | transparent.hlsl | -O3 -opt-disable sink -opt-disable gvn -opt-disable licm
-od | transparent.hlsl | -Od
+full-nolifetimes | full.hlsl | -O3 -opt-disable sink -opt-disable gvn -disable-lifetime-markers
+full | full.hlsl | -O3 -opt-disable sink -opt-disable gvn
+mask1 | mask1.hlsl | -O3 -opt-disable sink -opt-disable gvn
+mask2 | mask2.hlsl | -O3 -opt-disable sink -opt-disable gvn
+mask3 | mask3.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-aerial | no-aerial.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-fogtosky | no-fogtosky.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-gidebug | no-gidebug.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-gireference | no-gireference.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-hitradiance | no-hitradiance.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-irradiance | no-irradiance.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-nearlight | no-nearlight.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-neartrace0 | no-neartrace0.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-ocean | no-ocean.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-oceanwater | no-oceanwater.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-path | no-path.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-rays | no-rays.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-scatter | no-scatter.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-screenseen | no-screenseen.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-seabelow | no-seabelow.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-shade | no-shade.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-tracedindirect | no-tracedindirect.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-tracedshade | no-tracedshade.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-transmitted | no-transmitted.hlsl | -O3 -opt-disable sink -opt-disable gvn
+no-water | no-water.hlsl | -O3 -opt-disable sink -opt-disable gvn

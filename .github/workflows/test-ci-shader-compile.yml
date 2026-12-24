@@ -13,6 +13,13 @@ jobs:
     name: A shader's variants on WARP
     runs-on: windows-2025-vs2026
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      SHARD: ${{ matrix.shard }}
+      SHARDS: 4
     defaults:
       run:
         shell: pwsh
@@ -26,6 +33,6 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
-          name: warp-try
+          name: warp-try-${{ matrix.shard }}
           path: ${{ runner.temp }}/warp-try
           if-no-files-found: ignore
