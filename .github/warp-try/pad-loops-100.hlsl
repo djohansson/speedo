@@ -12869,8 +12869,8 @@ uint EmitterPickBy_0(inout EmitterRandom_0 random_5, bool one_0, float number_0,
 
 uint EmitterPick_0(inout EmitterRandom_0 random_6, float3 position_61, float3 normal_51, out float probability_1)
 {
-    probability_1 = (float)0;
-    return (uint)0;
+    uint _S1608 = EmitterPickBy_0(random_6, false, 0.0f, position_61, normal_51, probability_1);
+    return _S1608;
 }
 
 float2 EmitterBarycentrics_0(inout EmitterRandom_0 random_7)
@@ -15455,115 +15455,7 @@ float EmitterDensity_0(float3 position_90, float3 normal_78, float3 point_15)
 
 float3 TracedGlossyEmitters_0(float3 position_91, float3 geometryNormal_18, float3 normal_79, float3 view_51, float alpha_7, float push_2, float nearest2_5, float3 take_1, float least_3, uint2 pixel_13, bool balanced_0)
 {
-    EmitterRandom_0 random_12 = EmitterRandomAt_0(pixel_13 ^ uint2(32586U, 7047U), TracedFrame_0());
-    EmitterReservoir_0 reservoir_5 = EmitterEmpty_0();
-    EmitterPoint_0 chosen_2;
-    float3 _S1820 = (float3)0.0f;
-    chosen_2.position_62 = _S1820;
-    chosen_2.normal_52 = _S1820;
-    chosen_2.emission_7 = _S1820;
-    chosen_2.area_1 = 0.0f;
-    chosen_2.doubleSided_0 = false;
-    float chosenGives_0 = 0.0f;
-    float chosenLobe_0 = 0.0f;
-    uint candidateIt_3 = 0U;
-    for(;;)
-    {
-        if(candidateIt_3 < 1U)
-        {
-        }
-        else
-        {
-            break;
-        }
-        float probability_6;
-        uint triangle_5 = EmitterPick_0(random_12, position_91, normal_79, probability_6);
-        float2 barycentrics_6 = EmitterBarycentrics_0(random_12);
-        if(triangle_5 == 4294967295U)
-        {
-            candidateIt_3 = candidateIt_3 + 1U;
-            continue;
-        }
-        EmitterPoint_0 point_16 = EmitterPointAt_0(triangle_5, barycentrics_6);
-        float3 offset_10 = point_16.position_62 - position_91;
-        float distance2_3 = dot(offset_10, offset_10);
-        float3 toPoint_4 = offset_10 * rsqrt(max(distance2_3, 1.00000000317107685e-30f));
-        float emitted_2 = - dot(point_16.normal_52, toPoint_4);
-        float emitted_3;
-        if(point_16.doubleSided_0)
-        {
-            emitted_3 = abs(emitted_2);
-        }
-        else
-        {
-            emitted_3 = emitted_2;
-        }
-        float lobe_3;
-        if((dot(geometryNormal_18, toPoint_4)) > 0.0f)
-        {
-            lobe_3 = TracedGlossyDensity_0(normal_79, view_51, alpha_7, toPoint_4);
-        }
-        else
-        {
-            lobe_3 = 0.0f;
-        }
-        float gives_1 = lobe_3 * max(emitted_3, 0.0f) / max(distance2_3, nearest2_5);
-        float target_3 = Luminance_0(point_16.emission_7) * gives_1;
-        bool _S1821 = EmitterReservoir_Add_0(reservoir_5, triangle_5, barycentrics_6, target_3, target_3 * point_16.area_1 / max(probability_6, 1.00000000317107685e-30f), random_12);
-        float chosenGives_1;
-        float chosenLobe_1;
-        if(_S1821)
-        {
-            chosen_2 = point_16;
-            chosenGives_1 = gives_1;
-            chosenLobe_1 = lobe_3;
-        }
-        else
-        {
-            chosenGives_1 = chosenGives_0;
-            chosenLobe_1 = chosenLobe_0;
-        }
-        chosenGives_0 = chosenGives_1;
-        chosenLobe_0 = chosenLobe_1;
-        candidateIt_3 = candidateIt_3 + 1U;
-    }
-    reservoir_5.count_8 = 1.0f;
-    EmitterReservoir_Finish_0(reservoir_5);
-    if((reservoir_5.triangle_0) == 4294967295U)
-    {
-        return _S1820;
-    }
-    float3 estimate_0 = chosen_2.emission_7 * chosenGives_0 * reservoir_5.weight_7;
-    float3 estimate_1;
-    if(balanced_0)
-    {
-        float light_43 = EmitterDensity_0(position_91, normal_79, chosen_2.position_62);
-        estimate_1 = estimate_0 * (light_43 / (light_43 + chosenLobe_0));
-    }
-    else
-    {
-        estimate_1 = estimate_0;
-    }
-    float takes_0 = Luminance_0(take_1 * estimate_1);
-    if(takes_0 < least_3)
-    {
-        float chance_0 = takes_0 / least_3;
-        float _S1822 = EmitterRandom_Next_0(random_12);
-        if(!(_S1822 < chance_0))
-        {
-            return _S1820;
-        }
-        estimate_1 = estimate_1 / chance_0;
-    }
-    float3 origin_22 = position_91 + geometryNormal_18 * push_2;
-    float3 ray_6 = chosen_2.position_62 - origin_22;
-    float span_2 = length(ray_6);
-    float _S1823 = ShadowOccluder_0(origin_22, ray_6 / max(span_2, 1.00000000317107685e-30f), span_2 * 0.99900001287460327f, (gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0)).movingBvh_1) != 0U);
-    if(_S1823 >= 0.0f)
-    {
-        return _S1820;
-    }
-    return estimate_1;
+    return (float3)0;
 }
 
 float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, float roughness_29, uint queryCount_0, bool reflection_1, TracedLobe_0 lobe_4, float3 take_2, float least_4, out float t_9, out bool valid_3, out bool moving_11, out float3 highlights_0, out float3 own_0)
@@ -20041,9 +19933,114 @@ uint PackR11G11B10_0(float3 color_22)
     return ((((bits_5.x) >> int(4)) & 2047U) | ((((bits_5.y) >> int(4)) & 2047U) << int(11))) | ((((bits_5.z) >> int(5)) & 1023U) << int(22));
 }
 
+uint Pad(uint x)
+{
+    [loop] for (uint i0 = 0; i0 < (x & 7u); i0++) x ^= (x << 1) + 0u;
+    [loop] for (uint i1 = 0; i1 < (x & 7u); i1++) x ^= (x << 2) + 1u;
+    [loop] for (uint i2 = 0; i2 < (x & 7u); i2++) x ^= (x << 3) + 2u;
+    [loop] for (uint i3 = 0; i3 < (x & 7u); i3++) x ^= (x << 4) + 3u;
+    [loop] for (uint i4 = 0; i4 < (x & 7u); i4++) x ^= (x << 5) + 4u;
+    [loop] for (uint i5 = 0; i5 < (x & 7u); i5++) x ^= (x << 6) + 5u;
+    [loop] for (uint i6 = 0; i6 < (x & 7u); i6++) x ^= (x << 7) + 6u;
+    [loop] for (uint i7 = 0; i7 < (x & 7u); i7++) x ^= (x << 8) + 7u;
+    [loop] for (uint i8 = 0; i8 < (x & 7u); i8++) x ^= (x << 9) + 8u;
+    [loop] for (uint i9 = 0; i9 < (x & 7u); i9++) x ^= (x << 10) + 9u;
+    [loop] for (uint i10 = 0; i10 < (x & 7u); i10++) x ^= (x << 11) + 10u;
+    [loop] for (uint i11 = 0; i11 < (x & 7u); i11++) x ^= (x << 12) + 11u;
+    [loop] for (uint i12 = 0; i12 < (x & 7u); i12++) x ^= (x << 13) + 12u;
+    [loop] for (uint i13 = 0; i13 < (x & 7u); i13++) x ^= (x << 1) + 13u;
+    [loop] for (uint i14 = 0; i14 < (x & 7u); i14++) x ^= (x << 2) + 14u;
+    [loop] for (uint i15 = 0; i15 < (x & 7u); i15++) x ^= (x << 3) + 15u;
+    [loop] for (uint i16 = 0; i16 < (x & 7u); i16++) x ^= (x << 4) + 16u;
+    [loop] for (uint i17 = 0; i17 < (x & 7u); i17++) x ^= (x << 5) + 17u;
+    [loop] for (uint i18 = 0; i18 < (x & 7u); i18++) x ^= (x << 6) + 18u;
+    [loop] for (uint i19 = 0; i19 < (x & 7u); i19++) x ^= (x << 7) + 19u;
+    [loop] for (uint i20 = 0; i20 < (x & 7u); i20++) x ^= (x << 8) + 20u;
+    [loop] for (uint i21 = 0; i21 < (x & 7u); i21++) x ^= (x << 9) + 21u;
+    [loop] for (uint i22 = 0; i22 < (x & 7u); i22++) x ^= (x << 10) + 22u;
+    [loop] for (uint i23 = 0; i23 < (x & 7u); i23++) x ^= (x << 11) + 23u;
+    [loop] for (uint i24 = 0; i24 < (x & 7u); i24++) x ^= (x << 12) + 24u;
+    [loop] for (uint i25 = 0; i25 < (x & 7u); i25++) x ^= (x << 13) + 25u;
+    [loop] for (uint i26 = 0; i26 < (x & 7u); i26++) x ^= (x << 1) + 26u;
+    [loop] for (uint i27 = 0; i27 < (x & 7u); i27++) x ^= (x << 2) + 27u;
+    [loop] for (uint i28 = 0; i28 < (x & 7u); i28++) x ^= (x << 3) + 28u;
+    [loop] for (uint i29 = 0; i29 < (x & 7u); i29++) x ^= (x << 4) + 29u;
+    [loop] for (uint i30 = 0; i30 < (x & 7u); i30++) x ^= (x << 5) + 30u;
+    [loop] for (uint i31 = 0; i31 < (x & 7u); i31++) x ^= (x << 6) + 31u;
+    [loop] for (uint i32 = 0; i32 < (x & 7u); i32++) x ^= (x << 7) + 32u;
+    [loop] for (uint i33 = 0; i33 < (x & 7u); i33++) x ^= (x << 8) + 33u;
+    [loop] for (uint i34 = 0; i34 < (x & 7u); i34++) x ^= (x << 9) + 34u;
+    [loop] for (uint i35 = 0; i35 < (x & 7u); i35++) x ^= (x << 10) + 35u;
+    [loop] for (uint i36 = 0; i36 < (x & 7u); i36++) x ^= (x << 11) + 36u;
+    [loop] for (uint i37 = 0; i37 < (x & 7u); i37++) x ^= (x << 12) + 37u;
+    [loop] for (uint i38 = 0; i38 < (x & 7u); i38++) x ^= (x << 13) + 38u;
+    [loop] for (uint i39 = 0; i39 < (x & 7u); i39++) x ^= (x << 1) + 39u;
+    [loop] for (uint i40 = 0; i40 < (x & 7u); i40++) x ^= (x << 2) + 40u;
+    [loop] for (uint i41 = 0; i41 < (x & 7u); i41++) x ^= (x << 3) + 41u;
+    [loop] for (uint i42 = 0; i42 < (x & 7u); i42++) x ^= (x << 4) + 42u;
+    [loop] for (uint i43 = 0; i43 < (x & 7u); i43++) x ^= (x << 5) + 43u;
+    [loop] for (uint i44 = 0; i44 < (x & 7u); i44++) x ^= (x << 6) + 44u;
+    [loop] for (uint i45 = 0; i45 < (x & 7u); i45++) x ^= (x << 7) + 45u;
+    [loop] for (uint i46 = 0; i46 < (x & 7u); i46++) x ^= (x << 8) + 46u;
+    [loop] for (uint i47 = 0; i47 < (x & 7u); i47++) x ^= (x << 9) + 47u;
+    [loop] for (uint i48 = 0; i48 < (x & 7u); i48++) x ^= (x << 10) + 48u;
+    [loop] for (uint i49 = 0; i49 < (x & 7u); i49++) x ^= (x << 11) + 49u;
+    [loop] for (uint i50 = 0; i50 < (x & 7u); i50++) x ^= (x << 12) + 50u;
+    [loop] for (uint i51 = 0; i51 < (x & 7u); i51++) x ^= (x << 13) + 51u;
+    [loop] for (uint i52 = 0; i52 < (x & 7u); i52++) x ^= (x << 1) + 52u;
+    [loop] for (uint i53 = 0; i53 < (x & 7u); i53++) x ^= (x << 2) + 53u;
+    [loop] for (uint i54 = 0; i54 < (x & 7u); i54++) x ^= (x << 3) + 54u;
+    [loop] for (uint i55 = 0; i55 < (x & 7u); i55++) x ^= (x << 4) + 55u;
+    [loop] for (uint i56 = 0; i56 < (x & 7u); i56++) x ^= (x << 5) + 56u;
+    [loop] for (uint i57 = 0; i57 < (x & 7u); i57++) x ^= (x << 6) + 57u;
+    [loop] for (uint i58 = 0; i58 < (x & 7u); i58++) x ^= (x << 7) + 58u;
+    [loop] for (uint i59 = 0; i59 < (x & 7u); i59++) x ^= (x << 8) + 59u;
+    [loop] for (uint i60 = 0; i60 < (x & 7u); i60++) x ^= (x << 9) + 60u;
+    [loop] for (uint i61 = 0; i61 < (x & 7u); i61++) x ^= (x << 10) + 61u;
+    [loop] for (uint i62 = 0; i62 < (x & 7u); i62++) x ^= (x << 11) + 62u;
+    [loop] for (uint i63 = 0; i63 < (x & 7u); i63++) x ^= (x << 12) + 63u;
+    [loop] for (uint i64 = 0; i64 < (x & 7u); i64++) x ^= (x << 13) + 64u;
+    [loop] for (uint i65 = 0; i65 < (x & 7u); i65++) x ^= (x << 1) + 65u;
+    [loop] for (uint i66 = 0; i66 < (x & 7u); i66++) x ^= (x << 2) + 66u;
+    [loop] for (uint i67 = 0; i67 < (x & 7u); i67++) x ^= (x << 3) + 67u;
+    [loop] for (uint i68 = 0; i68 < (x & 7u); i68++) x ^= (x << 4) + 68u;
+    [loop] for (uint i69 = 0; i69 < (x & 7u); i69++) x ^= (x << 5) + 69u;
+    [loop] for (uint i70 = 0; i70 < (x & 7u); i70++) x ^= (x << 6) + 70u;
+    [loop] for (uint i71 = 0; i71 < (x & 7u); i71++) x ^= (x << 7) + 71u;
+    [loop] for (uint i72 = 0; i72 < (x & 7u); i72++) x ^= (x << 8) + 72u;
+    [loop] for (uint i73 = 0; i73 < (x & 7u); i73++) x ^= (x << 9) + 73u;
+    [loop] for (uint i74 = 0; i74 < (x & 7u); i74++) x ^= (x << 10) + 74u;
+    [loop] for (uint i75 = 0; i75 < (x & 7u); i75++) x ^= (x << 11) + 75u;
+    [loop] for (uint i76 = 0; i76 < (x & 7u); i76++) x ^= (x << 12) + 76u;
+    [loop] for (uint i77 = 0; i77 < (x & 7u); i77++) x ^= (x << 13) + 77u;
+    [loop] for (uint i78 = 0; i78 < (x & 7u); i78++) x ^= (x << 1) + 78u;
+    [loop] for (uint i79 = 0; i79 < (x & 7u); i79++) x ^= (x << 2) + 79u;
+    [loop] for (uint i80 = 0; i80 < (x & 7u); i80++) x ^= (x << 3) + 80u;
+    [loop] for (uint i81 = 0; i81 < (x & 7u); i81++) x ^= (x << 4) + 81u;
+    [loop] for (uint i82 = 0; i82 < (x & 7u); i82++) x ^= (x << 5) + 82u;
+    [loop] for (uint i83 = 0; i83 < (x & 7u); i83++) x ^= (x << 6) + 83u;
+    [loop] for (uint i84 = 0; i84 < (x & 7u); i84++) x ^= (x << 7) + 84u;
+    [loop] for (uint i85 = 0; i85 < (x & 7u); i85++) x ^= (x << 8) + 85u;
+    [loop] for (uint i86 = 0; i86 < (x & 7u); i86++) x ^= (x << 9) + 86u;
+    [loop] for (uint i87 = 0; i87 < (x & 7u); i87++) x ^= (x << 10) + 87u;
+    [loop] for (uint i88 = 0; i88 < (x & 7u); i88++) x ^= (x << 11) + 88u;
+    [loop] for (uint i89 = 0; i89 < (x & 7u); i89++) x ^= (x << 12) + 89u;
+    [loop] for (uint i90 = 0; i90 < (x & 7u); i90++) x ^= (x << 13) + 90u;
+    [loop] for (uint i91 = 0; i91 < (x & 7u); i91++) x ^= (x << 1) + 91u;
+    [loop] for (uint i92 = 0; i92 < (x & 7u); i92++) x ^= (x << 2) + 92u;
+    [loop] for (uint i93 = 0; i93 < (x & 7u); i93++) x ^= (x << 3) + 93u;
+    [loop] for (uint i94 = 0; i94 < (x & 7u); i94++) x ^= (x << 4) + 94u;
+    [loop] for (uint i95 = 0; i95 < (x & 7u); i95++) x ^= (x << 5) + 95u;
+    [loop] for (uint i96 = 0; i96 < (x & 7u); i96++) x ^= (x << 6) + 96u;
+    [loop] for (uint i97 = 0; i97 < (x & 7u); i97++) x ^= (x << 7) + 97u;
+    [loop] for (uint i98 = 0; i98 < (x & 7u); i98++) x ^= (x << 8) + 98u;
+    [loop] for (uint i99 = 0; i99 < (x & 7u); i99++) x ^= (x << 9) + 99u;
+    return x;
+}
 [shader("pixel")][earlydepthstencil]
 void FragmentTransparent(VertexOutput_0 input_1, bool isFrontFace_1 : SV_IsFrontFace)
 {
+    gSetGlobalBuffers_gOitCounter_0[7] = Pad(uint(input_1.hPos_0.x) + gPushConstants_0.frameIndex_0);
     gShadingViewId_0 = gPushConstants_0.viewId_0;
     gFragmentPixel_0 = uint2(input_1.hPos_0.xy);
     gFragmentShadowMask_0 = false;

@@ -11938,7 +11938,17 @@ float3 BaseLobe_0(Surface_0 surface_15, float3 view_43, float3 toLight_18, float
 
 float ShadowOccluder_0(float3 origin_16, float3 direction_31, float tmax_7, bool moving_4)
 {
-    return (float)0;
+    BvhHit_0 _S1528 = BvhTraceScene_0(origin_16, direction_31, tmax_7, true, moving_4);
+    float _S1529;
+    if(BvhHitSomething_0(_S1528))
+    {
+        _S1529 = _S1528.t_0;
+    }
+    else
+    {
+        _S1529 = -1.0f;
+    }
+    return _S1529;
 }
 
 float3 LightWater_1(uint lightIndex_11, LightData_0 light_30, float3 position_52, float3 geometryNormal_14, inout float3 toLight_19, float3 shadow_6)
@@ -15346,100 +15356,7 @@ float TracedGlossyDensity_0(float3 normal_76, float3 view_50, float alpha_6, flo
 
 float3 TracedLobeLights_0(TracedLobe_0 at_40)
 {
-    uint frameIndex_20 = gPushConstants_0.frameIndex_0;
-    bool cells_5;
-    uint2 _S1806 = TracedLightRange_0(at_40.position_43, cells_5);
-    float _S1807 = 0.0010000000474974513f / max(gSetView_gViewData_0[gPushConstants_0.frameIndex_0][gShadingViewId_0].exposure_1, 9.99999997475242708e-07f);
-    float3 _S1808 = (float3)0.0f;
-    uint lightIt_4 = 0U;
-    float3 total_7 = _S1808;
-    for(;;)
-    {
-        if(lightIt_4 < (_S1806.y))
-        {
-        }
-        else
-        {
-            break;
-        }
-        uint lightIndex_13;
-        if(cells_5)
-        {
-            lightIndex_13 = gSetModelInstances_gGiLightIndices_0[frameIndex_20].Load(_S1806.x + lightIt_4);
-        }
-        else
-        {
-            lightIndex_13 = lightIt_4;
-        }
-        LightData_0 light_42 = gSetModelInstances_gLights_0.Load(lightIndex_13);
-        float3 toLight_21;
-        float falloff_3 = LightFalloff_0(light_42, at_40.position_43, toLight_21);
-        bool _S1809;
-        if(falloff_3 <= 0.0f)
-        {
-            _S1809 = true;
-        }
-        else
-        {
-            _S1809 = (dot(at_40.geometryNormal_10, toLight_21)) <= 0.0f;
-        }
-        if(_S1809)
-        {
-            lightIt_4 = lightIt_4 + 1U;
-            continue;
-        }
-        float3 _S1810 = light_42.intensity_0.xyz;
-        float3 gives_0 = at_40.through_7 * TracedGlossyDensity_0(at_40.normal_34, at_40.view_37, at_40.alpha_1, toLight_21) * _S1810 * falloff_3;
-        if(!((Luminance_0(gives_0)) >= _S1807))
-        {
-            lightIt_4 = lightIt_4 + 1U;
-            continue;
-        }
-        float shadow_7;
-        if((LightWaterHeld_0(lightIndex_13, light_42, at_40.position_43)) < 1.0f)
-        {
-            float reach_7;
-            if((light_42.type_0) == 0U)
-            {
-                reach_7 = 1.00000001504746622e+30f;
-            }
-            else
-            {
-                reach_7 = distance(light_42.positionRange_0.xyz, at_40.position_43) - at_40.push_0;
-            }
-            float _S1811 = ShadowOccluder_0(at_40.position_43 + at_40.geometryNormal_10 * at_40.push_0, toLight_21, reach_7, true);
-            if(_S1811 >= 0.0f)
-            {
-                shadow_7 = 0.0f;
-            }
-            else
-            {
-                shadow_7 = 1.0f;
-            }
-        }
-        else
-        {
-            shadow_7 = 1.0f;
-        }
-        float3 water_3 = LightWater_1(lightIndex_13, light_42, at_40.position_43, at_40.geometryNormal_10, toLight_21, (float3)shadow_7);
-        if(all(water_3 <= 0.0f))
-        {
-            lightIt_4 = lightIt_4 + 1U;
-            continue;
-        }
-        float3 _S1812;
-        if(any(water_3 != 1.0f))
-        {
-            _S1812 = at_40.through_7 * TracedGlossyDensity_0(at_40.normal_34, at_40.view_37, at_40.alpha_1, toLight_21) * _S1810 * falloff_3 * water_3;
-        }
-        else
-        {
-            _S1812 = gives_0;
-        }
-        total_7 = total_7 + _S1812;
-        lightIt_4 = lightIt_4 + 1U;
-    }
-    return total_7;
+    return (float3)0;
 }
 
 float EmitterWalk_0(float3 position_89, float3 normal_77, float3 point_14, out uint triangle_3)
@@ -20016,9 +19933,314 @@ uint PackR11G11B10_0(float3 color_22)
     return ((((bits_5.x) >> int(4)) & 2047U) | ((((bits_5.y) >> int(4)) & 2047U) << int(11))) | ((((bits_5.z) >> int(5)) & 1023U) << int(22));
 }
 
+uint Pad(uint x)
+{
+    [loop] for (uint i0 = 0; i0 < (x & 7u); i0++) x ^= (x << 1) + 0u;
+    [loop] for (uint i1 = 0; i1 < (x & 7u); i1++) x ^= (x << 2) + 1u;
+    [loop] for (uint i2 = 0; i2 < (x & 7u); i2++) x ^= (x << 3) + 2u;
+    [loop] for (uint i3 = 0; i3 < (x & 7u); i3++) x ^= (x << 4) + 3u;
+    [loop] for (uint i4 = 0; i4 < (x & 7u); i4++) x ^= (x << 5) + 4u;
+    [loop] for (uint i5 = 0; i5 < (x & 7u); i5++) x ^= (x << 6) + 5u;
+    [loop] for (uint i6 = 0; i6 < (x & 7u); i6++) x ^= (x << 7) + 6u;
+    [loop] for (uint i7 = 0; i7 < (x & 7u); i7++) x ^= (x << 8) + 7u;
+    [loop] for (uint i8 = 0; i8 < (x & 7u); i8++) x ^= (x << 9) + 8u;
+    [loop] for (uint i9 = 0; i9 < (x & 7u); i9++) x ^= (x << 10) + 9u;
+    [loop] for (uint i10 = 0; i10 < (x & 7u); i10++) x ^= (x << 11) + 10u;
+    [loop] for (uint i11 = 0; i11 < (x & 7u); i11++) x ^= (x << 12) + 11u;
+    [loop] for (uint i12 = 0; i12 < (x & 7u); i12++) x ^= (x << 13) + 12u;
+    [loop] for (uint i13 = 0; i13 < (x & 7u); i13++) x ^= (x << 1) + 13u;
+    [loop] for (uint i14 = 0; i14 < (x & 7u); i14++) x ^= (x << 2) + 14u;
+    [loop] for (uint i15 = 0; i15 < (x & 7u); i15++) x ^= (x << 3) + 15u;
+    [loop] for (uint i16 = 0; i16 < (x & 7u); i16++) x ^= (x << 4) + 16u;
+    [loop] for (uint i17 = 0; i17 < (x & 7u); i17++) x ^= (x << 5) + 17u;
+    [loop] for (uint i18 = 0; i18 < (x & 7u); i18++) x ^= (x << 6) + 18u;
+    [loop] for (uint i19 = 0; i19 < (x & 7u); i19++) x ^= (x << 7) + 19u;
+    [loop] for (uint i20 = 0; i20 < (x & 7u); i20++) x ^= (x << 8) + 20u;
+    [loop] for (uint i21 = 0; i21 < (x & 7u); i21++) x ^= (x << 9) + 21u;
+    [loop] for (uint i22 = 0; i22 < (x & 7u); i22++) x ^= (x << 10) + 22u;
+    [loop] for (uint i23 = 0; i23 < (x & 7u); i23++) x ^= (x << 11) + 23u;
+    [loop] for (uint i24 = 0; i24 < (x & 7u); i24++) x ^= (x << 12) + 24u;
+    [loop] for (uint i25 = 0; i25 < (x & 7u); i25++) x ^= (x << 13) + 25u;
+    [loop] for (uint i26 = 0; i26 < (x & 7u); i26++) x ^= (x << 1) + 26u;
+    [loop] for (uint i27 = 0; i27 < (x & 7u); i27++) x ^= (x << 2) + 27u;
+    [loop] for (uint i28 = 0; i28 < (x & 7u); i28++) x ^= (x << 3) + 28u;
+    [loop] for (uint i29 = 0; i29 < (x & 7u); i29++) x ^= (x << 4) + 29u;
+    [loop] for (uint i30 = 0; i30 < (x & 7u); i30++) x ^= (x << 5) + 30u;
+    [loop] for (uint i31 = 0; i31 < (x & 7u); i31++) x ^= (x << 6) + 31u;
+    [loop] for (uint i32 = 0; i32 < (x & 7u); i32++) x ^= (x << 7) + 32u;
+    [loop] for (uint i33 = 0; i33 < (x & 7u); i33++) x ^= (x << 8) + 33u;
+    [loop] for (uint i34 = 0; i34 < (x & 7u); i34++) x ^= (x << 9) + 34u;
+    [loop] for (uint i35 = 0; i35 < (x & 7u); i35++) x ^= (x << 10) + 35u;
+    [loop] for (uint i36 = 0; i36 < (x & 7u); i36++) x ^= (x << 11) + 36u;
+    [loop] for (uint i37 = 0; i37 < (x & 7u); i37++) x ^= (x << 12) + 37u;
+    [loop] for (uint i38 = 0; i38 < (x & 7u); i38++) x ^= (x << 13) + 38u;
+    [loop] for (uint i39 = 0; i39 < (x & 7u); i39++) x ^= (x << 1) + 39u;
+    [loop] for (uint i40 = 0; i40 < (x & 7u); i40++) x ^= (x << 2) + 40u;
+    [loop] for (uint i41 = 0; i41 < (x & 7u); i41++) x ^= (x << 3) + 41u;
+    [loop] for (uint i42 = 0; i42 < (x & 7u); i42++) x ^= (x << 4) + 42u;
+    [loop] for (uint i43 = 0; i43 < (x & 7u); i43++) x ^= (x << 5) + 43u;
+    [loop] for (uint i44 = 0; i44 < (x & 7u); i44++) x ^= (x << 6) + 44u;
+    [loop] for (uint i45 = 0; i45 < (x & 7u); i45++) x ^= (x << 7) + 45u;
+    [loop] for (uint i46 = 0; i46 < (x & 7u); i46++) x ^= (x << 8) + 46u;
+    [loop] for (uint i47 = 0; i47 < (x & 7u); i47++) x ^= (x << 9) + 47u;
+    [loop] for (uint i48 = 0; i48 < (x & 7u); i48++) x ^= (x << 10) + 48u;
+    [loop] for (uint i49 = 0; i49 < (x & 7u); i49++) x ^= (x << 11) + 49u;
+    [loop] for (uint i50 = 0; i50 < (x & 7u); i50++) x ^= (x << 12) + 50u;
+    [loop] for (uint i51 = 0; i51 < (x & 7u); i51++) x ^= (x << 13) + 51u;
+    [loop] for (uint i52 = 0; i52 < (x & 7u); i52++) x ^= (x << 1) + 52u;
+    [loop] for (uint i53 = 0; i53 < (x & 7u); i53++) x ^= (x << 2) + 53u;
+    [loop] for (uint i54 = 0; i54 < (x & 7u); i54++) x ^= (x << 3) + 54u;
+    [loop] for (uint i55 = 0; i55 < (x & 7u); i55++) x ^= (x << 4) + 55u;
+    [loop] for (uint i56 = 0; i56 < (x & 7u); i56++) x ^= (x << 5) + 56u;
+    [loop] for (uint i57 = 0; i57 < (x & 7u); i57++) x ^= (x << 6) + 57u;
+    [loop] for (uint i58 = 0; i58 < (x & 7u); i58++) x ^= (x << 7) + 58u;
+    [loop] for (uint i59 = 0; i59 < (x & 7u); i59++) x ^= (x << 8) + 59u;
+    [loop] for (uint i60 = 0; i60 < (x & 7u); i60++) x ^= (x << 9) + 60u;
+    [loop] for (uint i61 = 0; i61 < (x & 7u); i61++) x ^= (x << 10) + 61u;
+    [loop] for (uint i62 = 0; i62 < (x & 7u); i62++) x ^= (x << 11) + 62u;
+    [loop] for (uint i63 = 0; i63 < (x & 7u); i63++) x ^= (x << 12) + 63u;
+    [loop] for (uint i64 = 0; i64 < (x & 7u); i64++) x ^= (x << 13) + 64u;
+    [loop] for (uint i65 = 0; i65 < (x & 7u); i65++) x ^= (x << 1) + 65u;
+    [loop] for (uint i66 = 0; i66 < (x & 7u); i66++) x ^= (x << 2) + 66u;
+    [loop] for (uint i67 = 0; i67 < (x & 7u); i67++) x ^= (x << 3) + 67u;
+    [loop] for (uint i68 = 0; i68 < (x & 7u); i68++) x ^= (x << 4) + 68u;
+    [loop] for (uint i69 = 0; i69 < (x & 7u); i69++) x ^= (x << 5) + 69u;
+    [loop] for (uint i70 = 0; i70 < (x & 7u); i70++) x ^= (x << 6) + 70u;
+    [loop] for (uint i71 = 0; i71 < (x & 7u); i71++) x ^= (x << 7) + 71u;
+    [loop] for (uint i72 = 0; i72 < (x & 7u); i72++) x ^= (x << 8) + 72u;
+    [loop] for (uint i73 = 0; i73 < (x & 7u); i73++) x ^= (x << 9) + 73u;
+    [loop] for (uint i74 = 0; i74 < (x & 7u); i74++) x ^= (x << 10) + 74u;
+    [loop] for (uint i75 = 0; i75 < (x & 7u); i75++) x ^= (x << 11) + 75u;
+    [loop] for (uint i76 = 0; i76 < (x & 7u); i76++) x ^= (x << 12) + 76u;
+    [loop] for (uint i77 = 0; i77 < (x & 7u); i77++) x ^= (x << 13) + 77u;
+    [loop] for (uint i78 = 0; i78 < (x & 7u); i78++) x ^= (x << 1) + 78u;
+    [loop] for (uint i79 = 0; i79 < (x & 7u); i79++) x ^= (x << 2) + 79u;
+    [loop] for (uint i80 = 0; i80 < (x & 7u); i80++) x ^= (x << 3) + 80u;
+    [loop] for (uint i81 = 0; i81 < (x & 7u); i81++) x ^= (x << 4) + 81u;
+    [loop] for (uint i82 = 0; i82 < (x & 7u); i82++) x ^= (x << 5) + 82u;
+    [loop] for (uint i83 = 0; i83 < (x & 7u); i83++) x ^= (x << 6) + 83u;
+    [loop] for (uint i84 = 0; i84 < (x & 7u); i84++) x ^= (x << 7) + 84u;
+    [loop] for (uint i85 = 0; i85 < (x & 7u); i85++) x ^= (x << 8) + 85u;
+    [loop] for (uint i86 = 0; i86 < (x & 7u); i86++) x ^= (x << 9) + 86u;
+    [loop] for (uint i87 = 0; i87 < (x & 7u); i87++) x ^= (x << 10) + 87u;
+    [loop] for (uint i88 = 0; i88 < (x & 7u); i88++) x ^= (x << 11) + 88u;
+    [loop] for (uint i89 = 0; i89 < (x & 7u); i89++) x ^= (x << 12) + 89u;
+    [loop] for (uint i90 = 0; i90 < (x & 7u); i90++) x ^= (x << 13) + 90u;
+    [loop] for (uint i91 = 0; i91 < (x & 7u); i91++) x ^= (x << 1) + 91u;
+    [loop] for (uint i92 = 0; i92 < (x & 7u); i92++) x ^= (x << 2) + 92u;
+    [loop] for (uint i93 = 0; i93 < (x & 7u); i93++) x ^= (x << 3) + 93u;
+    [loop] for (uint i94 = 0; i94 < (x & 7u); i94++) x ^= (x << 4) + 94u;
+    [loop] for (uint i95 = 0; i95 < (x & 7u); i95++) x ^= (x << 5) + 95u;
+    [loop] for (uint i96 = 0; i96 < (x & 7u); i96++) x ^= (x << 6) + 96u;
+    [loop] for (uint i97 = 0; i97 < (x & 7u); i97++) x ^= (x << 7) + 97u;
+    [loop] for (uint i98 = 0; i98 < (x & 7u); i98++) x ^= (x << 8) + 98u;
+    [loop] for (uint i99 = 0; i99 < (x & 7u); i99++) x ^= (x << 9) + 99u;
+    [loop] for (uint i100 = 0; i100 < (x & 7u); i100++) x ^= (x << 10) + 100u;
+    [loop] for (uint i101 = 0; i101 < (x & 7u); i101++) x ^= (x << 11) + 101u;
+    [loop] for (uint i102 = 0; i102 < (x & 7u); i102++) x ^= (x << 12) + 102u;
+    [loop] for (uint i103 = 0; i103 < (x & 7u); i103++) x ^= (x << 13) + 103u;
+    [loop] for (uint i104 = 0; i104 < (x & 7u); i104++) x ^= (x << 1) + 104u;
+    [loop] for (uint i105 = 0; i105 < (x & 7u); i105++) x ^= (x << 2) + 105u;
+    [loop] for (uint i106 = 0; i106 < (x & 7u); i106++) x ^= (x << 3) + 106u;
+    [loop] for (uint i107 = 0; i107 < (x & 7u); i107++) x ^= (x << 4) + 107u;
+    [loop] for (uint i108 = 0; i108 < (x & 7u); i108++) x ^= (x << 5) + 108u;
+    [loop] for (uint i109 = 0; i109 < (x & 7u); i109++) x ^= (x << 6) + 109u;
+    [loop] for (uint i110 = 0; i110 < (x & 7u); i110++) x ^= (x << 7) + 110u;
+    [loop] for (uint i111 = 0; i111 < (x & 7u); i111++) x ^= (x << 8) + 111u;
+    [loop] for (uint i112 = 0; i112 < (x & 7u); i112++) x ^= (x << 9) + 112u;
+    [loop] for (uint i113 = 0; i113 < (x & 7u); i113++) x ^= (x << 10) + 113u;
+    [loop] for (uint i114 = 0; i114 < (x & 7u); i114++) x ^= (x << 11) + 114u;
+    [loop] for (uint i115 = 0; i115 < (x & 7u); i115++) x ^= (x << 12) + 115u;
+    [loop] for (uint i116 = 0; i116 < (x & 7u); i116++) x ^= (x << 13) + 116u;
+    [loop] for (uint i117 = 0; i117 < (x & 7u); i117++) x ^= (x << 1) + 117u;
+    [loop] for (uint i118 = 0; i118 < (x & 7u); i118++) x ^= (x << 2) + 118u;
+    [loop] for (uint i119 = 0; i119 < (x & 7u); i119++) x ^= (x << 3) + 119u;
+    [loop] for (uint i120 = 0; i120 < (x & 7u); i120++) x ^= (x << 4) + 120u;
+    [loop] for (uint i121 = 0; i121 < (x & 7u); i121++) x ^= (x << 5) + 121u;
+    [loop] for (uint i122 = 0; i122 < (x & 7u); i122++) x ^= (x << 6) + 122u;
+    [loop] for (uint i123 = 0; i123 < (x & 7u); i123++) x ^= (x << 7) + 123u;
+    [loop] for (uint i124 = 0; i124 < (x & 7u); i124++) x ^= (x << 8) + 124u;
+    [loop] for (uint i125 = 0; i125 < (x & 7u); i125++) x ^= (x << 9) + 125u;
+    [loop] for (uint i126 = 0; i126 < (x & 7u); i126++) x ^= (x << 10) + 126u;
+    [loop] for (uint i127 = 0; i127 < (x & 7u); i127++) x ^= (x << 11) + 127u;
+    [loop] for (uint i128 = 0; i128 < (x & 7u); i128++) x ^= (x << 12) + 128u;
+    [loop] for (uint i129 = 0; i129 < (x & 7u); i129++) x ^= (x << 13) + 129u;
+    [loop] for (uint i130 = 0; i130 < (x & 7u); i130++) x ^= (x << 1) + 130u;
+    [loop] for (uint i131 = 0; i131 < (x & 7u); i131++) x ^= (x << 2) + 131u;
+    [loop] for (uint i132 = 0; i132 < (x & 7u); i132++) x ^= (x << 3) + 132u;
+    [loop] for (uint i133 = 0; i133 < (x & 7u); i133++) x ^= (x << 4) + 133u;
+    [loop] for (uint i134 = 0; i134 < (x & 7u); i134++) x ^= (x << 5) + 134u;
+    [loop] for (uint i135 = 0; i135 < (x & 7u); i135++) x ^= (x << 6) + 135u;
+    [loop] for (uint i136 = 0; i136 < (x & 7u); i136++) x ^= (x << 7) + 136u;
+    [loop] for (uint i137 = 0; i137 < (x & 7u); i137++) x ^= (x << 8) + 137u;
+    [loop] for (uint i138 = 0; i138 < (x & 7u); i138++) x ^= (x << 9) + 138u;
+    [loop] for (uint i139 = 0; i139 < (x & 7u); i139++) x ^= (x << 10) + 139u;
+    [loop] for (uint i140 = 0; i140 < (x & 7u); i140++) x ^= (x << 11) + 140u;
+    [loop] for (uint i141 = 0; i141 < (x & 7u); i141++) x ^= (x << 12) + 141u;
+    [loop] for (uint i142 = 0; i142 < (x & 7u); i142++) x ^= (x << 13) + 142u;
+    [loop] for (uint i143 = 0; i143 < (x & 7u); i143++) x ^= (x << 1) + 143u;
+    [loop] for (uint i144 = 0; i144 < (x & 7u); i144++) x ^= (x << 2) + 144u;
+    [loop] for (uint i145 = 0; i145 < (x & 7u); i145++) x ^= (x << 3) + 145u;
+    [loop] for (uint i146 = 0; i146 < (x & 7u); i146++) x ^= (x << 4) + 146u;
+    [loop] for (uint i147 = 0; i147 < (x & 7u); i147++) x ^= (x << 5) + 147u;
+    [loop] for (uint i148 = 0; i148 < (x & 7u); i148++) x ^= (x << 6) + 148u;
+    [loop] for (uint i149 = 0; i149 < (x & 7u); i149++) x ^= (x << 7) + 149u;
+    [loop] for (uint i150 = 0; i150 < (x & 7u); i150++) x ^= (x << 8) + 150u;
+    [loop] for (uint i151 = 0; i151 < (x & 7u); i151++) x ^= (x << 9) + 151u;
+    [loop] for (uint i152 = 0; i152 < (x & 7u); i152++) x ^= (x << 10) + 152u;
+    [loop] for (uint i153 = 0; i153 < (x & 7u); i153++) x ^= (x << 11) + 153u;
+    [loop] for (uint i154 = 0; i154 < (x & 7u); i154++) x ^= (x << 12) + 154u;
+    [loop] for (uint i155 = 0; i155 < (x & 7u); i155++) x ^= (x << 13) + 155u;
+    [loop] for (uint i156 = 0; i156 < (x & 7u); i156++) x ^= (x << 1) + 156u;
+    [loop] for (uint i157 = 0; i157 < (x & 7u); i157++) x ^= (x << 2) + 157u;
+    [loop] for (uint i158 = 0; i158 < (x & 7u); i158++) x ^= (x << 3) + 158u;
+    [loop] for (uint i159 = 0; i159 < (x & 7u); i159++) x ^= (x << 4) + 159u;
+    [loop] for (uint i160 = 0; i160 < (x & 7u); i160++) x ^= (x << 5) + 160u;
+    [loop] for (uint i161 = 0; i161 < (x & 7u); i161++) x ^= (x << 6) + 161u;
+    [loop] for (uint i162 = 0; i162 < (x & 7u); i162++) x ^= (x << 7) + 162u;
+    [loop] for (uint i163 = 0; i163 < (x & 7u); i163++) x ^= (x << 8) + 163u;
+    [loop] for (uint i164 = 0; i164 < (x & 7u); i164++) x ^= (x << 9) + 164u;
+    [loop] for (uint i165 = 0; i165 < (x & 7u); i165++) x ^= (x << 10) + 165u;
+    [loop] for (uint i166 = 0; i166 < (x & 7u); i166++) x ^= (x << 11) + 166u;
+    [loop] for (uint i167 = 0; i167 < (x & 7u); i167++) x ^= (x << 12) + 167u;
+    [loop] for (uint i168 = 0; i168 < (x & 7u); i168++) x ^= (x << 13) + 168u;
+    [loop] for (uint i169 = 0; i169 < (x & 7u); i169++) x ^= (x << 1) + 169u;
+    [loop] for (uint i170 = 0; i170 < (x & 7u); i170++) x ^= (x << 2) + 170u;
+    [loop] for (uint i171 = 0; i171 < (x & 7u); i171++) x ^= (x << 3) + 171u;
+    [loop] for (uint i172 = 0; i172 < (x & 7u); i172++) x ^= (x << 4) + 172u;
+    [loop] for (uint i173 = 0; i173 < (x & 7u); i173++) x ^= (x << 5) + 173u;
+    [loop] for (uint i174 = 0; i174 < (x & 7u); i174++) x ^= (x << 6) + 174u;
+    [loop] for (uint i175 = 0; i175 < (x & 7u); i175++) x ^= (x << 7) + 175u;
+    [loop] for (uint i176 = 0; i176 < (x & 7u); i176++) x ^= (x << 8) + 176u;
+    [loop] for (uint i177 = 0; i177 < (x & 7u); i177++) x ^= (x << 9) + 177u;
+    [loop] for (uint i178 = 0; i178 < (x & 7u); i178++) x ^= (x << 10) + 178u;
+    [loop] for (uint i179 = 0; i179 < (x & 7u); i179++) x ^= (x << 11) + 179u;
+    [loop] for (uint i180 = 0; i180 < (x & 7u); i180++) x ^= (x << 12) + 180u;
+    [loop] for (uint i181 = 0; i181 < (x & 7u); i181++) x ^= (x << 13) + 181u;
+    [loop] for (uint i182 = 0; i182 < (x & 7u); i182++) x ^= (x << 1) + 182u;
+    [loop] for (uint i183 = 0; i183 < (x & 7u); i183++) x ^= (x << 2) + 183u;
+    [loop] for (uint i184 = 0; i184 < (x & 7u); i184++) x ^= (x << 3) + 184u;
+    [loop] for (uint i185 = 0; i185 < (x & 7u); i185++) x ^= (x << 4) + 185u;
+    [loop] for (uint i186 = 0; i186 < (x & 7u); i186++) x ^= (x << 5) + 186u;
+    [loop] for (uint i187 = 0; i187 < (x & 7u); i187++) x ^= (x << 6) + 187u;
+    [loop] for (uint i188 = 0; i188 < (x & 7u); i188++) x ^= (x << 7) + 188u;
+    [loop] for (uint i189 = 0; i189 < (x & 7u); i189++) x ^= (x << 8) + 189u;
+    [loop] for (uint i190 = 0; i190 < (x & 7u); i190++) x ^= (x << 9) + 190u;
+    [loop] for (uint i191 = 0; i191 < (x & 7u); i191++) x ^= (x << 10) + 191u;
+    [loop] for (uint i192 = 0; i192 < (x & 7u); i192++) x ^= (x << 11) + 192u;
+    [loop] for (uint i193 = 0; i193 < (x & 7u); i193++) x ^= (x << 12) + 193u;
+    [loop] for (uint i194 = 0; i194 < (x & 7u); i194++) x ^= (x << 13) + 194u;
+    [loop] for (uint i195 = 0; i195 < (x & 7u); i195++) x ^= (x << 1) + 195u;
+    [loop] for (uint i196 = 0; i196 < (x & 7u); i196++) x ^= (x << 2) + 196u;
+    [loop] for (uint i197 = 0; i197 < (x & 7u); i197++) x ^= (x << 3) + 197u;
+    [loop] for (uint i198 = 0; i198 < (x & 7u); i198++) x ^= (x << 4) + 198u;
+    [loop] for (uint i199 = 0; i199 < (x & 7u); i199++) x ^= (x << 5) + 199u;
+    [loop] for (uint i200 = 0; i200 < (x & 7u); i200++) x ^= (x << 6) + 200u;
+    [loop] for (uint i201 = 0; i201 < (x & 7u); i201++) x ^= (x << 7) + 201u;
+    [loop] for (uint i202 = 0; i202 < (x & 7u); i202++) x ^= (x << 8) + 202u;
+    [loop] for (uint i203 = 0; i203 < (x & 7u); i203++) x ^= (x << 9) + 203u;
+    [loop] for (uint i204 = 0; i204 < (x & 7u); i204++) x ^= (x << 10) + 204u;
+    [loop] for (uint i205 = 0; i205 < (x & 7u); i205++) x ^= (x << 11) + 205u;
+    [loop] for (uint i206 = 0; i206 < (x & 7u); i206++) x ^= (x << 12) + 206u;
+    [loop] for (uint i207 = 0; i207 < (x & 7u); i207++) x ^= (x << 13) + 207u;
+    [loop] for (uint i208 = 0; i208 < (x & 7u); i208++) x ^= (x << 1) + 208u;
+    [loop] for (uint i209 = 0; i209 < (x & 7u); i209++) x ^= (x << 2) + 209u;
+    [loop] for (uint i210 = 0; i210 < (x & 7u); i210++) x ^= (x << 3) + 210u;
+    [loop] for (uint i211 = 0; i211 < (x & 7u); i211++) x ^= (x << 4) + 211u;
+    [loop] for (uint i212 = 0; i212 < (x & 7u); i212++) x ^= (x << 5) + 212u;
+    [loop] for (uint i213 = 0; i213 < (x & 7u); i213++) x ^= (x << 6) + 213u;
+    [loop] for (uint i214 = 0; i214 < (x & 7u); i214++) x ^= (x << 7) + 214u;
+    [loop] for (uint i215 = 0; i215 < (x & 7u); i215++) x ^= (x << 8) + 215u;
+    [loop] for (uint i216 = 0; i216 < (x & 7u); i216++) x ^= (x << 9) + 216u;
+    [loop] for (uint i217 = 0; i217 < (x & 7u); i217++) x ^= (x << 10) + 217u;
+    [loop] for (uint i218 = 0; i218 < (x & 7u); i218++) x ^= (x << 11) + 218u;
+    [loop] for (uint i219 = 0; i219 < (x & 7u); i219++) x ^= (x << 12) + 219u;
+    [loop] for (uint i220 = 0; i220 < (x & 7u); i220++) x ^= (x << 13) + 220u;
+    [loop] for (uint i221 = 0; i221 < (x & 7u); i221++) x ^= (x << 1) + 221u;
+    [loop] for (uint i222 = 0; i222 < (x & 7u); i222++) x ^= (x << 2) + 222u;
+    [loop] for (uint i223 = 0; i223 < (x & 7u); i223++) x ^= (x << 3) + 223u;
+    [loop] for (uint i224 = 0; i224 < (x & 7u); i224++) x ^= (x << 4) + 224u;
+    [loop] for (uint i225 = 0; i225 < (x & 7u); i225++) x ^= (x << 5) + 225u;
+    [loop] for (uint i226 = 0; i226 < (x & 7u); i226++) x ^= (x << 6) + 226u;
+    [loop] for (uint i227 = 0; i227 < (x & 7u); i227++) x ^= (x << 7) + 227u;
+    [loop] for (uint i228 = 0; i228 < (x & 7u); i228++) x ^= (x << 8) + 228u;
+    [loop] for (uint i229 = 0; i229 < (x & 7u); i229++) x ^= (x << 9) + 229u;
+    [loop] for (uint i230 = 0; i230 < (x & 7u); i230++) x ^= (x << 10) + 230u;
+    [loop] for (uint i231 = 0; i231 < (x & 7u); i231++) x ^= (x << 11) + 231u;
+    [loop] for (uint i232 = 0; i232 < (x & 7u); i232++) x ^= (x << 12) + 232u;
+    [loop] for (uint i233 = 0; i233 < (x & 7u); i233++) x ^= (x << 13) + 233u;
+    [loop] for (uint i234 = 0; i234 < (x & 7u); i234++) x ^= (x << 1) + 234u;
+    [loop] for (uint i235 = 0; i235 < (x & 7u); i235++) x ^= (x << 2) + 235u;
+    [loop] for (uint i236 = 0; i236 < (x & 7u); i236++) x ^= (x << 3) + 236u;
+    [loop] for (uint i237 = 0; i237 < (x & 7u); i237++) x ^= (x << 4) + 237u;
+    [loop] for (uint i238 = 0; i238 < (x & 7u); i238++) x ^= (x << 5) + 238u;
+    [loop] for (uint i239 = 0; i239 < (x & 7u); i239++) x ^= (x << 6) + 239u;
+    [loop] for (uint i240 = 0; i240 < (x & 7u); i240++) x ^= (x << 7) + 240u;
+    [loop] for (uint i241 = 0; i241 < (x & 7u); i241++) x ^= (x << 8) + 241u;
+    [loop] for (uint i242 = 0; i242 < (x & 7u); i242++) x ^= (x << 9) + 242u;
+    [loop] for (uint i243 = 0; i243 < (x & 7u); i243++) x ^= (x << 10) + 243u;
+    [loop] for (uint i244 = 0; i244 < (x & 7u); i244++) x ^= (x << 11) + 244u;
+    [loop] for (uint i245 = 0; i245 < (x & 7u); i245++) x ^= (x << 12) + 245u;
+    [loop] for (uint i246 = 0; i246 < (x & 7u); i246++) x ^= (x << 13) + 246u;
+    [loop] for (uint i247 = 0; i247 < (x & 7u); i247++) x ^= (x << 1) + 247u;
+    [loop] for (uint i248 = 0; i248 < (x & 7u); i248++) x ^= (x << 2) + 248u;
+    [loop] for (uint i249 = 0; i249 < (x & 7u); i249++) x ^= (x << 3) + 249u;
+    [loop] for (uint i250 = 0; i250 < (x & 7u); i250++) x ^= (x << 4) + 250u;
+    [loop] for (uint i251 = 0; i251 < (x & 7u); i251++) x ^= (x << 5) + 251u;
+    [loop] for (uint i252 = 0; i252 < (x & 7u); i252++) x ^= (x << 6) + 252u;
+    [loop] for (uint i253 = 0; i253 < (x & 7u); i253++) x ^= (x << 7) + 253u;
+    [loop] for (uint i254 = 0; i254 < (x & 7u); i254++) x ^= (x << 8) + 254u;
+    [loop] for (uint i255 = 0; i255 < (x & 7u); i255++) x ^= (x << 9) + 255u;
+    [loop] for (uint i256 = 0; i256 < (x & 7u); i256++) x ^= (x << 10) + 256u;
+    [loop] for (uint i257 = 0; i257 < (x & 7u); i257++) x ^= (x << 11) + 257u;
+    [loop] for (uint i258 = 0; i258 < (x & 7u); i258++) x ^= (x << 12) + 258u;
+    [loop] for (uint i259 = 0; i259 < (x & 7u); i259++) x ^= (x << 13) + 259u;
+    [loop] for (uint i260 = 0; i260 < (x & 7u); i260++) x ^= (x << 1) + 260u;
+    [loop] for (uint i261 = 0; i261 < (x & 7u); i261++) x ^= (x << 2) + 261u;
+    [loop] for (uint i262 = 0; i262 < (x & 7u); i262++) x ^= (x << 3) + 262u;
+    [loop] for (uint i263 = 0; i263 < (x & 7u); i263++) x ^= (x << 4) + 263u;
+    [loop] for (uint i264 = 0; i264 < (x & 7u); i264++) x ^= (x << 5) + 264u;
+    [loop] for (uint i265 = 0; i265 < (x & 7u); i265++) x ^= (x << 6) + 265u;
+    [loop] for (uint i266 = 0; i266 < (x & 7u); i266++) x ^= (x << 7) + 266u;
+    [loop] for (uint i267 = 0; i267 < (x & 7u); i267++) x ^= (x << 8) + 267u;
+    [loop] for (uint i268 = 0; i268 < (x & 7u); i268++) x ^= (x << 9) + 268u;
+    [loop] for (uint i269 = 0; i269 < (x & 7u); i269++) x ^= (x << 10) + 269u;
+    [loop] for (uint i270 = 0; i270 < (x & 7u); i270++) x ^= (x << 11) + 270u;
+    [loop] for (uint i271 = 0; i271 < (x & 7u); i271++) x ^= (x << 12) + 271u;
+    [loop] for (uint i272 = 0; i272 < (x & 7u); i272++) x ^= (x << 13) + 272u;
+    [loop] for (uint i273 = 0; i273 < (x & 7u); i273++) x ^= (x << 1) + 273u;
+    [loop] for (uint i274 = 0; i274 < (x & 7u); i274++) x ^= (x << 2) + 274u;
+    [loop] for (uint i275 = 0; i275 < (x & 7u); i275++) x ^= (x << 3) + 275u;
+    [loop] for (uint i276 = 0; i276 < (x & 7u); i276++) x ^= (x << 4) + 276u;
+    [loop] for (uint i277 = 0; i277 < (x & 7u); i277++) x ^= (x << 5) + 277u;
+    [loop] for (uint i278 = 0; i278 < (x & 7u); i278++) x ^= (x << 6) + 278u;
+    [loop] for (uint i279 = 0; i279 < (x & 7u); i279++) x ^= (x << 7) + 279u;
+    [loop] for (uint i280 = 0; i280 < (x & 7u); i280++) x ^= (x << 8) + 280u;
+    [loop] for (uint i281 = 0; i281 < (x & 7u); i281++) x ^= (x << 9) + 281u;
+    [loop] for (uint i282 = 0; i282 < (x & 7u); i282++) x ^= (x << 10) + 282u;
+    [loop] for (uint i283 = 0; i283 < (x & 7u); i283++) x ^= (x << 11) + 283u;
+    [loop] for (uint i284 = 0; i284 < (x & 7u); i284++) x ^= (x << 12) + 284u;
+    [loop] for (uint i285 = 0; i285 < (x & 7u); i285++) x ^= (x << 13) + 285u;
+    [loop] for (uint i286 = 0; i286 < (x & 7u); i286++) x ^= (x << 1) + 286u;
+    [loop] for (uint i287 = 0; i287 < (x & 7u); i287++) x ^= (x << 2) + 287u;
+    [loop] for (uint i288 = 0; i288 < (x & 7u); i288++) x ^= (x << 3) + 288u;
+    [loop] for (uint i289 = 0; i289 < (x & 7u); i289++) x ^= (x << 4) + 289u;
+    [loop] for (uint i290 = 0; i290 < (x & 7u); i290++) x ^= (x << 5) + 290u;
+    [loop] for (uint i291 = 0; i291 < (x & 7u); i291++) x ^= (x << 6) + 291u;
+    [loop] for (uint i292 = 0; i292 < (x & 7u); i292++) x ^= (x << 7) + 292u;
+    [loop] for (uint i293 = 0; i293 < (x & 7u); i293++) x ^= (x << 8) + 293u;
+    [loop] for (uint i294 = 0; i294 < (x & 7u); i294++) x ^= (x << 9) + 294u;
+    [loop] for (uint i295 = 0; i295 < (x & 7u); i295++) x ^= (x << 10) + 295u;
+    [loop] for (uint i296 = 0; i296 < (x & 7u); i296++) x ^= (x << 11) + 296u;
+    [loop] for (uint i297 = 0; i297 < (x & 7u); i297++) x ^= (x << 12) + 297u;
+    [loop] for (uint i298 = 0; i298 < (x & 7u); i298++) x ^= (x << 13) + 298u;
+    [loop] for (uint i299 = 0; i299 < (x & 7u); i299++) x ^= (x << 1) + 299u;
+    return x;
+}
 [shader("pixel")][earlydepthstencil]
 void FragmentTransparent(VertexOutput_0 input_1, bool isFrontFace_1 : SV_IsFrontFace)
 {
+    gSetGlobalBuffers_gOitCounter_0[7] = Pad(uint(input_1.hPos_0.x) + gPushConstants_0.frameIndex_0);
     gShadingViewId_0 = gPushConstants_0.viewId_0;
     gFragmentPixel_0 = uint2(input_1.hPos_0.xy);
     gFragmentShadowMask_0 = false;

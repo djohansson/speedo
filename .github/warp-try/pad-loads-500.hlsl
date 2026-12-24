@@ -11938,7 +11938,17 @@ float3 BaseLobe_0(Surface_0 surface_15, float3 view_43, float3 toLight_18, float
 
 float ShadowOccluder_0(float3 origin_16, float3 direction_31, float tmax_7, bool moving_4)
 {
-    return (float)0;
+    BvhHit_0 _S1528 = BvhTraceScene_0(origin_16, direction_31, tmax_7, true, moving_4);
+    float _S1529;
+    if(BvhHitSomething_0(_S1528))
+    {
+        _S1529 = _S1528.t_0;
+    }
+    else
+    {
+        _S1529 = -1.0f;
+    }
+    return _S1529;
 }
 
 float3 LightWater_1(uint lightIndex_11, LightData_0 light_30, float3 position_52, float3 geometryNormal_14, inout float3 toLight_19, float3 shadow_6)
@@ -15445,115 +15455,7 @@ float EmitterDensity_0(float3 position_90, float3 normal_78, float3 point_15)
 
 float3 TracedGlossyEmitters_0(float3 position_91, float3 geometryNormal_18, float3 normal_79, float3 view_51, float alpha_7, float push_2, float nearest2_5, float3 take_1, float least_3, uint2 pixel_13, bool balanced_0)
 {
-    EmitterRandom_0 random_12 = EmitterRandomAt_0(pixel_13 ^ uint2(32586U, 7047U), TracedFrame_0());
-    EmitterReservoir_0 reservoir_5 = EmitterEmpty_0();
-    EmitterPoint_0 chosen_2;
-    float3 _S1820 = (float3)0.0f;
-    chosen_2.position_62 = _S1820;
-    chosen_2.normal_52 = _S1820;
-    chosen_2.emission_7 = _S1820;
-    chosen_2.area_1 = 0.0f;
-    chosen_2.doubleSided_0 = false;
-    float chosenGives_0 = 0.0f;
-    float chosenLobe_0 = 0.0f;
-    uint candidateIt_3 = 0U;
-    for(;;)
-    {
-        if(candidateIt_3 < 1U)
-        {
-        }
-        else
-        {
-            break;
-        }
-        float probability_6;
-        uint triangle_5 = EmitterPick_0(random_12, position_91, normal_79, probability_6);
-        float2 barycentrics_6 = EmitterBarycentrics_0(random_12);
-        if(triangle_5 == 4294967295U)
-        {
-            candidateIt_3 = candidateIt_3 + 1U;
-            continue;
-        }
-        EmitterPoint_0 point_16 = EmitterPointAt_0(triangle_5, barycentrics_6);
-        float3 offset_10 = point_16.position_62 - position_91;
-        float distance2_3 = dot(offset_10, offset_10);
-        float3 toPoint_4 = offset_10 * rsqrt(max(distance2_3, 1.00000000317107685e-30f));
-        float emitted_2 = - dot(point_16.normal_52, toPoint_4);
-        float emitted_3;
-        if(point_16.doubleSided_0)
-        {
-            emitted_3 = abs(emitted_2);
-        }
-        else
-        {
-            emitted_3 = emitted_2;
-        }
-        float lobe_3;
-        if((dot(geometryNormal_18, toPoint_4)) > 0.0f)
-        {
-            lobe_3 = TracedGlossyDensity_0(normal_79, view_51, alpha_7, toPoint_4);
-        }
-        else
-        {
-            lobe_3 = 0.0f;
-        }
-        float gives_1 = lobe_3 * max(emitted_3, 0.0f) / max(distance2_3, nearest2_5);
-        float target_3 = Luminance_0(point_16.emission_7) * gives_1;
-        bool _S1821 = EmitterReservoir_Add_0(reservoir_5, triangle_5, barycentrics_6, target_3, target_3 * point_16.area_1 / max(probability_6, 1.00000000317107685e-30f), random_12);
-        float chosenGives_1;
-        float chosenLobe_1;
-        if(_S1821)
-        {
-            chosen_2 = point_16;
-            chosenGives_1 = gives_1;
-            chosenLobe_1 = lobe_3;
-        }
-        else
-        {
-            chosenGives_1 = chosenGives_0;
-            chosenLobe_1 = chosenLobe_0;
-        }
-        chosenGives_0 = chosenGives_1;
-        chosenLobe_0 = chosenLobe_1;
-        candidateIt_3 = candidateIt_3 + 1U;
-    }
-    reservoir_5.count_8 = 1.0f;
-    EmitterReservoir_Finish_0(reservoir_5);
-    if((reservoir_5.triangle_0) == 4294967295U)
-    {
-        return _S1820;
-    }
-    float3 estimate_0 = chosen_2.emission_7 * chosenGives_0 * reservoir_5.weight_7;
-    float3 estimate_1;
-    if(balanced_0)
-    {
-        float light_43 = EmitterDensity_0(position_91, normal_79, chosen_2.position_62);
-        estimate_1 = estimate_0 * (light_43 / (light_43 + chosenLobe_0));
-    }
-    else
-    {
-        estimate_1 = estimate_0;
-    }
-    float takes_0 = Luminance_0(take_1 * estimate_1);
-    if(takes_0 < least_3)
-    {
-        float chance_0 = takes_0 / least_3;
-        float _S1822 = EmitterRandom_Next_0(random_12);
-        if(!(_S1822 < chance_0))
-        {
-            return _S1820;
-        }
-        estimate_1 = estimate_1 / chance_0;
-    }
-    float3 origin_22 = position_91 + geometryNormal_18 * push_2;
-    float3 ray_6 = chosen_2.position_62 - origin_22;
-    float span_2 = length(ray_6);
-    float _S1823 = ShadowOccluder_0(origin_22, ray_6 / max(span_2, 1.00000000317107685e-30f), span_2 * 0.99900001287460327f, (gSetModelInstances_gEmitterData_0[gPushConstants_0.frameIndex_0].Load(int(0)).movingBvh_1) != 0U);
-    if(_S1823 >= 0.0f)
-    {
-        return _S1820;
-    }
-    return estimate_1;
+    return (float3)0;
 }
 
 float3 TracedPath_0(GlassPath_0 path_2, TracedCone_0 cone_5, float traveled_0, float roughness_29, uint queryCount_0, bool reflection_1, TracedLobe_0 lobe_4, float3 take_2, float least_4, out float t_9, out bool valid_3, out bool moving_11, out float3 highlights_0, out float3 own_0)
@@ -20031,9 +19933,514 @@ uint PackR11G11B10_0(float3 color_22)
     return ((((bits_5.x) >> int(4)) & 2047U) | ((((bits_5.y) >> int(4)) & 2047U) << int(11))) | ((((bits_5.z) >> int(5)) & 1023U) << int(22));
 }
 
+uint Pad(uint x)
+{
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 0u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 1u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 2u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 3u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 4u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 5u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 6u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 7u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 8u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 9u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 10u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 11u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 12u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 13u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 14u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 15u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 16u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 17u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 18u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 19u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 20u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 21u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 22u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 23u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 24u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 25u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 26u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 27u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 28u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 29u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 30u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 31u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 32u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 33u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 34u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 35u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 36u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 37u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 38u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 39u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 40u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 41u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 42u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 43u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 44u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 45u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 46u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 47u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 48u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 49u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 50u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 51u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 52u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 53u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 54u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 55u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 56u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 57u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 58u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 59u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 60u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 61u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 62u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 63u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 64u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 65u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 66u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 67u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 68u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 69u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 70u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 71u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 72u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 73u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 74u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 75u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 76u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 77u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 78u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 79u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 80u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 81u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 82u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 83u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 84u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 85u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 86u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 87u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 88u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 89u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 90u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 91u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 92u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 93u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 94u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 95u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 96u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 97u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 98u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 99u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 100u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 101u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 102u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 103u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 104u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 105u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 106u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 107u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 108u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 109u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 110u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 111u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 112u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 113u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 114u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 115u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 116u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 117u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 118u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 119u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 120u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 121u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 122u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 123u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 124u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 125u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 126u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 127u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 128u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 129u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 130u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 131u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 132u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 133u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 134u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 135u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 136u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 137u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 138u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 139u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 140u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 141u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 142u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 143u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 144u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 145u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 146u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 147u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 148u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 149u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 150u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 151u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 152u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 153u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 154u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 155u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 156u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 157u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 158u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 159u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 160u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 161u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 162u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 163u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 164u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 165u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 166u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 167u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 168u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 169u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 170u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 171u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 172u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 173u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 174u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 175u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 176u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 177u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 178u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 179u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 180u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 181u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 182u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 183u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 184u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 185u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 186u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 187u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 188u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 189u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 190u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 191u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 192u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 193u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 194u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 195u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 196u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 197u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 198u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 199u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 200u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 201u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 202u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 203u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 204u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 205u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 206u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 207u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 208u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 209u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 210u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 211u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 212u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 213u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 214u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 215u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 216u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 217u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 218u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 219u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 220u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 221u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 222u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 223u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 224u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 225u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 226u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 227u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 228u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 229u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 230u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 231u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 232u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 233u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 234u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 235u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 236u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 237u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 238u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 239u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 240u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 241u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 242u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 243u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 244u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 245u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 246u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 247u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 248u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 249u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 250u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 251u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 252u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 253u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 254u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 255u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 256u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 257u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 258u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 259u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 260u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 261u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 262u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 263u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 264u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 265u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 266u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 267u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 268u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 269u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 270u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 271u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 272u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 273u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 274u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 275u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 276u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 277u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 278u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 279u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 280u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 281u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 282u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 283u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 284u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 285u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 286u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 287u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 288u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 289u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 290u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 291u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 292u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 293u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 294u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 295u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 296u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 297u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 298u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 299u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 300u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 301u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 302u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 303u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 304u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 305u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 306u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 307u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 308u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 309u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 310u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 311u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 312u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 313u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 314u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 315u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 316u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 317u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 318u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 319u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 320u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 321u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 322u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 323u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 324u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 325u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 326u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 327u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 328u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 329u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 330u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 331u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 332u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 333u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 334u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 335u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 336u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 337u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 338u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 339u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 340u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 341u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 342u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 343u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 344u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 345u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 346u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 347u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 348u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 349u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 350u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 351u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 352u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 353u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 354u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 355u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 356u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 357u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 358u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 359u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 360u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 361u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 362u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 363u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 364u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 365u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 366u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 367u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 368u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 369u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 370u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 371u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 372u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 373u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 374u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 375u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 376u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 377u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 378u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 379u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 380u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 381u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 382u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 383u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 384u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 385u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 386u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 387u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 388u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 389u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 390u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 391u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 392u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 393u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 394u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 395u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 396u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 397u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 398u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 399u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 400u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 401u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 402u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 403u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 404u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 405u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 406u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 407u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 408u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 409u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 410u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 411u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 412u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 413u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 414u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 415u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 416u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 417u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 418u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 419u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 420u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 421u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 422u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 423u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 424u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 425u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 426u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 427u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 428u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 429u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 430u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 431u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 432u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 433u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 434u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 435u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 436u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 437u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 438u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 439u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 440u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 441u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 442u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 443u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 444u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 445u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 446u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 447u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 448u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 449u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 450u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 451u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 452u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 453u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 454u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 455u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 456u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 457u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 458u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 459u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 460u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 461u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 462u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 463u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 464u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 465u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 466u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 467u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 468u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 469u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 470u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 471u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 472u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 473u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 474u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 475u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 476u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 477u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 478u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 479u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 480u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 481u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 482u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 483u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 484u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 485u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 486u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 487u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 488u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 489u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 490u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 491u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 492u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 493u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 494u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 495u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 496u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 497u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 498u];
+    x ^= gSetGlobalBuffers_gOitCounter_0[x + 499u];
+    return x;
+}
 [shader("pixel")][earlydepthstencil]
 void FragmentTransparent(VertexOutput_0 input_1, bool isFrontFace_1 : SV_IsFrontFace)
 {
+    gSetGlobalBuffers_gOitCounter_0[7] = Pad(uint(input_1.hPos_0.x) + gPushConstants_0.frameIndex_0);
     gShadingViewId_0 = gPushConstants_0.viewId_0;
     gFragmentPixel_0 = uint2(input_1.hPos_0.xy);
     gFragmentShadowMask_0 = false;

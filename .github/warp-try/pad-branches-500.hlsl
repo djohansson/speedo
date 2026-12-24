@@ -4673,7 +4673,233 @@ bool FogIrradianceAt_0(uint _S467, int _S468, float _S469, out uint _S470, out f
 
 float3 EnvironmentIrradiance_0(int _S476, float3 _S477, float _S478)
 {
-    return (float3)0;
+    float  _S479[int(9)];
+    ShBasis_0(EnvironmentDirection_0(_S477), _S479);
+    float  _S480[int(9)] = _S479;
+    uint _S481 = gPushConstants_0.frameIndex_0;
+    StructuredBuffer<AerialPerspectiveData_0 > _S482 = gSetModelInstances_gAerialPerspectiveData_0[gPushConstants_0.frameIndex_0];
+    bool _S483;
+    if(!Skipped_0(2048U))
+    {
+        _S483 = (_S482[int(0)].cloudEnvironment_0.x) > 0.0f;
+    }
+    else
+    {
+        _S483 = false;
+    }
+    uint level_7;
+    float along_1;
+    bool _S484 = FogIrradianceAt_0(_S481, int(0), _S478, level_7, along_1);
+    float3 coefficient_2 = gSetModelInstances_gEnvironment_0[_S476].irradiance_0[0U].xyz;
+    float3 coefficient_3;
+    if(_S483)
+    {
+        coefficient_3 = coefficient_2 + gSetGlobalTextures_gTextures_0[125U].Load(int3(int(0), int(0), int(0))).xyz;
+    }
+    else
+    {
+        coefficient_3 = coefficient_2;
+    }
+    float3 next_3;
+    if(_S484)
+    {
+        float3 below_0 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(0), int(1U + level_7), int(0))).xyz;
+        if((level_7 + 2U) < 8U)
+        {
+            next_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(0), int(2U + level_7), int(0))).xyz;
+        }
+        else
+        {
+            next_3 = (float3)0.0f;
+        }
+        coefficient_3 = coefficient_3 + lerp(below_0, next_3, (float3)along_1);
+    }
+    float3 _S485 = coefficient_3 * _S480[0U];
+    float3 coefficient_4 = gSetModelInstances_gEnvironment_0[_S476].irradiance_0[1U].xyz;
+    if(_S483)
+    {
+        coefficient_3 = coefficient_4 + gSetGlobalTextures_gTextures_0[125U].Load(int3(int(1), int(0), int(0))).xyz;
+    }
+    else
+    {
+        coefficient_3 = coefficient_4;
+    }
+    if(_S484)
+    {
+        float3 below_1 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(1), int(1U + level_7), int(0))).xyz;
+        if((level_7 + 2U) < 8U)
+        {
+            next_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(1), int(2U + level_7), int(0))).xyz;
+        }
+        else
+        {
+            next_3 = (float3)0.0f;
+        }
+        coefficient_3 = coefficient_3 + lerp(below_1, next_3, (float3)along_1);
+    }
+    float3 result_5 = _S485 + coefficient_3 * _S480[1U];
+    float3 coefficient_5 = gSetModelInstances_gEnvironment_0[_S476].irradiance_0[2U].xyz;
+    if(_S483)
+    {
+        coefficient_3 = coefficient_5 + gSetGlobalTextures_gTextures_0[125U].Load(int3(int(2), int(0), int(0))).xyz;
+    }
+    else
+    {
+        coefficient_3 = coefficient_5;
+    }
+    if(_S484)
+    {
+        float3 below_2 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(2), int(1U + level_7), int(0))).xyz;
+        if((level_7 + 2U) < 8U)
+        {
+            next_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(2), int(2U + level_7), int(0))).xyz;
+        }
+        else
+        {
+            next_3 = (float3)0.0f;
+        }
+        coefficient_3 = coefficient_3 + lerp(below_2, next_3, (float3)along_1);
+    }
+    float3 result_6 = result_5 + coefficient_3 * _S480[2U];
+    float3 coefficient_6 = gSetModelInstances_gEnvironment_0[_S476].irradiance_0[3U].xyz;
+    if(_S483)
+    {
+        coefficient_3 = coefficient_6 + gSetGlobalTextures_gTextures_0[125U].Load(int3(int(3), int(0), int(0))).xyz;
+    }
+    else
+    {
+        coefficient_3 = coefficient_6;
+    }
+    if(_S484)
+    {
+        float3 below_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(3), int(1U + level_7), int(0))).xyz;
+        if((level_7 + 2U) < 8U)
+        {
+            next_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(3), int(2U + level_7), int(0))).xyz;
+        }
+        else
+        {
+            next_3 = (float3)0.0f;
+        }
+        coefficient_3 = coefficient_3 + lerp(below_3, next_3, (float3)along_1);
+    }
+    float3 result_7 = result_6 + coefficient_3 * _S480[3U];
+    float3 coefficient_7 = gSetModelInstances_gEnvironment_0[_S476].irradiance_0[4U].xyz;
+    if(_S483)
+    {
+        coefficient_3 = coefficient_7 + gSetGlobalTextures_gTextures_0[125U].Load(int3(int(4), int(0), int(0))).xyz;
+    }
+    else
+    {
+        coefficient_3 = coefficient_7;
+    }
+    if(_S484)
+    {
+        float3 below_4 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(4), int(1U + level_7), int(0))).xyz;
+        if((level_7 + 2U) < 8U)
+        {
+            next_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(4), int(2U + level_7), int(0))).xyz;
+        }
+        else
+        {
+            next_3 = (float3)0.0f;
+        }
+        coefficient_3 = coefficient_3 + lerp(below_4, next_3, (float3)along_1);
+    }
+    float3 result_8 = result_7 + coefficient_3 * _S480[4U];
+    float3 coefficient_8 = gSetModelInstances_gEnvironment_0[_S476].irradiance_0[5U].xyz;
+    if(_S483)
+    {
+        coefficient_3 = coefficient_8 + gSetGlobalTextures_gTextures_0[125U].Load(int3(int(5), int(0), int(0))).xyz;
+    }
+    else
+    {
+        coefficient_3 = coefficient_8;
+    }
+    if(_S484)
+    {
+        float3 below_5 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(5), int(1U + level_7), int(0))).xyz;
+        if((level_7 + 2U) < 8U)
+        {
+            next_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(5), int(2U + level_7), int(0))).xyz;
+        }
+        else
+        {
+            next_3 = (float3)0.0f;
+        }
+        coefficient_3 = coefficient_3 + lerp(below_5, next_3, (float3)along_1);
+    }
+    float3 result_9 = result_8 + coefficient_3 * _S480[5U];
+    float3 coefficient_9 = gSetModelInstances_gEnvironment_0[_S476].irradiance_0[6U].xyz;
+    if(_S483)
+    {
+        coefficient_3 = coefficient_9 + gSetGlobalTextures_gTextures_0[125U].Load(int3(int(6), int(0), int(0))).xyz;
+    }
+    else
+    {
+        coefficient_3 = coefficient_9;
+    }
+    if(_S484)
+    {
+        float3 below_6 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(6), int(1U + level_7), int(0))).xyz;
+        if((level_7 + 2U) < 8U)
+        {
+            next_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(6), int(2U + level_7), int(0))).xyz;
+        }
+        else
+        {
+            next_3 = (float3)0.0f;
+        }
+        coefficient_3 = coefficient_3 + lerp(below_6, next_3, (float3)along_1);
+    }
+    float3 result_10 = result_9 + coefficient_3 * _S480[6U];
+    float3 coefficient_10 = gSetModelInstances_gEnvironment_0[_S476].irradiance_0[7U].xyz;
+    if(_S483)
+    {
+        coefficient_3 = coefficient_10 + gSetGlobalTextures_gTextures_0[125U].Load(int3(int(7), int(0), int(0))).xyz;
+    }
+    else
+    {
+        coefficient_3 = coefficient_10;
+    }
+    if(_S484)
+    {
+        float3 below_7 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(7), int(1U + level_7), int(0))).xyz;
+        if((level_7 + 2U) < 8U)
+        {
+            next_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(7), int(2U + level_7), int(0))).xyz;
+        }
+        else
+        {
+            next_3 = (float3)0.0f;
+        }
+        coefficient_3 = coefficient_3 + lerp(below_7, next_3, (float3)along_1);
+    }
+    float3 result_11 = result_10 + coefficient_3 * _S480[7U];
+    float3 coefficient_11 = gSetModelInstances_gEnvironment_0[_S476].irradiance_0[8U].xyz;
+    if(_S483)
+    {
+        coefficient_3 = coefficient_11 + gSetGlobalTextures_gTextures_0[125U].Load(int3(int(8), int(0), int(0))).xyz;
+    }
+    else
+    {
+        coefficient_3 = coefficient_11;
+    }
+    if(_S484)
+    {
+        float3 below_8 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(8), int(1U + level_7), int(0))).xyz;
+        if((level_7 + 2U) < 8U)
+        {
+            next_3 = gSetGlobalTextures_gTextures_0[125U].Load(int3(int(8), int(2U + level_7), int(0))).xyz;
+        }
+        else
+        {
+            next_3 = (float3)0.0f;
+        }
+        coefficient_3 = coefficient_3 + lerp(below_8, next_3, (float3)along_1);
+    }
+    float3 result_12 = result_11 + coefficient_3 * _S480[8U];
+    return max(result_12, (float3)0.0f) * gPushConstants_0.environmentIntensity_0;
 }
 
 float4 GiNearTrace_0(GiData_0 gi_14, float3 position_17, float3 normal_19, float3 direction_16, float bias_2, float voxel_15, bool gather_0, GiScreen_0 screen_4, out bool far_5, out float4 sample_3, out float3 sampleNormal_0)
@@ -15111,185 +15337,8 @@ float3 TracedNearLight_0(GiData_0 gi_27, float3 position_87, float3 normal_74, f
 
 void TracedIndirect_0(float3 position_88, float3 normal_75, float3 direction_39, float roughness_28, float3 nearNormal_1, float nearBias_1, float width_8, out float3 indirect_3, out float3 specularRadiance_0)
 {
-    float3 reflected_2 = DominantDirection_0(normal_75, reflect(direction_39, normal_75), roughness_28);
-    specularRadiance_0 = EnvironmentRadiance_1(int(0), reflected_2, roughness_28);
-    bool _S1793 = TracedIndirectSeen_0(position_88, normal_75, indirect_3);
-    if(_S1793)
-    {
-        float3 _S1794 = EnvironmentIrradiance_0(int(0), normal_75, position_88.y);
-        specularRadiance_0 = lerp(specularRadiance_0 * saturate(Luminance_0(indirect_3) / max(Luminance_0(_S1794), 9.9999997473787516e-05f)), indirect_3, (float3)ReflectionIndirectShare_0(roughness_28, EnvironmentSeenWhole_0(indirect_3, _S1794)));
-        if(TracedGlossyHere_0())
-        {
-            return;
-        }
-        GiData_0 _S1795 = GiClip_0(0U);
-        uint clipIt_13 = 0U;
-        for(;;)
-        {
-            if(clipIt_13 < (_S1795.clipCount_0))
-            {
-            }
-            else
-            {
-                break;
-            }
-            GiData_0 clip_38 = GiClip_0(clipIt_13);
-            int3 _S1796 = int3(floor(GiVoxelCoordinate_0(clip_38, position_88 + normal_75 * (0.5f * clip_38.volumeOrigin_0.w), 0U)));
-            if(!GiInside_0(_S1796, GiLevelSize_0(clip_38, 0U)))
-            {
-                clipIt_13 = clipIt_13 + 1U;
-                continue;
-            }
-            GiSample_0 held_5 = GiSampleVoxel_0(GiClipViewAt_0(clipIt_13), _S1796);
-            if(held_5.valid_1)
-            {
-                specularRadiance_0 = GiEvaluate_0(held_5, reflected_2);
-            }
-            break;
-        }
-        return;
-    }
-    GiData_0 gi_28 = GiClip_0(0U);
-    bool single_0;
-    if(nearBias_1 > 0.0f)
-    {
-        single_0 = (gi_28.enabled_1) != 0U;
-    }
-    else
-    {
-        single_0 = false;
-    }
-    if(single_0)
-    {
-        single_0 = (gi_28.nearReach_0) > 0.0f;
-    }
-    else
-    {
-        single_0 = false;
-    }
-    if(single_0)
-    {
-        single_0 = GiTracesBvh_0(gi_28);
-    }
-    else
-    {
-        single_0 = false;
-    }
-    float voxel_22;
-    if(single_0)
-    {
-        voxel_22 = GiNearVoxelSize_0(position_88);
-    }
-    else
-    {
-        voxel_22 = 0.0f;
-    }
-    bool moving_10 = false;
-    if((gi_28.enabled_1) != 0U)
-    {
-        single_0 = (gi_28.trace_0) == 1U;
-    }
-    else
-    {
-        single_0 = false;
-    }
-    if(single_0)
-    {
-        single_0 = (gi_28.cacheRayCount_0) != 0U;
-    }
-    else
-    {
-        single_0 = false;
-    }
-    GiSample_0 sample_14;
-    bool _S1797;
-    if(single_0)
-    {
-        bool _S1798 = GiHitSample_0(gi_28, position_88, nearNormal_1, position_88 - direction_39, sample_14);
-        _S1797 = _S1798;
-    }
-    else
-    {
-        _S1797 = false;
-    }
-    if(!_S1797)
-    {
-        GiSeen_0 _S1799 = GiSeenNone_0();
-        GiSeen_0 seen_14;
-        if(!single_0)
-        {
-            GiSeen_0 _S1800 = GiSeenAt_0(position_88, normal_75);
-            seen_14 = _S1800;
-        }
-        else
-        {
-            seen_14 = _S1799;
-        }
-        GiSample_0 _S1801 = GiSampleSurface_0(position_88, normal_75, - direction_39, seen_14, voxel_22 <= 0.0f, moving_10, false);
-        sample_14 = _S1801;
-    }
-    if(TracedGlossyHere_0())
-    {
-        single_0 = width_8 >= 0.0f;
-    }
-    else
-    {
-        single_0 = false;
-    }
-    if(single_0)
-    {
-        single_0 = !moving_10;
-    }
-    else
-    {
-        single_0 = false;
-    }
-    if(single_0)
-    {
-        GiMarkSeenHit_0(position_88, GiSurfaceBias_0(normal_75, - direction_39, false), width_8);
-    }
-    float trust_0;
-    if(voxel_22 > 0.0f)
-    {
-        trust_0 = GiLookupTrust_0(sample_14);
-    }
-    else
-    {
-        trust_0 = 1.0f;
-    }
-    float3 _S1802;
-    if(sample_14.valid_1)
-    {
-        _S1802 = GiEvaluate_0(sample_14, normal_75);
-    }
-    else
-    {
-        float _S1803;
-        if(sample_14.inside_0)
-        {
-            _S1803 = 0.0f;
-        }
-        else
-        {
-            _S1803 = -1.0f;
-        }
-        _S1802 = (float3)_S1803;
-    }
-    indirect_3 = _S1802;
-    if((_S1802.x) >= 0.0f)
-    {
-        if(trust_0 < 1.0f)
-        {
-            float3 _S1804 = TracedNearLight_0(gi_28, position_88, nearNormal_1, nearBias_1, voxel_22, indirect_3);
-            indirect_3 = lerp(_S1804, indirect_3, (float3)trust_0);
-        }
-        specularRadiance_0 = lerp(indirect_3, GiEvaluate_0(sample_14, reflected_2), (float3)trust_0);
-    }
-    else
-    {
-        indirect_3 = EnvironmentIrradiance_0(int(0), normal_75, position_88.y);
-    }
-    return;
+    indirect_3 = (float3)0;
+    specularRadiance_0 = (float3)0;
 }
 
 float TracedGlossyDensity_0(float3 normal_76, float3 view_50, float alpha_6, float3 direction_40)
@@ -19884,9 +19933,514 @@ uint PackR11G11B10_0(float3 color_22)
     return ((((bits_5.x) >> int(4)) & 2047U) | ((((bits_5.y) >> int(4)) & 2047U) << int(11))) | ((((bits_5.z) >> int(5)) & 1023U) << int(22));
 }
 
+uint Pad(uint x)
+{
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 0u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 1u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 2u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 3u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 4u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 5u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 6u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 7u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 8u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 9u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 10u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 11u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 12u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 13u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 14u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 15u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 16u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 17u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 18u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 19u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 20u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 21u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 22u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 23u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 24u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 25u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 26u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 27u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 28u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 29u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 30u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 31u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 32u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 33u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 34u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 35u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 36u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 37u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 38u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 39u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 40u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 41u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 42u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 43u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 44u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 45u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 46u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 47u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 48u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 49u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 50u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 51u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 52u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 53u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 54u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 55u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 56u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 57u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 58u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 59u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 60u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 61u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 62u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 63u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 64u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 65u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 66u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 67u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 68u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 69u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 70u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 71u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 72u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 73u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 74u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 75u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 76u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 77u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 78u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 79u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 80u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 81u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 82u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 83u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 84u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 85u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 86u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 87u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 88u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 89u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 90u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 91u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 92u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 93u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 94u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 95u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 96u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 97u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 98u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 99u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 100u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 101u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 102u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 103u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 104u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 105u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 106u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 107u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 108u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 109u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 110u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 111u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 112u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 113u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 114u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 115u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 116u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 117u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 118u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 119u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 120u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 121u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 122u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 123u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 124u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 125u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 126u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 127u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 128u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 129u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 130u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 131u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 132u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 133u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 134u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 135u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 136u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 137u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 138u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 139u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 140u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 141u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 142u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 143u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 144u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 145u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 146u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 147u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 148u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 149u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 150u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 151u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 152u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 153u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 154u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 155u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 156u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 157u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 158u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 159u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 160u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 161u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 162u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 163u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 164u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 165u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 166u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 167u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 168u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 169u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 170u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 171u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 172u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 173u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 174u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 175u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 176u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 177u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 178u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 179u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 180u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 181u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 182u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 183u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 184u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 185u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 186u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 187u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 188u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 189u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 190u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 191u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 192u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 193u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 194u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 195u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 196u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 197u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 198u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 199u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 200u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 201u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 202u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 203u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 204u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 205u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 206u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 207u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 208u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 209u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 210u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 211u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 212u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 213u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 214u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 215u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 216u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 217u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 218u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 219u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 220u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 221u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 222u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 223u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 224u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 225u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 226u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 227u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 228u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 229u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 230u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 231u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 232u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 233u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 234u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 235u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 236u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 237u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 238u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 239u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 240u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 241u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 242u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 243u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 244u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 245u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 246u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 247u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 248u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 249u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 250u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 251u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 252u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 253u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 254u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 255u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 256u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 257u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 258u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 259u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 260u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 261u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 262u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 263u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 264u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 265u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 266u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 267u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 268u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 269u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 270u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 271u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 272u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 273u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 274u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 275u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 276u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 277u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 278u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 279u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 280u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 281u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 282u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 283u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 284u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 285u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 286u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 287u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 288u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 289u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 290u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 291u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 292u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 293u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 294u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 295u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 296u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 297u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 298u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 299u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 300u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 301u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 302u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 303u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 304u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 305u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 306u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 307u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 308u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 309u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 310u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 311u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 312u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 313u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 314u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 315u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 316u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 317u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 318u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 319u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 320u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 321u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 322u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 323u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 324u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 325u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 326u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 327u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 328u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 329u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 330u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 331u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 332u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 333u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 334u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 335u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 336u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 337u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 338u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 339u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 340u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 341u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 342u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 343u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 344u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 345u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 346u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 347u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 348u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 349u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 350u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 351u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 352u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 353u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 354u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 355u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 356u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 357u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 358u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 359u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 360u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 361u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 362u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 363u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 364u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 365u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 366u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 367u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 368u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 369u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 370u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 371u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 372u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 373u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 374u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 375u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 376u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 377u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 378u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 379u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 380u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 381u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 382u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 383u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 384u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 385u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 386u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 387u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 388u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 389u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 390u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 391u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 392u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 393u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 394u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 395u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 396u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 397u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 398u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 399u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 400u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 401u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 402u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 403u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 404u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 405u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 406u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 407u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 408u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 409u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 410u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 411u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 412u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 413u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 414u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 415u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 416u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 417u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 418u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 419u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 420u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 421u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 422u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 423u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 424u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 425u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 426u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 427u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 428u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 429u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 430u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 431u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 432u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 433u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 434u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 435u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 436u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 437u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 438u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 439u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 440u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 441u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 442u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 443u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 444u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 445u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 446u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 447u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 448u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 449u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 450u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 451u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 452u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 453u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 454u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 455u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 456u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 457u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 458u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 459u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 460u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 461u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 462u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 463u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 464u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 465u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 466u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 467u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 468u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 469u];
+    [branch] if ((x & 1048576u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 470u];
+    [branch] if ((x & 2097152u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 471u];
+    [branch] if ((x & 4194304u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 472u];
+    [branch] if ((x & 8388608u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 473u];
+    [branch] if ((x & 16777216u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 474u];
+    [branch] if ((x & 33554432u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 475u];
+    [branch] if ((x & 67108864u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 476u];
+    [branch] if ((x & 134217728u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 477u];
+    [branch] if ((x & 268435456u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 478u];
+    [branch] if ((x & 536870912u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 479u];
+    [branch] if ((x & 1u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 480u];
+    [branch] if ((x & 2u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 481u];
+    [branch] if ((x & 4u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 482u];
+    [branch] if ((x & 8u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 483u];
+    [branch] if ((x & 16u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 484u];
+    [branch] if ((x & 32u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 485u];
+    [branch] if ((x & 64u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 486u];
+    [branch] if ((x & 128u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 487u];
+    [branch] if ((x & 256u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 488u];
+    [branch] if ((x & 512u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 489u];
+    [branch] if ((x & 1024u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 490u];
+    [branch] if ((x & 2048u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 491u];
+    [branch] if ((x & 4096u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 492u];
+    [branch] if ((x & 8192u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 493u];
+    [branch] if ((x & 16384u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 494u];
+    [branch] if ((x & 32768u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 495u];
+    [branch] if ((x & 65536u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 496u];
+    [branch] if ((x & 131072u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 497u];
+    [branch] if ((x & 262144u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 498u];
+    [branch] if ((x & 524288u) != 0u) x ^= gSetGlobalBuffers_gOitCounter_0[x + 499u];
+    return x;
+}
 [shader("pixel")][earlydepthstencil]
 void FragmentTransparent(VertexOutput_0 input_1, bool isFrontFace_1 : SV_IsFrontFace)
 {
+    gSetGlobalBuffers_gOitCounter_0[7] = Pad(uint(input_1.hPos_0.x) + gPushConstants_0.frameIndex_0);
     gShadingViewId_0 = gPushConstants_0.viewId_0;
     gFragmentPixel_0 = uint2(input_1.hPos_0.xy);
     gFragmentShadowMask_0 = false;
