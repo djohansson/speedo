@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   SPEEDO_PROFILER_APP: '0'
@@ -17,7 +18,7 @@ env:
 
 # (a group of its own: the macOS job of this workflow's first run goes on)
 concurrency:
-  group: d3d12-unroll-${{ github.ref }}
+  group: d3d12-abort-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -29,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "loop unrolled, without debug information", id: unrollnodebug, debug: "0" }
+          - { name: "the abort, with debug information", id: abort, debug: "1" }
     env:
       TRIPLET: x64-windows-clang
     defaults:
@@ -82,6 +83,15 @@ jobs:
         run: |
           $null = & scripts/fetch-test-assets.ps1 -Minimal
           exit $LASTEXITCODE
+
+      # the last run's compiled shaders, so that only what changed is compiled
+      - name: Take the last run's shaders
+        uses: actions/download-artifact@v8
+        with:
+          name: shaders-cdb
+          path: .speedo/shader-cache
+          run-id: 51604920489
+          github-token: ${{ github.token }}
 
       - name: The client under the debugger
         timeout-minutes: 90

@@ -15,6 +15,8 @@ $commands = @'
 .lines -d
 sxi eh
 sxd ld
+bu d3d10warp!PixelJITProcessor::Initialize ".printf \"\\n== PixelJIT \"; dd @r8 L10; gc"
+bu d3d10warp!CProgram::AbortBuild ".printf \"\\n== AbortBuild hr %08x\\n\", @edx; r; kn 60; dq @rdi L4; dq @rbx L8; dq @rsi L20; dq poi(@rdi+8) L10; gc"
 bu d3d10warp!WarpPlatform::RecordError ".printf \"\\n== RecordError hr %08x line %d, from \", @ecx, @r8d; ln @rdx; kc 30; gc"
 g
 .echo == STOPPED
@@ -40,4 +42,4 @@ Set-Location $root
 & $env:CDB -G -y $symbols -cf "$out/commands.txt" "$root/build/$env:TRIPLET-profile/client.exe" -u "$out/user" *> "$out/cdb.log"
 Write-Host "cdb exit $LASTEXITCODE"
 Remove-Item $package; Remove-Item -Recurse "$out/package"
-Select-String "$out/cdb.log" -Pattern '== RecordError|STOPPED|Removing Device' | Select-Object -First 40 | ForEach-Object Line
+Select-String "$out/cdb.log" -Pattern '== RecordError|== AbortBuild|STOPPED|Removing Device' | Select-Object -First 40 | ForEach-Object Line
