@@ -1,5 +1,6 @@
 // A pixel shader's DXIL compiled by WARP through a pipeline of its own, drawn once: whether the device is lost
 // warprepro <d3d10warp.dll> <vertex.dxil> <pixel.dxil>
+#define NOMINMAX
 #include <windows.h>
 #include <d3d12.h>
 #include <d3d12shader.h>
