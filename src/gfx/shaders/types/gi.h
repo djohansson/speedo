@@ -63,8 +63,9 @@ SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_REACH, 4);
 SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_STAMP_SHIFT, 8u);
 SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_CACHE_ACTIVE, 16u);
 SHADER_CONSTANT(SHADER_TYPES_GI_FLAG_WORD_COUNT, 3u);
-// the uint4s of a surface cache filter's record (see GiCacheLoadTap), a buffer each (gGiCacheRecords): as one buffer they
-// were past the binding range GiVoxelSurface's comment gives, in split screen
+// the uint4s of a surface cache's entry (see GiCacheLoad) and of its filter's record (see GiCacheLoadTap), a buffer each
+// (gGiCache, gGiCacheRecords): as one buffer each they pass the binding range GiVoxelSurface's comment gives, in split screen
+SHADER_CONSTANT(SHADER_TYPES_GI_CACHE_WORD_COUNT, 4u);
 SHADER_CONSTANT(SHADER_TYPES_GI_CACHE_RECORD_WORD_COUNT, 3u);
 // how the indirect lighting's rays find what they meet (GiData::trace): traversing the model's BVHs (gBvhNodes of what
 // doesn't move, gBvhMovingNodes of what does, see bvh.slang; the default), reading the voxels' radiance where they hit,

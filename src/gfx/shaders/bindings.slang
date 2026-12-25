@@ -276,12 +276,12 @@ struct ModelInstancesSet
 	// per 8x8 tile, whether it is within the filter's reach of a traced pixel (see ComputeShadowClassify)
 	RWStructuredBuffer<uint> gShadowTraceTiles;
 	// the surface cache (see GiCacheEntry): per voxel near a surface, the irradiance along the axes its own rays saw,
-	// accumulated over frames, 3 uint4 an entry, in pages of a block's 64 entries (GiData::cachePageCapacity); the
-	// filter's records of this frame's active blocks, in two halves (GiData::cacheRecordCapacity), a buffer per
-	// uint4 of a record; the blocks' pages and
-	// records (GiData::cacheTableFirst); and the free pages (the count, the records taken this frame, then the pages: see
+	// accumulated over frames, a buffer per uint4 of an entry, in pages of a block's 64 entries
+	// (GiData::cachePageCapacity); the filter's records of this frame's active blocks, in two halves
+	// (GiData::cacheRecordCapacity), a buffer per uint4 of a record; the blocks' pages and records
+	// (GiData::cacheTableFirst); and the free pages (the count, the records taken this frame, then the pages: see
 	// GiCachePopPage)
-	RWStructuredBuffer<uint4> gGiCache;
+	RWStructuredBuffer<uint4> gGiCache[SHADER_TYPES_GI_CACHE_WORD_COUNT];
 	RWStructuredBuffer<uint4> gGiCacheRecords[SHADER_TYPES_GI_CACHE_RECORD_WORD_COUNT];
 	RWStructuredBuffer<uint> gGiCacheBlocks;
 	RWStructuredBuffer<uint> gGiCacheFree;

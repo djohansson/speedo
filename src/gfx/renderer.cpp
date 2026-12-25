@@ -123,9 +123,9 @@ constexpr float kFogVolumeVisibility = 10.0F;
 // kVisibilityRecountFrameCount-th frame anyway, to count them again
 constexpr float kVisibilityTieredShare = 0.125F;
 constexpr uint64_t kVisibilityRecountFrameCount = 16;
-// the bytes of a page of the cache (a block's 64 entries of 4 uint4: see GiCacheEntry), and the pages and records its
+// the bytes of a page of the cache in each of its buffers (a uint4 of a block's 64 entries: see GiCacheStore), and the pages and records its
 // pools grow by at least
-constexpr uint64_t kGiCachePageSize = 64 * 4 * 4 * sizeof(uint32_t);
+constexpr uint64_t kGiCachePageSize = 64 * 4 * sizeof(uint32_t);
 // (a page of a filter pass's records in each of their buffers: a uint4 a voxel, see GiCacheStoreTap)
 constexpr uint64_t kGiCacheRecordPageSize = 64 * 4 * sizeof(uint32_t);
 constexpr uint32_t kGiCachePageStep = 1024;
@@ -898,7 +898,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	myGiProbeDepth = myGraph.ImportBuffer("GI Probe Depth");
 	myGiFlags = myGraph.ImportBuffer("GI Flags");
 	myGiVisibility = myGraph.ImportBuffer("GI Visibility");
-	myGiCache = myGraph.ImportBuffer("GI Cache");
+	for (uint32_t wordIt = 0; wordIt < myGiCache.size(); wordIt++)
+		myGiCache[wordIt] = myGraph.ImportBuffer(std::format("GI Cache {}", wordIt));
 	for (uint32_t wordIt = 0; wordIt < myGiCacheRecords.size(); wordIt++)
 		myGiCacheRecords[wordIt] = myGraph.ImportBuffer(std::format("GI Cache Records {}", wordIt));
 	myGiCacheTables = myGraph.ImportBuffer("GI Cache Tables");
@@ -921,7 +922,10 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			 std::tuple{&myGiProbeDepthBuffer, "GI Probe Depth", sizeof(uint32_t)},
 			 std::tuple{&myGiFlagBuffer, "GI Flags", sizeof(uint32_t)},
 			 std::tuple{&myGiVisibilityBuffer, "GI Visibility", sizeof(uint32_t)},
-			 std::tuple{&myGiCacheBuffer, "GI Cache", 4 * 4 * sizeof(uint32_t)},
+			 std::tuple{&myGiCacheBuffers[0], "GI Cache 0", 4 * sizeof(uint32_t)},
+			 std::tuple{&myGiCacheBuffers[1], "GI Cache 1", 4 * sizeof(uint32_t)},
+			 std::tuple{&myGiCacheBuffers[2], "GI Cache 2", 4 * sizeof(uint32_t)},
+			 std::tuple{&myGiCacheBuffers[3], "GI Cache 3", 4 * sizeof(uint32_t)},
 			 std::tuple{&myGiCacheRecordBuffers[0], "GI Cache Records 0", 4 * sizeof(uint32_t)},
 			 std::tuple{&myGiCacheRecordBuffers[1], "GI Cache Records 1", 4 * sizeof(uint32_t)},
 			 std::tuple{&myGiCacheRecordBuffers[2], "GI Cache Records 2", 4 * sizeof(uint32_t)},
@@ -1964,7 +1968,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"GI Clear",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			for (auto buffer : {myGiVoxels[0], myGiVoxels[1], myGiStaticVoxels[0], myGiStaticVoxels[1], myGiRadiance, myGiDirect, myGiKept, myGiAhead, myGiRays, myGiIrradiance, myGiProbeDepth, myGiFlags, myGiVisibility, myGiCache})
+			for (auto buffer : {myGiVoxels[0], myGiVoxels[1], myGiStaticVoxels[0], myGiStaticVoxels[1], myGiRadiance, myGiDirect, myGiKept, myGiAhead, myGiRays, myGiIrradiance, myGiProbeDepth, myGiFlags, myGiVisibility})
+				builder.Use(buffer, ResourceUse::TransferDestination());
+			for (auto buffer : myGiCache)
 				builder.Use(buffer, ResourceUse::TransferDestination());
 			// the volumes too: the resolve writes only the blocks near a surface, and a lookup's filter reaches into the
 			// ones beside them
@@ -1974,7 +1980,9 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		[this](FrameGraph::PassContext& context)
 		{
 			CommandEncoder encoder(context.cmd);
-			for (auto buffer : {myGiVoxels[0], myGiVoxels[1], myGiStaticVoxels[0], myGiStaticVoxels[1], myGiRadiance, myGiDirect, myGiKept, myGiAhead, myGiRays, myGiIrradiance, myGiProbeDepth, myGiFlags, myGiVisibility, myGiCache})
+			for (auto buffer : {myGiVoxels[0], myGiVoxels[1], myGiStaticVoxels[0], myGiStaticVoxels[1], myGiRadiance, myGiDirect, myGiKept, myGiAhead, myGiRays, myGiIrradiance, myGiProbeDepth, myGiFlags, myGiVisibility})
+				encoder.FillBuffer(context.graph.GetBuffer(buffer), 0, 0, 0);
+			for (auto buffer : myGiCache)
 				encoder.FillBuffer(context.graph.GetBuffer(buffer), 0, 0, 0);
 			for (auto volume : myGiVolumes)
 				context.graph.GetImage(volume).Clear(context.cmd, ClearValue{.color = {0.0F, 0.0F, 0.0F, 0.0F}}, ImageLayout::kTransferDestination);
@@ -2119,7 +2127,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 		"GI Cache Grow",
 		[this](FrameGraph::PassBuilder& builder)
 		{
-			builder.Use(myGiCache, ResourceUse::TransferDestination());
+			for (auto buffer : myGiCache)
+				builder.Use(buffer, ResourceUse::TransferDestination());
 			builder.Use(myGiCacheFree, ResourceUse::TransferDestination());
 		},
 		[this](FrameGraph::PassContext& context)
@@ -2128,7 +2137,8 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			// what the frames before wrote to the old buffers, under the ids the new ones are bound to now: the graph
 			// tracks the ids, so their writes aren't made visible to these reads but here
 			encoder.Barrier(PipelineStage::kComputeShader, Access::kShaderWrite, PipelineStage::kTransfer, Access::kTransferRead);
-			encoder.CopyBuffer(myGiCacheGrowPages, context.graph.GetBuffer(myGiCache), myGiCacheGrowFirst * kGiCachePageSize);
+			for (size_t wordIt = 0; wordIt < myGiCache.size(); wordIt++)
+				encoder.CopyBuffer(myGiCacheGrowPages[wordIt], context.graph.GetBuffer(myGiCache[wordIt]), myGiCacheGrowFirst * kGiCachePageSize);
 			encoder.CopyBuffer(myGiCacheGrowFree, context.graph.GetBuffer(myGiCacheFree), (2 + static_cast<uint64_t>(myGiCacheGrowFirst)) * sizeof(uint32_t));
 		});
 	// the surface cache's blocks the frame's pixels' lookups will read, stamped from the pre-pass's depth before the GI
@@ -2193,7 +2203,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 			builder.Use(myGiProbeDepth, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiFlags, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			builder.Use(myGiVisibility, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
-			for (auto buffer : {myGiCache, myGiCacheRecords[0], myGiCacheRecords[1], myGiCacheRecords[2], myGiCacheTables, myGiCacheFree})
+			for (auto buffer : {myGiCache[0], myGiCache[1], myGiCache[2], myGiCache[3], myGiCacheRecords[0], myGiCacheRecords[1], myGiCacheRecords[2], myGiCacheTables, myGiCacheFree})
 				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead | Access::kShaderWrite));
 			for (auto buffer : myGiStaticVoxels)
 				builder.Use(buffer, ResourceUse::Storage(PipelineStage::kComputeShader, Access::kShaderRead));
@@ -4282,7 +4292,9 @@ Renderer::~Renderer()
 		for (const auto& volume : myGiVolumeImages)
 			if (volume.image)
 				volumes += rhi::PackedByteCount(volume.image->GetDesc().format, volume.image->GetDesc().extent);
-		uint64_t cache = bytes(myGiCacheBuffer) + bytes(myGiCacheTableBuffer) + bytes(myGiCacheFreeBuffer);
+		uint64_t cache = bytes(myGiCacheTableBuffer) + bytes(myGiCacheFreeBuffer);
+		for (const auto& entries : myGiCacheBuffers)
+			cache += bytes(entries);
 		for (const auto& records : myGiCacheRecordBuffers)
 			cache += bytes(records);
 		constexpr double kMiB = 1024.0 * 1024.0;
@@ -5158,13 +5170,15 @@ void Renderer::Resize(Device& device, Pipeline& pipeline, Extent2d extent, Exten
 			 std::pair{"gGiProbeDepth", &myGiProbeDepthBuffer},
 			 std::pair{"gGiFlags", &myGiFlagBuffer},
 			 std::pair{"gGiVisibility", &myGiVisibilityBuffer},
-			 std::pair{"gGiCache", &myGiCacheBuffer},
 			 std::pair{"gGiCacheBlocks", &myGiCacheTableBuffer},
 			 std::pair{"gGiCacheFree", &myGiCacheFreeBuffer},
 			 std::pair{"gGiWorld", &myGiWorldBuffer},
 			 std::pair{"gGiStaticVoxels", &myGiStaticVoxelBuffers[0]},
 			 std::pair{"gGiStaticVoxelEmission", &myGiStaticVoxelBuffers[1]}})
 		pipeline.SetDescriptorData(mainLayout, name, BufferBinding{.buffer = *buffer, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+	for (uint32_t wordIt = 0; wordIt < myGiCacheBuffers.size(); wordIt++)
+		pipeline.SetDescriptorData(
+			mainLayout, "gGiCache", BufferBinding{.buffer = myGiCacheBuffers[wordIt], .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, wordIt);
 	for (uint32_t wordIt = 0; wordIt < myGiCacheRecordBuffers.size(); wordIt++)
 		pipeline.SetDescriptorData(
 			mainLayout, "gGiCacheRecords", BufferBinding{.buffer = myGiCacheRecordBuffers[wordIt], .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, wordIt);
@@ -7109,7 +7123,8 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	myGraph.Bind(myGiProbeDepth, myGiProbeDepthBuffer);
 	myGraph.Bind(myGiFlags, myGiFlagBuffer);
 	myGraph.Bind(myGiVisibility, myGiVisibilityBuffer);
-	myGraph.Bind(myGiCache, myGiCacheBuffer);
+	for (uint32_t wordIt = 0; wordIt < myGiCache.size(); wordIt++)
+		myGraph.Bind(myGiCache[wordIt], myGiCacheBuffers[wordIt]);
 	for (uint32_t wordIt = 0; wordIt < myGiCacheRecords.size(); wordIt++)
 		myGraph.Bind(myGiCacheRecords[wordIt], myGiCacheRecordBuffers[wordIt]);
 	myGraph.Bind(myGiCacheTables, myGiCacheTableBuffer);
@@ -8108,9 +8123,10 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 	// the clipmap's blocks, made anew (they last a frame). made for another clipmap, or when the cache is turned on, it
 	// starts over (GiData::cacheInit). an entry for every voxel of every clip, as it was, took 6.4 GB at resolution 384;
 	// a page for every block near a surface 1.1 GB; this, 0.3 GB
-	if (myGiCacheGrowPages.IsValid())
+	if (myGiCacheGrowFree.IsValid())
 	{
-		myRetiredBuffers.emplace_back(myFrameCount, std::move(myGiCacheGrowPages));
+		for (auto& pages : myGiCacheGrowPages)
+			myRetiredBuffers.emplace_back(myFrameCount, std::move(pages));
 		myRetiredBuffers.emplace_back(myFrameCount, std::move(myGiCacheGrowFree));
 	}
 	myGiCacheInit = false;
@@ -8121,6 +8137,13 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		{ return static_cast<uint32_t>((count * 5 / 4 + kGiCachePageStep) / kGiCachePageStep * kGiCachePageStep); };
 		auto replace = [&](Buffer& buffer, std::string_view name, std::string_view binding, uint64_t size)
 		{ InternalReplaceBuffer(buffer, pipeline, name, binding, size, kCacheUsage); };
+		// the entries' pages, a buffer per uint4 of an entry
+		auto replacePages = [&](uint64_t pageCount)
+		{
+			for (uint32_t wordIt = 0; wordIt < myGiCacheBuffers.size(); wordIt++)
+				InternalReplaceBuffer(
+					myGiCacheBuffers[wordIt], pipeline, std::format("GI Cache {}", wordIt), "gGiCache", pageCount * kGiCachePageSize, kCacheUsage, wordIt);
+		};
 		// the filter's records, in two halves, a buffer per uint4 of one
 		auto replaceRecords = [&](uint64_t pageCount)
 		{
@@ -8134,7 +8157,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 		{
 			if (myGiCachePageCapacity != 0)
 			{
-				replace(myGiCacheBuffer, "GI Cache", "gGiCache", 4 * 4 * sizeof(uint32_t));
+				replacePages(0);
 				replaceRecords(0);
 				replace(myGiCacheTableBuffer, "GI Cache Tables", "gGiCacheBlocks", sizeof(uint32_t));
 				replace(myGiCacheFreeBuffer, "GI Cache Free", "gGiCacheFree", 2 * sizeof(uint32_t));
@@ -8150,7 +8173,7 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 			myGiCacheBlockCount = blockCount;
 			myGiCacheBlocksCounted = 0;
 			myGiCacheActiveBlocksCounted = 0;
-			replace(myGiCacheBuffer, "GI Cache", "gGiCache", myGiCachePageCapacity * kGiCachePageSize);
+			replacePages(myGiCachePageCapacity);
 			replaceRecords(myGiCacheRecordCapacity);
 			// a frame's page table and the last frame's (two words a block), then the records'
 			replace(myGiCacheTableBuffer, "GI Cache Tables", "gGiCacheBlocks", 5 * static_cast<uint64_t>(blockCount) * sizeof(uint32_t));
@@ -8162,17 +8185,19 @@ void Renderer::InternalPlanGi(Pipeline& pipeline, const FrameInputs& frame)
 			if (myGiCacheBlocksCounted > myGiCachePageCapacity)
 			{
 				// the new pool and free list, the old ones kept for this frame's copy (then retired)
-				auto grow = [&](Buffer& buffer, Buffer& from, std::string_view name, std::string_view binding, uint64_t size)
+				auto grow = [&](Buffer& buffer, Buffer& from, std::string_view name, std::string_view binding, uint64_t size, uint32_t bindingIndex)
 				{
 					auto& device = pipeline.GetDevice();
 					Buffer replacement(
 						BufferCreateDesc{device.CreateDeviceObjectCreateDesc(std::string(name)), size, kCacheUsage, MemoryProperty::kDeviceLocal});
-					pipeline.SetDescriptorData(mainLayout, binding, BufferBinding{.buffer = replacement, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES);
+					pipeline.SetDescriptorData(
+						mainLayout, binding, BufferBinding{.buffer = replacement, .offset = 0}, SHADER_TYPES_DESCRIPTOR_SET_CATEGORY_MODEL_INSTANCES, bindingIndex);
 					from = std::exchange(buffer, std::move(replacement));
 				};
 				uint32_t capacity = capacityFor(myGiCacheBlocksCounted);
-				grow(myGiCacheBuffer, myGiCacheGrowPages, "GI Cache", "gGiCache", capacity * kGiCachePageSize);
-				grow(myGiCacheFreeBuffer, myGiCacheGrowFree, "GI Cache Free", "gGiCacheFree", (2 + static_cast<uint64_t>(capacity)) * sizeof(uint32_t));
+				for (uint32_t wordIt = 0; wordIt < myGiCacheBuffers.size(); wordIt++)
+					grow(myGiCacheBuffers[wordIt], myGiCacheGrowPages[wordIt], std::format("GI Cache {}", wordIt), "gGiCache", capacity * kGiCachePageSize, wordIt);
+				grow(myGiCacheFreeBuffer, myGiCacheGrowFree, "GI Cache Free", "gGiCacheFree", (2 + static_cast<uint64_t>(capacity)) * sizeof(uint32_t), 0);
 				myGiCacheGrowFirst = myGiCachePageCapacity;
 				myGiCachePageCapacity = capacity;
 			}

@@ -1004,8 +1004,8 @@ private:
 	// the blocks' page and record tables (gGiCacheBlocks) and the free pages (gGiCacheFree); the pages and records they
 	// hold (0: none made), grown to what the resolve counted (SHADER_TYPES_GI_STATISTIC_CACHE_*, a frame or two behind), and the
 	// blocks of the clipmap they were made for
-	Buffer myGiCacheBuffer;
-	FrameGraph::BufferId myGiCache;
+	std::array<Buffer, SHADER_TYPES_GI_CACHE_WORD_COUNT> myGiCacheBuffers;
+	std::array<FrameGraph::BufferId, SHADER_TYPES_GI_CACHE_WORD_COUNT> myGiCache{};
 	std::array<Buffer, SHADER_TYPES_GI_CACHE_RECORD_WORD_COUNT> myGiCacheRecordBuffers;
 	std::array<FrameGraph::BufferId, SHADER_TYPES_GI_CACHE_RECORD_WORD_COUNT> myGiCacheRecords{};
 	Buffer myGiCacheTableBuffer;
@@ -1022,7 +1022,7 @@ private:
 	bool myGiCacheInit = false;
 	uint32_t myGiCachePrepareThreadCount = 0;
 	uint32_t myGiCacheGrowFirst = 0;
-	Buffer myGiCacheGrowPages;
+	std::array<Buffer, SHADER_TYPES_GI_CACHE_WORD_COUNT> myGiCacheGrowPages;
 	Buffer myGiCacheGrowFree;
 	FrameGraph::PassId myGiCacheGrowPass;
 	// the world cache (docs/world-cache-plan.md; GiData::worldOn): on (SPEEDO_GI_WORLD=1), its storage (gGiWorld, only while

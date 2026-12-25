@@ -3691,7 +3691,7 @@ void GiCachePackFaces(float3 faces[SHADER_TYPES_GI_IRRADIANCE_COUNT], out uint p
 
 GiCacheEntry GiCacheLoad(uint index)
 {
-	uint4 words[3] = {gGiCache[index * 4u], gGiCache[index * 4u + 1u], gGiCache[index * 4u + 2u]};
+	uint4 words[3] = {gGiCache[0][index], gGiCache[1][index], gGiCache[2][index]};
 	GiCacheEntry entry;
 	GiCacheUnpackFaces(words, entry.faces);
 	entry.count = words[2].y & 0xFFFFu;
@@ -3701,7 +3701,7 @@ GiCacheEntry GiCacheLoad(uint index)
 	entry.normal = entry.count != 0u ? GiCacheUnpackNormal(words[2].w & 0xFFFFu) : 0.0;
 	// (the fast mean, a half in the fourth words' spare bits; the emitters' light where they are lights alone: not read
 	// elsewhere, and stored as none)
-	uint4 fourth = gGiCache[index * 4u + 3u];
+	uint4 fourth = gGiCache[3][index];
 	entry.fast = f16tof32(fourth.w >> 16);
 	if (EmittersLight())
 		GiCacheUnpackEmitters(fourth, entry.emitterLight, entry.emitterToward, entry.emitterCount);
@@ -3734,21 +3734,21 @@ void GiCacheStore(uint index, GiCacheEntry entry)
 	uint packed[9];
 	// (the faces rounded at random, by the entry and its rays' count: see GiHalfDithered)
 	GiCachePackFaces(entry.faces, packed, ((index * 0x9E3779B1u) ^ (entry.sequence * 0x85EBCA6Bu)) | 1u);
-	gGiCache[index * 4u] = uint4(packed[0], packed[1], packed[2], packed[3]);
-	gGiCache[index * 4u + 1u] = uint4(packed[4], packed[5], packed[6], packed[7]);
-	gGiCache[index * 4u + 2u] = uint4(packed[8], min(entry.count, 0xFFFFu) | ((entry.sequence & 0xFFFFu) << 16), asuint(entry.moment),
+	gGiCache[0][index] = uint4(packed[0], packed[1], packed[2], packed[3]);
+	gGiCache[1][index] = uint4(packed[4], packed[5], packed[6], packed[7]);
+	gGiCache[2][index] = uint4(packed[8], min(entry.count, 0xFFFFu) | ((entry.sequence & 0xFFFFu) << 16), asuint(entry.moment),
 									  GiCachePackNormal(entry.normal) | (min(entry.inside, 0xFFFFu) << 16));
 	uint4 fourth = GiCachePackEmitters(entry.emitterLight, entry.emitterToward, entry.emitterCount);
 	fourth.w = (fourth.w & 0xFFFFu) | (f32tof16(entry.fast) << 16);
-	gGiCache[index * 4u + 3u] = fourth;
+	gGiCache[3][index] = fourth;
 }
 
 void GiCacheClear(uint index)
 {
-	gGiCache[index * 4u] = 0u;
-	gGiCache[index * 4u + 1u] = 0u;
-	gGiCache[index * 4u + 2u] = 0u;
-	gGiCache[index * 4u + 3u] = 0u;
+	gGiCache[0][index] = 0u;
+	gGiCache[1][index] = 0u;
+	gGiCache[2][index] = 0u;
+	gGiCache[3][index] = 0u;
 }
 
 // the cache's storage: a page per block of 4x4x4 voxels that holds entries and was read lately, its 64 entries in the
