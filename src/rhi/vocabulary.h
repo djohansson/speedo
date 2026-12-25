@@ -516,12 +516,6 @@ struct DeviceLimits
 	// over 4 GB of it: FragmentMain and FragmentTransparent created side by side lost the service, and the pipelines
 	// with it, VK_ERROR_INVALID_SHADER_NV. compute pipelines' kernels are smaller, and created side by side as elsewhere)
 	bool graphicsPipelinesSerial = false;
-	// the shaders' specialization constant takes any value at a pipeline's creation (Vulkan's specialization constants,
-	// Metal's function constants). without (D3D12: DXIL has none), each value is code compiled ahead for every entry
-	// point that reads the constant, and only the values a layout's configuration names exist (rhi::ShaderSet::
-	// specializations): what specializes by more than those is left generic there. revisit if HLSL gets them, or the
-	// shader compiler names the values per entry point
-	bool specializationConstants = false;
 	// ray queries against acceleration structures (VK_KHR_ray_query, see AccelerationStructure), where the device has them
 	// and SPEEDO_RAY_QUERY isn't 0 (see rhi::vk RayQueriesEnabled): whether the shaders use them is the scene's choice
 	bool rayQuery = false;

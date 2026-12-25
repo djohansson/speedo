@@ -79,7 +79,6 @@ DeviceLimits Device<kVk>::GetLimits() const
 		// count, then all maxDrawCount are drawn. revisit once it builds Metal indirect command buffers on the gpu
 		.drawIndirectCountEmulated = info.deviceProperties12Ex.driverID == VK_DRIVER_ID_MESA_KOSMICKRISP,
 		.graphicsPipelinesSerial = info.deviceProperties12Ex.driverID == VK_DRIVER_ID_MESA_KOSMICKRISP,
-		.specializationConstants = true,
 		.rayQuery = WantsRayQueries(GetPhysicalDevice()) && info.deviceFeatures12Ex.bufferDeviceAddress == VK_TRUE && rayQuery != nullptr &&
 					rayQuery->rayQuery == VK_TRUE && accelerationStructure != nullptr && accelerationStructure->accelerationStructure == VK_TRUE,
 		.accelerationStructureScratchAlignment = info.accelerationStructureProperties.minAccelerationStructureScratchOffsetAlignment,

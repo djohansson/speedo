@@ -348,7 +348,6 @@ DeviceLimits Device<kMetal>::GetLimits() const
 		.maxTimestampQueryCount = 4096, // (newCounterHeap refuses more: "max is 4096", macOS 27.2)
 		.drawIndirectCount = false,
 		.drawIndirectCountEmulated = false,
-		.specializationConstants = true,
 		.rayQuery = device::RayQueries(myDevice),
 		.accelerationStructureScratchAlignment = kScratchAlignment,
 		.asyncCompute = GetDesc().asyncCompute,
