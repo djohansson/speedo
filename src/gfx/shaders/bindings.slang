@@ -34,15 +34,11 @@ const uint kSkippedLayers = 0;
 #endif
 
 // whether this pipeline is specialized without what a frame as it is set leaves unused (SHADER_TYPES_LAYERS_WORLD and
-// after it): never where the format has no specialization constants (SHADER_TARGET_NO_SPECIALIZATION_CONSTANTS: DXIL,
-// where every entry point that read the constant here would be compiled again for each of its values)
+// after it). where the format has no specialization constants (DXIL), by the values its entry points are compiled for
+// (gfx/entrypoints.h, kMainFragmentSpecializations and kMainKernelSpecializations)
 bool Skipped(uint group)
 {
-#if defined(SHADER_TARGET_NO_SPECIALIZATION_CONSTANTS)
-	return false;
-#else
 	return (kSkippedLayers & group) != 0u;
-#endif
 }
 
 // whether a material is the sea's (MaterialData::ocean), in a pipeline not specialized without it (SHADER_TYPES_LAYERS_OCEAN)

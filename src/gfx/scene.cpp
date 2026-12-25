@@ -452,15 +452,19 @@ std::vector<ShaderLayout> SceneShaderLayouts(const std::filesystem::path& shader
 	for (const auto& [entryPoint, name] : kMainKernelNames)
 		if (entryPoint != MainKernel::kRayQueryReplay || (rayQuery && rayQueryWatch))
 			entryPoints.emplace_back(name, SLANG_STAGE_COMPUTE);
+	// what is compiled again without some of the layer groups (kSkippedLayers) for a format without specialization constants
+	std::vector<std::pair<std::string, uint32_t>> specializations;
+	for (const auto& [entryPoint, skipped] : kMainFragmentSpecializations)
+		specializations.emplace_back(kMainFragmentShaderNames[std::to_underlying(entryPoint)].name, skipped);
+	for (const auto& [entryPoint, skipped] : kMainKernelSpecializations)
+		specializations.emplace_back(kMainKernelNames[std::to_underlying(entryPoint)].name, skipped);
 	ShaderLoader::SlangConfiguration mainConfiguration{
 		.sourceLanguage = SLANG_SOURCE_LANGUAGE_SLANG,
 		.entryPoints = std::move(entryPoints),
 		.optimizationLevel = SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
 		.debugInfoLevel = ShaderDebugInfoLevel(),
 		.preprocessorDefinitions = definitions,
-		// the specialization constant's values besides 0 (kSkippedLayers, the layer groups a pipeline skips: the renderer's
-		// and the draw lists' variants), compiled each where the format has no specialization constants (DXIL)
-		.specializations = {SHADER_TYPES_LAYERS_EXTENDED, SHADER_TYPES_LAYERS_GLASS, SHADER_TYPES_LAYERS_EXTENDED | SHADER_TYPES_LAYERS_GLASS},
+		.specializations = std::move(specializations),
 	};
 
 	return {
@@ -3647,7 +3651,7 @@ struct Scene::Impl
 		binding.BindLayoutAuto(pipeline.GetLayoutHandle("Main"), PipelineBindPoint::kCompute);
 		std::ranges::move(
 			binding.RequestComputePipelines(
-				Renderer::ComputePipelineVariants(binding.GetComputeEntryPointCount(), pipeline.GetDevice().GetLimits().specializationConstants)),
+				Renderer::ComputePipelineVariants(binding.GetComputeEntryPointCount())),
 			std::back_inserter(tasks));
 
 		std::vector<core::TaskHandle> handles;
@@ -3730,7 +3734,9 @@ struct Scene::Impl
 				.vertexShader = static_cast<uint8_t>(values[1 + kMaxColorAttachments]),
 				.fragmentShader = static_cast<uint8_t>(values[2 + kMaxColorAttachments]),
 				.depthTest = static_cast<DepthTest>(values[3 + kMaxColorAttachments]),
-				.specialization = static_cast<uint16_t>(values[4 + kMaxColorAttachments])};
+				// (as this version's shaders are compiled, where the format has no specialization constants)
+				.specialization = Specialization(
+					static_cast<MainFragmentShader>(values[2 + kMaxColorAttachments]), static_cast<uint16_t>(values[4 + kMaxColorAttachments]))};
 			for (size_t blendIt = 0; blendIt < kMaxColorAttachments; blendIt++)
 				variant.blend[blendIt] = static_cast<BlendMode>(blends[blendIt]);
 			pipelines.emplace_back(std::string(line.substr(tab + 1)), variant);

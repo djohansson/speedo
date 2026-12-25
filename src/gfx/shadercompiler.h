@@ -51,7 +51,7 @@ namespace gfx::shadercompiler
 // after the loop (DXC's sinking moves the reads there), and of others GVN made (ComputeMainVisibility's: an unresolved
 // handle). part of DXIL's cache key (ShaderLoader::ParametersHash). see docs/backends-plan.md, WARP: look again with
 // each WARP release
-inline constexpr std::array<const char*, 5> kDxcOptions{"-opt-disable", "sink", "-opt-disable", "gvn", "-disable-lifetime-markers"};
+inline constexpr std::array<const char*, 4> kDxcOptions{"-opt-disable", "sink", "-opt-disable", "gvn"};
 
 struct EntryPoint
 {
@@ -109,9 +109,9 @@ struct Request
 	int32_t debugInfoFormat = 0; // SlangDebugInfoFormat
 	int32_t matrixLayoutMode = 0; // SlangMatrixLayoutMode
 	std::vector<std::pair<std::string, std::string>> definitions;
-	// the values the shaders' specialization constant 0 takes, compiled each for a format without specialization
-	// constants (DXIL: rhi::ShaderSet::specializations); 0 always is
-	std::vector<uint32_t> specializations;
+	// the entry points, by name, compiled again for a value of the shaders' specialization constant 0, for a format
+	// without specialization constants (DXIL: rhi::ShaderSet::specializations); 0 always is
+	std::vector<std::pair<std::string, uint32_t>> specializations;
 	// kKeys: the entry points to key (indices into entryPoints), and whether to reflect the resources as well
 	std::vector<uint32_t> keyEntryPoints;
 	bool reflect = false;

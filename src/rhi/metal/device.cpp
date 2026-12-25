@@ -123,8 +123,11 @@ AllocatorObject::AllocatorObject(MTL::Device* metalDevice)
 	NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
 	auto* url = NS::URL::fileURLWithPath(NS::String::string(path.string().c_str(), NS::UTF8StringEncoding));
 	archive = device->newArchive(url, &error);
+	// (none loads where it holds no binaries for this gpu: a package's are the gpus' it was made for, and another Mac
+	// compiles its pipelines itself. the error is the pool's: printed before that goes)
+	if (archive == nullptr)
+		std::println("Metal 4 archive: {} isn't used, the pipelines are compiled: {}", path.string(), ErrorText(error));
 	pool->release();
-	ENSUREF(archive != nullptr, "Failed to load the Metal 4 archive {}: {}", path.string(), ErrorText(error));
 }
 
 AllocatorObject::~AllocatorObject()
@@ -345,7 +348,6 @@ DeviceLimits Device<kMetal>::GetLimits() const
 		.maxTimestampQueryCount = 4096, // (newCounterHeap refuses more: "max is 4096", macOS 27.2)
 		.drawIndirectCount = false,
 		.drawIndirectCountEmulated = false,
-		.specializationConstants = true,
 		.rayQuery = device::RayQueries(myDevice),
 		.accelerationStructureScratchAlignment = kScratchAlignment,
 		.asyncCompute = GetDesc().asyncCompute,

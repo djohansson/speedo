@@ -24,6 +24,14 @@ enum class ShaderFormat : uint8_t
 	kDxil, // DXIL for shader model 6.8, an entry point each, each descriptor set a register space (D3D12)
 };
 
+// whether a format's shaders have a specialization constant that takes any value as a pipeline is created (Vulkan's
+// specialization constants, Metal's function constants). without (DXIL has none), each value is code compiled ahead, and
+// only those a layout's configuration names for an entry point exist (ShaderSet::specializations)
+[[nodiscard]] constexpr bool HasSpecializationConstants(ShaderFormat format) noexcept
+{
+	return format != ShaderFormat::kDxil;
+}
+
 using ShaderBinary = std::vector<char>;
 
 struct ComputeLaunchParameters
@@ -94,7 +102,7 @@ struct ShaderSet
 	std::vector<Shader> shaders;
 	core::UnorderedMap<uint32_t, ShaderSetLayout> layouts; // by set index
 	// DXIL's: the shaders that read the specialization constant, compiled again for each of its other values the layout's
-	// configuration names (slang's [vk::constant_id] constant is a uniform otherwise, which D3D12 can't specialize)
+	// configuration names for them (slang's [vk::constant_id] constant is a uniform otherwise, which D3D12 can't specialize)
 	std::vector<ShaderSpecialization> specializations;
 };
 

@@ -229,7 +229,7 @@ struct HitTestsSkippedByPass
 
 } // namespace
 
-std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t entryPointCount, bool specializationConstants)
+std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t entryPointCount)
 {
 	using namespace renderer;
 
@@ -239,58 +239,54 @@ std::vector<ComputePipelineVariant> Renderer::ComputePipelineVariants(uint32_t e
 	variants.push_back(KernelVariant(MainKernel::kMainVisibility, SHADER_TYPES_LAYERS_EXTENDED));
 	variants.push_back(KernelVariant(MainKernel::kReflectionTrace, SHADER_TYPES_LAYERS_GLASS));
 	// and without what a frame as it is set leaves unused (myShadingSkipped, myResolveSkipped): every value a frame
-	// may dispatch, so that none is made in the middle of one
-	if (specializationConstants)
+	// may dispatch, so that none is made in the middle of one (some the same where the shaders are compiled without fewer
+	// of the groups: gfx::Specialization)
+	// (the Reflection Trace pass's without every glass surface's reflection, where it is off: myVisibilityNoGlass)
+	variants.push_back(KernelVariant(MainKernel::kReflectionTrace, SHADER_TYPES_LAYERS_GLASS_REFLECTIONS));
+	// (each with the clouds' lookups and without them, where there are none: myCloudsSkipped; the main pass's shading
+	// each with the sea's code and without it, where the model doesn't stand on the ocean, SHADER_TYPES_LAYERS_OCEAN, and
+	// with it without its mirror, where the caustics above are off, SHADER_TYPES_LAYERS_OCEAN_MIRROR)
+	for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
 	{
-		// (the Reflection Trace pass's without every glass surface's reflection, where it is off: myVisibilityNoGlass. not
-		// compiled as DXIL, whose specializations are SlangConfiguration::specializations: D3D12's kernel checks the
-		// traced word alone)
-		variants.push_back(KernelVariant(MainKernel::kReflectionTrace, SHADER_TYPES_LAYERS_GLASS_REFLECTIONS));
-		// (each with the clouds' lookups and without them, where there are none: myCloudsSkipped; the main pass's shading
-		// each with the sea's code and without it, where the model doesn't stand on the ocean, SHADER_TYPES_LAYERS_OCEAN, and
-		// with it without its mirror, where the caustics above are off, SHADER_TYPES_LAYERS_OCEAN_MIRROR)
+		for (uint16_t layers : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_EXTENDED}})
+			for (uint16_t ocean : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_OCEAN}, uint16_t{SHADER_TYPES_LAYERS_OCEAN_MIRROR}})
+			{
+				variants.push_back(KernelVariant(MainKernel::kMainVisibility, static_cast<uint16_t>(layers | kShadingSkipped | clouds | ocean)));
+				if (clouds != 0 || ocean != 0)
+					variants.push_back(
+						KernelVariant(MainKernel::kMainVisibility, static_cast<uint16_t>(layers | clouds | ocean)));
+			}
+		if (clouds != 0)
+			for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
+				variants.push_back(KernelVariant(MainKernel::kReflectionTrace, static_cast<uint16_t>(glass | clouds)));
+	}
+	for (uint16_t skipped : {SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
+		variants.push_back(KernelVariant(MainKernel::kGiResolveTraced, skipped));
+	// (and the indirect lighting's trace and traced resolve without the clouds' lookups, where there are none)
+	variants.push_back(KernelVariant(MainKernel::kGiTrace, SHADER_TYPES_LAYERS_CLOUDS));
+	for (uint16_t skipped : {0U, SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
+		variants.push_back(
+			KernelVariant(MainKernel::kGiResolveTraced, static_cast<uint16_t>(skipped | SHADER_TYPES_LAYERS_CLOUDS)));
+	// and without the hit tests a pass is set to do without (myGiHitSkipped and its like): the same kernels again
+	auto hits = HitTestsSkippedOfPasses();
+	if (hits.gi != 0)
+	{
 		for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
 		{
-			for (uint16_t layers : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_EXTENDED}})
-				for (uint16_t ocean : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_OCEAN}, uint16_t{SHADER_TYPES_LAYERS_OCEAN_MIRROR}})
-				{
-					variants.push_back(KernelVariant(MainKernel::kMainVisibility, static_cast<uint16_t>(layers | kShadingSkipped | clouds | ocean)));
-					if (clouds != 0 || ocean != 0)
-						variants.push_back(
-							KernelVariant(MainKernel::kMainVisibility, static_cast<uint16_t>(layers | clouds | ocean)));
-				}
-			if (clouds != 0)
-				for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
-					variants.push_back(KernelVariant(MainKernel::kReflectionTrace, static_cast<uint16_t>(glass | clouds)));
+			variants.push_back(KernelVariant(MainKernel::kGiTrace, static_cast<uint16_t>(hits.gi | clouds)));
+			for (uint16_t skipped :
+				 {0U, SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
+				variants.push_back(KernelVariant(MainKernel::kGiResolveTraced, static_cast<uint16_t>(skipped | hits.gi | clouds)));
 		}
-		for (uint16_t skipped : {SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
-			variants.push_back(KernelVariant(MainKernel::kGiResolveTraced, skipped));
-		// (and the indirect lighting's trace and traced resolve without the clouds' lookups, where there are none)
-		variants.push_back(KernelVariant(MainKernel::kGiTrace, SHADER_TYPES_LAYERS_CLOUDS));
-		for (uint16_t skipped : {0U, SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
-			variants.push_back(
-				KernelVariant(MainKernel::kGiResolveTraced, static_cast<uint16_t>(skipped | SHADER_TYPES_LAYERS_CLOUDS)));
-		// and without the hit tests a pass is set to do without (myGiHitSkipped and its like): the same kernels again
-		auto hits = HitTestsSkippedOfPasses();
-		if (hits.gi != 0)
-		{
-			for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
-			{
-				variants.push_back(KernelVariant(MainKernel::kGiTrace, static_cast<uint16_t>(hits.gi | clouds)));
-				for (uint16_t skipped :
-					 {0U, SHADER_TYPES_LAYERS_WORLD, SHADER_TYPES_LAYERS_EMITTERS, SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_EMITTERS})
-					variants.push_back(KernelVariant(MainKernel::kGiResolveTraced, static_cast<uint16_t>(skipped | hits.gi | clouds)));
-			}
-		}
-		// (GI Near's without what the final gather's rays do without too, kGatherHitSkipped)
-		variants.push_back(KernelVariant(MainKernel::kGiNear, static_cast<uint16_t>(hits.giNear | kGatherHitSkipped)));
-		if (hits.giNear != 0)
-			variants.push_back(KernelVariant(MainKernel::kGiNear, hits.giNear));
-		if (hits.reflection != 0)
-			for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
-				for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
-					variants.push_back(KernelVariant(MainKernel::kReflectionTrace, static_cast<uint16_t>(glass | hits.reflection | clouds)));
 	}
+	// (GI Near's without what the final gather's rays do without too, kGatherHitSkipped)
+	variants.push_back(KernelVariant(MainKernel::kGiNear, static_cast<uint16_t>(hits.giNear | kGatherHitSkipped)));
+	if (hits.giNear != 0)
+		variants.push_back(KernelVariant(MainKernel::kGiNear, hits.giNear));
+	if (hits.reflection != 0)
+		for (uint16_t clouds : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_CLOUDS}})
+			for (uint16_t glass : {uint16_t{0}, uint16_t{SHADER_TYPES_LAYERS_GLASS}, uint16_t{SHADER_TYPES_LAYERS_GLASS_REFLECTIONS}})
+				variants.push_back(KernelVariant(MainKernel::kReflectionTrace, static_cast<uint16_t>(glass | hits.reflection | clouds)));
 	return variants;
 }
 
@@ -2452,7 +2448,7 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 					? KernelVariant(MainKernel::kGiNearReference)
 					: KernelVariant(
 						  MainKernel::kGiNear,
-						  static_cast<uint16_t>(myGiNearHitSkipped | (myGiGatherOn && mySpecializationConstants ? kGatherHitSkipped : 0U))),
+						  static_cast<uint16_t>(myGiNearHitSkipped | (myGiGatherOn && myStateTiers ? kGatherHitSkipped : 0U))),
 				(extent.width + myGiNearStride - 1) / myGiNearStride,
 				(extent.height + myGiNearStride - 1) / myGiNearStride);
 		});
@@ -3937,17 +3933,14 @@ Renderer::Renderer(Device& device, RenderOutput& output)
 	// (SPEEDO_SHADER_STATE_TIERS=0: its pipelines and kernels aren't specialized without what the frame leaves unused, to
 	// compare; see myShadingSkipped)
 	const char* stateTiers = std::getenv("SPEEDO_SHADER_STATE_TIERS");
-	mySpecializationConstants = limits.specializationConstants && (stateTiers == nullptr || std::string_view(stateTiers) != "0");
-	// the hit tests each pass's kernel does without (see HitTestsSkipped): where the device's shaders have specialization
-	// constants, the kernels being asked for by their value
-	if (limits.specializationConstants)
-	{
-		auto hits = HitTestsSkippedOfPasses();
-		myGiHitSkipped = hits.gi;
-		myGiNearHitSkipped = hits.giNear;
-		myReflectionHitSkipped = hits.reflection;
-		myFragmentHitSkipped = hits.fragment;
-	}
+	myStateTiers = stateTiers == nullptr || std::string_view(stateTiers) != "0";
+	// the hit tests each pass's kernel does without (see HitTestsSkipped; none where the shaders have no specialization
+	// constants: no kernel is compiled without them)
+	auto hits = HitTestsSkippedOfPasses();
+	myGiHitSkipped = hits.gi;
+	myGiNearHitSkipped = hits.giNear;
+	myReflectionHitSkipped = hits.reflection;
+	myFragmentHitSkipped = hits.fragment;
 	myGiMaxVolumeSide = limits.maxImageDimension3d;
 	// the indirect lighting, when FrameInputs::indirectLighting says (View > Rendering Features > Global Illumination... > Indirect Lighting, on by default, SPEEDO_GI=0
 	// to start without it), at FrameInputs::giResolution voxels along the scene's longest axis (View > Rendering Features > Global Illumination... > Resolution,
@@ -5770,16 +5763,16 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		}
 	}
 	// what the frame as it is set leaves unused, which the main pass's shading is specialized without (see
-	// myShadingSkipped): where the device's shaders have specialization constants and the materials' pipelines are
-	// specialized at all (SPEEDO_SHADER_TIERS=0: none is). the fragments' pipelines by their draws' variants (a pipeline
-	// asked for is drawn with once it exists, the generic one meanwhile: a debug view switched on draws at once)
-	bool specializes = mySpecializationConstants && frame.specialization.has_value();
+	// myShadingSkipped), where the materials' pipelines are specialized at all (SPEEDO_SHADER_TIERS=0: none is). the
+	// fragments' pipelines by their draws' variants (a pipeline asked for is drawn with once it exists, the generic one
+	// meanwhile: a debug view switched on draws at once)
+	bool specializes = myStateTiers && frame.specialization.has_value();
 	// (the world cache on or off, as the frame says: its storage is made and given up as that changes, see InternalPlanGi)
 	myGiWorldOn = frame.giWorldGrid;
 	bool worldOff = !(myGiWorldOn && frame.giSurfaceCache);
 	// (and the clouds' lookups where there are none, SHADER_TYPES_LAYERS_CLOUDS: the main pass's shading, here, the
 	// Reflection Trace pass's kernel and the indirect lighting's trace and traced resolve)
-	myCloudsSkipped = mySpecializationConstants && !renderer::Clouds(frame) ? SHADER_TYPES_LAYERS_CLOUDS : 0;
+	myCloudsSkipped = myStateTiers && !renderer::Clouds(frame) ? SHADER_TYPES_LAYERS_CLOUDS : 0;
 	// (and the sea's where the scene doesn't stand on the ocean, SHADER_TYPES_LAYERS_OCEAN, else its mirror's where the
 	// caustics above are off, SHADER_TYPES_LAYERS_OCEAN_MIRROR)
 	bool ocean = frame.ocean;
@@ -7043,7 +7036,7 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 		myVisibilityNoGlass = frame.model == nullptr || frame.model->GetAccelerationStructures() == nullptr ||
 									  !frame.model->GetAccelerationStructures()->HasGlass()
 			? SHADER_TYPES_LAYERS_GLASS
-			: (frame.glassReflections || !mySpecializationConstants ? 0 : SHADER_TYPES_LAYERS_GLASS_REFLECTIONS);
+			: (frame.glassReflections || !myStateTiers ? 0 : SHADER_TYPES_LAYERS_GLASS_REFLECTIONS);
 		myVisibilitySpecialization = specialized && (myVisibilityTiered || !generic) ? SHADER_TYPES_LAYERS_EXTENDED : 0;
 		for (auto pass : {myVisibilityClearPass, myVisibilityClassifyPass})
 			myGraph.SetEnabled(pass, myVisibilityTiered);

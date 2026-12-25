@@ -206,7 +206,7 @@ float3 SkyGlowSeen(EnvironmentData environment, float3 d)
 // 100 m up, as tall as the horizon's dip, wherever far clouds didn't hide it (the user's report)
 //
 // one way out, and the sky looked up once, along the way found for it: returned early from, each return had its copy of the
-// lookups in every kernel that shades, and WARP lost the device in them (docs/backends-plan.md, WARP)
+// lookups wherever the sky is, which is dozens of places in the kernels that shade
 float3 SkyGlow(EnvironmentData environment, float3 d)
 {
 	float cosView = SkySeaOn(environment) ? -d.y : 0.0; // above 0 only where the direction meets the sea
@@ -279,7 +279,8 @@ float3 BackdropHorizon(EnvironmentData environment, float3 direction, float y)
 // the radiance reflected along r, prefiltered for a roughness (the split sum's first term), scaled by the intensity.
 // roughness 0 is the panorama itself, as the backdrop shows it. the sky is evaluated where it is sharper than its
 // panorama: below the first prefiltered level's roughness, blending into it. without the clouds (EnvironmentRadiance
-// has them)
+// has them). prefiltered: the caller's roughness is the first prefiltered level's or more (kLevelCount in
+// gfx/environment.h), whose lookup leaves the sky's evaluation out of its code
 float3 EnvironmentRadianceClear(EnvironmentData environment, float3 r, float roughness)
 {
 	return EnvironmentRadianceClearSunLit(environment, r, roughness).rgb;
@@ -287,13 +288,13 @@ float3 EnvironmentRadianceClear(EnvironmentData environment, float3 r, float rou
 
 // the same, and in a the luminance of its part that is the sun's light on surfaces (the environment's alpha, see
 // EnvironmentSky; below the first level, where the sky is evaluated sharper, the levels')
-float4 EnvironmentRadianceClearSunLit(EnvironmentData environment, float3 r, float roughness)
+float4 EnvironmentRadianceClearSunLit(EnvironmentData environment, float3 r, float roughness, constexpr bool prefiltered = false)
 {
 	float lod = roughness * (environment.levelCount - 1.0);
 	float3 d = EnvironmentDirection(r);
 	float2 uv = EnvironmentCoordinates(d);
 	float4 sampled = gTextures[environment.textureId].SampleLevel(gSamplers[environment.samplerId], uv, lod);
-	if (environment.skySunRadiance.w > 0.0 && lod < 1.0)
+	if (!prefiltered && environment.skySunRadiance.w > 0.0 && lod < 1.0)
 		sampled.rgb = lerp(SkyRadiance(environment, d), sampled.rgb, lod);
 	return sampled * gPushConstants.environmentIntensity;
 }
@@ -326,10 +327,10 @@ float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughnes
 }
 
 // the same, and in a the luminance of its part that is the sun's light on surfaces (EnvironmentRadianceClearSunLit's,
-// what the clouds before it let through: theirs is the sky's)
-float4 EnvironmentRadianceSunLit(EnvironmentData environment, float3 r, float roughness, float cloudRoughness)
+// what the clouds before it let through: theirs is the sky's). prefiltered: as EnvironmentRadianceClearSunLit's
+float4 EnvironmentRadianceSunLit(EnvironmentData environment, float3 r, float roughness, float cloudRoughness, constexpr bool prefiltered = false)
 {
-	float4 clear = EnvironmentRadianceClearSunLit(environment, r, roughness);
+	float4 clear = EnvironmentRadianceClearSunLit(environment, r, roughness, prefiltered);
 	// (none where the pipeline is specialized without them, SHADER_TYPES_LAYERS_CLOUDS)
 	if (Skipped(SHADER_TYPES_LAYERS_CLOUDS))
 		return clear;

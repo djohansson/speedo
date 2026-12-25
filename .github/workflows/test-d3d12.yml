@@ -1,4 +1,4 @@
-# TEMPORARY, never for master: D3D12's visual checks on WARP without DXC's lifetime markers
+# TEMPORARY, never for master: D3D12's visual checks on WARP with the trimmed shaders
 name: Test D3D12 checks
 
 on:
@@ -23,8 +23,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "no lifetime markers, with debug information", id: nolifedebug, debug: "1", only: "emitters, traced-shadows, shadow-atlas, ray-queries" }
-          - { name: "no lifetime markers, without debug information", id: nolife, debug: "0", only: "emitters, traced-shadows, shadow-atlas, ray-queries" }
+          - { name: "trimmed shaders, with debug information", id: nolifedebug, debug: "1", only: "emitters, traced-shadows, shadow-atlas, ray-queries" }
+          - { name: "trimmed shaders, without debug information", id: nolife, debug: "0", only: "emitters, traced-shadows, shadow-atlas, ray-queries" }
     env:
       TRIPLET: x64-windows-clang
     defaults:

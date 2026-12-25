@@ -588,6 +588,8 @@ void ComputeUpscaleShadingChange(uint3 dispatchThreadId : SV_DispatchThreadID)
 	float2 mipUv = UpscaleClampUv(uv, size, UpscaleTextureSize(SHADER_TYPES_UPSCALE_SHADING_CHANGE_MIP_TEXTURE));
 	float scale = 1.0 + float(kUpscaleShadingChangeMipStart / kUpscaleShadingChangeMipCount);
 	float shadingChange = 0.0;
+	// (left to DXC to unroll, the blocks after the loop, the ones creating their descriptor handles among them, stood
+	// behind the blocks using them in the DXIL, which D3D12's software adapter (WARP) fails to compile)
 	[ForceUnroll]
 	for (int level = kUpscaleShadingChangeMipStart; level < kUpscaleShadingChangeMipCount; level++)
 	{
