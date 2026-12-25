@@ -5789,9 +5789,15 @@ void Renderer::Record(FrameQueues& queues, Pipeline& pipeline, const FrameInputs
 	// (and without the traced paths' light samples at their lobes where no refraction goes on off a metal: see
 	// SHADER_TYPES_LAYERS_PATH_SAMPLES; and without the reflections at every glass surface where they are off:
 	// SHADER_TYPES_LAYERS_GLASS_REFLECTIONS)
+	// (and without the debug views that trace rays from each pixel, where another may be shown: SHADER_TYPES_LAYERS_DEBUG_RAYS.
+	// where none is, their code went with the others')
+	const auto debugView = frame.pushConstants.debugView;
+	bool otherDebugViews = (myShadingSkipped & SHADER_TYPES_LAYERS_DEBUG) == 0 && debugView != SHADER_TYPES_DEBUG_VIEW_GI_SURFACE_REFERENCE &&
+						   debugView != SHADER_TYPES_DEBUG_VIEW_GI_PROBE_STATE;
 	uint16_t fragmentSkipped =
 		specializes ? static_cast<uint16_t>(
 						  (glass ? 0U : SHADER_TYPES_LAYERS_GLASS) | (emitters ? 0U : SHADER_TYPES_LAYERS_EMITTERS) |
+						  (otherDebugViews ? SHADER_TYPES_LAYERS_DEBUG_RAYS : 0U) |
 						  (frame.refractionMetalBounceCount > 0 ? 0U : SHADER_TYPES_LAYERS_PATH_SAMPLES) |
 						  (glass && !frame.glassReflections ? SHADER_TYPES_LAYERS_GLASS_REFLECTIONS : 0U) | myFragmentHitSkipped)
 					: uint16_t{0};

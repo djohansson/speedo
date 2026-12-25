@@ -386,8 +386,8 @@ struct EntryPointSpecialization
 // are), so not what every frame could do without, but what weighs most in the frames there are. a frame draws with the one
 // that leaves out most of what it can do without (Specialization). the forward fragments, for materials with and without
 // an extended layer: without the traced paths' options that are off by default, and the sea (which most scenes don't stand
-// on) or its mirror, and the debug views (the world cache with them, off by default) or not. whole they are twice the
-// size, more than WARP compiles (docs/backends-plan.md)
+// on) or its mirror, and without the debug views (the world cache with them, off by default) or only those that trace rays
+// of their own. whole they are twice the size, more than WARP compiles (docs/backends-plan.md)
 namespace specializations
 {
 constexpr uint16_t kPaths = SHADER_TYPES_LAYERS_PATH_SAMPLES | SHADER_TYPES_LAYERS_GLASS_REFLECTIONS;
@@ -399,14 +399,14 @@ constexpr uint16_t kPlain = SHADER_TYPES_LAYERS_EXTENDED;
 constexpr auto kMainFragmentSpecializations = std::to_array<EntryPointSpecialization<MainFragmentShader>>({
 	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand | specializations::kState},
 	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand | specializations::kState | specializations::kPlain},
-	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand},
-	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand | specializations::kPlain},
+	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS},
+	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS | specializations::kPlain},
 	{MainFragmentShader::kMain, specializations::kPaths | specializations::kSea | specializations::kState},
 	{MainFragmentShader::kMain, specializations::kPaths | specializations::kSea | specializations::kState | specializations::kPlain},
 	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand | specializations::kState},
 	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand | specializations::kState | specializations::kPlain},
-	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand},
-	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand | specializations::kPlain},
+	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS},
+	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS | specializations::kPlain},
 	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kSea | specializations::kState},
 	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kSea | specializations::kState | specializations::kPlain},
 	{MainFragmentShader::kScatter, specializations::kPlain},
@@ -445,8 +445,8 @@ static_assert(
 static_assert(
 	CompiledSpecialization(
 		kMainFragmentSpecializations, MainFragmentShader::kMain,
-		SHADER_TYPES_LAYERS_CLOUDS | SHADER_TYPES_LAYERS_OCEAN | SHADER_TYPES_LAYERS_GLASS_REFLECTIONS | SHADER_TYPES_LAYERS_PATH_SAMPLES) ==
-	(specializations::kPaths | specializations::kLand));
+		SHADER_TYPES_LAYERS_DEBUG_RAYS | SHADER_TYPES_LAYERS_CLOUDS | SHADER_TYPES_LAYERS_OCEAN | SHADER_TYPES_LAYERS_GLASS_REFLECTIONS | SHADER_TYPES_LAYERS_PATH_SAMPLES) ==
+	(specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS));
 static_assert(CompiledSpecialization(kMainFragmentSpecializations, MainFragmentShader::kMain, SHADER_TYPES_LAYERS_EXTENDED) == 0);
 static_assert(CompiledSpecialization(kMainKernelSpecializations, MainKernel::kGiNear, SHADER_TYPES_LAYERS_HIT_BESIDE) == 0);
 

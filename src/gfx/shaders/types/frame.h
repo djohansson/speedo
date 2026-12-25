@@ -191,6 +191,10 @@ SHADER_CONSTANT(SHADER_TYPES_LAYERS_OCEAN, 4096u);
 // and the sea's mirror's light (LightMirror: the caustics above, Scene::Settings::oceanCausticsAbove), which the main pass's
 // shading is specialized without where it is off (the default): its lookup and its second way into each light's lobes
 SHADER_CONSTANT(SHADER_TYPES_LAYERS_OCEAN_MIRROR, 8192u);
+// and the debug views that trace rays from each pixel they shade (SHADER_TYPES_DEBUG_VIEW_GI_SURFACE_REFERENCE and
+// _GI_PROBE_STATE), which the fragments' pipelines are specialized without while another is shown: with all of the debug
+// views' code but theirs WARP compiles the forward fragments, with theirs it doesn't (docs/backends-plan.md)
+SHADER_CONSTANT(SHADER_TYPES_LAYERS_DEBUG_RAYS, 16384u);
 
 SHADER_PUBLIC struct PushConstants
 {
