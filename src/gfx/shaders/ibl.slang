@@ -204,14 +204,15 @@ float3 SkyGlowSeen(EnvironmentData environment, float3 d)
 // ground). an eye up in the air has its horizon under the horizontal, and what it sees between them is the sky past the
 // planet's edge: taken as the sea from the horizontal down, as it was, that was a dark band over the ocean's horizon from
 // 100 m up, as tall as the horizon's dip, wherever far clouds didn't hide it (the user's report)
+//
+// one way out, and the sky looked up once, along the way found for it: returned early from, each return had its copy of the
+// lookups wherever the sky is, which is dozens of places in the kernels that shade
 float3 SkyGlow(EnvironmentData environment, float3 d)
 {
-	if (!SkySeaOn(environment) || d.y >= 0.0)
-		return SkyGlowSeen(environment, d);
-	float cosView = -d.y;
+	float cosView = SkySeaOn(environment) ? -d.y : 0.0; // above 0 only where the direction meets the sea
 	uint frameIndex = gPushConstants.frameIndex;
 	AerialPerspectiveData aerial = gAerialPerspectiveData[frameIndex][0];
-	if (aerial.skyEyeView != 0u && gShadingViewId < SHADER_TYPES_SPLIT_VIEW_COUNT)
+	if (cosView > 0.0 && aerial.skyEyeView != 0u && gShadingViewId < SHADER_TYPES_SPLIT_VIEW_COUNT)
 	{
 		// (the planet's radius squared less the direction's line's distance from its center squared: by the altitude, which
 		// keeps its precision)
@@ -219,14 +220,20 @@ float3 SkyGlow(EnvironmentData environment, float3 d)
 		float altitude = AerialPerspectiveAltitude(aerial, gViewData[frameIndex][gShadingViewId].eyePosition.y);
 		float r = radius + altitude;
 		float under = r * d.y * r * d.y - altitude * (2.0 * radius + altitude);
-		if (!(under > 0.0))
-			return SkyGlowSeen(environment, d);
-		cosView = min(sqrt(under) / radius, 1.0);
+		cosView = under > 0.0 ? min(sqrt(under) / radius, 1.0) : 0.0;
 	}
-	float across = length(d.xz);
-	float2 level = across > 1e-6 ? d.xz / across : float2(1.0, 0.0);
-	float3 mirrored = SkyGlowSeen(environment, float3(level.x * sqrt(1.0 - cosView * cosView), cosView, level.y * sqrt(1.0 - cosView * cosView)));
-	return SkySeaRadiance(environment.skySea, mirrored, cosView, SkySunIrradiance(environment), environment.skySun.y);
+	bool sea = cosView > 0.0;
+	float3 seen = d;
+	if (sea)
+	{
+		float across = length(d.xz);
+		float2 level = across > 1e-6 ? d.xz / across : float2(1.0, 0.0);
+		seen = float3(level.x * sqrt(1.0 - cosView * cosView), cosView, level.y * sqrt(1.0 - cosView * cosView));
+	}
+	float3 glow = SkyGlowSeen(environment, seen);
+	if (sea)
+		glow = SkySeaRadiance(environment.skySea, glow, cosView, SkySunIrradiance(environment), environment.skySun.y);
+	return glow;
 }
 
 // the sky's radiance in a direction, sun included (see EnvironmentData::skySun): its glow, and the sun's disk through the
@@ -272,7 +279,8 @@ float3 BackdropHorizon(EnvironmentData environment, float3 direction, float y)
 // the radiance reflected along r, prefiltered for a roughness (the split sum's first term), scaled by the intensity.
 // roughness 0 is the panorama itself, as the backdrop shows it. the sky is evaluated where it is sharper than its
 // panorama: below the first prefiltered level's roughness, blending into it. without the clouds (EnvironmentRadiance
-// has them)
+// has them). prefiltered: the caller's roughness is the first prefiltered level's or more (kLevelCount in
+// gfx/environment.h), whose lookup leaves the sky's evaluation out of its code
 float3 EnvironmentRadianceClear(EnvironmentData environment, float3 r, float roughness)
 {
 	return EnvironmentRadianceClearSunLit(environment, r, roughness).rgb;
@@ -280,13 +288,13 @@ float3 EnvironmentRadianceClear(EnvironmentData environment, float3 r, float rou
 
 // the same, and in a the luminance of its part that is the sun's light on surfaces (the environment's alpha, see
 // EnvironmentSky; below the first level, where the sky is evaluated sharper, the levels')
-float4 EnvironmentRadianceClearSunLit(EnvironmentData environment, float3 r, float roughness)
+float4 EnvironmentRadianceClearSunLit(EnvironmentData environment, float3 r, float roughness, constexpr bool prefiltered = false)
 {
 	float lod = roughness * (environment.levelCount - 1.0);
 	float3 d = EnvironmentDirection(r);
 	float2 uv = EnvironmentCoordinates(d);
 	float4 sampled = gTextures[environment.textureId].SampleLevel(gSamplers[environment.samplerId], uv, lod);
-	if (environment.skySunRadiance.w > 0.0 && lod < 1.0)
+	if (!prefiltered && environment.skySunRadiance.w > 0.0 && lod < 1.0)
 		sampled.rgb = lerp(SkyRadiance(environment, d), sampled.rgb, lod);
 	return sampled * gPushConstants.environmentIntensity;
 }
@@ -319,10 +327,10 @@ float3 EnvironmentRadiance(EnvironmentData environment, float3 r, float roughnes
 }
 
 // the same, and in a the luminance of its part that is the sun's light on surfaces (EnvironmentRadianceClearSunLit's,
-// what the clouds before it let through: theirs is the sky's)
-float4 EnvironmentRadianceSunLit(EnvironmentData environment, float3 r, float roughness, float cloudRoughness)
+// what the clouds before it let through: theirs is the sky's). prefiltered: as EnvironmentRadianceClearSunLit's
+float4 EnvironmentRadianceSunLit(EnvironmentData environment, float3 r, float roughness, float cloudRoughness, constexpr bool prefiltered = false)
 {
-	float4 clear = EnvironmentRadianceClearSunLit(environment, r, roughness);
+	float4 clear = EnvironmentRadianceClearSunLit(environment, r, roughness, prefiltered);
 	// (none where the pipeline is specialized without them, SHADER_TYPES_LAYERS_CLOUDS)
 	if (Skipped(SHADER_TYPES_LAYERS_CLOUDS))
 		return clear;
