@@ -303,7 +303,8 @@ float3 FogAround(EnvironmentData environment, float3 direction, float forwardSha
 	// streaks in the fog over the ground, as far below the horizon as the roughness fades them)
 	const float kForwardCloudRoughness = 0.6;
 	float3 mean = EnvironmentMean(environment);
-	float4 forward = EnvironmentRadianceSunLit(environment, direction, kForwardRoughness, kForwardCloudRoughness);
+	// (prefiltered: that roughness is the second level's, never sharper)
+	float4 forward = EnvironmentRadianceSunLit(environment, direction, kForwardRoughness, kForwardCloudRoughness, true);
 	ground = forwardShare * forward.rgb * FogSunLitShare(forward.rgb, forward.a) +
 			 (1.0 - forwardShare) * mean * FogSunLitShare(mean, EnvironmentMeanSunLit(environment));
 	return forwardShare * forward.rgb + (1.0 - forwardShare) * mean;

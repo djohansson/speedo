@@ -865,9 +865,6 @@ std::pair<int, std::string> ConfigureRequest(
 	{
 		spAddPreprocessorDefine(slangRequest, "SHADER_TARGET_NO_POINT_SIZE", "1");
 		spAddPreprocessorDefine(slangRequest, "SHADER_TARGET_CLIP_Y_UP", "1");
-		// (and no specialization constants: each value of the shaders' is code of its own, CompileSpecializations, so
-		// the shaders read it there for the material's layer groups alone, see bindings.slang's Skipped)
-		spAddPreprocessorDefine(slangRequest, "SHADER_TARGET_NO_SPECIALIZATION_CONSTANTS", "1");
 	}
 	if (specialization)
 		spAddPreprocessorDefine(slangRequest, kSpecializationDefinition, std::format("{}u", *specialization).c_str());
@@ -927,7 +924,7 @@ bool ReadsSpecializationConstant(std::span<const uint32_t> words)
 
 // DXIL's specializations (a format without specialization constants, see kSpecializationDefinition): the entry points
 // that read the constant (the global uniforms' implicit constant buffer in their DXIL; found by their spir-v, see below)
-// compiled again for each value of the request's specializations and 0, the constant a literal, so
+// compiled again for 0 and each value the request's specializations name for them, the constant a literal, so
 // that DXC folds it and drops the code it disables. their binaries for 0 replace theirs (no binary then reads $Globals:
 // the push constants keep their register, b0, which the shaders give them explicitly, see bindings.slang), the others
 // are the set's specializations. an error where the constant's values compile to other layouts, or something else is a
@@ -959,9 +956,11 @@ std::string CompileSpecializations(
 		return {};
 
 	std::vector<uint32_t> values{0};
-	for (uint32_t value : request.specializations)
+	for (const auto& [name, value] : request.specializations)
 		if (std::ranges::find(values, value) == values.end())
 			values.push_back(value);
+	auto compiles = [&request](size_t entryPointIt, uint32_t value)
+	{ return value == 0 || std::ranges::contains(request.specializations, std::pair(request.entryPoints[entryPointIt].name, value)); };
 
 	// the module parsed and checked once, the constant a link-time one (SHADER_SPECIALIZATION_CONSTANT_LINKED: extern,
 	// see bindings.slang), no entry points (their code needs the constant): each value is then a module of its own
@@ -1015,6 +1014,8 @@ std::string CompileSpecializations(
 			diagnostics->release();
 		for (size_t readingIt = 0; error.empty() && readingIt < reading.size(); readingIt++)
 		{
+			if (!compiles(reading[readingIt], value))
+				continue;
 			// the module, the constant's and the entry point linked, its code the linked program's
 			std::array<slang::IComponentType*, 3> components{module, constants, entryPoints[readingIt]};
 			slang::IComponentType* composite = nullptr;
@@ -1055,7 +1056,7 @@ std::string CompileSpecializations(
 				composite->release();
 		}
 	}
-	timer.Mark(std::format("linked-code ({} entry points x {} values)", reading.size(), values.size()));
+	timer.Mark(std::format("linked-code ({} entry points, {} values)", reading.size(), values.size()));
 	if (Timings())
 		std::println("shader timings: {} specializations:{}", request.file, timer.phases);
 	for (auto* entryPoint : entryPoints)

@@ -1,0 +1,97 @@
+# TEMPORARY, never for master: the ray queries check without debug information, by WARP version and before and after the trimmed shaders
+name: Test D3D12 software rays
+
+on:
+  push:
+    branches: [test/ci-shader-compile]
+    paths: ['.github/workflows/test-d3d12-rays.yml']
+
+permissions:
+  contents: read
+
+env:
+  SPEEDO_PROFILER_APP: '0'
+  SPEEDO_SHADER_CACHE: .speedo/shader-cache
+  SPEEDO_SHADER_TIMINGS: '1'
+
+jobs:
+  d3d12:
+    name: D3D12, ${{ matrix.name }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "software rays, trimmed", id: rays-new, src: 235d6a12aa9e55bc4089b5689b0320470da49b2b }
+          - { name: "software rays, before", id: rays-old, src: 6a10f15a222472c3b4cf50a977c386d94c6cf770 }
+    env:
+      TRIPLET: x64-windows-clang
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      # (the patches' line ends and the sources' as they are in the repository)
+      - name: Line ends
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 20
+
+      - name: Sources
+        run: git checkout ${{ matrix.src }} -- src
+
+      - name: Cache test assets
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/test-assets
+          key: test-assets-${{ hashFiles('resources/test-asset-manifests/**', 'scripts/fetch-test-assets.ps1') }}
+          restore-keys: test-assets-
+
+      - name: Setup
+        run: ./setup.ps1
+
+      - name: Build profile
+        run: |
+          cmake --preset "$env:TRIPLET-profile"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build "build/$env:TRIPLET-profile"
+
+      - name: Fetch test assets
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
+        run: |
+          $null = & scripts/fetch-test-assets.ps1 -Minimal
+          exit $LASTEXITCODE
+
+      - name: Checks on WARP
+        env:
+          SPEEDO_TEST_ASSETS: ${{ runner.temp }}/test-assets
+          SPEEDO_GRAPHICS_API: d3d12
+          SPEEDO_RAY_QUERY: '1'
+          SPEEDO_GPU_HANG_TIMEOUT: '1800'
+          SPEEDO_SHADER_DEBUG_INFO: '0'
+        run: |
+          foreach ($version in '1.0.22', '1.0.17', '1.0.22')
+          {
+            $n++
+            $dir = "$env:RUNNER_TEMP/warps/$version"
+            if (-not (Test-Path $dir))
+            {
+              Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/$version/microsoft.direct3d.warp.$version.nupkg" -OutFile "$env:RUNNER_TEMP/warp-$version.zip"
+              Expand-Archive "$env:RUNNER_TEMP/warp-$version.zip" $dir
+            }
+            $env:SPEEDO_D3D12_WARP = "$dir/build/native/bin/x64/d3d10warp.dll"
+            Write-Host "== WARP $version ($n), there: $(Test-Path $env:SPEEDO_D3D12_WARP)"
+            ./scripts/visualtest.ps1 -Preset "$env:TRIPLET-profile" -Validate -Work "$env:RUNNER_TEMP/visualtest-warp/$n-$version" -TimeoutSeconds 1800 -Jobs 1 -Only ray-queries
+          }
+          exit 0
+
+      - name: Upload logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-d3d12-${{ matrix.id }}
+          path: ${{ runner.temp }}/visualtest-warp
+          if-no-files-found: ignore

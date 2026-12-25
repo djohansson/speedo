@@ -4,6 +4,7 @@ name: Test CI shader compile
 on:
   push:
     branches: [test/ci-shader-compile]
+    paths: [".github/warp-try/**"]
 
 permissions:
   contents: read
