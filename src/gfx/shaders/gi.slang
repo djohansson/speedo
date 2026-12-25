@@ -3379,15 +3379,13 @@ float3 GiPixelReference(float3 position, float3 normal, float3 view)
 
 float3 GiIrradiance(float3 position, float3 normal, uint debug, float3 view = 0.0)
 {
-	// (the views that trace rays from here: none where the pipeline is specialized without them)
-	const bool rays = !Skipped(SHADER_TYPES_LAYERS_DEBUG_RAYS);
-	if (rays && debug == 13u)
+	if (debug == 13u)
 		return GiPixelReference(position, normal, view);
 	if (debug == 7u || debug == 8u)
 		return GiClipDebug(position, normal, debug == 8u);
 	if (debug == 12u)
 		return GiProbesDebug(position, normal);
-	if (rays && debug == 14u)
+	if (debug == 14u)
 		return GiProbeStateDebug(position, normal);
 	if (debug == 15u)
 		return GiWorldIrradiance(position, normal, length(position - gViewData[gPushConstants.frameIndex][0].eyePosition.xyz));

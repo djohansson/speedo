@@ -1,12 +1,8 @@
 #pragma once
 
-#include <gfx/graphicsapi.h>
-#include <gfx/shaders/types/frame.h>
-#include <rhi/shaderset.h>
 #include <rhi/vocabulary.h>
 
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -372,99 +368,10 @@ constexpr auto kMainKernelNames = std::to_array<EntryPointName<MainKernel>>({
 static_assert(InEnumOrder(kMainKernelNames));
 static_assert(std::to_underlying(MainKernel::kRayQueryReplay) + 1 == std::to_underlying(MainKernel::kCount));
 
-// an entry point compiled without some of the shaders' layer groups (skipped: SHADER_TYPES_LAYERS_*, the value of their
-// specialization constant)
-template <typename EntryPoint>
-struct EntryPointSpecialization
+// a compute pipeline of the main layout's kernel
+[[nodiscard]] constexpr rhi::ComputePipelineVariant KernelVariant(MainKernel kernel, uint16_t specialization = 0)
 {
-	EntryPoint entryPoint;
-	uint16_t skipped;
-};
-
-// what the main layout's entry points are compiled without for a format that has no specialization constants (DXIL:
-// rhi::HasSpecializationConstants), beside whole: each a compile of its own (the forward fragments' the longest there
-// are), so not what every frame could do without, but what weighs most in the frames there are. a frame draws with the one
-// that leaves out most of what it can do without (Specialization). the forward fragments, for materials with and without
-// an extended layer: without the traced paths' options that are off by default, and the sea (which most scenes don't stand
-// on) or its mirror, and without the debug views (the world cache with them, off by default) or only those that trace rays
-// of their own. whole they are twice the size, more than WARP compiles (docs/backends-plan.md)
-namespace specializations
-{
-constexpr uint16_t kPaths = SHADER_TYPES_LAYERS_PATH_SAMPLES | SHADER_TYPES_LAYERS_GLASS_REFLECTIONS;
-constexpr uint16_t kState = SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_DEBUG;
-constexpr uint16_t kLand = SHADER_TYPES_LAYERS_OCEAN;
-constexpr uint16_t kSea = SHADER_TYPES_LAYERS_OCEAN_MIRROR;
-constexpr uint16_t kPlain = SHADER_TYPES_LAYERS_EXTENDED;
-} // namespace specializations
-constexpr auto kMainFragmentSpecializations = std::to_array<EntryPointSpecialization<MainFragmentShader>>({
-	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand | specializations::kState},
-	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand | specializations::kState | specializations::kPlain},
-	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS},
-	{MainFragmentShader::kMain, specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS | specializations::kPlain},
-	{MainFragmentShader::kMain, specializations::kPaths | specializations::kSea | specializations::kState},
-	{MainFragmentShader::kMain, specializations::kPaths | specializations::kSea | specializations::kState | specializations::kPlain},
-	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand | specializations::kState},
-	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand | specializations::kState | specializations::kPlain},
-	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS},
-	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS | specializations::kPlain},
-	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kSea | specializations::kState},
-	{MainFragmentShader::kTransparent, specializations::kPaths | specializations::kSea | specializations::kState | specializations::kPlain},
-	{MainFragmentShader::kScatter, specializations::kPlain},
-});
-constexpr auto kMainKernelSpecializations = std::to_array<EntryPointSpecialization<MainKernel>>({
-	{MainKernel::kMainVisibility, specializations::kPlain},
-	{MainKernel::kMainVisibility, specializations::kLand | specializations::kState},
-	{MainKernel::kMainVisibility, specializations::kLand | specializations::kState | specializations::kPlain},
-	{MainKernel::kMainVisibility, specializations::kSea | specializations::kState},
-	{MainKernel::kMainVisibility, specializations::kSea | specializations::kState | specializations::kPlain},
-	{MainKernel::kReflectionTrace, SHADER_TYPES_LAYERS_GLASS_REFLECTIONS},
-	{MainKernel::kReflectionTrace, SHADER_TYPES_LAYERS_GLASS_REFLECTIONS | SHADER_TYPES_LAYERS_GLASS},
-});
-
-// of what an entry point is compiled without, the most a frame that can do without skipped can take (0, whole, where it
-// can take none)
-template <typename EntryPoint, size_t Count>
-[[nodiscard]] constexpr uint16_t CompiledSpecialization(
-	const std::array<EntryPointSpecialization<EntryPoint>, Count>& compiled, EntryPoint entryPoint, uint16_t skipped)
-{
-	// (without the glass, no path takes a reflection at it either)
-	if ((skipped & SHADER_TYPES_LAYERS_GLASS) != 0)
-		skipped |= SHADER_TYPES_LAYERS_GLASS_REFLECTIONS;
-	uint16_t best = 0;
-	for (const auto& specialization : compiled)
-		if (specialization.entryPoint == entryPoint && (specialization.skipped & ~skipped) == 0 && std::popcount(specialization.skipped) > std::popcount(best))
-			best = specialization.skipped;
-	return best;
-}
-// (a frame's by default; one of a debug view, as the visual checks'; and one that needs everything)
-static_assert(
-	CompiledSpecialization(
-		kMainFragmentSpecializations, MainFragmentShader::kTransparent,
-		SHADER_TYPES_LAYERS_WORLD | SHADER_TYPES_LAYERS_DEBUG | SHADER_TYPES_LAYERS_OCEAN | SHADER_TYPES_LAYERS_GLASS | SHADER_TYPES_LAYERS_PATH_SAMPLES |
-			SHADER_TYPES_LAYERS_EMITTERS) == (specializations::kPaths | specializations::kLand | specializations::kState));
-static_assert(
-	CompiledSpecialization(
-		kMainFragmentSpecializations, MainFragmentShader::kMain,
-		SHADER_TYPES_LAYERS_DEBUG_RAYS | SHADER_TYPES_LAYERS_CLOUDS | SHADER_TYPES_LAYERS_OCEAN | SHADER_TYPES_LAYERS_GLASS_REFLECTIONS | SHADER_TYPES_LAYERS_PATH_SAMPLES) ==
-	(specializations::kPaths | specializations::kLand | SHADER_TYPES_LAYERS_DEBUG_RAYS));
-static_assert(CompiledSpecialization(kMainFragmentSpecializations, MainFragmentShader::kMain, SHADER_TYPES_LAYERS_EXTENDED) == 0);
-static_assert(CompiledSpecialization(kMainKernelSpecializations, MainKernel::kGiNear, SHADER_TYPES_LAYERS_HIT_BESIDE) == 0);
-
-// the specialization a pipeline of the main layout's entry point takes in a frame that can do without skipped
-// (SHADER_TYPES_LAYERS_*): all of it where the shaders have specialization constants, else of what is compiled
-[[nodiscard]] constexpr uint16_t Specialization(MainFragmentShader fragmentShader, uint16_t skipped)
-{
-	return rhi::HasSpecializationConstants(kShaderFormat) ? skipped : CompiledSpecialization(kMainFragmentSpecializations, fragmentShader, skipped);
-}
-[[nodiscard]] constexpr uint16_t Specialization(MainKernel kernel, uint16_t skipped)
-{
-	return rhi::HasSpecializationConstants(kShaderFormat) ? skipped : CompiledSpecialization(kMainKernelSpecializations, kernel, skipped);
-}
-
-// a compute pipeline of the main layout's kernel, in a frame that can do without skipped
-[[nodiscard]] constexpr rhi::ComputePipelineVariant KernelVariant(MainKernel kernel, uint16_t skipped = 0)
-{
-	return {.entryPoint = std::to_underlying(kernel), .specialization = Specialization(kernel, skipped)};
+	return {.entryPoint = std::to_underlying(kernel), .specialization = specialization};
 }
 
 } // namespace gfx::inline SPEEDO_GRAPHICS_API_NAMESPACE

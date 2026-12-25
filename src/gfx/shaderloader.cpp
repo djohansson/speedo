@@ -426,6 +426,10 @@ static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 	entryConfig.specializations.clear();
 	const auto parameters = ShaderLoader::ParametersHash(entryConfig);
 	const bool dxil = request.format == rhi::ShaderFormat::kDxil;
+	std::vector<uint32_t> values; // the specializations' besides 0, in the configuration's order
+	for (uint32_t value : config.specializations)
+		if (value != 0 && !std::ranges::contains(values, value))
+			values.push_back(value);
 	struct Job
 	{
 		shadercompiler::CodeJob job;
@@ -449,11 +453,10 @@ static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 	};
 	for (uint32_t entryPointIt = 0; entryPointIt < entryCount; entryPointIt++)
 		addJob(entryPointIt, dxil && keys[entryPointIt].readsSpecialization, 0);
-	if (dxil)
-		for (const auto& [name, value] : config.specializations)
-			for (uint32_t entryPointIt = 0; entryPointIt < entryCount; entryPointIt++)
-				if (request.entryPoints[entryPointIt].name == name && keys[entryPointIt].readsSpecialization)
-					addJob(entryPointIt, true, value);
+	for (uint32_t value : values)
+		for (uint32_t entryPointIt = 0; entryPointIt < entryCount; entryPointIt++)
+			if (dxil && keys[entryPointIt].readsSpecialization)
+				addJob(entryPointIt, true, value);
 
 	// round two: the misses, divided between the workers by their costs (longest first, each to the least loaded)
 	std::vector<size_t> misses;
@@ -507,7 +510,8 @@ static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 	std::error_code error;
 	std::filesystem::remove_all(jobs, error);
 
-	// the set: the reflection's, each entry point's code, and DXIL's specializations (in the configuration's order)
+	// the set: the reflection's, each entry point's code, and DXIL's specializations (each value's, in the configuration's
+	// order, the entry points in theirs)
 	rhi::ShaderSet shaderSet = std::move(record->shaderSet);
 	ENSUREF(shaderSet.shaders.size() == entryCount, "the reflection of {} has {} of {} entry points", file.string(), shaderSet.shaders.size(), entryCount);
 	for (size_t entryPointIt = 0; entryPointIt < entryCount; entryPointIt++)
@@ -528,7 +532,7 @@ static std::expected<rhi::ShaderSet, std::string> CompileInWorkers(
 			"shader timings: {} ({} entry points{}) in {} workers: keys {:.2f} s ({} workers:{}), code {:.2f} s ({} of {} jobs compiled, in {} workers), {:.2f} s in all",
 			file.filename().string(),
 			entryCount,
-			allJobs.size() == entryCount ? std::string() : std::format(", {} specializations", allJobs.size() - entryCount),
+			values.empty() || !dxil ? std::string() : std::format(", {} specializations", allJobs.size() - entryCount),
 			workerCount,
 			std::chrono::duration<double>(keyed - start).count(),
 			keyWorkerCount,
@@ -575,8 +579,8 @@ std::string ShaderLoader::SlangConfiguration::ToString() const
 
 	// and the specializations compiled (DXIL's, see SlangConfiguration::specializations)
 	std::string specializationsString;
-	for (const auto& [name, value] : specializations)
-		specializationsString.append(std::format("[{}={}]", name, value));
+	for (uint32_t value : specializations)
+		specializationsString.append(std::format("[{}]", value));
 
 	return std::format(
 		"sourceLanguage: {}, entryPoints: {}, "

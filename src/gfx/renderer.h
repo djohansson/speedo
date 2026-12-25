@@ -324,10 +324,10 @@ public:
 
 	// the compute pipelines its passes dispatch, of the main layout's entryPointCount compute entry points: each at
 	// specialization 0, and those with others (the visibility buffer's tiers, the Reflection Trace pass's glassless one,
-	// and the shading's and the resolve's without what a frame as it is set leaves unused, see myShadingSkipped: of
-	// those, what the shaders are compiled without where they have no specialization constants, see gfx::Specialization),
-	// made ahead of the first frames (see Scene::Prepare, Pipeline::RequestComputePipelines)
-	[[nodiscard]] static std::vector<rhi::ComputePipelineVariant> ComputePipelineVariants(uint32_t entryPointCount);
+	// and where the device has specialization constants, rhi::DeviceLimits::specializationConstants, the shading's and
+	// the resolve's without what a frame as it is set leaves unused: see myShadingSkipped), made ahead of the first frames
+	// (see Scene::Prepare, Pipeline::RequestComputePipelines)
+	[[nodiscard]] static std::vector<rhi::ComputePipelineVariant> ComputePipelineVariants(uint32_t entryPointCount, bool specializationConstants);
 
 	// (re)creates the transients for the extent frames are rendered at, and outputExtent, the output's, which they are
 	// upscaled to (the same without upscaling, see FrameInputs::upscaling; the gpu must be done with the previous ones), and
@@ -493,17 +493,16 @@ private:
 	uint16_t myVisibilitySpecialization = 0;
 	uint16_t myVisibilityNoGlass = 0;
 	// what the frame as it is set leaves unused, which its pipelines and kernels are specialized without (SHADER_TYPES_
-	// LAYERS_WORLD and after it; as far as they are compiled without where the shaders have no specialization constants,
-	// see gfx::Specialization), unless told not to (myStateTiers) and where the materials' pipelines are specialized at
-	// all (FrameInputs::specialization): the main pass's shading's (its fragments'
+	// LAYERS_WORLD and after it), where the device has specialization constants (mySpecializationConstants) and the
+	// materials' pipelines are specialized at all (FrameInputs::specialization): the main pass's shading's (its fragments'
 	// pipelines and the visibility buffer's kernel: the world cache and the debug views, where the one is off and none of
 	// the others is shown, else neither) and the indirect lighting's resolve's (the world cache, and the emissive
 	// surfaces as lights where none lights the scene)
-	bool myStateTiers = true;
+	bool mySpecializationConstants = false;
 	uint16_t myShadingSkipped = 0;
 	// the clouds' lookups where the frame has none (SHADER_TYPES_LAYERS_CLOUDS: the main pass's shading, in
 	// myShadingSkipped, the Reflection Trace pass's kernel, and the indirect lighting's trace and traced resolve, in
-	// myResolveSkipped)
+	// myResolveSkipped), where the shaders have specialization constants
 	uint16_t myCloudsSkipped = 0;
 	uint16_t myResolveSkipped = 0;
 	// the tests of a hit's voxel choice (SHADER_TYPES_LAYERS_HIT_*, see GiHitVoxel) each pass's kernel is specialized

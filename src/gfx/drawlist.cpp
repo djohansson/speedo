@@ -50,11 +50,9 @@ DrawList BuildDrawList(
 				{.topology = submesh.topology,
 				 .blend = blend,
 				 .fragmentShader = std::to_underlying(fragmentShader),
-				 .specialization = specialization
-									   ? Specialization(
-											 fragmentShader,
-											 submesh.material >= 0 ? (*specialization)(static_cast<size_t>(submesh.material)) : uint16_t{SHADER_TYPES_LAYERS_EXTENDED})
-									   : uint16_t{0}},
+				 .specialization = specialization ? (submesh.material >= 0 ? (*specialization)(static_cast<size_t>(submesh.material))
+																		   : static_cast<uint16_t>(SHADER_TYPES_LAYERS_EXTENDED))
+												  : uint16_t{0}},
 			.cullMode = doubleSided ? CullMode::kNone : CullMode::kBack,
 			.materialSlot = ModelMaterialSlot(submesh.material),
 			.jointBase = submesh.skin >= 0 ? skins[submesh.skin].jointBase : SHADER_TYPES_NOT_SKINNED,
@@ -189,8 +187,6 @@ DrawList BuildScatterDrawList(
 	for (auto& item : list.items)
 	{
 		item.variant.fragmentShader = std::to_underlying(MainFragmentShader::kScatter);
-		item.variant.specialization =
-			specialization ? Specialization(MainFragmentShader::kScatter, (*specialization)(static_cast<size_t>(item.materialSlot) - 1)) : uint16_t{0};
 		item.variant.blend = kScatterBlend;
 	}
 	return list;
