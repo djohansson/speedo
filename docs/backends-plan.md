@@ -96,6 +96,7 @@ Notes:
 - Barriers from and to the common layout wait for all of the list's work, and a global barrier's sync and access must suit the list's queue type.
 - **WARP from Microsoft's NuGet package.** Windows' WARP crashes in the client with ray queries; the NuGet package's WARP (`scripts/fetch-warp.ps1`, testing only, never shipped) runs the client but fails on a bug that the shader compiler works around by passing DXC `-opt-disable sink -opt-disable gvn` (`gfx::shadercompiler::kDxcOptions`).
 - **WARP doesn't compile the largest fragment shaders.** It removes the device (`DXGI_ERROR_DEVICE_REMOVED`) while it creates the pipeline, which goes by how much a shader has in its loops, not by any one construct: the forward fragments whole are too much, and compiled without what most frames leave unused they aren't (`kMainFragmentSpecializations`, docs/notes/rendering.md, "Shader tiers"). Still too much: a scene on the sea with materials that need the forward fragments, and the debug views that trace rays from each pixel.
+- **WARP and debug information.** With shaders compiled without debug information, WARP draws the light of software traced rays (`SPEEDO_RAY_QUERY=0`) wrong, large parts of it missing; hardware ray queries are right, and with debug information both are. Whether the fault is WARP's or in the shaders isn't known: a D3D12 gpu would tell, and packages carry no debug information. CI's job compiles with it.
 - Vulkan is the default on Windows; D3D12 is chosen by `SPEEDO_GRAPHICS_API=d3d12`, and the quick tier runs both.
 
 ## The plan (Metal)

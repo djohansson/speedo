@@ -347,7 +347,8 @@ jobs:
     timeout-minutes: 240
     env:
       TRIPLET: x64-windows-clang
-      # with the shaders' debug information: without it WARP (1.0.22) removes the device before a model is drawn
+      # with the shaders' debug information: without it WARP (1.0.22) draws the software traced rays' light wrong
+      # ("WARP and debug information" in docs/backends-plan.md)
       SPEEDO_SHADER_DEBUG_INFO: '1'
     defaults:
       run:
