@@ -1,0 +1,48 @@
+# TEMPORARY, never for master: master's Linux setup once, with the longest time a hosted job may take, so that the packages the
+# host triplet's change (5ea168e6b) makes it build, llvm among them, get into the shared binary cache
+name: Test seed Linux packages
+
+on:
+  push:
+    branches: [test/ci-shader-compile]
+    paths: ['.github/workflows/test-seed-linux.yml']
+
+permissions:
+  contents: read
+
+# (as ci.yml's: what is installed, and so its hashes, go by it)
+env:
+  SPEEDO_PROFILER_APP: '0'
+  SPEEDO_BINARY_CACHE_WRITE: '1'
+  AWS_ACCESS_KEY_ID: ${{ secrets.B2_APPLICATION_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+
+jobs:
+  seed:
+    name: Linux x64 packages
+    runs-on: ubuntu-26.04
+    timeout-minutes: 360
+    env:
+      TRIPLET: x64-linux-clang
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 7eede86859e9c2bd06e6a1db9d17be94652d9f97
+
+      - name: Setup
+        run: |
+          if (-not $env:AWS_ACCESS_KEY_ID) { throw 'no key for the binary cache: nothing would be kept' }
+          sudo apt-get update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./setup.ps1
+
+      - name: Upload logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-seed-linux
+          path: temp/vcpkg/buildtrees/*/*.log
+          if-no-files-found: ignore
